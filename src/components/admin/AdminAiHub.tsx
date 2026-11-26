@@ -1,40 +1,57 @@
-// Master Admin AI Provider Hub, split into clear sections instead of one long page.
+// Master Admin AI platform: two areas — the Provider Hub (directory, connections, keys, models, health, logs)
+// and Setup & Configuration (defaults, routing, fallback, per-business access, policy). Each setting lives in one place.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AiCataloguePanel, AiOnboardingPolicyPanel, AiPlatformOverviewPanel, AiUsagePanel } from "@/components/admin/AiHubPanels";
 import { AiProvidersPanel } from "@/components/admin/GrowthAdminPanels";
 import { AiLogManagementPanel } from "@/components/admin/DataManagementPanels";
 import { AiPlayground } from "@/components/ai/AiPlayground";
+import { ProviderDirectory } from "@/components/admin/ai/ProviderDirectory";
+import { AiDiagnostics } from "@/components/admin/ai/AiDiagnostics";
 
-const SECTIONS = [
-  { id: "overview", label: "Overview", hint: "Health, spend and requests across the platform." },
-  { id: "connected", label: "Connected providers, keys & models", hint: "Platform providers, encrypted keys, model discovery, tests and routing." },
-  { id: "directory", label: "Provider directory", hint: "Every known provider and gateway; set one up before adding a key." },
-  { id: "playground", label: "API Playground", hint: "Test any saved platform key and model with custom prompts and inspect full diagnostics." },
-  { id: "usage", label: "Usage & logs", hint: "Requests, tokens, costs and errors; log retention." },
-  { id: "permissions", label: "AI permissions", hint: "Who may use own keys, platform AI or nothing — per business." },
-  { id: "settings", label: "Settings", hint: "New-business AI setup policy." },
+const AREAS = [
+  { id: "hub", label: "AI Provider Hub", sections: [
+    { id: "overview", label: "Overview", hint: "Health, spend and requests across the platform." },
+    { id: "directory", label: "Provider directory", hint: "Every known provider with its connection type. Search, filter and open its docs." },
+    { id: "connected", label: "Connected providers & keys", hint: "Saved providers, encrypted API keys, model discovery and model tests." },
+    { id: "saved", label: "Saved provider records", hint: "Provider records in the database, including custom providers." },
+    { id: "diagnostics", label: "Connection health", hint: "What currently stops AI from working, and how to fix it." },
+    { id: "playground", label: "Model testing", hint: "Try any saved key and model with your own prompt and see full diagnostics." },
+    { id: "logs", label: "Provider logs", hint: "Requests, tokens, costs and errors; log retention." },
+  ] },
+  { id: "setup", label: "AI Setup & Configuration", sections: [
+    { id: "routing", label: "Models, routing & fallback", hint: "Default models per task, backup model and key strategy are set on each provider under Connected providers." },
+    { id: "permissions", label: "Business AI settings & permissions", hint: "Per-business AI mode, limits and hub permissions." },
+    { id: "general", label: "General configuration", hint: "AI setup policy for new businesses." },
+  ] },
 ] as const;
-type Section = (typeof SECTIONS)[number]["id"];
+type SectionId = (typeof AREAS)[number]["sections"][number]["id"];
 
 export function AdminAiHub({ canManage, onOpenAccess }: { canManage: boolean; onOpenAccess?: (() => void) | undefined }) {
-  const [section, setSection] = useState<Section>("overview");
+  const [section, setSection] = useState<SectionId>("overview");
   if (!canManage) return <AiLogManagementPanel />;
-  const meta = SECTIONS.find((s) => s.id === section)!;
+  const meta = AREAS.flatMap((a) => a.sections as readonly { id: SectionId; label: string; hint: string }[]).find((s) => s.id === section)!;
   return <div className="grid gap-4">
-    <nav aria-label="AI Provider Hub sections" className="flex flex-wrap gap-1.5">
-      {SECTIONS.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}
-        className={`rounded-full border px-3 py-1.5 text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
+    <nav aria-label="AI platform sections" className="grid gap-3 sm:grid-cols-2">
+      {AREAS.map((a) => <div key={a.id} className="rounded-xl border bg-card p-3">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.label}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {a.sections.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}
+            className={`rounded-full border px-3 py-1.5 text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
+        </div>
+      </div>)}
     </nav>
-    <p className="text-sm text-muted-foreground">{meta.hint}</p>
-    {section === "overview" && <AiPlatformOverviewPanel />}
-    {section === "connected" && <AiProvidersPanel />}
-    {section === "directory" && <AiCataloguePanel />}
+    <div><h2 className="text-lg font-semibold">{meta.label}</h2><p className="text-sm text-muted-foreground">{meta.hint}</p></div>
+    {section === "overview" && <div className="grid gap-4"><AiDiagnostics /><AiPlatformOverviewPanel /></div>}
+    {section === "directory" && <ProviderDirectory onConnect={() => setSection("connected")} />}
+    {(section === "connected" || section === "routing") && <AiProvidersPanel />}
+    {section === "saved" && <AiCataloguePanel />}
+    {section === "diagnostics" && <AiDiagnostics />}
     {section === "playground" && <AiPlayground scope="platform" />}
-    {section === "usage" && <div className="grid gap-4"><AiUsagePanel /><AiLogManagementPanel /></div>}
-    {section === "permissions" && <div className="glass rounded-2xl p-5 text-sm"><h2 className="text-lg font-semibold">AI per business</h2>
-      <p className="mt-1 text-muted-foreground">Each business has one AI mode: own keys only, platform AI, own keys with platform backup, or AI off — plus hub permissions and limits. They live in Access Control next to every other permission, so there is one place to change them.</p>
-      {onOpenAccess && <Button className="mt-3" variant="glass" onClick={onOpenAccess}>Open Access Control</Button>}</div>}
-    {section === "settings" && <AiOnboardingPolicyPanel />}
+    {section === "logs" && <div className="grid gap-4"><AiUsagePanel /><AiLogManagementPanel /></div>}
+    {section === "permissions" && <div className="rounded-xl border bg-card p-5 text-sm">
+      <p className="text-muted-foreground">Each business has one AI mode: own keys only, platform AI, own keys with platform backup, or AI off — plus hub permissions and limits. They live in Access Control next to every other permission, so there is one place to change them.</p>
+      {onOpenAccess && <Button className="mt-3" onClick={onOpenAccess}>Open Access Control</Button>}</div>}
+    {section === "general" && <AiOnboardingPolicyPanel />}
   </div>;
 }

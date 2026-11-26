@@ -284,6 +284,8 @@ export const saveMyGateway = createServerFn({ method: "POST" }).middleware([requ
     if (!(await access(db, data.businessId)).allow_custom_gateway) throw new Error("Custom gateways aren't switched on for this business. Request it in Settings → Access & permissions.");
     const { safeEndpoint } = await import("./ai-hub-rules");
     const safe = safeEndpoint(data.base_url); if (!safe.ok) throw new Error(safe.reason);
+    const { endpointProblem } = await import("./ai/provider-registry");
+    const mismatch = endpointProblem(data.protocol, data.base_url); if (mismatch) throw new Error(mismatch);
     let configChanged = false;
     if (data.id) {
       const existing = check(await db.from("ai_providers").select("protocol,base_url,auth_header,timeout_ms,max_retries,default_model").eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true).maybeSingle()) as Record<string, unknown> | null;

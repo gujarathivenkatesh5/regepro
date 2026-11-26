@@ -79,6 +79,9 @@ export const saveAiProvider = createServerFn({ method: "POST" }).middleware([req
     const { safeEndpoint } = await import("./ai-hub-rules");
     const safe = safeEndpoint(data.base_url);
     if (!safe.ok) throw new Error(safe.reason);
+    const { endpointProblem } = await import("./ai/provider-registry");
+    const mismatch = endpointProblem(data.protocol, data.base_url);
+    if (mismatch) throw new Error(mismatch);
     let configChanged = false;
     let mergedHeaders = data.extra_headers;
     if (data.id) {
@@ -115,6 +118,9 @@ export const duplicateAiProvider = createServerFn({ method: "POST" }).middleware
     const db = await admin(context);
     const src = check(await db.from("ai_providers").select("name, protocol, base_url, auth_header, timeout_ms, max_retries, default_model, free_tier_note, notes, org_id, project_id, region, api_version, chat_path, models_path, extra_headers").eq("id", data.id).maybeSingle()) as Record<string, unknown> | null;
     if (!src) throw new Error("Provider not found");
+    const { endpointProblem } = await import("./ai/provider-registry");
+    const mismatch = endpointProblem(String(src["protocol"]), String(src["base_url"]));
+    if (mismatch) throw new Error(`Fix this provider before copying it: ${mismatch}`);
     const copyName = `${String(src["name"]).slice(0, 68)} (Copy ${Math.floor(100 + Math.random() * 900)})`;
     const insertRow = {
       ...src,
@@ -175,6 +181,9 @@ export const testAiKey = createServerFn({ method: "POST" }).middleware([requireS
     const db = await admin(context);
     const k = check(await db.from("ai_provider_keys").select("*").eq("id", data.id).eq("scope", "platform").single()) as { provider_id: string; ciphertext: string; iv: string };
     const p = check(await db.from("ai_providers").select("*").eq("id", k.provider_id).single()) as import("./ai-providers.server").ProviderRow;
+    const { endpointProblem } = await import("./ai/provider-registry");
+    const mismatch = endpointProblem(p.protocol, p.base_url);
+    if (mismatch) throw new Error(`This provider's connection settings can't work: ${mismatch}`);
     const { decryptSecret } = await import("./ai-crypto");
     const { providerModels } = await import("./ai-providers.server");
     try {
@@ -506,3 +515,33 @@ export const saveAiOnboardingPolicy = createServerFn({ method: "POST" }).middlew
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_onboarding.update", details: data });
     return { ok: true };
   });
+
+/** Integration diagnostics: one place that says what stops AI from working right now (no secrets revealed). */
+export const aiDiagnostics = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+  const db = await admin(context);
+  const { endpointProblem } = await import("./ai/provider-registry");
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const [prov, keys, models, logs] = await Promise.all([
+    db.from("ai_providers").select("id, name, protocol, base_url, active, catalogue_only, verification").is("deleted_at", null).eq("business_owned", false),
+    db.from("ai_provider_keys").select("id, provider_id, label, active, last_test_ok, last_error, last_test_at").eq("scope", "platform"),
+    db.from("ai_models").select("id, provider_id, status, test_status"),
+    db.from("ai_call_logs").select("ok, error_kind").gte("created_at", since).limit(5000),
+  ]);
+  if (prov.error || keys.error || models.error || logs.error) throw new Error("Diagnostics could not be loaded.");
+  type P = { id: string; name: string; protocol: string; base_url: string; active: boolean; catalogue_only: boolean; verification: string };
+  type K = { id: string; provider_id: string; label: string | null; active: boolean; last_test_ok: boolean | null; last_error: string | null; last_test_at: string | null };
+  const providers = (prov.data ?? []) as P[];
+  const keyRows = (keys.data ?? []) as K[];
+  const name = new Map(providers.map((p) => [p.id, p.name]));
+  const modelRows = (models.data ?? []) as { status: string; test_status: string }[];
+  const logRows = (logs.data ?? []) as { ok: boolean; error_kind: string | null }[];
+  return {
+    secretSet: !!process.env["AI_KEYS_SECRET"],
+    providers: { total: providers.length, directoryOnly: providers.filter((p) => p.catalogue_only).length, connectable: providers.filter((p) => !p.catalogue_only).length, active: providers.filter((p) => p.active).length },
+    endpointProblems: providers.filter((p) => !p.catalogue_only).map((p) => ({ provider: p.name, problem: endpointProblem(p.protocol, p.base_url) })).filter((x): x is { provider: string; problem: string } => !!x.problem),
+    keys: { total: keyRows.length, working: keyRows.filter((k) => k.active && k.last_test_ok === true).length, untested: keyRows.filter((k) => k.last_test_ok === null).length },
+    failingKeys: keyRows.filter((k) => k.last_test_ok === false).map((k) => ({ provider: name.get(k.provider_id) ?? "Unknown", label: k.label ?? "", error: redactErrorText(k.last_error ?? "").slice(0, 300), testedAt: k.last_test_at })),
+    models: { total: modelRows.length, approved: modelRows.filter((m) => m.status === "enabled").length, testedOk: modelRows.filter((m) => m.test_status === "ok").length },
+    last24h: { requests: logRows.length, failed: logRows.filter((l) => !l.ok).length, auth: logRows.filter((l) => l.error_kind === "auth").length },
+  };
+});

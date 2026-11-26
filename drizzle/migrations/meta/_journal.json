@@ -694,6 +694,13 @@
       "when": 1795720164448,
       "tag": "0098_noop_apply_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795723192991,
+      "tag": "0099_seed_ai_provider_registry",
+      "breakpoints": true
     }
   ]
 }

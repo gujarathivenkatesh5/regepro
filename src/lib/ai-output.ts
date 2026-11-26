@@ -51,3 +51,52 @@ export function uniqueAiTextList(min: number, max: number, maxLength: number) {
     });
   });
 }
+/** Shortens text to max characters, preferring a word boundary, for owner-editable AI drafts. */
+export function clipAiText(value: unknown, max: number): string {
+  const v = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+  if (v.length <= max) return v;
+  const cut = v.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.6 ? cut.slice(0, space) : cut).trim();
+}
+
+/** Draft text field: over-long text is clipped instead of failing; blank still fails when min > 0. */
+export function draftAiText(max: number, min = 1) {
+  return z.unknown().transform((v) => clipAiText(v, max)).pipe(z.string().min(min));
+}
+
+/**
+ * Draft text list: blank and duplicate items are dropped, long items clipped and extra items cut to max.
+ * Fewer than min usable items still fails, so a short or repetitive answer is never shown as complete.
+ */
+export function draftAiTextList(min: number, max: number, maxLength: number) {
+  return z.unknown().transform((v) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of Array.isArray(v) ? v : []) {
+      const text = clipAiText(item, maxLength);
+      const key = normalizedAiText(text);
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      out.push(text);
+    }
+    return out.slice(0, max);
+  }).pipe(z.array(z.string()).min(min));
+}
+
+/** Draft object list: unusable items are dropped, duplicates (by key) removed and the list cut to max. */
+export function draftAiObjectList<T extends z.ZodTypeAny>(item: T, min: number, max: number, key: (row: z.infer<T>) => string) {
+  return z.unknown().transform((v) => {
+    const seen = new Set<string>();
+    const out: z.infer<T>[] = [];
+    for (const raw of Array.isArray(v) ? v : []) {
+      const parsed = item.safeParse(raw);
+      if (!parsed.success) continue;
+      const k = normalizedAiText(key(parsed.data));
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(parsed.data);
+    }
+    return out.slice(0, max);
+  }).pipe(z.array(z.any()).min(min)) as unknown as z.ZodType<z.infer<T>[]>;
+}

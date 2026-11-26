@@ -27,7 +27,7 @@ import {
   CONTENT_TOOLS,
   type ContentTool,
 } from "./growth-prompts";
-import { hasDuplicateAiText, parseStructuredAiOutput, uniqueAiTextList } from "./ai-output";
+import { draftAiObjectList, draftAiText, draftAiTextList, hasDuplicateAiText, parseStructuredAiOutput } from "./ai-output";
 
 type Sb = SupabaseClient<Database>;
 const businessId = z.string().regex(BUSINESS_ID_RE);
@@ -60,7 +60,7 @@ export const generateReviewReply = createServerFn({ method: "POST" })
     const raw = await generateText(prep.prompt, "low", "default", { businessId: prep.review.business_id, feature: "review_reply", taskSettings: prep.taskSettings });
     let replies: string[];
     if (prep.count > 1) {
-      const parsed = parseStructuredAiOutput(raw, z.object({ replies: uniqueAiTextList(prep.count, prep.count, 4000) }).strict());
+      const parsed = parseStructuredAiOutput(raw, z.object({ replies: draftAiTextList(prep.count, prep.count, 4000) }));
       replies = parsed.replies.map(cleanReply);
       if (hasDuplicateAiText(replies)) throw new Error("The AI answer included duplicate reply options. Please try again.");
     } else {
@@ -71,12 +71,12 @@ export const generateReviewReply = createServerFn({ method: "POST" })
   });
 
 const insightsSchema = z.object({
-  summary: z.string().trim().min(1).max(1200),
-  positiveThemes: uniqueAiTextList(0, 5, 200),
-  negativeThemes: uniqueAiTextList(0, 5, 200),
-  frequentlyMentioned: uniqueAiTextList(0, 6, 200),
-  opportunities: uniqueAiTextList(0, 5, 200),
-}).strict();
+  summary: draftAiText(1200),
+  positiveThemes: draftAiTextList(0, 5, 200),
+  negativeThemes: draftAiTextList(0, 5, 200),
+  frequentlyMentioned: draftAiTextList(0, 6, 200),
+  opportunities: draftAiTextList(0, 5, 200),
+});
 export type ReviewInsights = z.infer<typeof insightsSchema> & { basedOn: number; createdAt: string };
 
 export const analyzeReviews = createServerFn({ method: "POST" })
@@ -113,21 +113,20 @@ export const analyzeReviews = createServerFn({ method: "POST" })
     return result;
   });
 
-const landingServicesSchema = z.array(z.object({ title: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(500) }).strict()).max(8)
-  .superRefine((items, ctx) => { if (hasDuplicateAiText(items.map((item) => item.title))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Services must be distinct" }); });
-const landingFaqSchema = z.array(z.object({ q: z.string().trim().min(1).max(200), a: z.string().trim().min(1).max(600) }).strict()).min(3).max(5)
-  .superRefine((items, ctx) => { if (hasDuplicateAiText(items.map((item) => item.q))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Questions must be distinct" }); });
+// Owner-editable draft: over-long fields are clipped and extra/duplicate items dropped instead of failing.
+const landingServicesSchema = draftAiObjectList(z.object({ title: draftAiText(120), text: draftAiText(500) }), 0, 8, (item) => item.title);
+const landingFaqSchema = draftAiObjectList(z.object({ q: draftAiText(200), a: draftAiText(600) }), 1, 5, (item) => item.q);
 const landingSchema = z.object({
-  headline: z.string().trim().min(1).max(70),
-  subheadline: z.string().trim().min(1).max(140),
-  description: z.string().trim().min(1).max(1500),
-  benefits: uniqueAiTextList(3, 5, 250),
+  headline: draftAiText(70),
+  subheadline: draftAiText(140),
+  description: draftAiText(1500),
+  benefits: draftAiTextList(1, 5, 250),
   services: landingServicesSchema,
-  cta: z.string().trim().min(1).max(25),
+  cta: draftAiText(25),
   faqs: landingFaqSchema,
-  seoTitle: z.string().trim().min(1).max(60),
-  metaDescription: z.string().trim().min(1).max(155),
-}).strict();
+  seoTitle: draftAiText(60),
+  metaDescription: draftAiText(155),
+});
 export type LandingContent = z.infer<typeof landingSchema>;
 
 export const generateLandingContent = createServerFn({ method: "POST" })
@@ -205,7 +204,7 @@ export const generateContent = createServerFn({ method: "POST" })
             description: ctx.business.description,
             services: ctx.services,
           }), "low", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
-      z.object({ options: uniqueAiTextList(data.count, data.count, 5000) }).strict(),
+      z.object({ options: draftAiTextList(data.count, data.count, 5000) }),
     );
     return { options: parsed.options };
   });

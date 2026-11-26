@@ -5,7 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "./ai.server";
-import { hasDuplicateAiText, parseStructuredAiOutput, uniqueAiTextList } from "./ai-output";
+import { draftAiObjectList, draftAiText, draftAiTextList, parseStructuredAiOutput } from "./ai-output";
 import { buildAuditExplainPrompt, buildCaptionPrompt, buildKeywordPrompt, buildStudioPrompt, buildStudioToolPrompt, buildTicketReplyPrompt, STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "./studio-prompts";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
@@ -23,10 +23,12 @@ async function biz(sb: Sb, id: string) {
 const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const sum = (rows: Record<string, unknown>[] | null, k: string) => (rows ?? []).reduce((a, r) => a + Number(r[k] ?? 0), 0);
 const keywordSchema = z.object({
-  keywords: z.array(z.object({ keyword: z.string().trim().min(1).max(160), intent: z.enum(["discover", "compare", "buy", "visit"]) }).strict()).length(15)
-    .superRefine((items, ctx) => { if (hasDuplicateAiText(items.map((item) => item.keyword))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Keywords must be distinct" }); }),
-}).strict();
-const captionsSchema = z.object({ options: uniqueAiTextList(3, 3, 5000) }).strict();
+  keywords: draftAiObjectList(z.object({
+    keyword: draftAiText(160),
+    intent: z.unknown().transform((v) => (v === "compare" || v === "buy" || v === "visit" ? v : "discover") as "discover" | "compare" | "buy" | "visit"),
+  }), 5, 15, (item) => item.keyword),
+});
+const captionsSchema = z.object({ options: draftAiTextList(3, 3, 5000) });
 
 async function facts(sb: Sb, id: string, a: StudioAssistant): Promise<string[]> {
   const f: string[] = [];

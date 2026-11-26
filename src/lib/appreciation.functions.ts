@@ -5,16 +5,15 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "./ai.server";
 import { buildAppreciationAnalysisPrompt } from "./appreciation-prompts";
-import { hasDuplicateAiText, parseStructuredAiOutput, uniqueAiTextList } from "./ai-output";
+import { draftAiObjectList, draftAiText, draftAiTextList, parseStructuredAiOutput } from "./ai-output";
 
 const analysisSchema = z.object({
-  summary: z.string().trim().min(1).max(1200),
-  strengths: uniqueAiTextList(0, 5, 200),
-  themes: uniqueAiTextList(0, 5, 200),
-  improvements: uniqueAiTextList(0, 4, 200),
-  standouts: z.array(z.object({ name: z.string().trim().min(1).max(100), note: z.string().trim().min(1).max(300) }).strict()).max(4)
-    .superRefine((items, ctx) => { if (hasDuplicateAiText(items.map((item) => item.name))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Names must be distinct" }); }),
-}).strict();
+  summary: draftAiText(1200),
+  strengths: draftAiTextList(0, 5, 200),
+  themes: draftAiTextList(0, 5, 200),
+  improvements: draftAiTextList(0, 4, 200),
+  standouts: draftAiObjectList(z.object({ name: draftAiText(100), note: draftAiText(300) }), 0, 4, (item) => item.name),
+});
 export type AppreciationAnalysis = z.infer<typeof analysisSchema> & { basedOn: number; createdAt: string };
 
 export const analyzeAppreciation = createServerFn({ method: "POST" })

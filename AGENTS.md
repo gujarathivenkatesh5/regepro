@@ -82,4 +82,4 @@ use the editor.
 - Public promotion availability and business names use narrow definer functions, not public business-table grants; this preserves private fields while allowing lifecycle checks in offer policies.
 - Smart Connect reads use complete-read pagination and explicit supporting-read gates; printing reserves its window before asynchronous work, and bulk changes report confirmed rows so saved codes cannot silently disappear or be falsely reported updated.
 - Smart Connect assignment references use a permission-checked server function with narrow projections so delegated QR/NFC administrators can assign targets without gaining general business-data access.
-- AI providers: one registry `src/lib/ai/provider-registry.ts` (tested); `endpointProblem` blocks impossible protocol/address pairs on save, copy and key test — prevents silent 401s.
+- AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).

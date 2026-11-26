@@ -44,7 +44,7 @@ export function FinancePanel() {
   function exportCsv() {
     const header = ["Date", "Business", "Plan", "Months", "Amount (INR)", "Status", "Razorpay payment", "Paid until"];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = rows.map((r) => [r.created_at, `${r.business_name} #${r.business_id}`, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
+    const lines = rows.map((r) => [r.created_at, r.business_name, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
     a.download = `plan-payments-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -62,7 +62,7 @@ export function FinancePanel() {
       <section className="glass rounded-2xl p-4">
         <h3 className="font-semibold">Renewals due in the next 15 days</h3>
         {(renewals.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
-          <ul className="mt-2 grid gap-1 text-sm">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} (Business ID {r.id}) — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
+          <ul className="mt-2 grid gap-1 text-sm">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
         )}
       </section>
       <div className="flex items-center justify-between">
@@ -77,7 +77,7 @@ export function FinancePanel() {
             {rows.map((r) => (
               <tr key={r.id} className="border-b border-border/60 last:border-0">
                 <td className="p-3 whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
-                <td className="p-3">{r.business_name} <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span></td>
+                <td className="p-3">{r.business_name}</td>
                 <td className="p-3">{r.plan_id} · {r.months === 12 ? "1 year" : "1 month"}</td>
                 <td className="p-3">{formatInr(r.amount_paise)}</td>
                 <td className="p-3"><Badge variant={r.status === "paid" ? "default" : r.status === "failed" ? "destructive" : "outline"}>{r.status}</Badge>{r.failure_reason && <span className="block text-xs text-muted-foreground">{r.failure_reason}</span>}</td>

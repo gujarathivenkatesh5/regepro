@@ -111,12 +111,12 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
         <section className="glass rounded-2xl p-5">
           <div className="flex items-center gap-2">
             <Fingerprint className="size-5 text-primary" />
-            <h3 className="text-lg font-semibold">QR / link code</h3>
+            <h3 className="text-lg font-semibold">Business ID</h3>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">Printed on your QR codes and review links. It never changes and always opens this business. Your Business ID is {business.id}.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Your one official Business ID. It is printed on your QR codes and links, never changes and always opens this business.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <code className="rounded-lg border border-border bg-muted px-3 py-2 font-mono text-lg tracking-wider" data-testid="bid">{business.bid}</code>
-            <Button variant="glass" onClick={() => copy(business.bid, "QR / link code")}><Copy /> Copy code</Button>
+            <Button variant="glass" onClick={() => copy(business.bid, "Business ID")}><Copy /> Copy code</Button>
           </div>
         </section>
 
@@ -135,7 +135,7 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
               </div>
             </div>
           ))}
-          <p className="text-xs text-muted-foreground">Older links with your Business ID ({business.id}) keep working, so printed posters stay valid.</p>
+          <p className="text-xs text-muted-foreground">Older links and QR codes you already printed keep working.</p>
         </section>
 
         <section className="glass grid gap-4 rounded-2xl p-5 sm:grid-cols-2">

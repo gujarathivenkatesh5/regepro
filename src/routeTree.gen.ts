@@ -38,6 +38,7 @@ import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as BookBusinessIdRouteImport } from './routes/book.$businessId'
 import { Route as BookingTokenRouteImport } from './routes/booking.$token'
+import { Route as BusinessBidRouteImport } from './routes/business.$bid'
 import { Route as CardBusinessIdRouteImport } from './routes/card.$businessId'
 import { Route as GalleryTokenRouteImport } from './routes/gallery.$token'
 import { Route as GoCodeRouteImport } from './routes/go.$code'
@@ -241,6 +242,11 @@ const BookBusinessIdRoute = BookBusinessIdRouteImport.update({
 const BookingTokenRoute = BookingTokenRouteImport.update({
   id: '/booking/$token',
   path: '/booking/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BusinessBidRoute = BusinessBidRouteImport.update({
+  id: '/business/$bid',
+  path: '/business/$bid',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CardBusinessIdRoute = CardBusinessIdRouteImport.update({
@@ -588,6 +594,7 @@ export interface FileRoutesByFullPath {
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
   '/booking/$token': typeof BookingTokenRoute
+  '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
@@ -677,6 +684,7 @@ export interface FileRoutesByTo {
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
   '/booking/$token': typeof BookingTokenRoute
+  '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
@@ -768,6 +776,7 @@ export interface FileRoutesById {
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
   '/booking/$token': typeof BookingTokenRoute
+  '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
@@ -859,6 +868,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/book/$businessId'
     | '/booking/$token'
+    | '/business/$bid'
     | '/card/$businessId'
     | '/gallery/$token'
     | '/go/$code'
@@ -948,6 +958,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/book/$businessId'
     | '/booking/$token'
+    | '/business/$bid'
     | '/card/$businessId'
     | '/gallery/$token'
     | '/go/$code'
@@ -1038,6 +1049,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/book/$businessId'
     | '/booking/$token'
+    | '/business/$bid'
     | '/card/$businessId'
     | '/gallery/$token'
     | '/go/$code'
@@ -1123,6 +1135,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   BookBusinessIdRoute: typeof BookBusinessIdRoute
   BookingTokenRoute: typeof BookingTokenRoute
+  BusinessBidRoute: typeof BusinessBidRoute
   CardBusinessIdRoute: typeof CardBusinessIdRoute
   GalleryTokenRoute: typeof GalleryTokenRoute
   GoCodeRoute: typeof GoCodeRoute
@@ -1377,6 +1390,13 @@ declare module '@tanstack/react-router' {
       path: '/booking/$token'
       fullPath: '/booking/$token'
       preLoaderRoute: typeof BookingTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/business/$bid': {
+      id: '/business/$bid'
+      path: '/business/$bid'
+      fullPath: '/business/$bid'
+      preLoaderRoute: typeof BusinessBidRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/card/$businessId': {
@@ -1864,6 +1884,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   BookBusinessIdRoute: BookBusinessIdRoute,
   BookingTokenRoute: BookingTokenRoute,
+  BusinessBidRoute: BusinessBidRoute,
   CardBusinessIdRoute: CardBusinessIdRoute,
   GalleryTokenRoute: GalleryTokenRoute,
   GoCodeRoute: GoCodeRoute,

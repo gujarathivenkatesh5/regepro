@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { startViewAs } from "@/lib/view-as.functions";
 import { ASSIST_ACTIONS, hasPerm, VIEW_AS_MINUTES, type PlatformAccess } from "@/lib/platform-admin";
 
-export type ViewAsTarget = { id: string; name: string; owner_email: string };
+export type ViewAsTarget = { id: string; bid?: string | null; name: string; owner_email: string };
 
 export function StartViewAsDialog({ target, access, onClose }: { target: ViewAsTarget; access: PlatformAccess; onClose: () => void }) {
   const [reason, setReason] = useState("");
@@ -53,7 +53,7 @@ export function StartViewAsDialog({ target, access, onClose }: { target: ViewAsT
         </DialogHeader>
         <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 rounded-xl border border-border p-3 text-sm">
           <dt className="text-muted-foreground">Business</dt><dd>{target.name || "—"}</dd>
-          <dt className="text-muted-foreground">Business ID</dt><dd className="font-mono">{target.id}</dd>
+          <dt className="text-muted-foreground">Business ID</dt><dd className="font-mono">{target.bid || "—"}</dd>
           <dt className="text-muted-foreground">Owner</dt><dd>{target.owner_email || "No owner email"}</dd>
           <dt className="text-muted-foreground">Your role</dt><dd>{access.role ?? "Admin"}</dd>
           <dt className="text-muted-foreground">Access</dt>

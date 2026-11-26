@@ -19,5 +19,5 @@ export function reviewLink(origin: string, bid: string, src?: string): string {
 }
 
 export function businessLink(origin: string, bid: string): string {
-  return `${origin.replace(/\/+$/, "")}/b/${bid}`;
+  return `${origin.replace(/\/+$/, "")}/business/${bid}`;
 }

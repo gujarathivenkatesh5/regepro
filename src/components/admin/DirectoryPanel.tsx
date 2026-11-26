@@ -33,9 +33,9 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
   function exportCsv() {
-    const header = ["Business ID", "QR / link code", "Name", "City", "Type", "Plan", "Account", "Subscription", "Paid until", "Owner", "Branches", "Staff", "Last activity"];
+    const header = ["Business ID", "Name", "City", "Type", "Plan", "Account", "Subscription", "Paid until", "Owner", "Branches", "Staff", "Last activity"];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = data.map((r) => [r.id, r.bid, r.name, r.city, getBusinessType(r.business_type).label, r.plan_id, r.account_status, r.subscription_status, r.paid_until ?? "", r.owner_email, r.branches, r.staff, r.last_activity ?? ""].map(esc).join(","));
+    const lines = data.map((r) => [r.bid, r.name, r.city, getBusinessType(r.business_type).label, r.plan_id, r.account_status, r.subscription_status, r.paid_until ?? "", r.owner_email, r.branches, r.staff, r.last_activity ?? ""].map(esc).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
     a.download = `business-directory-page-${page + 1}.csv`;
@@ -67,7 +67,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
             {!isFetching && data.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No businesses match.</td></tr>}
             {data.map((r) => (
               <tr key={r.id} className="border-b border-border/60 last:border-0">
-                <td className="p-3"><p className="font-medium">{r.name || "Unnamed"}</p><p className="font-mono text-xs text-muted-foreground">Business ID {r.id} · QR code {r.bid} · {r.city || "—"}</p></td>
+                <td className="p-3"><p className="font-medium">{r.name || "Unnamed"}</p><p className="font-mono text-xs text-muted-foreground">Business ID {r.bid} · {r.city || "—"}</p></td>
                 <td className="p-3"><p>{r.owner_name || "—"}</p><p className="text-xs text-muted-foreground">{r.owner_email}{r.owner_mobile ? ` · ${r.owner_mobile}` : ""}</p></td>
                 <td className="p-3"><p>{r.plan_id}</p>{r.paid_until && <p className="text-xs text-muted-foreground">Paid until {new Date(r.paid_until).toLocaleDateString()}</p>}</td>
                 <td className="p-3"><Badge variant={r.account_status === "active" ? "default" : "outline"}>{r.account_status}</Badge> <span className="text-xs text-muted-foreground">{r.subscription_status}</span></td>
@@ -76,7 +76,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
                 <td className="p-3 text-right whitespace-nowrap">
                   <Button size="sm" variant="ghost" asChild><Link to="/admin/business/$businessId" params={{ businessId: r.id }}><Settings2 /> Manage</Link></Button>
                   {canStartViewAs(access) && (
-                    <Button size="sm" variant="outline" onClick={() => setTarget({ id: r.id, name: r.name, owner_email: r.owner_email })}><Eye /> View as owner</Button>
+                    <Button size="sm" variant="outline" onClick={() => setTarget({ id: r.id, bid: r.bid, name: r.name, owner_email: r.owner_email })}><Eye /> View as owner</Button>
                   )}
                 </td>
               </tr>

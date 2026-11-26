@@ -1,6 +1,6 @@
 # Growth OS rules (src/lib)
 
-- `businesses.id` is the only "Business ID"; `bid` (QR / link code) and `entity_ids` BUS-… (record reference) are aliases, labelled via `src/lib/business-identifiers.ts` (tests `src/test/business-identifiers.test.ts`).
+- The one external "Business ID" is `businesses.bid` (BIZ-XXXXXXXX, trigger-made, unique, immutable), shown via `displayBusinessId` in `src/lib/business-identifiers.ts` (tests `src/test/business-identifiers.test.ts`); `businesses.id` stays the hidden internal key for foreign keys and is never shown as an ID; canonical link `/business/<BID>`, old `/b/`, `/review/` links keep working.
 - `businesses.bid`: trigger-made, immutable, public links/QR only; `/review/<BID>`, `/b/<BID>` redirect to `/r/<id>`, `/card/<id>`.
 - `can_manage_business()` also accepts active `business_members` owners/managers; plan limits enforced by triggers + `ai_quota_ok`; self sign-up only via `register_business`. Rules: `src/lib/bid.ts`, `src/lib/plan-limits.ts` (tests: `src/test/foundation.test.ts`).
 - Staff roles: `business_roles` + `has_business_permission()` in RLS/definer functions (platform roles stay in `user_roles`); mirrored in `src/lib/people-rules.ts` (tests: `src/test/people-rules.test.ts`).

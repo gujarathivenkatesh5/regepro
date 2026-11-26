@@ -19,7 +19,11 @@ export function parseAiJson(raw: string): unknown {
 
 export function parseStructuredAiOutput<S extends z.ZodType>(raw: string, schema: S): z.infer<S> {
   const result = schema.safeParse(parseAiJson(raw));
-  if (!result.success) throw new Error(OUTPUT_ERROR);
+  if (!result.success) {
+    // Field paths only (never content) so a shape mismatch can be diagnosed from server logs.
+    console.error("AI answer did not match the expected shape", result.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "(root)"}: ${i.code}`).join("; "));
+    throw new Error(OUTPUT_ERROR);
+  }
   return result.data;
 }
 

@@ -3,34 +3,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "./ai.server";
-import { hasDuplicateAiText, parseStructuredAiOutput } from "./ai-output";
+import { parseStructuredAiOutput } from "./ai-output";
+import { businessConfigDraftSchema, type AiBusinessConfig } from "./business-config-draft";
 import { BUSINESS_TYPES } from "./business-types";
 import { cleanServiceEmoji } from "./service-emoji";
 
-const configSchema = z.object({
-  businessName: z.string().trim().min(1).max(120),
-  location: z.string().trim().max(120),
-  businessType: z.string().trim().min(1).max(60).refine((value) => BUSINESS_TYPES.some((type) => type.id === value)),
-  customBusinessType: z.string().trim().max(80),
-  isGenderSpecificBusiness: z.boolean(),
-  owner: z.object({ name: z.string().trim().max(100), gender: z.enum(["Male", "Female", "Non-binary"]) }).strict(),
-  team: z.array(z.object({ name: z.string().trim().min(1).max(100), gender: z.enum(["Male", "Female", "Non-binary"]), role: z.string().trim().max(100) }).strict()).max(200),
-  services: z.array(
-      z.object({
-        emoji: z.unknown().transform(cleanServiceEmoji),
-        name: z.string().trim().min(1).max(120),
-        description: z.string().max(2000),
-        serviceType: z.enum(["repeat", "one-time"]),
-        serviceCategory: z.enum(["General", "Veg", "Non-Veg"]),
-        subServices: z.array(z.string().trim().min(1).max(200)).max(100),
-      }).strict(),
-    ).min(10).max(50).superRefine((services, ctx) => {
-      if (hasDuplicateAiText(services.map((service) => service.name))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Services must be distinct" });
-    }),
-  phone: z.string().trim().max(30),
-}).strict();
-
-export type AiBusinessConfig = z.infer<typeof configSchema>;
+export type { AiBusinessConfig } from "./business-config-draft";
 
 /** "AI Business Assistant": turns the owner's description into an editable setup draft. */
 export const generateBusinessConfig = createServerFn({ method: "POST" })
@@ -61,7 +39,7 @@ Return exactly this shape:
 Rules: write in English; list 10 to 50 services that fit the business (use the ones mentioned, then add typical ones); use "Veg"/"Non-Veg" only for food items; when gender is unclear use "Non-binary"; when repeat vs one-time is unclear use "repeat"; leave unknown text fields as "". Return JSON.`;
 
     const raw = await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "growth" });
-    return parseStructuredAiOutput(raw, configSchema);
+    return parseStructuredAiOutput(raw, businessConfigDraftSchema) as AiBusinessConfig;
   });
 
 const setupLink = z.string().trim().max(2000).refine((value) => !value || /^https?:\/\/\S+$/i.test(value), "Links must start with http:// or https://");

@@ -1,0 +1,45 @@
+import { useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { CalendarX, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { PublicShell, publicHead } from "@/components/public/PublicShell";
+import { cancelBooking, lookupBooking } from "@/lib/ops-public.functions";
+
+export const Route = createFileRoute("/booking/$token")({
+  staticData: { sitemap: false },
+  loader: ({ params }) => lookupBooking({ data: { token: params.token } }).catch(() => null),
+  head: () => publicHead("Your booking", "See or cancel your booking."),
+  component: BookingPage,
+});
+
+function BookingPage() {
+  const b = Route.useLoaderData();
+  const { token } = Route.useParams();
+  const cancel = useServerFn(cancelBooking);
+  const [status, setStatus] = useState(b?.status ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!b) return <PublicShell title="Booking not found"><p className="glass rounded-2xl p-6 text-center text-sm text-muted-foreground">This link doesn't match a booking.</p></PublicShell>;
+  const when = new Date(b.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: b.timezone || "Asia/Kolkata" });
+  const active = ["requested", "confirmed"].includes(status) && Date.parse(b.starts_at) > Date.now();
+  async function doCancel() {
+    if (!confirm("Cancel this booking?")) return;
+    setBusy(true); setErr("");
+    try { const r = await cancel({ data: { token } }); setStatus(r.status); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't cancel"); }
+    setBusy(false);
+  }
+  return (
+    <PublicShell title={b.business} subtitle={`Booking ${b.number}`}>
+      <div className="glass grid gap-3 rounded-2xl p-6 text-sm">
+        <p><span className="text-muted-foreground">When:</span> {when}</p>
+        {b.service && <p><span className="text-muted-foreground">Service:</span> {b.service}</p>}
+        <p><span className="text-muted-foreground">Guests:</span> {b.guests}</p>
+        <p><span className="text-muted-foreground">Status:</span> <span className="font-medium capitalize">{status.replace("_", " ")}</span></p>
+        {err && <p className="text-destructive">{err}</p>}
+        {active && <Button variant="destructive" disabled={busy} onClick={() => void doCancel()}>{busy ? <Loader2 className="animate-spin" /> : <CalendarX />} Cancel booking</Button>}
+        {status === "cancelled" && <p className="text-muted-foreground">This booking is cancelled and the place has been freed.</p>}
+      </div>
+    </PublicShell>
+  );
+}

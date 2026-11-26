@@ -1,14 +1,13 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /manage
+Disallow: /dashboard
+Disallow: /account
+Disallow: /work
+Disallow: /invoice/
+Disallow: /quote/
+Disallow: /purchase-order/
+Disallow: /api/
+
+Sitemap: https://bright-review-replies.lovable.app/sitemap.xml

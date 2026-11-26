@@ -1,0 +1,3 @@
+create or replace function public.decide_permission_request_input(_id uuid,_approve boolean,_days int default null,_note text default '') returns void language sql security invoker set search_path=public as $$ select public.decide_permission_request(_id,_approve,_days,_note); $$;
+revoke all on function public.decide_permission_request_input(uuid,boolean,int,text) from public,anon;
+grant execute on function public.decide_permission_request_input(uuid,boolean,int,text) to authenticated,service_role;

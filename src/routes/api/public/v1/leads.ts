@@ -1,0 +1,25 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
+import { authApiKey } from "@/lib/public-api.server";
+
+const lead = z.object({ name: z.string().trim().min(1).max(120), phone: z.string().trim().max(30).default(""), email: z.string().trim().max(200).default(""), interest: z.string().max(300).default(""), message: z.string().max(2000).default(""), source: z.string().max(40).default("api") });
+
+// POST /api/public/v1/leads — adds a lead to the key's own business (scope: leads.write).
+export const Route = createFileRoute("/api/public/v1/leads")({
+  staticData: { sitemap: false },
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const auth = await authApiKey(request, "leads.write");
+        if (auth instanceof Response) return auth;
+        let body: z.infer<typeof lead>;
+        try { body = lead.parse(await request.json()); } catch (e) { return Response.json({ error: "Invalid body", detail: e instanceof Error ? e.message.slice(0, 500) : "" }, { status: 400 }); }
+        if (!body.phone && !body.email) return Response.json({ error: "Send a phone or email" }, { status: 400 });
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { data, error } = await supabaseAdmin.from("leads").insert({ business_id: auth.businessId, name: body.name, phone: body.phone, email: body.email, interest: body.interest, message: body.message, source: body.source.replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || "api", consent: true }).select("id, status, created_at").single();
+        if (error) return Response.json({ error: error.message }, { status: 400 });
+        return Response.json({ lead: data }, { status: 201 });
+      },
+    },
+  },
+});

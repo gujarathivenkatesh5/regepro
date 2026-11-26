@@ -10,33 +10,1168 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as FaqRouteImport } from './routes/faq'
+import { Route as FeaturesRouteImport } from './routes/features'
+import { Route as HelpRouteImport } from './routes/help'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RefundPolicyRouteImport } from './routes/refund-policy'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SitemapMainDotxmlRouteImport } from './routes/sitemap-main[.]xml'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as TermsRouteImport } from './routes/terms'
+import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedAffiliateRouteImport } from './routes/_authenticated/affiliate'
+import { Route as AuthenticatedApiCenterRouteImport } from './routes/_authenticated/api-center'
+import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedOrganizationsRouteImport } from './routes/_authenticated/organizations'
+import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
+import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
+import { Route as BBidRouteImport } from './routes/b.$bid'
+import { Route as BlogIndexRouteImport } from './routes/blog.index'
+import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
+import { Route as BookBusinessIdRouteImport } from './routes/book.$businessId'
+import { Route as BookingTokenRouteImport } from './routes/booking.$token'
+import { Route as CardBusinessIdRouteImport } from './routes/card.$businessId'
+import { Route as GalleryTokenRouteImport } from './routes/gallery.$token'
+import { Route as GoCodeRouteImport } from './routes/go.$code'
+import { Route as IndiaIndexRouteImport } from './routes/india.index'
+import { Route as IndiaStateRouteImport } from './routes/india.$state'
+import { Route as IndustriesIndexRouteImport } from './routes/industries.index'
+import { Route as IndustriesSlugRouteImport } from './routes/industries.$slug'
+import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as OfferCodeRouteImport } from './routes/offer.$code'
+import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
+import { Route as ProductsIndexRouteImport } from './routes/products.index'
+import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
+import { Route as QTokenRouteImport } from './routes/q.$token'
+import { Route as QueueBusinessIdRouteImport } from './routes/queue.$businessId'
+import { Route as RBusinessIdRouteImport } from './routes/r.$businessId'
+import { Route as ReviewDestinationsBidRouteImport } from './routes/review-destinations.$bid'
+import { Route as ReviewBidRouteImport } from './routes/review.$bid'
+import { Route as SCodeRouteImport } from './routes/s.$code'
+import { Route as ShopBusinessIdRouteImport } from './routes/shop.$businessId'
+import { Route as StayBusinessIdRouteImport } from './routes/stay.$businessId'
+import { Route as SupportBusinessIdRouteImport } from './routes/support.$businessId'
+import { Route as ThanksBusinessIdRouteImport } from './routes/thanks.$businessId'
+import { Route as TicketTokenRouteImport } from './routes/ticket.$token'
+import { Route as LangIndiaIndexRouteImport } from './routes/$lang.india.index'
+import { Route as LangIndiaStateRouteImport } from './routes/$lang.india.$state'
+import { Route as LangProductsIndexRouteImport } from './routes/$lang.products.index'
+import { Route as LangProductsSlugRouteImport } from './routes/$lang.products.$slug'
+import { Route as AuthenticatedAdminSmartConnectRouteImport } from './routes/_authenticated/admin_.smart-connect'
+import { Route as AuthenticatedInvoiceInvoiceIdRouteImport } from './routes/_authenticated/invoice.$invoiceId'
+import { Route as AuthenticatedManageBusinessIdRouteImport } from './routes/_authenticated/manage.$businessId'
+import { Route as AuthenticatedOrganizationsOrgIdRouteImport } from './routes/_authenticated/organizations_.$orgId'
+import { Route as AuthenticatedPurchaseOrderPoIdRouteImport } from './routes/_authenticated/purchase-order.$poId'
+import { Route as AuthenticatedQuoteQuoteIdRouteImport } from './routes/_authenticated/quote.$quoteId'
+import { Route as AuthenticatedWorkIndexRouteImport } from './routes/_authenticated/work.index'
+import { Route as AuthenticatedWorkStaffIdRouteImport } from './routes/_authenticated/work.$staffId'
+import { Route as ApiAiReviewReplyStreamRouteImport } from './routes/api/ai/review-reply-stream'
+import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
+import { Route as ApiPublicReviewStreamRouteImport } from './routes/api/public/review-stream'
+import { Route as IndiaStateSecondRouteImport } from './routes/india.$state_.$second'
+import { Route as PBusinessIdSlugRouteImport } from './routes/p.$businessId.$slug'
+import { Route as QueueBusinessIdBoardRouteImport } from './routes/queue.$businessId_.board'
+import { Route as LangIndiaStateSecondRouteImport } from './routes/$lang.india.$state_.$second'
+import { Route as AuthenticatedAdminBusinessBusinessIdRouteImport } from './routes/_authenticated/admin_.business.$businessId'
+import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId'
+import { Route as ApiPublicJobsAiModelSyncRouteImport } from './routes/api/public/jobs/ai-model-sync'
+import { Route as ApiPublicJobsAutomationsRouteImport } from './routes/api/public/jobs/automations'
+import { Route as ApiPublicJobsGoogleReviewSyncRouteImport } from './routes/api/public/jobs/google-review-sync'
+import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/leads'
+import { Route as ApiPublicV1SummaryRouteImport } from './routes/api/public/v1/summary'
+import { Route as IndiaStateCityProductRouteImport } from './routes/india.$state_.$city_.$product'
+import { Route as IndiaStateDistrictDistrictRouteImport } from './routes/india.$state_.district.$district'
+import { Route as SitemapsIndiaStatePageRouteImport } from './routes/sitemaps.india.$state.$page'
+import { Route as LangIndiaStateCityProductRouteImport } from './routes/$lang.india.$state_.$city_.$product'
+import { Route as LangIndiaStateDistrictDistrictRouteImport } from './routes/$lang.india.$state_.district.$district'
+import { Route as AuthenticatedDashboardCollectionRecordIdSectionRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId_.$section'
+import { Route as IndiaStateDistrictDistrictMandalRouteImport } from './routes/india.$state_.district.$district_.$mandal'
+import { Route as LangIndiaStateDistrictDistrictMandalRouteImport } from './routes/$lang.india.$state_.district.$district_.$mandal'
+import { Route as IndiaStateDistrictDistrictMandalPlaceRouteImport } from './routes/india.$state_.district.$district_.$mandal_.$place'
+import { Route as LangIndiaStateDistrictDistrictMandalPlaceRouteImport } from './routes/$lang.india.$state_.district.$district_.$mandal_.$place'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FaqRoute = FaqRouteImport.update({
+  id: '/faq',
+  path: '/faq',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesRoute = FeaturesRouteImport.update({
+  id: '/features',
+  path: '/features',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundPolicyRoute = RefundPolicyRouteImport.update({
+  id: '/refund-policy',
+  path: '/refund-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapMainDotxmlRoute = SitemapMainDotxmlRouteImport.update({
+  id: '/sitemap-main.xml',
+  path: '/sitemap-main.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAffiliateRoute = AuthenticatedAffiliateRouteImport.update({
+  id: '/affiliate',
+  path: '/affiliate',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedApiCenterRoute = AuthenticatedApiCenterRouteImport.update({
+  id: '/api-center',
+  path: '/api-center',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOrganizationsRoute =
+  AuthenticatedOrganizationsRouteImport.update({
+    id: '/organizations',
+    path: '/organizations',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AppreciateCodeRoute = AppreciateCodeRouteImport.update({
+  id: '/appreciate/$code',
+  path: '/appreciate/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApproveTokenRoute = ApproveTokenRouteImport.update({
+  id: '/approve/$token',
+  path: '/approve/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BBidRoute = BBidRouteImport.update({
+  id: '/b/$bid',
+  path: '/b/$bid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogIndexRoute = BlogIndexRouteImport.update({
+  id: '/blog/',
+  path: '/blog/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSlugRoute = BlogSlugRouteImport.update({
+  id: '/blog/$slug',
+  path: '/blog/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BookBusinessIdRoute = BookBusinessIdRouteImport.update({
+  id: '/book/$businessId',
+  path: '/book/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BookingTokenRoute = BookingTokenRouteImport.update({
+  id: '/booking/$token',
+  path: '/booking/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CardBusinessIdRoute = CardBusinessIdRouteImport.update({
+  id: '/card/$businessId',
+  path: '/card/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GalleryTokenRoute = GalleryTokenRouteImport.update({
+  id: '/gallery/$token',
+  path: '/gallery/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GoCodeRoute = GoCodeRouteImport.update({
+  id: '/go/$code',
+  path: '/go/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndiaIndexRoute = IndiaIndexRouteImport.update({
+  id: '/india/',
+  path: '/india/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndiaStateRoute = IndiaStateRouteImport.update({
+  id: '/india/$state',
+  path: '/india/$state',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndustriesIndexRoute = IndustriesIndexRouteImport.update({
+  id: '/industries/',
+  path: '/industries/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndustriesSlugRoute = IndustriesSlugRouteImport.update({
+  id: '/industries/$slug',
+  path: '/industries/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OfferCodeRoute = OfferCodeRouteImport.update({
+  id: '/offer/$code',
+  path: '/offer/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrderBusinessIdRoute = OrderBusinessIdRouteImport.update({
+  id: '/order/$businessId',
+  path: '/order/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductsIndexRoute = ProductsIndexRouteImport.update({
+  id: '/products/',
+  path: '/products/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductsSlugRoute = ProductsSlugRouteImport.update({
+  id: '/products/$slug',
+  path: '/products/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QTokenRoute = QTokenRouteImport.update({
+  id: '/q/$token',
+  path: '/q/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QueueBusinessIdRoute = QueueBusinessIdRouteImport.update({
+  id: '/queue/$businessId',
+  path: '/queue/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RBusinessIdRoute = RBusinessIdRouteImport.update({
+  id: '/r/$businessId',
+  path: '/r/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReviewDestinationsBidRoute = ReviewDestinationsBidRouteImport.update({
+  id: '/review-destinations/$bid',
+  path: '/review-destinations/$bid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReviewBidRoute = ReviewBidRouteImport.update({
+  id: '/review/$bid',
+  path: '/review/$bid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SCodeRoute = SCodeRouteImport.update({
+  id: '/s/$code',
+  path: '/s/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShopBusinessIdRoute = ShopBusinessIdRouteImport.update({
+  id: '/shop/$businessId',
+  path: '/shop/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StayBusinessIdRoute = StayBusinessIdRouteImport.update({
+  id: '/stay/$businessId',
+  path: '/stay/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportBusinessIdRoute = SupportBusinessIdRouteImport.update({
+  id: '/support/$businessId',
+  path: '/support/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ThanksBusinessIdRoute = ThanksBusinessIdRouteImport.update({
+  id: '/thanks/$businessId',
+  path: '/thanks/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TicketTokenRoute = TicketTokenRouteImport.update({
+  id: '/ticket/$token',
+  path: '/ticket/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangIndiaIndexRoute = LangIndiaIndexRouteImport.update({
+  id: '/$lang/india/',
+  path: '/$lang/india/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangIndiaStateRoute = LangIndiaStateRouteImport.update({
+  id: '/$lang/india/$state',
+  path: '/$lang/india/$state',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangProductsIndexRoute = LangProductsIndexRouteImport.update({
+  id: '/$lang/products/',
+  path: '/$lang/products/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangProductsSlugRoute = LangProductsSlugRouteImport.update({
+  id: '/$lang/products/$slug',
+  path: '/$lang/products/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminSmartConnectRoute =
+  AuthenticatedAdminSmartConnectRouteImport.update({
+    id: '/admin_/smart-connect',
+    path: '/admin/smart-connect',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedInvoiceInvoiceIdRoute =
+  AuthenticatedInvoiceInvoiceIdRouteImport.update({
+    id: '/invoice/$invoiceId',
+    path: '/invoice/$invoiceId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedManageBusinessIdRoute =
+  AuthenticatedManageBusinessIdRouteImport.update({
+    id: '/manage/$businessId',
+    path: '/manage/$businessId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedOrganizationsOrgIdRoute =
+  AuthenticatedOrganizationsOrgIdRouteImport.update({
+    id: '/organizations_/$orgId',
+    path: '/organizations/$orgId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPurchaseOrderPoIdRoute =
+  AuthenticatedPurchaseOrderPoIdRouteImport.update({
+    id: '/purchase-order/$poId',
+    path: '/purchase-order/$poId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedQuoteQuoteIdRoute =
+  AuthenticatedQuoteQuoteIdRouteImport.update({
+    id: '/quote/$quoteId',
+    path: '/quote/$quoteId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedWorkIndexRoute = AuthenticatedWorkIndexRouteImport.update({
+  id: '/work/',
+  path: '/work/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWorkStaffIdRoute =
+  AuthenticatedWorkStaffIdRouteImport.update({
+    id: '/work/$staffId',
+    path: '/work/$staffId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const ApiAiReviewReplyStreamRoute = ApiAiReviewReplyStreamRouteImport.update({
+  id: '/api/ai/review-reply-stream',
+  path: '/api/ai/review-reply-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicRazorpayWebhookRoute =
+  ApiPublicRazorpayWebhookRouteImport.update({
+    id: '/api/public/razorpay-webhook',
+    path: '/api/public/razorpay-webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicReviewStreamRoute = ApiPublicReviewStreamRouteImport.update({
+  id: '/api/public/review-stream',
+  path: '/api/public/review-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndiaStateSecondRoute = IndiaStateSecondRouteImport.update({
+  id: '/india/$state_/$second',
+  path: '/india/$state/$second',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PBusinessIdSlugRoute = PBusinessIdSlugRouteImport.update({
+  id: '/p/$businessId/$slug',
+  path: '/p/$businessId/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QueueBusinessIdBoardRoute = QueueBusinessIdBoardRouteImport.update({
+  id: '/queue/$businessId_/board',
+  path: '/queue/$businessId/board',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangIndiaStateSecondRoute = LangIndiaStateSecondRouteImport.update({
+  id: '/$lang/india/$state_/$second',
+  path: '/$lang/india/$state/$second',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminBusinessBusinessIdRoute =
+  AuthenticatedAdminBusinessBusinessIdRouteImport.update({
+    id: '/admin_/business/$businessId',
+    path: '/admin/business/$businessId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedDashboardCollectionRecordIdRoute =
+  AuthenticatedDashboardCollectionRecordIdRouteImport.update({
+    id: '/dashboard_/$collection/$recordId',
+    path: '/dashboard/$collection/$recordId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const ApiPublicJobsAiModelSyncRoute =
+  ApiPublicJobsAiModelSyncRouteImport.update({
+    id: '/api/public/jobs/ai-model-sync',
+    path: '/api/public/jobs/ai-model-sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicJobsAutomationsRoute =
+  ApiPublicJobsAutomationsRouteImport.update({
+    id: '/api/public/jobs/automations',
+    path: '/api/public/jobs/automations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicJobsGoogleReviewSyncRoute =
+  ApiPublicJobsGoogleReviewSyncRouteImport.update({
+    id: '/api/public/jobs/google-review-sync',
+    path: '/api/public/jobs/google-review-sync',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1LeadsRoute = ApiPublicV1LeadsRouteImport.update({
+  id: '/api/public/v1/leads',
+  path: '/api/public/v1/leads',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1SummaryRoute = ApiPublicV1SummaryRouteImport.update({
+  id: '/api/public/v1/summary',
+  path: '/api/public/v1/summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndiaStateCityProductRoute = IndiaStateCityProductRouteImport.update({
+  id: '/india/$state_/$city_/$product',
+  path: '/india/$state/$city/$product',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndiaStateDistrictDistrictRoute =
+  IndiaStateDistrictDistrictRouteImport.update({
+    id: '/india/$state_/district/$district',
+    path: '/india/$state/district/$district',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const SitemapsIndiaStatePageRoute = SitemapsIndiaStatePageRouteImport.update({
+  id: '/sitemaps/india/$state/$page',
+  path: '/sitemaps/india/$state/$page',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LangIndiaStateCityProductRoute =
+  LangIndiaStateCityProductRouteImport.update({
+    id: '/$lang/india/$state_/$city_/$product',
+    path: '/$lang/india/$state/$city/$product',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LangIndiaStateDistrictDistrictRoute =
+  LangIndiaStateDistrictDistrictRouteImport.update({
+    id: '/$lang/india/$state_/district/$district',
+    path: '/$lang/india/$state/district/$district',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const AuthenticatedDashboardCollectionRecordIdSectionRoute =
+  AuthenticatedDashboardCollectionRecordIdSectionRouteImport.update({
+    id: '/dashboard_/$collection/$recordId_/$section',
+    path: '/dashboard/$collection/$recordId/$section',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const IndiaStateDistrictDistrictMandalRoute =
+  IndiaStateDistrictDistrictMandalRouteImport.update({
+    id: '/india/$state_/district/$district_/$mandal',
+    path: '/india/$state/district/$district/$mandal',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LangIndiaStateDistrictDistrictMandalRoute =
+  LangIndiaStateDistrictDistrictMandalRouteImport.update({
+    id: '/$lang/india/$state_/district/$district_/$mandal',
+    path: '/$lang/india/$state/district/$district/$mandal',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const IndiaStateDistrictDistrictMandalPlaceRoute =
+  IndiaStateDistrictDistrictMandalPlaceRouteImport.update({
+    id: '/india/$state_/district/$district_/$mandal_/$place',
+    path: '/india/$state/district/$district/$mandal/$place',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LangIndiaStateDistrictDistrictMandalPlaceRoute =
+  LangIndiaStateDistrictDistrictMandalPlaceRouteImport.update({
+    id: '/$lang/india/$state_/district/$district_/$mandal_/$place',
+    path: '/$lang/india/$state/district/$district/$mandal/$place',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/auth': typeof AuthRoute
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/features': typeof FeaturesRoute
+  '/help': typeof HelpRoute
+  '/llms.txt': typeof LlmsDottxtRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/terms': typeof TermsRoute
+  '/account': typeof AuthenticatedAccountRoute
+  '/admin': typeof AuthenticatedAdminRoute
+  '/affiliate': typeof AuthenticatedAffiliateRoute
+  '/api-center': typeof AuthenticatedApiCenterRoute
+  '/dashboard': typeof AuthenticatedDashboardRoute
+  '/organizations': typeof AuthenticatedOrganizationsRoute
+  '/appreciate/$code': typeof AppreciateCodeRoute
+  '/approve/$token': typeof ApproveTokenRoute
+  '/b/$bid': typeof BBidRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/book/$businessId': typeof BookBusinessIdRoute
+  '/booking/$token': typeof BookingTokenRoute
+  '/card/$businessId': typeof CardBusinessIdRoute
+  '/gallery/$token': typeof GalleryTokenRoute
+  '/go/$code': typeof GoCodeRoute
+  '/india/$state': typeof IndiaStateRoute
+  '/industries/$slug': typeof IndustriesSlugRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/offer/$code': typeof OfferCodeRoute
+  '/order/$businessId': typeof OrderBusinessIdRoute
+  '/products/$slug': typeof ProductsSlugRoute
+  '/q/$token': typeof QTokenRoute
+  '/queue/$businessId': typeof QueueBusinessIdRoute
+  '/r/$businessId': typeof RBusinessIdRoute
+  '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
+  '/review/$bid': typeof ReviewBidRoute
+  '/s/$code': typeof SCodeRoute
+  '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stay/$businessId': typeof StayBusinessIdRoute
+  '/support/$businessId': typeof SupportBusinessIdRoute
+  '/thanks/$businessId': typeof ThanksBusinessIdRoute
+  '/ticket/$token': typeof TicketTokenRoute
+  '/blog/': typeof BlogIndexRoute
+  '/india/': typeof IndiaIndexRoute
+  '/industries/': typeof IndustriesIndexRoute
+  '/products/': typeof ProductsIndexRoute
+  '/$lang/india/$state': typeof LangIndiaStateRoute
+  '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/admin/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
+  '/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
+  '/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
+  '/organizations/$orgId': typeof AuthenticatedOrganizationsOrgIdRoute
+  '/purchase-order/$poId': typeof AuthenticatedPurchaseOrderPoIdRoute
+  '/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
+  '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
+  '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
+  '/india/$state/$second': typeof IndiaStateSecondRoute
+  '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
+  '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
+  '/$lang/india/': typeof LangIndiaIndexRoute
+  '/$lang/products/': typeof LangProductsIndexRoute
+  '/work/': typeof AuthenticatedWorkIndexRoute
+  '/$lang/india/$state/$second': typeof LangIndiaStateSecondRoute
+  '/admin/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
+  '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
+  '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
+  '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
+  '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
+  '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
+  '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
+  '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
+  '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
+  '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
+  '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
+  '/$lang/india/$state/district/$district/$mandal/$place': typeof LangIndiaStateDistrictDistrictMandalPlaceRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/auth': typeof AuthRoute
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/features': typeof FeaturesRoute
+  '/help': typeof HelpRoute
+  '/llms.txt': typeof LlmsDottxtRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/terms': typeof TermsRoute
+  '/account': typeof AuthenticatedAccountRoute
+  '/admin': typeof AuthenticatedAdminRoute
+  '/affiliate': typeof AuthenticatedAffiliateRoute
+  '/api-center': typeof AuthenticatedApiCenterRoute
+  '/dashboard': typeof AuthenticatedDashboardRoute
+  '/organizations': typeof AuthenticatedOrganizationsRoute
+  '/appreciate/$code': typeof AppreciateCodeRoute
+  '/approve/$token': typeof ApproveTokenRoute
+  '/b/$bid': typeof BBidRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/book/$businessId': typeof BookBusinessIdRoute
+  '/booking/$token': typeof BookingTokenRoute
+  '/card/$businessId': typeof CardBusinessIdRoute
+  '/gallery/$token': typeof GalleryTokenRoute
+  '/go/$code': typeof GoCodeRoute
+  '/india/$state': typeof IndiaStateRoute
+  '/industries/$slug': typeof IndustriesSlugRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/offer/$code': typeof OfferCodeRoute
+  '/order/$businessId': typeof OrderBusinessIdRoute
+  '/products/$slug': typeof ProductsSlugRoute
+  '/q/$token': typeof QTokenRoute
+  '/queue/$businessId': typeof QueueBusinessIdRoute
+  '/r/$businessId': typeof RBusinessIdRoute
+  '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
+  '/review/$bid': typeof ReviewBidRoute
+  '/s/$code': typeof SCodeRoute
+  '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stay/$businessId': typeof StayBusinessIdRoute
+  '/support/$businessId': typeof SupportBusinessIdRoute
+  '/thanks/$businessId': typeof ThanksBusinessIdRoute
+  '/ticket/$token': typeof TicketTokenRoute
+  '/blog': typeof BlogIndexRoute
+  '/india': typeof IndiaIndexRoute
+  '/industries': typeof IndustriesIndexRoute
+  '/products': typeof ProductsIndexRoute
+  '/$lang/india/$state': typeof LangIndiaStateRoute
+  '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/admin/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
+  '/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
+  '/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
+  '/organizations/$orgId': typeof AuthenticatedOrganizationsOrgIdRoute
+  '/purchase-order/$poId': typeof AuthenticatedPurchaseOrderPoIdRoute
+  '/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
+  '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
+  '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
+  '/india/$state/$second': typeof IndiaStateSecondRoute
+  '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
+  '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
+  '/$lang/india': typeof LangIndiaIndexRoute
+  '/$lang/products': typeof LangProductsIndexRoute
+  '/work': typeof AuthenticatedWorkIndexRoute
+  '/$lang/india/$state/$second': typeof LangIndiaStateSecondRoute
+  '/admin/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
+  '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
+  '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
+  '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
+  '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
+  '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
+  '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
+  '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
+  '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
+  '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
+  '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
+  '/$lang/india/$state/district/$district/$mandal/$place': typeof LangIndiaStateDistrictDistrictMandalPlaceRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/about': typeof AboutRoute
+  '/auth': typeof AuthRoute
+  '/contact': typeof ContactRoute
+  '/faq': typeof FaqRoute
+  '/features': typeof FeaturesRoute
+  '/help': typeof HelpRoute
+  '/llms.txt': typeof LlmsDottxtRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/terms': typeof TermsRoute
+  '/_authenticated/account': typeof AuthenticatedAccountRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/affiliate': typeof AuthenticatedAffiliateRoute
+  '/_authenticated/api-center': typeof AuthenticatedApiCenterRoute
+  '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/organizations': typeof AuthenticatedOrganizationsRoute
+  '/appreciate/$code': typeof AppreciateCodeRoute
+  '/approve/$token': typeof ApproveTokenRoute
+  '/b/$bid': typeof BBidRoute
+  '/blog/$slug': typeof BlogSlugRoute
+  '/book/$businessId': typeof BookBusinessIdRoute
+  '/booking/$token': typeof BookingTokenRoute
+  '/card/$businessId': typeof CardBusinessIdRoute
+  '/gallery/$token': typeof GalleryTokenRoute
+  '/go/$code': typeof GoCodeRoute
+  '/india/$state': typeof IndiaStateRoute
+  '/industries/$slug': typeof IndustriesSlugRoute
+  '/invite/$token': typeof InviteTokenRoute
+  '/offer/$code': typeof OfferCodeRoute
+  '/order/$businessId': typeof OrderBusinessIdRoute
+  '/products/$slug': typeof ProductsSlugRoute
+  '/q/$token': typeof QTokenRoute
+  '/queue/$businessId': typeof QueueBusinessIdRoute
+  '/r/$businessId': typeof RBusinessIdRoute
+  '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
+  '/review/$bid': typeof ReviewBidRoute
+  '/s/$code': typeof SCodeRoute
+  '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stay/$businessId': typeof StayBusinessIdRoute
+  '/support/$businessId': typeof SupportBusinessIdRoute
+  '/thanks/$businessId': typeof ThanksBusinessIdRoute
+  '/ticket/$token': typeof TicketTokenRoute
+  '/blog/': typeof BlogIndexRoute
+  '/india/': typeof IndiaIndexRoute
+  '/industries/': typeof IndustriesIndexRoute
+  '/products/': typeof ProductsIndexRoute
+  '/$lang/india/$state': typeof LangIndiaStateRoute
+  '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/_authenticated/admin_/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
+  '/_authenticated/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
+  '/_authenticated/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
+  '/_authenticated/organizations_/$orgId': typeof AuthenticatedOrganizationsOrgIdRoute
+  '/_authenticated/purchase-order/$poId': typeof AuthenticatedPurchaseOrderPoIdRoute
+  '/_authenticated/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
+  '/_authenticated/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
+  '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
+  '/india/$state_/$second': typeof IndiaStateSecondRoute
+  '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
+  '/queue/$businessId_/board': typeof QueueBusinessIdBoardRoute
+  '/$lang/india/': typeof LangIndiaIndexRoute
+  '/$lang/products/': typeof LangProductsIndexRoute
+  '/_authenticated/work/': typeof AuthenticatedWorkIndexRoute
+  '/$lang/india/$state_/$second': typeof LangIndiaStateSecondRoute
+  '/_authenticated/admin_/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
+  '/_authenticated/dashboard_/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
+  '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
+  '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
+  '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
+  '/india/$state_/$city_/$product': typeof IndiaStateCityProductRoute
+  '/india/$state_/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
+  '/$lang/india/$state_/$city_/$product': typeof LangIndiaStateCityProductRoute
+  '/$lang/india/$state_/district/$district': typeof LangIndiaStateDistrictDistrictRoute
+  '/_authenticated/dashboard_/$collection/$recordId_/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/india/$state_/district/$district_/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
+  '/$lang/india/$state_/district/$district_/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
+  '/india/$state_/district/$district_/$mandal_/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
+  '/$lang/india/$state_/district/$district_/$mandal_/$place': typeof LangIndiaStateDistrictDistrictMandalPlaceRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/about'
+    | '/auth'
+    | '/contact'
+    | '/faq'
+    | '/features'
+    | '/help'
+    | '/llms.txt'
+    | '/pricing'
+    | '/privacy'
+    | '/refund-policy'
+    | '/reset-password'
+    | '/sitemap-main.xml'
+    | '/sitemap.xml'
+    | '/terms'
+    | '/account'
+    | '/admin'
+    | '/affiliate'
+    | '/api-center'
+    | '/dashboard'
+    | '/organizations'
+    | '/appreciate/$code'
+    | '/approve/$token'
+    | '/b/$bid'
+    | '/blog/$slug'
+    | '/book/$businessId'
+    | '/booking/$token'
+    | '/card/$businessId'
+    | '/gallery/$token'
+    | '/go/$code'
+    | '/india/$state'
+    | '/industries/$slug'
+    | '/invite/$token'
+    | '/offer/$code'
+    | '/order/$businessId'
+    | '/products/$slug'
+    | '/q/$token'
+    | '/queue/$businessId'
+    | '/r/$businessId'
+    | '/review-destinations/$bid'
+    | '/review/$bid'
+    | '/s/$code'
+    | '/shop/$businessId'
+    | '/stay/$businessId'
+    | '/support/$businessId'
+    | '/thanks/$businessId'
+    | '/ticket/$token'
+    | '/blog/'
+    | '/india/'
+    | '/industries/'
+    | '/products/'
+    | '/$lang/india/$state'
+    | '/$lang/products/$slug'
+    | '/admin/smart-connect'
+    | '/invoice/$invoiceId'
+    | '/manage/$businessId'
+    | '/organizations/$orgId'
+    | '/purchase-order/$poId'
+    | '/quote/$quoteId'
+    | '/work/$staffId'
+    | '/api/ai/review-reply-stream'
+    | '/api/public/razorpay-webhook'
+    | '/api/public/review-stream'
+    | '/india/$state/$second'
+    | '/p/$businessId/$slug'
+    | '/queue/$businessId/board'
+    | '/$lang/india/'
+    | '/$lang/products/'
+    | '/work/'
+    | '/$lang/india/$state/$second'
+    | '/admin/business/$businessId'
+    | '/dashboard/$collection/$recordId'
+    | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/automations'
+    | '/api/public/jobs/google-review-sync'
+    | '/api/public/v1/leads'
+    | '/api/public/v1/summary'
+    | '/india/$state/$city/$product'
+    | '/india/$state/district/$district'
+    | '/sitemaps/india/$state/$page'
+    | '/$lang/india/$state/$city/$product'
+    | '/$lang/india/$state/district/$district'
+    | '/dashboard/$collection/$recordId/$section'
+    | '/india/$state/district/$district/$mandal'
+    | '/$lang/india/$state/district/$district/$mandal'
+    | '/india/$state/district/$district/$mandal/$place'
+    | '/$lang/india/$state/district/$district/$mandal/$place'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/about'
+    | '/auth'
+    | '/contact'
+    | '/faq'
+    | '/features'
+    | '/help'
+    | '/llms.txt'
+    | '/pricing'
+    | '/privacy'
+    | '/refund-policy'
+    | '/reset-password'
+    | '/sitemap-main.xml'
+    | '/sitemap.xml'
+    | '/terms'
+    | '/account'
+    | '/admin'
+    | '/affiliate'
+    | '/api-center'
+    | '/dashboard'
+    | '/organizations'
+    | '/appreciate/$code'
+    | '/approve/$token'
+    | '/b/$bid'
+    | '/blog/$slug'
+    | '/book/$businessId'
+    | '/booking/$token'
+    | '/card/$businessId'
+    | '/gallery/$token'
+    | '/go/$code'
+    | '/india/$state'
+    | '/industries/$slug'
+    | '/invite/$token'
+    | '/offer/$code'
+    | '/order/$businessId'
+    | '/products/$slug'
+    | '/q/$token'
+    | '/queue/$businessId'
+    | '/r/$businessId'
+    | '/review-destinations/$bid'
+    | '/review/$bid'
+    | '/s/$code'
+    | '/shop/$businessId'
+    | '/stay/$businessId'
+    | '/support/$businessId'
+    | '/thanks/$businessId'
+    | '/ticket/$token'
+    | '/blog'
+    | '/india'
+    | '/industries'
+    | '/products'
+    | '/$lang/india/$state'
+    | '/$lang/products/$slug'
+    | '/admin/smart-connect'
+    | '/invoice/$invoiceId'
+    | '/manage/$businessId'
+    | '/organizations/$orgId'
+    | '/purchase-order/$poId'
+    | '/quote/$quoteId'
+    | '/work/$staffId'
+    | '/api/ai/review-reply-stream'
+    | '/api/public/razorpay-webhook'
+    | '/api/public/review-stream'
+    | '/india/$state/$second'
+    | '/p/$businessId/$slug'
+    | '/queue/$businessId/board'
+    | '/$lang/india'
+    | '/$lang/products'
+    | '/work'
+    | '/$lang/india/$state/$second'
+    | '/admin/business/$businessId'
+    | '/dashboard/$collection/$recordId'
+    | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/automations'
+    | '/api/public/jobs/google-review-sync'
+    | '/api/public/v1/leads'
+    | '/api/public/v1/summary'
+    | '/india/$state/$city/$product'
+    | '/india/$state/district/$district'
+    | '/sitemaps/india/$state/$page'
+    | '/$lang/india/$state/$city/$product'
+    | '/$lang/india/$state/district/$district'
+    | '/dashboard/$collection/$recordId/$section'
+    | '/india/$state/district/$district/$mandal'
+    | '/$lang/india/$state/district/$district/$mandal'
+    | '/india/$state/district/$district/$mandal/$place'
+    | '/$lang/india/$state/district/$district/$mandal/$place'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/about'
+    | '/auth'
+    | '/contact'
+    | '/faq'
+    | '/features'
+    | '/help'
+    | '/llms.txt'
+    | '/pricing'
+    | '/privacy'
+    | '/refund-policy'
+    | '/reset-password'
+    | '/sitemap-main.xml'
+    | '/sitemap.xml'
+    | '/terms'
+    | '/_authenticated/account'
+    | '/_authenticated/admin'
+    | '/_authenticated/affiliate'
+    | '/_authenticated/api-center'
+    | '/_authenticated/dashboard'
+    | '/_authenticated/organizations'
+    | '/appreciate/$code'
+    | '/approve/$token'
+    | '/b/$bid'
+    | '/blog/$slug'
+    | '/book/$businessId'
+    | '/booking/$token'
+    | '/card/$businessId'
+    | '/gallery/$token'
+    | '/go/$code'
+    | '/india/$state'
+    | '/industries/$slug'
+    | '/invite/$token'
+    | '/offer/$code'
+    | '/order/$businessId'
+    | '/products/$slug'
+    | '/q/$token'
+    | '/queue/$businessId'
+    | '/r/$businessId'
+    | '/review-destinations/$bid'
+    | '/review/$bid'
+    | '/s/$code'
+    | '/shop/$businessId'
+    | '/stay/$businessId'
+    | '/support/$businessId'
+    | '/thanks/$businessId'
+    | '/ticket/$token'
+    | '/blog/'
+    | '/india/'
+    | '/industries/'
+    | '/products/'
+    | '/$lang/india/$state'
+    | '/$lang/products/$slug'
+    | '/_authenticated/admin_/smart-connect'
+    | '/_authenticated/invoice/$invoiceId'
+    | '/_authenticated/manage/$businessId'
+    | '/_authenticated/organizations_/$orgId'
+    | '/_authenticated/purchase-order/$poId'
+    | '/_authenticated/quote/$quoteId'
+    | '/_authenticated/work/$staffId'
+    | '/api/ai/review-reply-stream'
+    | '/api/public/razorpay-webhook'
+    | '/api/public/review-stream'
+    | '/india/$state_/$second'
+    | '/p/$businessId/$slug'
+    | '/queue/$businessId_/board'
+    | '/$lang/india/'
+    | '/$lang/products/'
+    | '/_authenticated/work/'
+    | '/$lang/india/$state_/$second'
+    | '/_authenticated/admin_/business/$businessId'
+    | '/_authenticated/dashboard_/$collection/$recordId'
+    | '/api/public/jobs/ai-model-sync'
+    | '/api/public/jobs/automations'
+    | '/api/public/jobs/google-review-sync'
+    | '/api/public/v1/leads'
+    | '/api/public/v1/summary'
+    | '/india/$state_/$city_/$product'
+    | '/india/$state_/district/$district'
+    | '/sitemaps/india/$state/$page'
+    | '/$lang/india/$state_/$city_/$product'
+    | '/$lang/india/$state_/district/$district'
+    | '/_authenticated/dashboard_/$collection/$recordId_/$section'
+    | '/india/$state_/district/$district_/$mandal'
+    | '/$lang/india/$state_/district/$district_/$mandal'
+    | '/india/$state_/district/$district_/$mandal_/$place'
+    | '/$lang/india/$state_/district/$district_/$mandal_/$place'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AboutRoute: typeof AboutRoute
+  AuthRoute: typeof AuthRoute
+  ContactRoute: typeof ContactRoute
+  FaqRoute: typeof FaqRoute
+  FeaturesRoute: typeof FeaturesRoute
+  HelpRoute: typeof HelpRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
+  PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
+  RefundPolicyRoute: typeof RefundPolicyRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SitemapMainDotxmlRoute: typeof SitemapMainDotxmlRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  TermsRoute: typeof TermsRoute
+  AppreciateCodeRoute: typeof AppreciateCodeRoute
+  ApproveTokenRoute: typeof ApproveTokenRoute
+  BBidRoute: typeof BBidRoute
+  BlogSlugRoute: typeof BlogSlugRoute
+  BookBusinessIdRoute: typeof BookBusinessIdRoute
+  BookingTokenRoute: typeof BookingTokenRoute
+  CardBusinessIdRoute: typeof CardBusinessIdRoute
+  GalleryTokenRoute: typeof GalleryTokenRoute
+  GoCodeRoute: typeof GoCodeRoute
+  IndiaStateRoute: typeof IndiaStateRoute
+  IndustriesSlugRoute: typeof IndustriesSlugRoute
+  InviteTokenRoute: typeof InviteTokenRoute
+  OfferCodeRoute: typeof OfferCodeRoute
+  OrderBusinessIdRoute: typeof OrderBusinessIdRoute
+  ProductsSlugRoute: typeof ProductsSlugRoute
+  QTokenRoute: typeof QTokenRoute
+  QueueBusinessIdRoute: typeof QueueBusinessIdRoute
+  RBusinessIdRoute: typeof RBusinessIdRoute
+  ReviewDestinationsBidRoute: typeof ReviewDestinationsBidRoute
+  ReviewBidRoute: typeof ReviewBidRoute
+  SCodeRoute: typeof SCodeRoute
+  ShopBusinessIdRoute: typeof ShopBusinessIdRoute
+  StayBusinessIdRoute: typeof StayBusinessIdRoute
+  SupportBusinessIdRoute: typeof SupportBusinessIdRoute
+  ThanksBusinessIdRoute: typeof ThanksBusinessIdRoute
+  TicketTokenRoute: typeof TicketTokenRoute
+  BlogIndexRoute: typeof BlogIndexRoute
+  IndiaIndexRoute: typeof IndiaIndexRoute
+  IndustriesIndexRoute: typeof IndustriesIndexRoute
+  ProductsIndexRoute: typeof ProductsIndexRoute
+  LangIndiaStateRoute: typeof LangIndiaStateRoute
+  LangProductsSlugRoute: typeof LangProductsSlugRoute
+  ApiAiReviewReplyStreamRoute: typeof ApiAiReviewReplyStreamRoute
+  ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
+  ApiPublicReviewStreamRoute: typeof ApiPublicReviewStreamRoute
+  IndiaStateSecondRoute: typeof IndiaStateSecondRoute
+  PBusinessIdSlugRoute: typeof PBusinessIdSlugRoute
+  QueueBusinessIdBoardRoute: typeof QueueBusinessIdBoardRoute
+  LangIndiaIndexRoute: typeof LangIndiaIndexRoute
+  LangProductsIndexRoute: typeof LangProductsIndexRoute
+  LangIndiaStateSecondRoute: typeof LangIndiaStateSecondRoute
+  ApiPublicJobsAiModelSyncRoute: typeof ApiPublicJobsAiModelSyncRoute
+  ApiPublicJobsAutomationsRoute: typeof ApiPublicJobsAutomationsRoute
+  ApiPublicJobsGoogleReviewSyncRoute: typeof ApiPublicJobsGoogleReviewSyncRoute
+  ApiPublicV1LeadsRoute: typeof ApiPublicV1LeadsRoute
+  ApiPublicV1SummaryRoute: typeof ApiPublicV1SummaryRoute
+  IndiaStateCityProductRoute: typeof IndiaStateCityProductRoute
+  IndiaStateDistrictDistrictRoute: typeof IndiaStateDistrictDistrictRoute
+  SitemapsIndiaStatePageRoute: typeof SitemapsIndiaStatePageRoute
+  LangIndiaStateCityProductRoute: typeof LangIndiaStateCityProductRoute
+  LangIndiaStateDistrictDistrictRoute: typeof LangIndiaStateDistrictDistrictRoute
+  IndiaStateDistrictDistrictMandalRoute: typeof IndiaStateDistrictDistrictMandalRoute
+  LangIndiaStateDistrictDistrictMandalRoute: typeof LangIndiaStateDistrictDistrictMandalRoute
+  IndiaStateDistrictDistrictMandalPlaceRoute: typeof IndiaStateDistrictDistrictMandalPlaceRoute
+  LangIndiaStateDistrictDistrictMandalPlaceRoute: typeof LangIndiaStateDistrictDistrictMandalPlaceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +1183,739 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/faq': {
+      id: '/faq'
+      path: '/faq'
+      fullPath: '/faq'
+      preLoaderRoute: typeof FaqRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features': {
+      id: '/features'
+      path: '/features'
+      fullPath: '/features'
+      preLoaderRoute: typeof FeaturesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund-policy': {
+      id: '/refund-policy'
+      path: '/refund-policy'
+      fullPath: '/refund-policy'
+      preLoaderRoute: typeof RefundPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap-main.xml': {
+      id: '/sitemap-main.xml'
+      path: '/sitemap-main.xml'
+      fullPath: '/sitemap-main.xml'
+      preLoaderRoute: typeof SitemapMainDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/account': {
+      id: '/_authenticated/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AuthenticatedAccountRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/affiliate': {
+      id: '/_authenticated/affiliate'
+      path: '/affiliate'
+      fullPath: '/affiliate'
+      preLoaderRoute: typeof AuthenticatedAffiliateRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/api-center': {
+      id: '/_authenticated/api-center'
+      path: '/api-center'
+      fullPath: '/api-center'
+      preLoaderRoute: typeof AuthenticatedApiCenterRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dashboard': {
+      id: '/_authenticated/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/organizations': {
+      id: '/_authenticated/organizations'
+      path: '/organizations'
+      fullPath: '/organizations'
+      preLoaderRoute: typeof AuthenticatedOrganizationsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/appreciate/$code': {
+      id: '/appreciate/$code'
+      path: '/appreciate/$code'
+      fullPath: '/appreciate/$code'
+      preLoaderRoute: typeof AppreciateCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approve/$token': {
+      id: '/approve/$token'
+      path: '/approve/$token'
+      fullPath: '/approve/$token'
+      preLoaderRoute: typeof ApproveTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/b/$bid': {
+      id: '/b/$bid'
+      path: '/b/$bid'
+      fullPath: '/b/$bid'
+      preLoaderRoute: typeof BBidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/': {
+      id: '/blog/'
+      path: '/blog'
+      fullPath: '/blog/'
+      preLoaderRoute: typeof BlogIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/$slug': {
+      id: '/blog/$slug'
+      path: '/blog/$slug'
+      fullPath: '/blog/$slug'
+      preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/book/$businessId': {
+      id: '/book/$businessId'
+      path: '/book/$businessId'
+      fullPath: '/book/$businessId'
+      preLoaderRoute: typeof BookBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/booking/$token': {
+      id: '/booking/$token'
+      path: '/booking/$token'
+      fullPath: '/booking/$token'
+      preLoaderRoute: typeof BookingTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/card/$businessId': {
+      id: '/card/$businessId'
+      path: '/card/$businessId'
+      fullPath: '/card/$businessId'
+      preLoaderRoute: typeof CardBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gallery/$token': {
+      id: '/gallery/$token'
+      path: '/gallery/$token'
+      fullPath: '/gallery/$token'
+      preLoaderRoute: typeof GalleryTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/go/$code': {
+      id: '/go/$code'
+      path: '/go/$code'
+      fullPath: '/go/$code'
+      preLoaderRoute: typeof GoCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/': {
+      id: '/india/'
+      path: '/india'
+      fullPath: '/india/'
+      preLoaderRoute: typeof IndiaIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/$state': {
+      id: '/india/$state'
+      path: '/india/$state'
+      fullPath: '/india/$state'
+      preLoaderRoute: typeof IndiaStateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/industries/': {
+      id: '/industries/'
+      path: '/industries'
+      fullPath: '/industries/'
+      preLoaderRoute: typeof IndustriesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/industries/$slug': {
+      id: '/industries/$slug'
+      path: '/industries/$slug'
+      fullPath: '/industries/$slug'
+      preLoaderRoute: typeof IndustriesSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/offer/$code': {
+      id: '/offer/$code'
+      path: '/offer/$code'
+      fullPath: '/offer/$code'
+      preLoaderRoute: typeof OfferCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/order/$businessId': {
+      id: '/order/$businessId'
+      path: '/order/$businessId'
+      fullPath: '/order/$businessId'
+      preLoaderRoute: typeof OrderBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/products/': {
+      id: '/products/'
+      path: '/products'
+      fullPath: '/products/'
+      preLoaderRoute: typeof ProductsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/products/$slug': {
+      id: '/products/$slug'
+      path: '/products/$slug'
+      fullPath: '/products/$slug'
+      preLoaderRoute: typeof ProductsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/q/$token': {
+      id: '/q/$token'
+      path: '/q/$token'
+      fullPath: '/q/$token'
+      preLoaderRoute: typeof QTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/queue/$businessId': {
+      id: '/queue/$businessId'
+      path: '/queue/$businessId'
+      fullPath: '/queue/$businessId'
+      preLoaderRoute: typeof QueueBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/r/$businessId': {
+      id: '/r/$businessId'
+      path: '/r/$businessId'
+      fullPath: '/r/$businessId'
+      preLoaderRoute: typeof RBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/review-destinations/$bid': {
+      id: '/review-destinations/$bid'
+      path: '/review-destinations/$bid'
+      fullPath: '/review-destinations/$bid'
+      preLoaderRoute: typeof ReviewDestinationsBidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/review/$bid': {
+      id: '/review/$bid'
+      path: '/review/$bid'
+      fullPath: '/review/$bid'
+      preLoaderRoute: typeof ReviewBidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$code': {
+      id: '/s/$code'
+      path: '/s/$code'
+      fullPath: '/s/$code'
+      preLoaderRoute: typeof SCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shop/$businessId': {
+      id: '/shop/$businessId'
+      path: '/shop/$businessId'
+      fullPath: '/shop/$businessId'
+      preLoaderRoute: typeof ShopBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stay/$businessId': {
+      id: '/stay/$businessId'
+      path: '/stay/$businessId'
+      fullPath: '/stay/$businessId'
+      preLoaderRoute: typeof StayBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support/$businessId': {
+      id: '/support/$businessId'
+      path: '/support/$businessId'
+      fullPath: '/support/$businessId'
+      preLoaderRoute: typeof SupportBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/thanks/$businessId': {
+      id: '/thanks/$businessId'
+      path: '/thanks/$businessId'
+      fullPath: '/thanks/$businessId'
+      preLoaderRoute: typeof ThanksBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ticket/$token': {
+      id: '/ticket/$token'
+      path: '/ticket/$token'
+      fullPath: '/ticket/$token'
+      preLoaderRoute: typeof TicketTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/': {
+      id: '/$lang/india/'
+      path: '/$lang/india'
+      fullPath: '/$lang/india/'
+      preLoaderRoute: typeof LangIndiaIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state': {
+      id: '/$lang/india/$state'
+      path: '/$lang/india/$state'
+      fullPath: '/$lang/india/$state'
+      preLoaderRoute: typeof LangIndiaStateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/products/': {
+      id: '/$lang/products/'
+      path: '/$lang/products'
+      fullPath: '/$lang/products/'
+      preLoaderRoute: typeof LangProductsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/products/$slug': {
+      id: '/$lang/products/$slug'
+      path: '/$lang/products/$slug'
+      fullPath: '/$lang/products/$slug'
+      preLoaderRoute: typeof LangProductsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin_/smart-connect': {
+      id: '/_authenticated/admin_/smart-connect'
+      path: '/admin/smart-connect'
+      fullPath: '/admin/smart-connect'
+      preLoaderRoute: typeof AuthenticatedAdminSmartConnectRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/invoice/$invoiceId': {
+      id: '/_authenticated/invoice/$invoiceId'
+      path: '/invoice/$invoiceId'
+      fullPath: '/invoice/$invoiceId'
+      preLoaderRoute: typeof AuthenticatedInvoiceInvoiceIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/manage/$businessId': {
+      id: '/_authenticated/manage/$businessId'
+      path: '/manage/$businessId'
+      fullPath: '/manage/$businessId'
+      preLoaderRoute: typeof AuthenticatedManageBusinessIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/organizations_/$orgId': {
+      id: '/_authenticated/organizations_/$orgId'
+      path: '/organizations/$orgId'
+      fullPath: '/organizations/$orgId'
+      preLoaderRoute: typeof AuthenticatedOrganizationsOrgIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/purchase-order/$poId': {
+      id: '/_authenticated/purchase-order/$poId'
+      path: '/purchase-order/$poId'
+      fullPath: '/purchase-order/$poId'
+      preLoaderRoute: typeof AuthenticatedPurchaseOrderPoIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/quote/$quoteId': {
+      id: '/_authenticated/quote/$quoteId'
+      path: '/quote/$quoteId'
+      fullPath: '/quote/$quoteId'
+      preLoaderRoute: typeof AuthenticatedQuoteQuoteIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/work/': {
+      id: '/_authenticated/work/'
+      path: '/work'
+      fullPath: '/work/'
+      preLoaderRoute: typeof AuthenticatedWorkIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/work/$staffId': {
+      id: '/_authenticated/work/$staffId'
+      path: '/work/$staffId'
+      fullPath: '/work/$staffId'
+      preLoaderRoute: typeof AuthenticatedWorkStaffIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/ai/review-reply-stream': {
+      id: '/api/ai/review-reply-stream'
+      path: '/api/ai/review-reply-stream'
+      fullPath: '/api/ai/review-reply-stream'
+      preLoaderRoute: typeof ApiAiReviewReplyStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/razorpay-webhook': {
+      id: '/api/public/razorpay-webhook'
+      path: '/api/public/razorpay-webhook'
+      fullPath: '/api/public/razorpay-webhook'
+      preLoaderRoute: typeof ApiPublicRazorpayWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/review-stream': {
+      id: '/api/public/review-stream'
+      path: '/api/public/review-stream'
+      fullPath: '/api/public/review-stream'
+      preLoaderRoute: typeof ApiPublicReviewStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/$state_/$second': {
+      id: '/india/$state_/$second'
+      path: '/india/$state/$second'
+      fullPath: '/india/$state/$second'
+      preLoaderRoute: typeof IndiaStateSecondRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/p/$businessId/$slug': {
+      id: '/p/$businessId/$slug'
+      path: '/p/$businessId/$slug'
+      fullPath: '/p/$businessId/$slug'
+      preLoaderRoute: typeof PBusinessIdSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/queue/$businessId_/board': {
+      id: '/queue/$businessId_/board'
+      path: '/queue/$businessId/board'
+      fullPath: '/queue/$businessId/board'
+      preLoaderRoute: typeof QueueBusinessIdBoardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state_/$second': {
+      id: '/$lang/india/$state_/$second'
+      path: '/$lang/india/$state/$second'
+      fullPath: '/$lang/india/$state/$second'
+      preLoaderRoute: typeof LangIndiaStateSecondRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin_/business/$businessId': {
+      id: '/_authenticated/admin_/business/$businessId'
+      path: '/admin/business/$businessId'
+      fullPath: '/admin/business/$businessId'
+      preLoaderRoute: typeof AuthenticatedAdminBusinessBusinessIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dashboard_/$collection/$recordId': {
+      id: '/_authenticated/dashboard_/$collection/$recordId'
+      path: '/dashboard/$collection/$recordId'
+      fullPath: '/dashboard/$collection/$recordId'
+      preLoaderRoute: typeof AuthenticatedDashboardCollectionRecordIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/public/jobs/ai-model-sync': {
+      id: '/api/public/jobs/ai-model-sync'
+      path: '/api/public/jobs/ai-model-sync'
+      fullPath: '/api/public/jobs/ai-model-sync'
+      preLoaderRoute: typeof ApiPublicJobsAiModelSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/jobs/automations': {
+      id: '/api/public/jobs/automations'
+      path: '/api/public/jobs/automations'
+      fullPath: '/api/public/jobs/automations'
+      preLoaderRoute: typeof ApiPublicJobsAutomationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/jobs/google-review-sync': {
+      id: '/api/public/jobs/google-review-sync'
+      path: '/api/public/jobs/google-review-sync'
+      fullPath: '/api/public/jobs/google-review-sync'
+      preLoaderRoute: typeof ApiPublicJobsGoogleReviewSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/leads': {
+      id: '/api/public/v1/leads'
+      path: '/api/public/v1/leads'
+      fullPath: '/api/public/v1/leads'
+      preLoaderRoute: typeof ApiPublicV1LeadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/summary': {
+      id: '/api/public/v1/summary'
+      path: '/api/public/v1/summary'
+      fullPath: '/api/public/v1/summary'
+      preLoaderRoute: typeof ApiPublicV1SummaryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/$state_/$city_/$product': {
+      id: '/india/$state_/$city_/$product'
+      path: '/india/$state/$city/$product'
+      fullPath: '/india/$state/$city/$product'
+      preLoaderRoute: typeof IndiaStateCityProductRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/$state_/district/$district': {
+      id: '/india/$state_/district/$district'
+      path: '/india/$state/district/$district'
+      fullPath: '/india/$state/district/$district'
+      preLoaderRoute: typeof IndiaStateDistrictDistrictRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemaps/india/$state/$page': {
+      id: '/sitemaps/india/$state/$page'
+      path: '/sitemaps/india/$state/$page'
+      fullPath: '/sitemaps/india/$state/$page'
+      preLoaderRoute: typeof SitemapsIndiaStatePageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state_/$city_/$product': {
+      id: '/$lang/india/$state_/$city_/$product'
+      path: '/$lang/india/$state/$city/$product'
+      fullPath: '/$lang/india/$state/$city/$product'
+      preLoaderRoute: typeof LangIndiaStateCityProductRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state_/district/$district': {
+      id: '/$lang/india/$state_/district/$district'
+      path: '/$lang/india/$state/district/$district'
+      fullPath: '/$lang/india/$state/district/$district'
+      preLoaderRoute: typeof LangIndiaStateDistrictDistrictRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/dashboard_/$collection/$recordId_/$section': {
+      id: '/_authenticated/dashboard_/$collection/$recordId_/$section'
+      path: '/dashboard/$collection/$recordId/$section'
+      fullPath: '/dashboard/$collection/$recordId/$section'
+      preLoaderRoute: typeof AuthenticatedDashboardCollectionRecordIdSectionRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/india/$state_/district/$district_/$mandal': {
+      id: '/india/$state_/district/$district_/$mandal'
+      path: '/india/$state/district/$district/$mandal'
+      fullPath: '/india/$state/district/$district/$mandal'
+      preLoaderRoute: typeof IndiaStateDistrictDistrictMandalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state_/district/$district_/$mandal': {
+      id: '/$lang/india/$state_/district/$district_/$mandal'
+      path: '/$lang/india/$state/district/$district/$mandal'
+      fullPath: '/$lang/india/$state/district/$district/$mandal'
+      preLoaderRoute: typeof LangIndiaStateDistrictDistrictMandalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/india/$state_/district/$district_/$mandal_/$place': {
+      id: '/india/$state_/district/$district_/$mandal_/$place'
+      path: '/india/$state/district/$district/$mandal/$place'
+      fullPath: '/india/$state/district/$district/$mandal/$place'
+      preLoaderRoute: typeof IndiaStateDistrictDistrictMandalPlaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$lang/india/$state_/district/$district_/$mandal_/$place': {
+      id: '/$lang/india/$state_/district/$district_/$mandal_/$place'
+      path: '/$lang/india/$state/district/$district/$mandal/$place'
+      fullPath: '/$lang/india/$state/district/$district/$mandal/$place'
+      preLoaderRoute: typeof LangIndiaStateDistrictDistrictMandalPlaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedAffiliateRoute: typeof AuthenticatedAffiliateRoute
+  AuthenticatedApiCenterRoute: typeof AuthenticatedApiCenterRoute
+  AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedOrganizationsRoute: typeof AuthenticatedOrganizationsRoute
+  AuthenticatedAdminSmartConnectRoute: typeof AuthenticatedAdminSmartConnectRoute
+  AuthenticatedInvoiceInvoiceIdRoute: typeof AuthenticatedInvoiceInvoiceIdRoute
+  AuthenticatedManageBusinessIdRoute: typeof AuthenticatedManageBusinessIdRoute
+  AuthenticatedOrganizationsOrgIdRoute: typeof AuthenticatedOrganizationsOrgIdRoute
+  AuthenticatedPurchaseOrderPoIdRoute: typeof AuthenticatedPurchaseOrderPoIdRoute
+  AuthenticatedQuoteQuoteIdRoute: typeof AuthenticatedQuoteQuoteIdRoute
+  AuthenticatedWorkStaffIdRoute: typeof AuthenticatedWorkStaffIdRoute
+  AuthenticatedWorkIndexRoute: typeof AuthenticatedWorkIndexRoute
+  AuthenticatedAdminBusinessBusinessIdRoute: typeof AuthenticatedAdminBusinessBusinessIdRoute
+  AuthenticatedDashboardCollectionRecordIdRoute: typeof AuthenticatedDashboardCollectionRecordIdRoute
+  AuthenticatedDashboardCollectionRecordIdSectionRoute: typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAccountRoute: AuthenticatedAccountRoute,
+  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedAffiliateRoute: AuthenticatedAffiliateRoute,
+  AuthenticatedApiCenterRoute: AuthenticatedApiCenterRoute,
+  AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedOrganizationsRoute: AuthenticatedOrganizationsRoute,
+  AuthenticatedAdminSmartConnectRoute: AuthenticatedAdminSmartConnectRoute,
+  AuthenticatedInvoiceInvoiceIdRoute: AuthenticatedInvoiceInvoiceIdRoute,
+  AuthenticatedManageBusinessIdRoute: AuthenticatedManageBusinessIdRoute,
+  AuthenticatedOrganizationsOrgIdRoute: AuthenticatedOrganizationsOrgIdRoute,
+  AuthenticatedPurchaseOrderPoIdRoute: AuthenticatedPurchaseOrderPoIdRoute,
+  AuthenticatedQuoteQuoteIdRoute: AuthenticatedQuoteQuoteIdRoute,
+  AuthenticatedWorkStaffIdRoute: AuthenticatedWorkStaffIdRoute,
+  AuthenticatedWorkIndexRoute: AuthenticatedWorkIndexRoute,
+  AuthenticatedAdminBusinessBusinessIdRoute:
+    AuthenticatedAdminBusinessBusinessIdRoute,
+  AuthenticatedDashboardCollectionRecordIdRoute:
+    AuthenticatedDashboardCollectionRecordIdRoute,
+  AuthenticatedDashboardCollectionRecordIdSectionRoute:
+    AuthenticatedDashboardCollectionRecordIdSectionRoute,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AboutRoute: AboutRoute,
+  AuthRoute: AuthRoute,
+  ContactRoute: ContactRoute,
+  FaqRoute: FaqRoute,
+  FeaturesRoute: FeaturesRoute,
+  HelpRoute: HelpRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
+  PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
+  RefundPolicyRoute: RefundPolicyRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SitemapMainDotxmlRoute: SitemapMainDotxmlRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
+  TermsRoute: TermsRoute,
+  AppreciateCodeRoute: AppreciateCodeRoute,
+  ApproveTokenRoute: ApproveTokenRoute,
+  BBidRoute: BBidRoute,
+  BlogSlugRoute: BlogSlugRoute,
+  BookBusinessIdRoute: BookBusinessIdRoute,
+  BookingTokenRoute: BookingTokenRoute,
+  CardBusinessIdRoute: CardBusinessIdRoute,
+  GalleryTokenRoute: GalleryTokenRoute,
+  GoCodeRoute: GoCodeRoute,
+  IndiaStateRoute: IndiaStateRoute,
+  IndustriesSlugRoute: IndustriesSlugRoute,
+  InviteTokenRoute: InviteTokenRoute,
+  OfferCodeRoute: OfferCodeRoute,
+  OrderBusinessIdRoute: OrderBusinessIdRoute,
+  ProductsSlugRoute: ProductsSlugRoute,
+  QTokenRoute: QTokenRoute,
+  QueueBusinessIdRoute: QueueBusinessIdRoute,
+  RBusinessIdRoute: RBusinessIdRoute,
+  ReviewDestinationsBidRoute: ReviewDestinationsBidRoute,
+  ReviewBidRoute: ReviewBidRoute,
+  SCodeRoute: SCodeRoute,
+  ShopBusinessIdRoute: ShopBusinessIdRoute,
+  StayBusinessIdRoute: StayBusinessIdRoute,
+  SupportBusinessIdRoute: SupportBusinessIdRoute,
+  ThanksBusinessIdRoute: ThanksBusinessIdRoute,
+  TicketTokenRoute: TicketTokenRoute,
+  BlogIndexRoute: BlogIndexRoute,
+  IndiaIndexRoute: IndiaIndexRoute,
+  IndustriesIndexRoute: IndustriesIndexRoute,
+  ProductsIndexRoute: ProductsIndexRoute,
+  LangIndiaStateRoute: LangIndiaStateRoute,
+  LangProductsSlugRoute: LangProductsSlugRoute,
+  ApiAiReviewReplyStreamRoute: ApiAiReviewReplyStreamRoute,
+  ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
+  ApiPublicReviewStreamRoute: ApiPublicReviewStreamRoute,
+  IndiaStateSecondRoute: IndiaStateSecondRoute,
+  PBusinessIdSlugRoute: PBusinessIdSlugRoute,
+  QueueBusinessIdBoardRoute: QueueBusinessIdBoardRoute,
+  LangIndiaIndexRoute: LangIndiaIndexRoute,
+  LangProductsIndexRoute: LangProductsIndexRoute,
+  LangIndiaStateSecondRoute: LangIndiaStateSecondRoute,
+  ApiPublicJobsAiModelSyncRoute: ApiPublicJobsAiModelSyncRoute,
+  ApiPublicJobsAutomationsRoute: ApiPublicJobsAutomationsRoute,
+  ApiPublicJobsGoogleReviewSyncRoute: ApiPublicJobsGoogleReviewSyncRoute,
+  ApiPublicV1LeadsRoute: ApiPublicV1LeadsRoute,
+  ApiPublicV1SummaryRoute: ApiPublicV1SummaryRoute,
+  IndiaStateCityProductRoute: IndiaStateCityProductRoute,
+  IndiaStateDistrictDistrictRoute: IndiaStateDistrictDistrictRoute,
+  SitemapsIndiaStatePageRoute: SitemapsIndiaStatePageRoute,
+  LangIndiaStateCityProductRoute: LangIndiaStateCityProductRoute,
+  LangIndiaStateDistrictDistrictRoute: LangIndiaStateDistrictDistrictRoute,
+  IndiaStateDistrictDistrictMandalRoute: IndiaStateDistrictDistrictMandalRoute,
+  LangIndiaStateDistrictDistrictMandalRoute:
+    LangIndiaStateDistrictDistrictMandalRoute,
+  IndiaStateDistrictDistrictMandalPlaceRoute:
+    IndiaStateDistrictDistrictMandalPlaceRoute,
+  LangIndiaStateDistrictDistrictMandalPlaceRoute:
+    LangIndiaStateDistrictDistrictMandalPlaceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

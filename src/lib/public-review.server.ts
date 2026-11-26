@@ -1,0 +1,340 @@
+import { createPublicClient } from "./public-client.server";
+import { visitorHash } from "./visitor.server";
+import { generateText, type AiStreamHooks } from "./ai.server";
+import { cleanSource } from "./growth-rules";
+import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
+import { loadReviewSettings } from "./review-settings.server";
+import { loadReviewJourney } from "./review-journey.server";
+import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
+import { cleanStaffCode, teamQrStaff, verifyQrStaff, type StaffLookup } from "./staff-review-link";
+import { isTooSimilar, pickDiversity, shingleSimilarity } from "./review-diversity";
+import {
+  aiGatePassed,
+  businessAvailability,
+  confirmedStaff,
+  describeSelection,
+  filterServicesForDepartment,
+  filterServicesForGender,
+  hasEnoughToWrite,
+  pickedChecklistLabels,
+  resolveWriterChoice,
+  reviewDraftTextFits,
+  type AccountStatus,
+  type ChecklistItem,
+  type Gender,
+  type ServiceItem,
+  type StaffMember,
+  type SubscriptionStatus,
+} from "./review-rules";
+import type { ReviewGenerationInput } from "./review-generation-schema";
+
+const PUBLIC_BUSINESS_COLUMNS =
+  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code";
+
+async function loadReviewContext(id: string) {
+  const sb = createPublicClient();
+  const [businessResult, team, services, checklist, settings, journey] = await Promise.all([
+    sb.from("businesses").select(PUBLIC_BUSINESS_COLUMNS).eq("id", id).maybeSingle(),
+    sb.from("business_team").select("name, gender, role").eq("business_id", id).order("position"),
+    sb.from("business_services").select("id, emoji, name, description, service_type, service_category, sub_services, department_id").eq("business_id", id).order("position"),
+    sb.from("checklist_items").select("id, section, label, service_id, enabled").eq("business_id", id).eq("enabled", true).order("position"),
+    loadReviewSettings(id),
+    loadReviewJourney(id),
+  ]);
+  if (businessResult.error) {
+    console.error("Public review profile read failed", businessResult.error.message);
+    throw new Error("Couldn't load this business");
+  }
+  const { customInstructions, ...publicSettings } = settings;
+  return {
+    business: businessResult.data,
+    team: (team.data ?? []) as StaffMember[],
+    services: (services.data ?? []) as ServiceItem[],
+    checklist: (checklist.data ?? []) as ChecklistItem[],
+    settings: publicSettings,
+    journey,
+    customInstructions,
+  };
+}
+
+export async function loadPublicBusiness(id: string) {
+  const { customInstructions: _private, ...publicData } = await loadReviewContext(id);
+  return publicData;
+}
+
+export async function loadPublicCardBusiness(id: string) {
+  const sb = createPublicClient();
+  const [business, services, customLinks, booking] = await Promise.all([
+    sb.from("businesses").select(PUBLIC_BUSINESS_COLUMNS).eq("id", id).maybeSingle(),
+    sb.from("business_services").select("id, emoji, name, description, service_type, service_category, sub_services, department_id").eq("business_id", id).order("position"),
+    sb.from("business_custom_links").select("id, title, url, link_type, custom_type, icon, display_order, is_public, is_active, open_in_new_tab").eq("business_id", id).eq("is_public", true).eq("is_active", true).order("display_order").order("created_at"),
+    sb.rpc("booking_page", { _business_id: id }),
+  ]);
+  if (business.error) {
+    console.error("Public business card read failed", business.error.message);
+    throw new Error("Couldn't load this business");
+  }
+  return {
+    business: business.data,
+    services: (services.data ?? []) as ServiceItem[],
+    customLinks: customLinks.data ?? [],
+    bookingEnabled: booking.data !== null,
+  };
+}
+
+async function lookupQrStaff(businessId: string, rawCode: unknown): Promise<StaffLookup> {
+  if (rawCode === undefined || rawCode === null || rawCode === "") return { state: "none" };
+  const code = cleanStaffCode(rawCode);
+  if (!code) return { state: "invalid" };
+  const { data: page, error } = await createPublicClient().rpc("appreciation_page", { _code: code });
+  if (error) {
+    console.error("Staff QR lookup failed", error.message);
+    return { state: "error" };
+  }
+  return verifyQrStaff(page as Parameters<typeof verifyQrStaff>[0], businessId, code);
+}
+
+export async function resolveScannedStaff(businessId: string, staffCode: unknown, src: unknown): Promise<StaffLookup> {
+  if (staffCode) return lookupQrStaff(businessId, staffCode);
+  const source = typeof src === "string" ? src.trim().toLowerCase() : "";
+  if (!/^[a-z0-9-]{2,40}$/.test(source)) return { state: "none" };
+  const { data, error } = await createPublicClient().rpc("review_qr_team_staff", { _business_id: businessId, _src: source });
+  if (error) {
+    console.error("Staff review QR lookup failed", error.message);
+    return { state: "error" };
+  }
+  return teamQrStaff(data) ?? { state: "none" };
+}
+
+export type ReviewGenerationStream = AiStreamHooks & { onReset?: () => void };
+
+export async function generateReviewDraft(data: ReviewGenerationInput, stream?: ReviewGenerationStream) {
+  const startedAt = Date.now();
+  let firstTokenMs: number | null = null;
+  let preparationMs = 0;
+  let generationMs = 0;
+  let similarityMs = 0;
+  let persistenceMs = 0;
+  let outcome: "ok" | "failed" = "failed";
+
+  try {
+    const preparationStarted = Date.now();
+    if (!hasEnoughToWrite(data.serviceIds.length, data.experience, data.checklistIds.length)) {
+      throw new Error("Pick a service or tell us a little about your visit first.");
+    }
+    const { business, team, services, checklist, settings, journey, customInstructions } = await loadReviewContext(data.businessId);
+    if (!business) throw new Error("Business not found");
+    if (!canUseAiWriter(journey, data.rating)) {
+      throw new Error("The review writer isn't available for this rating. You can still post on Google.");
+    }
+    const checked = checkAnswers(journey, data.rating, data.answers);
+    if (!checked.ok) throw new Error(checked.error);
+    const availability = businessAvailability(
+      business.subscription_status as SubscriptionStatus,
+      business.demo_end_date,
+      new Date(),
+      business.account_status as AccountStatus,
+    );
+    if (!availability.available) throw new Error("This review page is not active right now.");
+
+    const sb = createPublicClient();
+    const visitor = await visitorHash(business.id);
+    const [quotaResult, limitResult, qr] = await Promise.all([
+      sb.rpc("ai_quota_ok", { _business_id: business.id }),
+      sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
+      resolveScannedStaff(business.id, data.staffCode, data.source),
+    ]);
+    const { data: quotaOk, error: quotaError } = quotaResult;
+    if (!aiGatePassed(quotaOk, quotaError)) {
+      if (quotaError) { console.error("AI quota check failed", quotaError.message); throw new Error("The review writer is temporarily unavailable. You can still write your review yourself on Google."); }
+      throw new Error("The review writer has reached this month's limit for this business. You can still write your review yourself on Google.");
+    }
+    const { data: allowed, error: limitError } = limitResult;
+    if (!aiGatePassed(allowed, limitError)) {
+      if (limitError) { console.error("Rate limit check failed", limitError.message); throw new Error("The review writer is temporarily unavailable. Please try again later."); }
+      throw new Error("You've written several drafts in a few minutes. Please wait a little and try again.");
+    }
+
+    const gender = data.gender as Gender;
+    const staffDepartmentId = qr.state === "ok" && data.staffName === qr.staff.name ? qr.staff.departmentId : undefined;
+    const eligibleServices = filterServicesForGender(
+      filterServicesForDepartment(services, staffDepartmentId),
+      gender,
+      business.is_gender_specific,
+    );
+    const picked = eligibleServices.filter((service) => data.serviceIds.includes(service.id));
+    const { combined, subServices } = describeSelection(picked, data.subServices);
+    const main = picked[0];
+    const staffList: StaffMember[] = [
+      ...(business.owner_name ? [{ name: business.owner_name, gender: business.owner_gender, role: "Owner" }] : []),
+      ...team,
+    ];
+    const staff = qr.state === "ok" && data.staffName === qr.staff.name
+      ? { name: qr.staff.name, gender: "", role: qr.staff.designation }
+      : confirmedStaff(staffList, data.staffName);
+    const ticked = pickedChecklistLabels(checklist, data.checklistIds, picked.map((service) => service.id));
+    const choice = resolveWriterChoice(settings, data);
+    const input: PromptInput = {
+      businessName: business.name,
+      location: business.location,
+      businessType: business.business_type,
+      isGenderSpecific: business.is_gender_specific,
+      reviewerGender: gender,
+      rating: data.rating,
+      serviceName: main?.name ?? "",
+      combinedServices: combined,
+      serviceType: main?.service_type ?? "",
+      serviceCategory: main?.service_category ?? "",
+      staff,
+      experience: data.experience,
+      language: choice.language,
+      tone: choice.tone,
+      length: choice.length,
+      checklist: ticked,
+      customInstructions,
+      allowedAngles: settings.angles,
+    };
+    preparationMs = Date.now() - preparationStarted;
+
+    const onDelta = (text: string) => {
+      if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
+      stream?.onDelta(text);
+    };
+    const streamHooks: AiStreamHooks | undefined = stream
+      ? {
+          onDelta,
+          ...(stream.signal ? { signal: stream.signal } : {}),
+          ...(stream.onRoute ? { onRoute: stream.onRoute } : {}),
+        }
+      : undefined;
+    const runGeneration = (prompt: string, requestKey?: string) => generateText(prompt, "low", "review", {
+      businessId: business.id,
+      feature: "review",
+      ...(requestKey ? { requestKey } : {}),
+      ...(streamHooks ? { stream: streamHooks } : {}),
+    });
+
+    let generationStarted = Date.now();
+    const plan = pickDiversity();
+    let review = cleanReviewText(await runGeneration(buildReviewPrompt({ ...input, diversity: plan }), data.requestKey));
+    generationMs += Date.now() - generationStarted;
+    if (stream?.signal?.aborted) throw new Error("Stopped.");
+
+    let similarityStarted = Date.now();
+    let similarity = await similarityOf(sb, business.id, review);
+    similarityMs += Date.now() - similarityStarted;
+    if (isTooSimilar(similarity)) {
+      stream?.onReset?.();
+      generationStarted = Date.now();
+      const retry = cleanReviewText(await runGeneration(
+        buildReviewPrompt({ ...input, diversity: pickDiversity(Math.random, plan), avoidDraft: review }),
+      ));
+      generationMs += Date.now() - generationStarted;
+      if (stream?.signal?.aborted) throw new Error("Stopped.");
+      similarityStarted = Date.now();
+      const retrySimilarity = await similarityOf(sb, business.id, retry);
+      similarityMs += Date.now() - similarityStarted;
+      if (retrySimilarity.textSim + retrySimilarity.openingSim < similarity.textSim + similarity.openingSim && shingleSimilarity(retry, review) < 0.8) {
+        review = retry;
+        similarity = retrySimilarity;
+      }
+    }
+    if (stream?.signal?.aborted) throw new Error("Stopped.");
+
+    if (!review || !reviewDraftTextFits(review)) throw new Error("The review draft is too long to save. Try a shorter review.");
+
+    const draftId = crypto.randomUUID();
+    const token = crypto.randomUUID();
+    const persistenceStarted = Date.now();
+    const { error } = await sb.from("review_drafts").insert({
+      id: draftId,
+      client_token: token,
+      business_id: business.id,
+      rating: data.rating,
+      services: picked.map((service) => service.name),
+      sub_services: subServices,
+      staff_name: staff?.name ?? "",
+      language: choice.language,
+      tone: choice.tone,
+      length: choice.length,
+      experience: data.experience,
+      checklist: ticked,
+      similarity: Math.round(similarity.textSim * 1000) / 1000,
+      draft: review,
+      source: cleanSource(data.source),
+      answers: checked.answers,
+    });
+    persistenceMs = Date.now() - persistenceStarted;
+    if (error) console.error("Saving review draft failed", error.message);
+    outcome = "ok";
+    return { review, draftId: error ? null : draftId, token: error ? null : token };
+  } finally {
+    console.info("review_generation_performance", JSON.stringify({
+      outcome,
+      totalMs: Date.now() - startedAt,
+      preparationMs,
+      firstTokenMs,
+      generationMs,
+      similarityMs,
+      persistenceMs,
+    }));
+  }
+}
+
+type PrivateFeedbackInput = {
+  businessId: string;
+  rating: number;
+  gender: Gender;
+  email: string;
+  phone: string;
+  consent: boolean;
+  service: string;
+  source?: string;
+  comments: string;
+  answers: Record<string, string>;
+  staffCode?: string | null;
+};
+
+export async function submitPrivateFeedbackDraft(data: PrivateFeedbackInput) {
+  const { business, journey } = await loadReviewContext(data.businessId);
+  if (!business) throw new Error("Business not found");
+  const availability = businessAvailability(
+    business.subscription_status as SubscriptionStatus,
+    business.demo_end_date,
+    new Date(),
+    business.account_status as AccountStatus,
+  );
+  if (!availability.available) throw new Error("This review page is not active right now.");
+  const step = stepFor(journey, data.rating);
+  if (!step || !canSendPrivateFeedback(journey, data.rating)) throw new Error("Private feedback isn't available for this rating.");
+  const problem = checkPrivateFeedback(step, data);
+  if (problem) throw new Error(problem);
+  const checked = checkAnswers(journey, data.rating, data.answers);
+  if (!checked.ok) throw new Error(checked.error);
+  if (!data.comments && !checked.answers.length) throw new Error("Please write a few words or answer a question.");
+  const hideContact = step.contact === "hidden";
+  const qr = await resolveScannedStaff(data.businessId, data.staffCode, data.source);
+  const { error } = await createPublicClient().from("feedback").insert({
+    business_id: data.businessId,
+    kind: "private",
+    ...(qr.state === "ok" ? { staff_name: qr.staff.name } : {}),
+    rating: data.rating,
+    email: hideContact ? "" : data.email,
+    phone: hideContact ? "" : data.phone,
+    consent_contact: hideContact ? false : data.consent || step.contact === "required",
+    comments: data.comments,
+    gender: data.gender,
+    service: data.service || "General",
+    source: cleanSource(data.source),
+    answers: checked.answers,
+  });
+  if (error) throw new Error("Couldn't send your feedback. Please try again.");
+  return { ok: true, submittedAt: new Date().toISOString() };
+}
+
+async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessId: string, text: string) {
+  const { data, error } = await sb.rpc("draft_similarity", { _business_id: businessId, _text: text });
+  if (error) console.error("Similarity check failed", error.message);
+  const row = Array.isArray(data) ? data[0] : data;
+  return { textSim: Number(row?.text_sim ?? 0), openingSim: Number(row?.opening_sim ?? 0) };
+}

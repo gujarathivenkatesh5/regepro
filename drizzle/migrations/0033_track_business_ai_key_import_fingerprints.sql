@@ -1,0 +1,1 @@
+ALTER TABLE public.ai_key_import_jobs ADD COLUMN fingerprints_ready boolean NOT NULL DEFAULT false;

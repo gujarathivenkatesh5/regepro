@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Download, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+import { Brand } from "@/components/Brand";
+import { brandQuery, trackBrand } from "@/hooks/use-brand";
+import { BUILT_IN_QR, brandVcard, cleanCampaignCode, resolveBrandDestination, type BrandSettings } from "@/lib/brand-contact";
+
+// Scan target for our company's own QR codes: counts the scan, then opens WhatsApp / call / contact page / saved contact.
+export const Route = createFileRoute("/go/$code")({
+  staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Opening… — Business Growth OS" },
+      { name: "description", content: "Connecting you with the Business Growth OS team." },
+      { property: "og:title", content: "Contact the Business Growth OS team" },
+      { property: "og:description", content: "Scan to call, WhatsApp or save the Business Growth OS contact." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: GoPage,
+});
+
+function downloadVcard(s: BrandSettings) {
+  const blob = new Blob([brandVcard(s, window.location.origin)], { type: "text/vcard" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `${s.brand_name}.vcf`; a.click();
+}
+
+function GoPage() {
+  const { code: raw } = Route.useParams();
+  const navigate = useNavigate();
+  const [vcard, setVcard] = useState<BrandSettings | null>(null);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const code = cleanCampaignCode(raw);
+      const settings = await brandQuery.queryFn();
+      let dest: string | null = BUILT_IN_QR.some((b) => b.code === code) ? code : null;
+      let campaign = "";
+      if (!dest) {
+        const { data } = await supabase.from("brand_campaigns").select("code, destination").eq("code", code).eq("active", true).maybeSingle();
+        if (data) { dest = data.destination; campaign = data.code; }
+      }
+      if (cancelled) return;
+      trackBrand("qr_scan", campaign || code, "/go");
+      if (!dest) { setMissing(true); return; }
+      const r = resolveBrandDestination(dest, settings, campaign);
+      if (r.kind === "external") window.location.replace(r.href);
+      else if (r.kind === "vcard") { setVcard(settings); downloadVcard(settings); }
+      else if (r.href.startsWith("/contact")) navigate({ to: "/contact", search: campaign ? { src: campaign } : {}, replace: true });
+      else navigate({ to: "/auth", replace: true });
+    })();
+    return () => { cancelled = true; };
+  }, [raw, navigate]);
+
+  return (
+    <div className="grid min-h-screen place-items-center px-4">
+      <div className="glass max-w-sm rounded-2xl p-8 text-center">
+        <Brand />
+        {vcard ? (
+          <>
+            <p className="mt-4 text-muted-foreground">Save our contact to your phone.</p>
+            <Button className="mt-4" variant="hero" onClick={() => downloadVcard(vcard)}><Download /> Save Our Contact</Button>
+          </>
+        ) : missing ? (
+          <>
+            <p className="mt-4 text-muted-foreground">This QR code is no longer active.</p>
+            <Button asChild className="mt-4" variant="hero"><Link to="/contact">Contact Our Team</Link></Button>
+          </>
+        ) : (
+          <p className="mt-4 flex items-center justify-center gap-2 text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Connecting you with our team…</p>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { AlertTriangle, CalendarClock, Check } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { supabase } from "@/integrations/supabase/client";
+import type { PermissionSet } from "@/lib/people-rules";
+import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
+import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
+
+const CURRENCIES = ["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", "NPR", "BDT", "LKR"];
+
+export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: { businessId: string; perms: PermissionSet; myStaffId?: string | null; onGo: (tab: "leads" | "customers" | "quotes") => void }) {
+  const qc = useQueryClient();
+  const acc = crmAccess(perms);
+  const refs = useCrmRefs(businessId);
+  const month = new Date().toISOString().slice(0, 7);
+  const { data, isLoading } = useQuery({
+    queryKey: ["crm-followups", businessId],
+    queryFn: async () => {
+      const [acts, leads, customers, quotes, targets] = await Promise.all([
+        supabase.from("crm_activities").select("*").eq("business_id", businessId).is("done_at", null).not("due_at", "is", null).order("due_at").limit(500),
+        supabase.from("leads").select("id, name, status, value, created_at, won_at, stage_changed_at, assigned_staff_id").eq("business_id", businessId).limit(5000),
+        supabase.from("customers").select("id, name").eq("business_id", businessId).limit(5000),
+        supabase.from("quotations").select("id, status, total").eq("business_id", businessId).eq("status", "sent"),
+        supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
+      ]);
+      return {
+        acts: acts.data ?? [], leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })), customers: customers.data ?? [],
+        quotes: quotes.data ?? [], targets: targets.data ?? [],
+      };
+    },
+  });
+  const [mine, setMine] = useState(!!myStaffId && !acc.seeAll);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm-followups", businessId] }); qc.invalidateQueries({ queryKey: ["crm-activities", businessId] }); };
+
+  async function done(id: string) {
+    const outcome = prompt("Outcome (optional)") ?? "";
+    const { error } = await supabase.from("crm_activities").update({ done_at: new Date().toISOString(), outcome: outcome.slice(0, 300) }).eq("id", id);
+    if (error) toast.error(error.message); else { toast.success("Done"); refresh(); }
+  }
+  async function saveSettings(patch: { auto_assign?: boolean; currency?: string }) {
+    const { error } = await supabase.from("crm_settings").upsert({ business_id: businessId, auto_assign: refs.data?.autoAssign ?? false, currency: refs.data?.currency ?? "INR", ...patch });
+    if (error) toast.error(error.message); else { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["crm-refs", businessId] }); }
+  }
+
+  if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
+  const { team, currency } = refs.data;
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const acts = data.acts.filter((a) => !mine || a.assigned_staff_id === myStaffId);
+  const bucket = (b: string) => acts.filter((a) => followUpBucket(a, now, today) === b);
+  const whom = (a: { lead_id: string | null; customer_id: string | null }) =>
+    data.customers.find((c) => c.id === a.customer_id)?.name ?? data.leads.find((l) => l.id === a.lead_id)?.name ?? "—";
+  const pv = pipelineValue(data.leads);
+  const wonMonth = data.leads.filter((l) => l.status === "won" && l.won_at?.slice(0, 7) === month);
+  const wonValue = wonMonth.reduce((a, l) => a + l.value, 0);
+  const myWon = myStaffId ? wonMonth.filter((l) => l.assigned_staff_id === myStaffId).reduce((a, l) => a + l.value, 0) : 0;
+  const bizTarget = Number(data.targets.find((t) => !t.staff_id)?.amount ?? 0);
+  const myTarget = Number(data.targets.find((t) => t.staff_id === myStaffId)?.amount ?? 0);
+  const stale = data.leads.filter((l) => isOpen(l.status) && now.getTime() - Date.parse(l.stage_changed_at) > 14 * 86_400_000);
+
+  return (
+    <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Overdue follow-ups" value={bucket("overdue").length} hint={`${bucket("today").length} due today`} />
+        <Stat label="Open pipeline" value={formatMoney(pv.open, currency)} hint={`Forecast ${formatMoney(pv.weighted, currency)}`} />
+        <Stat label="Won this month" value={formatMoney(wonValue, currency)} hint={bizTarget ? `${targetProgress(wonValue, bizTarget)}% of ${formatMoney(bizTarget, currency)} target` : `${wonMonth.length} deal(s)`} />
+        <Stat label="Quotes waiting" value={data.quotes.length} hint={formatMoney(data.quotes.reduce((a, q) => a + Number(q.total), 0), currency)} />
+      </div>
+      {myStaffId && myTarget > 0 && (
+        <SectionCard title="My target this month">
+          <div className="h-3 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${Math.min(100, targetProgress(myWon, myTarget))}%` }} /></div>
+          <p className="mt-2 text-sm text-muted-foreground">{formatMoney(myWon, currency)} of {formatMoney(myTarget, currency)} ({targetProgress(myWon, myTarget)}%)</p>
+        </SectionCard>
+      )}
+      <SectionCard
+        title="Follow-ups"
+        description="Calls, messages and meetings you planned. Overdue ones are shown first."
+        actions={myStaffId && acc.seeAll ? <Button size="sm" variant={mine ? "secondary" : "ghost"} onClick={() => setMine(!mine)}>{mine ? "Showing mine" : "Show only mine"}</Button> : undefined}
+      >
+        {acts.length === 0 ? <p className="text-sm text-muted-foreground">Nothing planned. Schedule follow-ups from a lead or customer.</p> : (
+          <div className="grid gap-4 md:grid-cols-3">
+            {(["overdue", "today", "upcoming"] as const).map((b) => (
+              <div key={b}>
+                <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">{b === "overdue" ? <AlertTriangle className="size-4 text-destructive" /> : <CalendarClock className="size-4 text-primary" />}{b === "overdue" ? "Overdue" : b === "today" ? "Today" : "Upcoming"} ({bucket(b).length})</p>
+                <ul className="grid gap-2">
+                  {bucket(b).slice(0, 30).map((a) => (
+                    <li key={a.id} className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+                      <button type="button" className="min-w-0 text-left" onClick={() => onGo(a.customer_id ? "customers" : "leads")}>
+                        <p className="truncate font-medium">{whom(a)}</p>
+                        <p className="text-xs text-muted-foreground">{activityLabel(a.kind)} · {new Date(a.due_at!).toLocaleString()} · {teamName(team, a.assigned_staff_id)}</p>
+                        {a.summary && <p className="line-clamp-2 text-xs">{a.summary}</p>}
+                      </button>
+                      <Button size="icon" variant="ghost" aria-label="Mark done" onClick={() => done(a.id)}><Check /></Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
+      {stale.length > 0 && (
+        <SectionCard title="Leads going cold" description="Open leads with no stage change for 14 days or more.">
+          <ul className="flex flex-wrap gap-2">
+            {stale.slice(0, 30).map((l) => <li key={l.id}><Badge variant="outline" className="cursor-pointer" onClick={() => onGo("leads")}>{l.name} · {stageLabel(l.status)}</Badge></li>)}
+          </ul>
+        </SectionCard>
+      )}
+      {acc.manage && (
+        <SectionCard title="Sales settings">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex items-start gap-3 text-sm">
+              <Switch checked={refs.data.autoAssign} onCheckedChange={(v) => saveSettings({ auto_assign: v })} aria-label="Auto-assign new leads" />
+              <span><span className="font-medium">Auto-assign new leads (round robin)</span><br /><span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span></span>
+            </label>
+            <SimpleSelect id="crm-cur" label="Currency" value={currency} onChange={(v) => saveSettings({ currency: v })} className="max-w-[200px]" options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
+          </div>
+        </SectionCard>
+      )}
+    </div>
+  );
+}

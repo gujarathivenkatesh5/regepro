@@ -1,0 +1,178 @@
+// Review platform registry + pure helpers for the "Review platforms" screen and CSV import.
+// Covered by src/test/review-platforms.test.ts. No platform is auto-connected: every review is
+// entered or imported by the business, so the connection label is always honest.
+import { parseCsv } from "./crm-rules";
+
+export type PlatformKind = "search" | "social" | "directory" | "food" | "travel" | "health" | "shopping" | "own";
+export type PresetPlatform = { key: string; name: string; kind: PlatformKind; categories?: string[] };
+
+export const PRESET_PLATFORMS: PresetPlatform[] = [
+  { key: "google", name: "Google", kind: "search" },
+  { key: "bing-places", name: "Bing Places", kind: "search" },
+  { key: "apple-business-connect", name: "Apple Business Connect", kind: "search" },
+  { key: "facebook", name: "Facebook", kind: "social" },
+  { key: "facebook-recommendations", name: "Facebook Recommendations", kind: "social" },
+  { key: "instagram", name: "Instagram", kind: "social" },
+  { key: "yelp", name: "Yelp", kind: "directory" },
+  { key: "foursquare", name: "Foursquare", kind: "directory" },
+  { key: "justdial", name: "Justdial", kind: "directory" },
+  { key: "sulekha", name: "Sulekha", kind: "directory" },
+  { key: "indiamart", name: "IndiaMART", kind: "directory", categories: ["manufacturing_industrial", "wholesale_distribution"] },
+  { key: "zomato", name: "Zomato", kind: "food", categories: ["food_beverage"] },
+  { key: "swiggy", name: "Swiggy", kind: "food", categories: ["food_beverage"] },
+  { key: "practo", name: "Practo", kind: "health", categories: ["healthcare_wellness"] },
+  { key: "tripadvisor", name: "Tripadvisor", kind: "travel", categories: ["hospitality_travel", "food_beverage"] },
+  { key: "booking-com", name: "Booking.com", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "makemytrip", name: "MakeMyTrip", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "goibibo", name: "Goibibo", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "agoda", name: "Agoda", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "expedia", name: "Expedia", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "hotels-com", name: "Hotels.com", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "airbnb", name: "Airbnb", kind: "travel", categories: ["hospitality_travel"] },
+  { key: "opentable", name: "OpenTable", kind: "food", categories: ["food_beverage"] },
+  { key: "magicpin", name: "Magicpin", kind: "directory" },
+  { key: "urban-company", name: "Urban Company", kind: "directory" },
+  { key: "g2", name: "G2", kind: "directory" },
+  { key: "capterra", name: "Capterra", kind: "directory" },
+  { key: "trustradius", name: "TrustRadius", kind: "directory" },
+  { key: "product-hunt", name: "Product Hunt", kind: "directory" },
+  { key: "weddingwire", name: "WeddingWire", kind: "directory" },
+  { key: "zillow", name: "Zillow", kind: "directory" },
+  { key: "avvo", name: "Avvo", kind: "health" },
+  { key: "healthgrades", name: "Healthgrades", kind: "health" },
+  { key: "ratemds", name: "RateMDs", kind: "health" },
+  { key: "glassdoor", name: "Glassdoor", kind: "directory" },
+  { key: "sitejabber", name: "Sitejabber", kind: "directory" },
+  { key: "amazon", name: "Amazon", kind: "shopping", categories: ["retail_ecommerce"] },
+  { key: "flipkart", name: "Flipkart", kind: "shopping", categories: ["retail_ecommerce"] },
+  { key: "shopify-reviews", name: "Shopify product reviews", kind: "shopping", categories: ["retail_ecommerce"] },
+  { key: "woocommerce-reviews", name: "WooCommerce product reviews", kind: "shopping", categories: ["retail_ecommerce"] },
+  { key: "etsy", name: "Etsy", kind: "shopping", categories: ["retail_ecommerce"] },
+  { key: "trustpilot", name: "Trustpilot", kind: "directory" },
+  { key: "website", name: "Own website", kind: "own" },
+  { key: "other", name: "Other", kind: "own" },
+];
+const PRESET_KEYS = new Set(PRESET_PLATFORMS.map((p) => p.key));
+
+export const CONNECTION_LABEL = "Manual entry / CSV import";
+
+export const KEY_RE = /^[a-z0-9-]{2,40}$/;
+
+export function validateReviewDestinationUrl(value: string): URL | null {
+  if (value.trim().length > 500) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function reviewDestinationClickSource(destinationId: string, attribution = ""): string {
+  const id = destinationId.toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 12);
+  const source = attribution.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 12);
+  return [`d${id}`, source].filter(Boolean).join("-").slice(0, 40);
+}
+
+export function reviewDestinationClickCount(events: { event: string; source: string }[], destinationId: string): number {
+  const prefix = reviewDestinationClickSource(destinationId).split("-")[0] ?? "";
+  return events.filter((event) => event.event === "review_destination_click" && event.source.startsWith(prefix)).length;
+}
+
+export function reviewPlatformCapability(platformKey: string): "Live sync + public review link" | "Public review link + manual import" {
+  return platformKey === "google" ? "Live sync + public review link" : "Public review link + manual import";
+}
+
+/** Key for an owner-added platform: "c-" + slug of the name; "" when the name has no letters/digits. */
+export function customPlatformKey(name: string): string {
+  const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 37).replace(/-+$/, "");
+  return slug.length >= 1 ? `c-${slug}` : "";
+}
+
+export type PlatformRow = { platform_key: string; name: string; enabled: boolean; is_custom: boolean; profile_url?: string };
+
+/** Platforms the business can pick from: presets not hidden + enabled custom ones, then any key already used. */
+export function platformOptions(rows: PlatformRow[], usedKeys: string[] = []): { value: string; label: string }[] {
+  const byKey = new Map(rows.map((r) => [r.platform_key, r]));
+  const out: { value: string; label: string }[] = [];
+  for (const p of PRESET_PLATFORMS) {
+    const r = byKey.get(p.key);
+    if (!r || r.enabled) out.push({ value: p.key, label: p.name });
+  }
+  for (const r of rows) if (r.is_custom && r.enabled) out.push({ value: r.platform_key, label: r.name });
+  const seen = new Set(out.map((o) => o.value));
+  for (const k of usedKeys) if (!seen.has(k)) { seen.add(k); out.push({ value: k, label: platformLabel(k, rows) }); }
+  return out;
+}
+
+export function platformLabel(key: string, rows: PlatformRow[] = []): string {
+  const custom = rows.find((r) => r.platform_key === key);
+  if (custom) return custom.name;
+  return PRESET_PLATFORMS.find((p) => p.key === key)?.name ?? key;
+}
+
+/** Matches a free-text platform name from a CSV to a key (preset or custom name), else "". */
+export function matchPlatform(text: string, rows: PlatformRow[] = []): string {
+  const t = text.trim().toLowerCase();
+  if (!t) return "";
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const n = norm(t);
+  if (PRESET_KEYS.has(t) || rows.some((r) => r.platform_key === t)) return t;
+  const preset = PRESET_PLATFORMS.find((p) => norm(p.name) === n || norm(p.key) === n);
+  if (preset) return preset.key;
+  const custom = rows.find((r) => norm(r.name) === n);
+  return custom ? custom.platform_key : "";
+}
+
+/** Platforms suggested first for a business category. */
+export function suggestedFor(businessType: string | null | undefined): string[] {
+  const t = businessType ?? "";
+  return PRESET_PLATFORMS.filter((p) => p.categories?.includes(t)).map((p) => p.key);
+}
+
+export type ImportedReview = { source: string; reviewer_name: string; rating: number; review_text: string; review_date: string };
+
+/** CSV (header row) → reviews. Needs rating 1–5; date YYYY-MM-DD or DD/MM/YYYY (else today); unknown platform → fallback. */
+export function csvToReviews(text: string, fallbackPlatform: string, rows: PlatformRow[] = [], today = new Date().toISOString().slice(0, 10)): { reviews: ImportedReview[]; skipped: number } {
+  const [head, ...body] = parseCsv(text);
+  if (!head) return { reviews: [], skipped: 0 };
+  const h = head.map((x) => x.trim().toLowerCase());
+  const col = (...names: string[]) => h.findIndex((x) => names.some((n) => x === n || x.includes(n)));
+  const ci = { platform: col("platform", "source", "site"), name: col("name", "reviewer", "customer"), rating: col("rating", "stars", "star"), text: col("review", "text", "comment"), date: col("date") };
+  const reviews: ImportedReview[] = [];
+  let skipped = 0;
+  for (const r of body.slice(0, 2000)) {
+    const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
+    const rating = Math.round(Number(get(ci.rating)));
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) { skipped++; continue; }
+    const p = matchPlatform(get(ci.platform), rows) || fallbackPlatform;
+    reviews.push({ source: p, reviewer_name: get(ci.name).slice(0, 120), rating, review_text: get(ci.text).slice(0, 5000), review_date: parseDate(get(ci.date)) ?? today });
+  }
+  return { reviews, skipped };
+}
+
+export function parseDate(s: string): string | null {
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  let y: number, mo: number, d: number;
+  if (m) { y = +m[1]!; mo = +m[2]!; d = +m[3]!; }
+  else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s))) { d = +m[1]!; mo = +m[2]!; y = +m[3]!; }
+  else return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return dt.toISOString().slice(0, 10);
+}
+
+export type PlatformStat = { key: string; count: number; average: number; unanswered: number; lastDate: string | null };
+/** Per-platform numbers, most reviews first. Average rounded to 1 decimal. */
+export function platformStats(reviews: { source: string; rating: number; reply_status: string; review_date: string }[]): PlatformStat[] {
+  const m = new Map<string, { n: number; sum: number; un: number; last: string | null }>();
+  for (const r of reviews) {
+    const s = m.get(r.source) ?? { n: 0, sum: 0, un: 0, last: null };
+    s.n++; s.sum += r.rating;
+    if (r.reply_status === "unanswered") s.un++;
+    if (!s.last || r.review_date > s.last) s.last = r.review_date;
+    m.set(r.source, s);
+  }
+  return [...m.entries()].map(([key, s]) => ({ key, count: s.n, average: Math.round((s.sum / s.n) * 10) / 10, unanswered: s.un, lastDate: s.last })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+}

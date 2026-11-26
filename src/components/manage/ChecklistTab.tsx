@@ -1,0 +1,226 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import { defaultChecklist } from "@/lib/checklist-defaults";
+import { checklistForServices } from "@/lib/review-rules";
+
+type Item = { id: string; section: string; label: string; service_id: string | null; enabled: boolean; position: number };
+
+/** Owner's experience checklist: sections, items, on/off, order, optional link to one service, customer preview. */
+export function ChecklistTab({ businessId, businessType }: { businessId: string; businessType: string }) {
+  const qc = useQueryClient();
+  const key = ["checklist", businessId];
+  const { data, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [items, services] = await Promise.all([
+        supabase.from("checklist_items").select("id, section, label, service_id, enabled, position").eq("business_id", businessId).order("position"),
+        supabase.from("business_services").select("id, name, emoji").eq("business_id", businessId).order("position"),
+      ]);
+      if (items.error) throw items.error;
+      return { items: items.data as Item[], services: services.data ?? [] };
+    },
+  });
+  const items = data?.items ?? [];
+  const services = data?.services ?? [];
+  const sections = useMemo(() => [...new Set(items.map((i) => i.section))], [items]);
+
+  const [label, setLabel] = useState("");
+  const [section, setSection] = useState("Experience");
+  const [newSection, setNewSection] = useState("");
+  const [serviceId, setServiceId] = useState("all");
+  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
+  const [previewService, setPreviewService] = useState<string[]>([]);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const run = useMutation({
+    mutationFn: async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
+      const { error } = await fn();
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: refresh,
+    onError: () => toast.error("Couldn't save. Please try again."),
+  });
+
+  function add() {
+    const l = label.trim();
+    const sec = (newSection.trim() || section || "Experience").slice(0, 60);
+    if (!l) { toast.error("Write the option first"); return; }
+    if (items.some((i) => i.label.toLowerCase() === l.toLowerCase() && i.section === sec)) { toast.error("That option already exists"); return; }
+    run.mutate(() =>
+      supabase.from("checklist_items").insert({
+        business_id: businessId, label: l.slice(0, 100), section: sec,
+        service_id: serviceId === "all" ? null : serviceId,
+        position: (items.at(-1)?.position ?? 0) + 1,
+      }),
+    );
+    setLabel("");
+    setNewSection("");
+    setSection(sec);
+  }
+
+  async function addStarters() {
+    const { data: tpl } = await supabase.from("checklist_templates").select("section, label").eq("business_type", businessType).eq("enabled", true).order("position");
+    const source = tpl?.length ? tpl : defaultChecklist(businessType).map((l) => ({ section: "Experience", label: l }));
+    const existing = new Set(items.map((i) => i.label.toLowerCase()));
+    const rows = source.filter((t) => !existing.has(t.label.toLowerCase())).map((t, i) => ({
+      business_id: businessId, section: t.section, label: t.label, position: (items.at(-1)?.position ?? 0) + i + 1,
+    }));
+    if (!rows.length) { toast.info("All starter options are already in your list"); return; }
+    run.mutate(() => supabase.from("checklist_items").insert(rows), { onSuccess: () => toast.success(`Added ${rows.length} options`) });
+  }
+
+  function move(item: Item, dir: -1 | 1) {
+    const idx = items.findIndex((i) => i.id === item.id);
+    const other = items[idx + dir];
+    if (!other) return;
+    run.mutate(async () => {
+      const a = await supabase.from("checklist_items").update({ position: other.position }).eq("id", item.id);
+      if (a.error) return a;
+      return supabase.from("checklist_items").update({ position: item.position === other.position ? other.position + dir : item.position }).eq("id", other.id);
+    });
+  }
+
+  const preview = checklistForServices(items, previewService);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="glass grid gap-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">Review checklist</h2>
+            <p className="text-sm text-muted-foreground">Options customers can tick about their visit. Nothing is pre-selected for them.</p>
+          </div>
+          <Button variant="glass" size="sm" onClick={addStarters}><Sparkles /> Add starter options</Button>
+        </div>
+
+        <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="cl-label">New option</Label>
+            <Input id="cl-label" maxLength={100} placeholder="e.g. Fair pricing" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Section</Label>
+            <Select value={section} onValueChange={setSection}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[...new Set(["Experience", ...sections])].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Input maxLength={60} placeholder="…or type a new section" value={newSection} onChange={(e) => setNewSection(e.target.value)} aria-label="New section name" />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Show for</Label>
+            <Select value={serviceId} onValueChange={setServiceId}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All services</SelectItem>
+                {services.map((s) => <SelectItem key={s.id} value={s.id}>{s.emoji} {s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button variant="hero" className="sm:col-span-2 justify-self-start" onClick={add} disabled={run.isPending}><Plus /> Add option</Button>
+        </div>
+
+        {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {!isLoading && items.length === 0 && <p className="text-sm text-muted-foreground">No options yet. Add your own or press “Add starter options”.</p>}
+
+        {sections.map((sec) => (
+          <div key={sec} className="grid gap-2">
+            <div className="flex items-center gap-2">
+              {renaming?.from === sec ? (
+                <>
+                  <Input className="h-8 max-w-60" maxLength={60} value={renaming.to} onChange={(e) => setRenaming({ from: sec, to: e.target.value })} aria-label="Section name" />
+                  <Button size="icon" variant="ghost" aria-label="Save section name" onClick={() => {
+                    const to = renaming.to.trim();
+                    if (to && to !== sec) run.mutate(() => supabase.from("checklist_items").update({ section: to }).eq("business_id", businessId).eq("section", sec));
+                    setRenaming(null);
+                  }}><Check /></Button>
+                  <Button size="icon" variant="ghost" aria-label="Cancel" onClick={() => setRenaming(null)}><X /></Button>
+                </>
+              ) : (
+                <>
+                  <h3 className="text-sm font-semibold">{sec}</h3>
+                  <Button size="icon" variant="ghost" className="size-7" aria-label={`Rename section ${sec}`} onClick={() => setRenaming({ from: sec, to: sec })}><Pencil className="size-3.5" /></Button>
+                </>
+              )}
+            </div>
+            <ul className="grid gap-1.5">
+              {items.filter((i) => i.section === sec).map((i) => (
+                <li key={i.id} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                  <Switch checked={i.enabled} aria-label={`Show ${i.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_items").update({ enabled: v }).eq("id", i.id))} />
+                  {editing?.id === i.id ? (
+                    <Input className="h-8 flex-1" maxLength={100} value={editing.label} onChange={(e) => setEditing({ id: i.id, label: e.target.value })} aria-label="Option text"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && editing.label.trim()) {
+                          run.mutate(() => supabase.from("checklist_items").update({ label: editing.label.trim() }).eq("id", i.id));
+                          setEditing(null);
+                        }
+                      }} />
+                  ) : (
+                    <span className={`flex-1 ${i.enabled ? "" : "text-muted-foreground line-through"}`}>
+                      {i.label}
+                      {i.service_id && <span className="ml-2 text-xs text-muted-foreground">· {services.find((s) => s.id === i.service_id)?.name ?? "service"}</span>}
+                    </span>
+                  )}
+                  {editing?.id === i.id ? (
+                    <Button size="icon" variant="ghost" className="size-8" aria-label="Save" onClick={() => {
+                      if (editing.label.trim()) run.mutate(() => supabase.from("checklist_items").update({ label: editing.label.trim() }).eq("id", i.id));
+                      setEditing(null);
+                    }}><Check /></Button>
+                  ) : (
+                    <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${i.label}`} onClick={() => setEditing({ id: i.id, label: i.label })}><Pencil /></Button>
+                  )}
+                  <Button size="icon" variant="ghost" className="size-8" aria-label="Move up" onClick={() => move(i, -1)}><ArrowUp /></Button>
+                  <Button size="icon" variant="ghost" className="size-8" aria-label="Move down" onClick={() => move(i, 1)}><ArrowDown /></Button>
+                  <Button size="icon" variant="ghost" className="size-8" aria-label={`Delete ${i.label}`} onClick={() => run.mutate(() => supabase.from("checklist_items").delete().eq("id", i.id))}><Trash2 /></Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <aside className="glass grid content-start gap-3 rounded-2xl p-5">
+        <h3 className="font-semibold">Customer preview</h3>
+        <p className="text-xs text-muted-foreground">Pick services as a customer would to see which options appear.</p>
+        <div className="flex flex-wrap gap-1.5">
+          {services.map((s) => {
+            const on = previewService.includes(s.id);
+            return (
+              <button key={s.id} type="button" aria-pressed={on}
+                onClick={() => setPreviewService((c) => (on ? c.filter((x) => x !== s.id) : [...c, s.id]))}
+                className={`rounded-full border px-2.5 py-1 text-xs ${on ? "border-primary bg-primary/15" : "border-border text-muted-foreground"}`}>
+                {s.emoji} {s.name}
+              </button>
+            );
+          })}
+        </div>
+        <div className="border-t border-border pt-3">
+          {preview.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No options shown.</p>
+          ) : (
+            [...new Set(preview.map((p) => p.section))].map((sec) => (
+              <div key={sec} className="mb-2">
+                <p className="mb-1 text-xs font-medium">{sec}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {preview.filter((p) => p.section === sec).map((p) => (
+                    <span key={p.id} className="rounded-full border border-border bg-secondary/40 px-2.5 py-1 text-xs">{p.label}</span>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

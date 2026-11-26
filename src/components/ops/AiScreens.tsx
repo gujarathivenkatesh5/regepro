@@ -1,0 +1,425 @@
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { copyText } from "@/components/review/copy-text";
+import { Copy, Download, KeyRound, Loader2, Plus, Save, Send, Trash2, Webhook, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { opts, type Row } from "@/components/module/RecordTable";
+import { has, StatusBadge, useCurrency, useStaffOptions, type ModuleProps } from "./common";
+import { db, errorMessage } from "@/lib/db";
+import { askStudio, runStudioTool } from "@/lib/studio.functions";
+import { STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
+import { attendanceInsights, type AttRow } from "@/lib/attendance-insights";
+import { createApiKey, createWebhookEndpoint, deleteWebhookEndpoint, listBusinessWebhooks, testWebhook, updateWebhookEndpoint } from "@/lib/integrations.functions";
+import { localDateIn } from "@/lib/people-rules";
+import { REPORT_DATASETS, runReport, type ReportConfig } from "@/lib/report-builder";
+import { formatMoney } from "@/lib/crm-rules";
+import { getGoogleStatus } from "@/lib/google-reviews.functions";
+import { INTEGRATION_CATEGORIES, integrationStatus, searchIntegrations } from "@/lib/integration-directory";
+import { WEBHOOK_EVENT_IDS, type WebhookEventId } from "@/lib/webhook-rules";
+import { publicOrigin } from "@/lib/public-origin";
+
+export function AiStudioScreen({ businessId, perms }: ModuleProps) {
+  const ask = useServerFn(askStudio);
+  const runTool = useServerFn(runStudioTool);
+  const [a, setA] = useState<StudioAssistant>("business");
+  const [q, setQ] = useState(""); const [lang, setLang] = useState("English");
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<{ a: StudioAssistant; q: string; answer: string; facts: string[] }[]>([]);
+  const [hideLog, setHideLog] = useState(false);
+  const [tool, setTool] = useState<StudioTool>("profile_optimizer");
+  const [toolInput, setToolInput] = useState("");
+  const [toolBusy, setToolBusy] = useState(false);
+  const [toolOutput, setToolOutput] = useState<string | null>(null);
+  const cur = STUDIO_ASSISTANTS.find((x) => x.id === a)!;
+  const curTool = STUDIO_TOOLS.find((x) => x.id === tool)!;
+  if (!has(perms, "ai.use")) return <p className="glass rounded-2xl p-6 text-sm text-muted-foreground">AI Studio needs the “Use the AI Studio assistants” permission.</p>;
+  async function send() {
+    setBusy(true);
+    try { const r = await ask({ data: { businessId, assistant: a, question: q, language: lang } }); setLog((l) => [{ a, q, answer: r.answer, facts: r.factsUsed }, ...l]); setQ(""); }
+    catch (e) { toast.error(errorMessage(e)); }
+    setBusy(false);
+  }
+  async function sendTool() {
+    setToolBusy(true);
+    try { const r = await runTool({ data: { businessId, tool, input: toolInput, language: lang } }); setToolOutput(r.output); }
+    catch (e) { toast.error(errorMessage(e)); }
+    setToolBusy(false);
+  }
+  return (
+    <div className="grid gap-4">
+      <SectionCard title="AI Studio" description="Each assistant reads only the records you are allowed to see, and says when it doesn't know. 40 questions per person per hour; counts toward the plan's AI credits.">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {STUDIO_ASSISTANTS.map((s) => <button key={s.id} type="button" onClick={() => setA(s.id)} className={`rounded-xl border p-3 text-left text-sm ${a === s.id ? "border-primary bg-primary/10" : "border-border"}`}><p className="font-medium">{s.label}</p><p className="text-xs text-muted-foreground">{s.hint}</p></button>)}
+        </div>
+        <div className="mt-4 grid gap-2">
+          <Label htmlFor="st-q">Ask the {cur.label.toLowerCase()}</Label>
+          <Textarea id="st-q" rows={3} maxLength={2000} value={q} onChange={(e) => setQ(e.target.value)} placeholder={cur.hint} />
+          <div className="flex flex-wrap items-center gap-2"><SimpleSelect id="st-lang" value={lang} onChange={setLang} options={["English", "Hindi", "Telugu", "Tamil", "Kannada", "Marathi", "Bengali", "Gujarati", "Malayalam"].map((l) => ({ value: l, label: l }))} />
+            <Button variant="hero" disabled={busy || q.trim().length < 3} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Ask</Button></div>
+        </div>
+      </SectionCard>
+      <SectionCard title="Writing & document tools" description="Quick router-backed tools for profiles, SMS, competitor notes, translation, and documents. Image, video, voice, and speech-to-text require a configured media provider.">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {STUDIO_TOOLS.map((t) => <button key={t.id} type="button" onClick={() => { setTool(t.id); setToolOutput(null); }} className={`rounded-xl border p-3 text-left text-sm ${tool === t.id ? "border-primary bg-primary/10" : "border-border"}`}><p className="font-medium">{t.label}</p><p className="text-xs text-muted-foreground">{t.hint}</p></button>)}
+        </div>
+        <div className="mt-4 grid gap-2">
+          <Label htmlFor="st-tool-in">{curTool.label}</Label>
+          <Textarea id="st-tool-in" rows={4} maxLength={4000} value={toolInput} onChange={(e) => setToolInput(e.target.value)} placeholder={curTool.hint} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="hero" disabled={toolBusy || toolInput.trim().length < 3} onClick={sendTool}>{toolBusy ? <Loader2 className="animate-spin" /> : <Send />} Run {curTool.label.toLowerCase()}</Button>
+          </div>
+        </div>
+        {toolOutput && (
+          <div className="mt-4 rounded-xl border border-border p-4">
+            <p className="whitespace-pre-wrap text-sm">{toolOutput}</p>
+            <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { if (await copyText(toolOutput)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy /> Copy</Button>
+          </div>
+        )}
+      </SectionCard>
+      {log.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground">
+          <span>{log.length} response{log.length === 1 ? "" : "s"} in this session (clearing removes them from screen; usage accounting remains).</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setHideLog((v) => !v)}>{hideLog ? "Show conversation" : "Hide conversation"}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setLog([])}>Clear conversation</Button>
+          </div>
+        </div>
+      )}
+      {!hideLog && log.map((l, i) => (
+        <SectionCard key={i} title={STUDIO_ASSISTANTS.find((x) => x.id === l.a)!.label} description={l.q}>
+          <p className="whitespace-pre-wrap text-sm">{l.answer}</p>
+          {l.facts.length > 0 && <details className="mt-3 text-xs text-muted-foreground"><summary className="cursor-pointer">Records used ({l.facts.length})</summary><ul className="mt-1 list-disc pl-4">{l.facts.map((f) => <li key={f}>{f}</li>)}</ul></details>}
+          <Button size="sm" variant="ghost" className="mt-2" onClick={async () => { if (await copyText(l.answer)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy /> Copy</Button>
+        </SectionCard>
+      ))}
+    </div>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { missing_checkout: "Missing check-out", repeated_late: "Often late", impossible_travel: "Location doesn't add up", far_from_site: "Away from workplace", very_long_day: "Very long day" };
+export function AttendanceInsightsScreen({ businessId, timezone }: ModuleProps) {
+  const staff = useStaffOptions(businessId);
+  const today = localDateIn(timezone ?? "Asia/Kolkata");
+  const from = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
+  const { data, isLoading } = useQuery({ queryKey: ["att-insights", businessId, today], queryFn: async () => ((await db.from("attendance_records").select("id, staff_id, work_date, check_in_at, check_out_at, in_lat, in_lng, out_lat, out_lng, flags").eq("business_id", businessId).gte("work_date", from).limit(5000)).data ?? []) as AttRow[] });
+  const insights = useMemo(() => attendanceInsights(data ?? [], today), [data, today]);
+  const name = (id: string) => staff.data?.find((s) => s.id === id)?.full_name ?? "Staff member";
+  return (
+    <SectionCard title="Attendance insights (last 30 days)" description="Patterns for a person to look at. Nothing here changes attendance or pay, and no one is penalised automatically — talk to the person first.">
+      {isLoading ? <Loader2 className="animate-spin" /> : insights.length === 0 ? <p className="text-sm text-muted-foreground">Nothing unusual found.</p> : (
+        <ul className="grid gap-2">{insights.map((x, i) => <li key={i} className="rounded-xl border border-border p-3 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{name(x.staff_id)}</span><StatusBadge value="pending" label={KIND_LABEL[x.kind]} /></div><p className="text-muted-foreground">{x.detail}</p><p className="text-xs text-muted-foreground">{x.dates.slice(0, 10).join(", ")}{x.dates.length > 10 ? "…" : ""}</p></li>)}</ul>
+      )}
+    </SectionCard>
+  );
+}
+
+const TRIGGERS = opts([["lead_created", "New lead"], ["review_received", "New review"], ["ticket_created", "New support ticket"], ["appointment_booked", "New appointment"], ["shop_order_placed", "New shop order"], ["expense_submitted", "Expense submitted"], ["customer_created", "New customer"], ["leave_requested", "Leave requested"], ["low_stock", "Stock runs low"], ["invoice_overdue", "Invoice overdue"]]);
+const ACTIONS = opts([["notify", "Notify the team"], ["create_task", "Create a task"], ["assign_lead", "Assign the lead"], ["set_ticket_priority", "Set ticket priority"], ["add_points", "Give loyalty points"], ["webhook", "Send to a webhook"], ["ai_reply", "Draft an AI reply to the review"]]);
+const OPS = opts([["eq", "is"], ["neq", "is not"], ["contains", "contains"], ["gt", "more than"], ["lt", "less than"], ["empty", "is empty"], ["not_empty", "is filled"]]);
+type Cond = { field: string; op: string; value: string };
+type Act = { type: string; delay_minutes: number; params: Record<string, string> };
+
+export function AutomationsScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient();
+  const write = has(perms, "automation.manage");
+  const staff = useStaffOptions(businessId);
+  const { data } = useQuery({ queryKey: ["automations", businessId], queryFn: async () => {
+    const [a, r, w] = await Promise.all([
+      db.from("automations").select("*").eq("business_id", businessId).order("created_at"),
+      db.from("automation_runs").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50),
+      db.from("webhook_endpoints").select("id, url").eq("business_id", businessId),
+    ]);
+    return { autos: (a.data ?? []) as Row[], runs: (r.data ?? []) as Row[], hooks: (w.data ?? []) as { id: string; url: string }[] };
+  } });
+  const [edit, setEdit] = useState<Row | "new" | null>(null);
+  const [hideRuns, setHideRuns] = useState(false);
+  const reload = () => qc.invalidateQueries({ queryKey: ["automations", businessId] });
+  async function toggle(r: Row, active: boolean) { const { error } = await db.from("automations").update({ active }).eq("id", r.id); if (error) toast.error(errorMessage(error)); else reload(); }
+  const names = new Map((data?.autos ?? []).map((a) => [a.id, String(a["name"])]));
+  return (
+    <div className="grid gap-4">
+      <SectionCard title="Automations" description="When something happens, check conditions, then run actions — now or after a delay. Each event runs an automation only once. Delayed steps and webhooks run every 15 minutes."
+        actions={write ? <Button size="sm" variant="hero" onClick={() => setEdit("new")}><Plus /> New automation</Button> : undefined}>
+        {(data?.autos ?? []).length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No automations yet. Example: “New 1–2★ review → notify the owner and create a task”.</p> : (
+          <ul className="divide-y divide-border rounded-xl border border-border">{data!.autos.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit(a)}><p className="font-medium">{String(a["name"])}</p><p className="text-xs text-muted-foreground">When: {TRIGGERS.find((t) => t.value === a["trigger_event"])?.label} · {(a["actions"] as Act[]).length} action(s) · ran {String(a["run_count"])} times</p></button>
+              <Switch aria-label={`Turn ${String(a["name"])} on or off`} disabled={!write} checked={!!a["active"]} onCheckedChange={(c) => toggle(a, c)} />
+            </li>))}</ul>
+        )}
+      </SectionCard>
+      <SectionCard title="Run history" description="Last 50 runs. Kept to prevent duplicate automation runs."
+        actions={<Button size="sm" variant="ghost" onClick={() => setHideRuns((v) => !v)}>{hideRuns ? "Show history" : "Hide history"}</Button>}>
+        {hideRuns ? <p className="text-sm text-muted-foreground">Automation run history hidden from view.</p> : (data?.runs ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Nothing has run yet.</p> : <ul className="grid gap-1 text-sm">{data!.runs.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-2 border-b border-border/50 py-1"><span>{new Date(String(r["created_at"])).toLocaleString()} · {names.get(String(r["automation_id"])) ?? "Automation"} · {String(r["event"])}</span><span className="text-muted-foreground">{String(r["log"]).slice(0, 140)}</span><StatusBadge value={String(r["status"])} /></li>)}</ul>}
+      </SectionCard>
+      {edit && <AutomationEditor businessId={businessId} row={edit === "new" ? null : edit} staff={staff.data ?? []} hooks={data?.hooks ?? []} canWrite={write} onClose={() => setEdit(null)} onSaved={reload} />}
+    </div>
+  );
+}
+
+function AutomationEditor({ businessId, row, staff, hooks, canWrite, onClose, onSaved }: { businessId: string; row: Row | null; staff: { id: string; full_name: string }[]; hooks: { id: string; url: string }[]; canWrite: boolean; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(String(row?.["name"] ?? ""));
+  const [trigger, setTrigger] = useState(String(row?.["trigger_event"] ?? "lead_created"));
+  const [conds, setConds] = useState<Cond[]>((row?.["conditions"] as Cond[]) ?? []);
+  const [acts, setActs] = useState<Act[]>(((row?.["actions"] as Act[]) ?? [{ type: "notify", delay_minutes: 0, params: { title: "New {name}" } }]).map((x) => ({ ...x, params: x.params ?? {} })));
+  const [busy, setBusy] = useState(false);
+  const setAct = (i: number, p: Partial<Act>) => setActs(acts.map((a, j) => (j === i ? { ...a, ...p } : a)));
+  const setParam = (i: number, k: string, v: string) => setAct(i, { params: { ...acts[i]!.params, [k]: v } });
+  async function save() {
+    if (!name.trim() || !acts.length) { toast.error("Give it a name and at least one action"); return; }
+    setBusy(true);
+    const values = { name: name.trim(), trigger_event: trigger, conditions: conds.filter((c) => c.field.trim()), actions: acts.map((a) => ({ ...a, ...(a.type === "webhook" ? { endpoint_id: a.params["endpoint_id"] } : {}) })) };
+    const res = row ? await db.from("automations").update(values).eq("id", row.id) : await db.from("automations").insert({ ...values, business_id: businessId });
+    setBusy(false);
+    if (res.error) toast.error(errorMessage(res.error)); else { toast.success("Saved"); onSaved(); onClose(); }
+  }
+  async function remove() { if (!row || !confirm("Delete this automation?")) return; const { error } = await db.from("automations").delete().eq("id", row.id); if (error) toast.error(errorMessage(error)); else { onSaved(); onClose(); } }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle>{row ? "Edit automation" : "New automation"}</DialogTitle><DialogDescription>Use {"{name}"}, {"{number}"} or {"{subject}"} in titles to fill in details.</DialogDescription></DialogHeader>
+        <div className="grid gap-3">
+          <div className="grid gap-1.5"><Label htmlFor="au-name">Name</Label><Input id="au-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <SimpleSelect id="au-trig" label="When" value={trigger} onChange={setTrigger} options={TRIGGERS} />
+          <div><p className="mb-1 text-sm font-medium">Only if (all must match)</p>
+            {conds.map((c, i) => <div key={i} className="mb-2 grid grid-cols-[1fr_140px_1fr_40px] gap-2"><Input aria-label="Field" placeholder="field, e.g. rating" value={c.field} onChange={(e) => setConds(conds.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)))} />
+              <select aria-label="Operator" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={c.op} onChange={(e) => setConds(conds.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)))}>{OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              <Input aria-label="Value" value={c.value} onChange={(e) => setConds(conds.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} /><Button size="icon" variant="ghost" aria-label="Remove condition" onClick={() => setConds(conds.filter((_, j) => j !== i))}><X /></Button></div>)}
+            <Button size="sm" variant="glass" disabled={conds.length >= 10} onClick={() => setConds([...conds, { field: trigger === "review_received" ? "rating" : "source", op: trigger === "review_received" ? "lt" : "eq", value: trigger === "review_received" ? "3" : "" }])}><Plus /> Add condition</Button></div>
+          <div><p className="mb-1 text-sm font-medium">Then</p>
+            {acts.map((a, i) => (
+              <div key={i} className="mb-2 grid gap-2 rounded-xl border border-border p-3">
+                <div className="grid grid-cols-[1fr_140px_40px] gap-2"><select aria-label="Action" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={a.type} onChange={(e) => setAct(i, { type: e.target.value, params: {} })}>{ACTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+                  <Input aria-label="Delay in minutes" inputMode="numeric" placeholder="delay (min)" value={a.delay_minutes || ""} onChange={(e) => setAct(i, { delay_minutes: Number(e.target.value) || 0 })} />
+                  <Button size="icon" variant="ghost" aria-label="Remove action" disabled={acts.length === 1} onClick={() => setActs(acts.filter((_, j) => j !== i))}><X /></Button></div>
+                {["notify", "create_task"].includes(a.type) && <Input aria-label="Title" placeholder="Title, e.g. Call {name} back" value={a.params["title"] ?? ""} onChange={(e) => setParam(i, "title", e.target.value)} />}
+                {["create_task", "assign_lead"].includes(a.type) && <select aria-label="Staff" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={a.params["staff_id"] ?? ""} onChange={(e) => setParam(i, "staff_id", e.target.value)}><option value="">{a.type === "create_task" ? "Unassigned" : "Pick a person"}</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>}
+                {a.type === "create_task" && <Input aria-label="Due in days" inputMode="numeric" placeholder="due in days (default 1)" value={a.params["due_days"] ?? ""} onChange={(e) => setParam(i, "due_days", e.target.value)} />}
+                {a.type === "set_ticket_priority" && <select aria-label="Priority" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={a.params["value"] ?? "high"} onChange={(e) => setParam(i, "value", e.target.value)}>{["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}</select>}
+                {a.type === "add_points" && <Input aria-label="Points" inputMode="numeric" placeholder="points" value={a.params["points"] ?? ""} onChange={(e) => setParam(i, "points", e.target.value)} />}
+                {a.type === "webhook" && <select aria-label="Webhook" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={a.params["endpoint_id"] ?? ""} onChange={(e) => setParam(i, "endpoint_id", e.target.value)}><option value="">Pick a webhook (add one under Integrations)</option>{hooks.map((h) => <option key={h.id} value={h.id}>{h.url}</option>)}</select>}
+                {a.type === "ai_reply" && <p className="text-xs text-muted-foreground">Saves a draft reply on the review for you to check. Nothing is published automatically.</p>}
+              </div>
+            ))}
+            <Button size="sm" variant="glass" disabled={acts.length >= 10} onClick={() => setActs([...acts, { type: "notify", delay_minutes: 0, params: {} }])}><Plus /> Add action</Button></div>
+        </div>
+        <DialogFooter>{row && canWrite && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>}{canWrite && <Button variant="hero" disabled={busy} onClick={save}>{busy && <Loader2 className="animate-spin" />} Save</Button>}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ReportsScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient(); const currency = useCurrency(businessId);
+  const [cfg, setCfg] = useState<ReportConfig>({ dataset: "invoices", from: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10), groupBy: "status", metric: "count" });
+  const ds = REPORT_DATASETS.find((d) => d.id === cfg.dataset)!;
+  const { data: rows, isLoading, error } = useQuery({ queryKey: ["report", businessId, cfg.dataset, cfg.from, cfg.to], queryFn: async () => {
+    const { data, error: e } = await db.from(ds.table).select(ds.select).eq("business_id", businessId).gte(ds.date, cfg.from).lte(ds.date, ds.dateIsTimestamp ? `${cfg.to}T23:59:59` : cfg.to).limit(10000);
+    if (e) throw e; return (data ?? []) as Record<string, unknown>[];
+  } });
+  const result = useMemo(() => runReport(rows ?? [], cfg), [rows, cfg]);
+  const saved = useQuery({ queryKey: ["saved-reports", businessId], queryFn: async () => ((await db.from("saved_reports").select("*").eq("business_id", businessId).order("name")).data ?? []) as Row[] });
+  const [name, setName] = useState("");
+  async function save() { const { error: e } = await db.from("saved_reports").insert({ business_id: businessId, name: name.trim() || `${ds.label} by ${cfg.groupBy}`, config: cfg }); if (e) toast.error(errorMessage(e)); else { setName(""); qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); toast.success("Saved"); } }
+  const money = ds.metrics.find((m) => m.id === cfg.metric)?.money;
+  const fmt = (v: number) => (money ? formatMoney(v, currency) : v.toLocaleString("en-IN"));
+  return (
+    <div className="grid gap-4">
+      <SectionCard title="Report builder" description="Pick what to look at, a date range, how to group it and what to count. Only data you are allowed to see is included.">
+        <div className="grid gap-3 sm:grid-cols-5">
+          <SimpleSelect id="rp-ds" label="Data" value={cfg.dataset} onChange={(v) => { const d = REPORT_DATASETS.find((x) => x.id === v)!; setCfg({ ...cfg, dataset: d.id, groupBy: d.groups[0]!.id, metric: d.metrics[0]!.id }); }} options={REPORT_DATASETS.map((d) => ({ value: d.id, label: d.label }))} />
+          <div className="grid gap-1.5"><Label htmlFor="rp-from">From</Label><Input id="rp-from" type="date" value={cfg.from} onChange={(e) => setCfg({ ...cfg, from: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="rp-to">To</Label><Input id="rp-to" type="date" value={cfg.to} onChange={(e) => setCfg({ ...cfg, to: e.target.value })} /></div>
+          <SimpleSelect id="rp-g" label="Group by" value={cfg.groupBy} onChange={(v) => setCfg({ ...cfg, groupBy: v })} options={ds.groups.map((g) => ({ value: g.id, label: g.label }))} />
+          <SimpleSelect id="rp-m" label="Show" value={cfg.metric} onChange={(v) => setCfg({ ...cfg, metric: v })} options={ds.metrics.map((m) => ({ value: m.id, label: m.label }))} />
+        </div>
+      </SectionCard>
+      <SectionCard title={`${ds.label}: ${ds.metrics.find((m) => m.id === cfg.metric)?.label} by ${ds.groups.find((g) => g.id === cfg.groupBy)?.label}`}
+        actions={<><Button size="sm" variant="glass" disabled={!result.rows.length} onClick={() => downloadCsv(`${cfg.dataset}-report.csv`, [ds.groups.find((g) => g.id === cfg.groupBy)!.label, "Value"], result.rows.map((r) => [r.key, String(r.value)]))}><Download /> CSV</Button>
+          <Button size="sm" variant="glass" onClick={() => window.print()}>Print / PDF</Button></>}>
+        {error ? <p className="text-sm text-destructive">You can't see this data.</p> : isLoading ? <Loader2 className="animate-spin" /> : result.rows.length === 0 ? <p className="text-sm text-muted-foreground">No records in this period.</p> : (
+          <div className="grid gap-2">
+            <Stat label="Total" value={fmt(result.total)} />
+            {result.rows.map((r) => <div key={r.key} className="grid grid-cols-[180px_1fr_120px] items-center gap-2 text-sm"><span className="truncate">{r.key}</span><div className="h-3 rounded-full bg-secondary"><div className="h-3 rounded-full bg-primary" style={{ width: `${result.max ? (r.value / result.max) * 100 : 0}%` }} /></div><span className="text-right">{fmt(r.value)}</span></div>)}
+          </div>
+        )}
+      </SectionCard>
+      {has(perms, "reports.view") && (
+        <SectionCard title="Saved reports">
+          <div className="mb-3 flex gap-2"><Input aria-label="Report name" placeholder="Name this report" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /><Button variant="glass" onClick={save}><Save /> Save current</Button></div>
+          {(saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{saved.data!.map((s) => <li key={s.id} className="flex items-center justify-between"><button type="button" className="underline" onClick={() => setCfg(s["config"] as ReportConfig)}>{String(s["name"])}</button><Button size="icon" variant="ghost" aria-label={`Delete ${String(s["name"])}`} onClick={async () => { await db.from("saved_reports").delete().eq("id", s.id); qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); }}><Trash2 /></Button></li>)}</ul>}
+        </SectionCard>
+      )}
+    </div>
+  );
+}
+
+export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
+  const qc = useQueryClient(); const create = useServerFn(createApiKey);
+  const write = has(perms, "integrations.manage");
+  const listHooks = useServerFn(listBusinessWebhooks);
+  const googleStatus = useServerFn(getGoogleStatus);
+  const hooks = useQuery({ queryKey: ["secure-webhooks", businessId], queryFn: () => listHooks({ data: { businessId } }), enabled: write });
+  const google = useQuery({ queryKey: ["integration-google", businessId], queryFn: () => googleStatus({ data: { businessId } }), enabled: write });
+  const keys = useQuery({ queryKey: ["api-keys", businessId], queryFn: async () => ((await db.from("business_api_keys").select("id, label, prefix, scopes, last_used_at, revoked_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false })).data ?? []) as Row[], enabled: write });
+  const deliveries = useQuery({ queryKey: ["webhook-deliveries", businessId], queryFn: async () => ((await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30)).data ?? []) as Row[], enabled: write });
+  const [label, setLabel] = useState(""); const [leadsWrite, setLeadsWrite] = useState(false); const [shown, setShown] = useState<string | null>(null);
+  const [search, setSearch] = useState(""); const [category, setCategory] = useState<string>("All categories");
+  async function make() { try { const r = await create({ data: { businessId, label: label || "API key", scopes: leadsWrite ? ["read", "leads.write"] : ["read"] } }); setShown(r.key); setLabel(""); qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); } catch (e) { toast.error(errorMessage(e)); } }
+  async function revoke(id: string) { if (!confirm("Revoke this key? Apps using it will stop working.")) return; const { error } = await db.from("business_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", id); if (error) toast.error(errorMessage(error)); else qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); }
+  const origin = publicOrigin();
+  const directory = useMemo(() => searchIntegrations(search, category), [search, category]);
+  const liveState = {
+    canManageIntegrations: write,
+    googleAvailable: google.data?.connected ?? false,
+    googleLinked: !!google.data?.connected && !!google.data?.linked,
+    googleCheckFailed: !write || !!google.error,
+    webhookCount: hooks.data?.length ?? 0,
+    apiKeyCount: (keys.data ?? []).filter((k) => !k["revoked_at"]).length,
+  };
+  return (
+    <div className="grid gap-4">
+      <SectionCard title="Integration directory" description="Only working connections are marked connected. Account-specific services stay off until the business authorizes them.">
+        <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(220px,1fr)_240px]">
+          <Input aria-label="Search integrations" placeholder="Search a service or capability" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <SimpleSelect id="integration-category" value={category} onChange={setCategory} options={INTEGRATION_CATEGORIES.map((value) => ({ value, label: value }))} />
+        </div>
+        {directory.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No matching integrations.</p> : (
+          <ul className="grid gap-2 sm:grid-cols-2">{directory.map((entry) => {
+            const status = integrationStatus(entry, liveState);
+            const tone = status.tone === "success" ? "success" : status.tone === "warning" ? "failed" : "pending";
+            return <li key={entry.id} className="rounded-md border border-border p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{entry.name}</span><StatusBadge value={tone} label={status.label} /></div>
+              <p className="mt-1 text-xs text-muted-foreground">{entry.capability}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{entry.setup}</p>
+            </li>;
+          })}</ul>
+        )}
+      </SectionCard>
+      {write ? <>
+        <SectionCard title="API keys" description={`Let your other software read this business's summary or add leads. Send the key as “Authorization: Bearer …”. Endpoints: GET ${origin}/api/public/v1/summary, POST ${origin}/api/public/v1/leads.`}>
+          <div className="mb-3 flex flex-wrap items-center gap-2"><Input aria-label="Key name" className="max-w-xs" placeholder="Key name, e.g. Website form" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <label className="flex items-center gap-2 text-sm"><Switch checked={leadsWrite} onCheckedChange={setLeadsWrite} /> Can add leads</label><Button variant="hero" onClick={make}><KeyRound /> Create key</Button></div>
+          {shown && <div className="mb-3 rounded-xl border border-primary p-3 text-sm"><p className="font-medium">Copy this key now — it won't be shown again.</p><code className="break-all">{shown}</code><div><Button size="sm" variant="glass" className="mt-2" onClick={async () => { if (await copyText(shown)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy /> Copy</Button></div></div>}
+          <ul className="grid gap-1 text-sm">{(keys.data ?? []).map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1"><span>{String(k["label"])} · <code>{String(k["prefix"])}…</code> · {(k["scopes"] as string[]).join(", ")}</span><span className="text-xs text-muted-foreground">{k["revoked_at"] ? "revoked" : k["last_used_at"] ? `used ${new Date(String(k["last_used_at"])).toLocaleString()}` : "never used"}</span>{!k["revoked_at"] && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => revoke(k.id)}>Revoke</Button>}</li>)}</ul>
+        </SectionCard>
+        <WebhookManager businessId={businessId} endpoints={hooks.data ?? []} loading={hooks.isLoading} onChanged={() => { void hooks.refetch(); void qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] }); }} />
+        <SectionCard title="Webhook log" description="Last 30 deliveries.">
+          {(deliveries.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{deliveries.data!.map((d) => <li key={d.id} className="flex justify-between gap-2"><span>{new Date(String(d["created_at"])).toLocaleString()} · {String(d["event"])}</span><StatusBadge value={d["ok"] ? "success" : "failed"} label={String(d["status_code"] ?? "error")} /></li>)}</ul>}
+        </SectionCard>
+      </> : <p className="text-sm text-muted-foreground">API keys and webhooks need the “Manage API keys and webhooks” permission.</p>}
+    </div>
+  );
+}
+
+type WebhookRow = { id: string; url: string; events: string[]; active: boolean; last_status: number | null; last_delivery_at: string | null; created_at: string; secret_last4: string };
+
+function WebhookManager({ businessId, endpoints, loading, onChanged }: { businessId: string; endpoints: WebhookRow[]; loading: boolean; onChanged: () => void }) {
+  const create = useServerFn(createWebhookEndpoint);
+  const [url, setUrl] = useState("");
+  const [events, setEvents] = useState<WebhookEventId[]>(["lead_created"]);
+  const [shownSecret, setShownSecret] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function toggleEvent(current: WebhookEventId[], event: WebhookEventId, enabled: boolean): WebhookEventId[] {
+    return enabled ? [...new Set([...current, event])] : current.filter((item) => item !== event);
+  }
+
+  async function addEndpoint() {
+    if (!url.trim() || events.length === 0) { toast.error("Add an HTTPS address and choose at least one event."); return; }
+    setBusy(true);
+    try {
+      const result = await create({ data: { businessId, url, events } });
+      setShownSecret(result.secret); setUrl(""); setEvents(["lead_created"]); onChanged();
+      toast.success("Webhook created. Copy its signing key now.");
+    } catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <SectionCard title="Signed webhooks" description="Deliver selected events to public HTTPS endpoints. The signing key is shown only once; redirects and private network destinations are blocked.">
+      <div className="grid gap-3">
+        <div className="grid gap-2 sm:grid-cols-[minmax(220px,1fr)_auto] sm:items-end">
+          <div className="grid gap-1.5"><Label htmlFor="webhook-address">HTTPS address</Label><Input id="webhook-address" type="url" value={url} onChange={(e) => setUrl(e.target.value)} maxLength={500} placeholder="https://hooks.example.com/events" /></div>
+          <Button variant="hero" disabled={busy || !url.trim() || events.length === 0} onClick={() => void addEndpoint()}>{busy ? <Loader2 className="animate-spin" /> : <Plus />} Add endpoint</Button>
+        </div>
+        <fieldset className="grid gap-2">
+          <legend className="text-sm font-medium">Events</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">{TRIGGERS.map((trigger) => {
+            const event = trigger.value as WebhookEventId;
+            return <label key={event} className="flex items-center gap-2 text-xs"><Switch checked={events.includes(event)} onCheckedChange={(checked) => setEvents((current) => toggleEvent(current, event, checked))} aria-label={`Send ${trigger.label} events`} />{trigger.label}</label>;
+          })}</div>
+        </fieldset>
+        {shownSecret && <div className="rounded-md border border-primary p-3 text-sm">
+          <p className="font-medium">Copy this signing key now. It will not be shown again.</p>
+          <code className="mt-2 block break-all">{shownSecret}</code>
+          <Button size="sm" variant="glass" className="mt-2" onClick={async () => { if (await copyText(shownSecret)) toast.success("Signing key copied"); else toast.error("Could not copy"); }}><Copy /> Copy key</Button>
+        </div>}
+        {loading ? <Loader2 className="animate-spin" /> : endpoints.length === 0 ? <p className="text-sm text-muted-foreground">No webhook endpoints yet.</p> : (
+          <ul className="divide-y divide-border rounded-md border border-border">{endpoints.map((endpoint) => <WebhookEndpointRow key={endpoint.id} businessId={businessId} endpoint={endpoint} onChanged={onChanged} />)}</ul>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
+function WebhookEndpointRow({ businessId, endpoint, onChanged }: { businessId: string; endpoint: WebhookRow; onChanged: () => void }) {
+  const update = useServerFn(updateWebhookEndpoint);
+  const remove = useServerFn(deleteWebhookEndpoint);
+  const test = useServerFn(testWebhook);
+  const [url, setUrl] = useState(endpoint.url);
+  const [events, setEvents] = useState<WebhookEventId[]>(endpoint.events.filter((event): event is WebhookEventId => WEBHOOK_EVENT_IDS.includes(event as WebhookEventId)));
+  const [active, setActive] = useState(endpoint.active);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const dirty = url !== endpoint.url || active !== endpoint.active || events.join("|") !== endpoint.events.join("|");
+
+  async function save() {
+    setBusy(true);
+    try { await update({ data: { businessId, endpointId: endpoint.id, url, events, active } }); onChanged(); toast.success("Webhook updated"); setEditing(false); }
+    catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function runTest() {
+    setBusy(true);
+    try { const result = await test({ data: { businessId, endpointId: endpoint.id } }); toast[result.ok ? "success" : "error"](result.ok ? `Delivered (${result.status})` : `Failed${result.status ? ` (${result.status})` : ""}`); onChanged(); }
+    catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteEndpoint() {
+    if (!confirm("Remove this webhook endpoint? Future deliveries will stop.")) return;
+    setBusy(true);
+    try { await remove({ data: { businessId, endpointId: endpoint.id } }); onChanged(); toast.success("Webhook removed"); }
+    catch (error) { toast.error(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  return <li className="grid gap-2 p-3 text-sm">
+    <div className="flex flex-wrap items-center gap-2">
+      <Input aria-label="Webhook HTTPS address" value={url} readOnly={!editing} onChange={(e) => setUrl(e.target.value)} className="min-w-56 flex-1" />
+      <label className="flex items-center gap-2 text-xs"><Switch checked={active} disabled={!editing} onCheckedChange={setActive} aria-label="Webhook active" />Active</label>
+      <StatusBadge value={endpoint.last_status == null ? "pending" : endpoint.last_status >= 200 && endpoint.last_status < 300 ? "success" : "failed"} label={endpoint.last_status == null ? "Not tested" : `HTTP ${endpoint.last_status}`} />
+    </div>
+    <p className="text-xs text-muted-foreground">{endpoint.events.map((event) => TRIGGERS.find((trigger) => trigger.value === event)?.label ?? event).join(" · ")} · signing key ends in {endpoint.secret_last4 || "••••"}</p>
+    {editing && <fieldset className="grid gap-2"><legend className="text-xs font-medium">Events</legend><div className="flex flex-wrap gap-x-4 gap-y-2">{TRIGGERS.map((trigger) => {
+      const event = trigger.value as WebhookEventId;
+      return <label key={event} className="flex items-center gap-2 text-xs"><Switch checked={events.includes(event)} onCheckedChange={(checked) => setEvents((current) => checked ? [...new Set([...current, event])] : current.filter((item) => item !== event))} aria-label={`Include ${trigger.label}`} />{trigger.label}</label>;
+    })}</div></fieldset>}
+    <div className="flex flex-wrap gap-1">
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => { if (editing) { setUrl(endpoint.url); setEvents(endpoint.events.filter((event): event is WebhookEventId => WEBHOOK_EVENT_IDS.includes(event as WebhookEventId))); setActive(endpoint.active); } setEditing((value) => !value); }}>{editing ? "Cancel edit" : "Edit"}</Button>
+      <Button size="sm" variant="glass" disabled={busy || dirty || !active} onClick={() => void runTest()}><Webhook /> Test</Button>
+      {editing && <Button size="sm" variant="hero" disabled={busy || !dirty || events.length === 0} onClick={() => void save()}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save changes</Button>}
+      <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => void deleteEndpoint()}><Trash2 /> Remove</Button>
+    </div>
+  </li>;
+}

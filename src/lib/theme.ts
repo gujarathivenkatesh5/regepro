@@ -1,0 +1,180 @@
+// Appearance rules (pure, no browser access): modes, palettes, custom colours and how they become CSS variables.
+// The CSS side lives in src/styles.css (light :root, .dark, data-palette / data-density / data-radius / data-sidebar / data-motion).
+
+export type ThemeMode = "light" | "dark" | "system";
+export type Density = "comfortable" | "compact";
+export type Radius = "rounded" | "standard" | "square";
+export type SidebarStyle = "tinted" | "plain" | "brand";
+export type Motion = "system" | "reduce";
+export const CUSTOM_KEYS = ["primary", "secondary", "accent", "background", "card", "foreground", "border"] as const;
+export type CustomKey = (typeof CUSTOM_KEYS)[number];
+export type CustomColors = Partial<Record<CustomKey, string>>;
+
+export interface Appearance {
+  mode: ThemeMode;
+  palette: PaletteId;
+  custom: CustomColors;
+  density: Density;
+  radius: Radius;
+  sidebar: SidebarStyle;
+  motion: Motion;
+}
+
+export const PALETTES = [
+  { id: "default", label: "Default", swatch: ["#38c6e0", "#0f1a2e", "#f5c542"] },
+  { id: "blue", label: "Blue", swatch: ["#3b82f6", "#0f172a", "#93c5fd"] },
+  { id: "indigo", label: "Indigo", swatch: ["#6366f1", "#121530", "#c7d2fe"] },
+  { id: "sky", label: "Sky", swatch: ["#0ea5e9", "#0c1b2a", "#bae6fd"] },
+  { id: "purple", label: "Purple", swatch: ["#a855f7", "#1a1028", "#e9d5ff"] },
+  { id: "violet", label: "Violet", swatch: ["#7c5cff", "#15122b", "#c4b5fd"] },
+  { id: "green", label: "Green", swatch: ["#22c55e", "#0f1d15", "#bbf7d0"] },
+  { id: "emerald", label: "Emerald", swatch: ["#10b981", "#0d1d19", "#a7f3d0"] },
+  { id: "forest", label: "Forest", swatch: ["#15803d", "#0c1a12", "#86efac"] },
+  { id: "teal", label: "Teal", swatch: ["#14b8a6", "#0e1c1d", "#99f6e4"] },
+  { id: "amber", label: "Amber Gold", swatch: ["#f59e0b", "#1e170a", "#fde68a"] },
+  { id: "orange", label: "Orange", swatch: ["#f97316", "#1f140d", "#fed7aa"] },
+  { id: "rose", label: "Rose", swatch: ["#f43f5e", "#1f1015", "#fecdd3"] },
+  { id: "red", label: "Red", swatch: ["#ef4444", "#1f1111", "#fecaca"] },
+  { id: "crimson", label: "Crimson", swatch: ["#dc2626", "#1c0e11", "#fca5a5"] },
+  { id: "slate", label: "Slate", swatch: ["#64748b", "#0f172a", "#cbd5e1"] },
+  { id: "monochrome", label: "Monochrome", swatch: ["#e5e5e5", "#171717", "#737373"] },
+] as const;
+export type PaletteId = (typeof PALETTES)[number]["id"];
+
+// The original app look (deep navy, cyan, gold) stays the default for everyone.
+export const DEFAULT_APPEARANCE: Appearance = {
+  mode: "dark",
+  palette: "default",
+  custom: {},
+  density: "comfortable",
+  radius: "rounded",
+  sidebar: "tinted",
+  motion: "system",
+};
+
+export const STORAGE_KEY = "bgos-appearance";
+export const BOOT_KEY = "bgos-appearance-boot";
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+
+/** Turns anything (stored JSON, database value) into a safe Appearance; unknown values fall back to defaults. */
+export function parseAppearance(raw: unknown): Appearance {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const c = o["custom"] && typeof o["custom"] === "object" ? (o["custom"] as Record<string, unknown>) : {};
+  const custom: CustomColors = {};
+  for (const k of CUSTOM_KEYS) {
+    const v = c[k];
+    if (typeof v === "string" && HEX.test(v)) custom[k] = v.toLowerCase();
+  }
+  return {
+    mode: pick(o["mode"], ["light", "dark", "system"] as const, DEFAULT_APPEARANCE.mode),
+    palette: pick(o["palette"], PALETTES.map((p) => p.id), DEFAULT_APPEARANCE.palette),
+    custom,
+    density: pick(o["density"], ["comfortable", "compact"] as const, DEFAULT_APPEARANCE.density),
+    radius: pick(o["radius"], ["rounded", "standard", "square"] as const, DEFAULT_APPEARANCE.radius),
+    sidebar: pick(o["sidebar"], ["tinted", "plain", "brand"] as const, DEFAULT_APPEARANCE.sidebar),
+    motion: pick(o["motion"], ["system", "reduce"] as const, DEFAULT_APPEARANCE.motion),
+  };
+}
+
+export function resolveMode(mode: ThemeMode, systemPrefersDark: boolean): "light" | "dark" {
+  return mode === "system" ? (systemPrefersDark ? "dark" : "light") : mode;
+}
+
+/** Converts #rrggbb to a CSS oklch() string (the design system's colour format). */
+export function hexToOklch(hex: string): string | null {
+  if (!HEX.test(hex)) return null;
+  const lin = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const r = lin(1), g = lin(3), b = lin(5);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const C = Math.sqrt(A * A + B * B);
+  let H = (Math.atan2(B, A) * 180) / Math.PI;
+  if (H < 0) H += 360;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  // Greys have no hue.
+  if (C < 0.0005) return `oklch(${r3(L)} 0 0)`;
+  return `oklch(${r3(L)} ${r3(C)} ${Math.round(H * 10) / 10})`;
+}
+
+/** Relative luminance (WCAG) of #rrggbb, 0..1. */
+export function luminance(hex: string): number {
+  const ch = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
+}
+
+/** WCAG contrast ratio between two #rrggbb colours. */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const DARK_TEXT = "oklch(0.17 0.02 255)";
+const LIGHT_TEXT = "oklch(0.98 0.005 255)";
+/** Text colour that stays readable on the given background. */
+export function readableTextOn(hex: string): string {
+  return contrastRatio(hex, "#ffffff") >= contrastRatio(hex, "#111318") ? LIGHT_TEXT : DARK_TEXT;
+}
+
+/** CSS variables set inline for the person's own colours; they override the palette in both modes. */
+export function customColorVars(custom: CustomColors): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const col = (k: CustomKey) => (custom[k] ? hexToOklch(custom[k]) : null);
+  const p = col("primary");
+  if (p && custom.primary) {
+    const fg = readableTextOn(custom.primary);
+    Object.assign(vars, { "--primary": p, "--primary-foreground": fg, "--ring": p, "--sidebar-primary": p, "--sidebar-primary-foreground": fg, "--chart-1": p, "--gradient-brand": `linear-gradient(120deg, ${p}, ${p})` });
+  }
+  const s = col("secondary");
+  if (s && custom.secondary) Object.assign(vars, { "--secondary": s, "--secondary-foreground": readableTextOn(custom.secondary) });
+  const a = col("accent");
+  if (a && custom.accent) Object.assign(vars, { "--accent": a, "--accent-foreground": readableTextOn(custom.accent), "--sidebar-accent": a, "--sidebar-accent-foreground": readableTextOn(custom.accent) });
+  const bg = col("background");
+  if (bg && custom.background) {
+    vars["--background"] = bg;
+    if (!custom.foreground) vars["--foreground"] = readableTextOn(custom.background);
+  }
+  const card = col("card");
+  if (card && custom.card) {
+    Object.assign(vars, { "--card": card, "--popover": card });
+    if (!custom.foreground) {
+      const cardFg = readableTextOn(custom.card);
+      Object.assign(vars, { "--card-foreground": cardFg, "--popover-foreground": cardFg });
+    }
+  }
+  const fg = col("foreground");
+  if (fg) Object.assign(vars, { "--foreground": fg, "--card-foreground": fg, "--popover-foreground": fg });
+  const border = col("border");
+  if (border) Object.assign(vars, { "--border": border, "--input": border, "--sidebar-border": border });
+  return vars;
+}
+
+/** data-* attributes placed on <html>; the CSS reads them. */
+export function appearanceAttrs(a: Appearance): Record<string, string> {
+  return { palette: a.palette, density: a.density, radius: a.radius, sidebar: a.sidebar, motion: a.motion };
+}
+
+/** Warns when chosen text and background colours are hard to read together. */
+export function contrastWarning(custom: CustomColors): string | null {
+  const pairs: [CustomKey, CustomKey, string][] = [["foreground", "background", "Text on background"], ["foreground", "card", "Text on cards"]];
+  for (const [f, b, label] of pairs) {
+    const fv = custom[f], bv = custom[b];
+    if (fv && bv && contrastRatio(fv, bv) < 4.5) return `${label} is hard to read (contrast ${contrastRatio(fv, bv).toFixed(1)}:1, aim for 4.5:1 or more).`;
+  }
+  return null;
+}
+
+/** Tiny script run in <head> before the page paints, so a saved theme never flashes the wrong colours. */
+export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);for(var v in s.vars)d.style.setProperty(v,s.vars[v]);}}catch(e){}})();`;

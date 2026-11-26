@@ -1,0 +1,270 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+// AI Studio: assistants that read only what the signed-in person may see (their own session + RLS),
+// rate-limited per person through allow_studio_ai and counted against the business plan quota.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { generateText } from "./ai.server";
+import { hasDuplicateAiText, parseStructuredAiOutput, uniqueAiTextList } from "./ai-output";
+import { buildAuditExplainPrompt, buildCaptionPrompt, buildKeywordPrompt, buildStudioPrompt, buildStudioToolPrompt, buildTicketReplyPrompt, STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "./studio-prompts";
+
+const businessId = z.string().regex(BUSINESS_ID_RE);
+type Sb = { rpc: (fn: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }>; from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+async function gate(sb: Sb, id: string) {
+  const [{ data: ok }, { data: quota }] = await Promise.all([sb.rpc("allow_studio_ai", { _business_id: id }), sb.rpc("ai_quota_ok", { _business_id: id })]);
+  if (!ok) throw new Error("AI Studio isn't available for you here, or you've reached 40 requests this hour.");
+  if (quota === false) throw new Error("This business has used its AI credits for this month. Upgrade the plan or wait for next month.");
+}
+async function biz(sb: Sb, id: string) {
+  const { data } = await sb.from("businesses").select("name, business_type, custom_business_type_name, location, city").eq("id", id).maybeSingle();
+  return { name: String(data?.name ?? "the business"), category: String(data?.custom_business_type_name || data?.business_type || ""), location: String(data?.city || data?.location || "") };
+}
+const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const sum = (rows: Record<string, unknown>[] | null, k: string) => (rows ?? []).reduce((a, r) => a + Number(r[k] ?? 0), 0);
+const keywordSchema = z.object({
+  keywords: z.array(z.object({ keyword: z.string().trim().min(1).max(160), intent: z.enum(["discover", "compare", "buy", "visit"]) }).strict()).length(15)
+    .superRefine((items, ctx) => { if (hasDuplicateAiText(items.map((item) => item.keyword))) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Keywords must be distinct" }); }),
+}).strict();
+const captionsSchema = z.object({ options: uniqueAiTextList(3, 3, 5000) }).strict();
+
+async function facts(sb: Sb, id: string, a: StudioAssistant): Promise<string[]> {
+  const f: string[] = [];
+  const d30 = since(30);
+  const tryq = async (fn: () => Promise<void>) => { try { await fn(); } catch { /* person may not see this data */ } };
+  if (a === "business" || a === "bi") {
+    await tryq(async () => {
+      const { data: inv } = await sb.from("invoices").select("total, balance, status, kind, issue_date").eq("business_id", id).gte("issue_date", d30.slice(0, 10)).neq("status", "void");
+      const rows = (inv ?? []) as Record<string, unknown>[];
+      if (rows.length) f.push(`Last 30 days: ${rows.filter((r) => r["kind"] === "invoice").length} invoices worth ₹${sum(rows.filter((r) => r["kind"] === "invoice"), "total").toFixed(0)}, ₹${sum(rows, "balance").toFixed(0)} still unpaid`);
+      const { data: ex } = await sb.from("expenses").select("amount, category, status").eq("business_id", id).gte("expense_date", d30.slice(0, 10)).in("status", ["approved", "reimbursed"]);
+      const exr = (ex ?? []) as Record<string, unknown>[];
+      if (exr.length) {
+        const byCat = new Map<string, number>(); for (const e of exr) byCat.set(String(e["category"]), (byCat.get(String(e["category"])) ?? 0) + Number(e["amount"]));
+        f.push(`Last 30 days expenses ₹${sum(exr, "amount").toFixed(0)}: ${[...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c, v]) => `${c} ₹${v.toFixed(0)}`).join(", ")}`);
+      }
+      const { data: low } = await sb.from("products").select("name, stock_qty, reorder_level").eq("business_id", id).eq("track_stock", true);
+      const lows = ((low ?? []) as Record<string, unknown>[]).filter((p) => Number(p["stock_qty"]) < Number(p["reorder_level"]));
+      if (lows.length) f.push(`Low stock: ${lows.slice(0, 8).map((p) => `${p["name"]} (${p["stock_qty"]})`).join(", ")}`);
+    });
+  }
+  if (["business", "sales", "bi", "marketing"].includes(a)) {
+    await tryq(async () => {
+      const { data: leads } = await sb.from("leads").select("status, source, value").eq("business_id", id).gte("created_at", d30);
+      const rows = (leads ?? []) as Record<string, unknown>[];
+      if (rows.length) {
+        const by = (k: string) => { const m = new Map<string, number>(); for (const r of rows) m.set(String(r[k] || "unknown"), (m.get(String(r[k] || "unknown")) ?? 0) + 1); return [...m].map(([x, n]) => `${x} ${n}`).join(", "); };
+        f.push(`Last 30 days: ${rows.length} leads. By stage: ${by("status")}. By source: ${by("source")}`);
+      }
+    });
+  }
+  if (["business", "marketing", "seo", "bi", "support"].includes(a)) {
+    await tryq(async () => {
+      const { data: rv } = await sb.from("review_inbox").select("rating, source, reply_status").eq("business_id", id).gte("created_at", since(90));
+      const rows = (rv ?? []) as Record<string, unknown>[];
+      if (rows.length) f.push(`Last 90 days: ${rows.length} reviews, average ${(sum(rows, "rating") / rows.length).toFixed(1)}★, ${rows.filter((r) => r["reply_status"] !== "posted").length} without a posted reply`);
+    });
+  }
+  if (a === "support" || a === "bi") {
+    await tryq(async () => {
+      const { data: t } = await sb.from("support_tickets").select("status, priority, due_at, csat").eq("business_id", id).gte("created_at", d30);
+      const rows = (t ?? []) as Record<string, unknown>[];
+      if (rows.length) f.push(`Last 30 days: ${rows.length} tickets, ${rows.filter((r) => ["open", "pending"].includes(String(r["status"]))).length} still open, ${rows.filter((r) => r["due_at"] && Date.parse(String(r["due_at"])) < Date.now() && ["open", "pending"].includes(String(r["status"]))).length} overdue`);
+    });
+  }
+  if (a === "workforce") {
+    await tryq(async () => {
+      const { data: att } = await sb.from("attendance_records").select("staff_id, flags, check_out_at, work_date").eq("business_id", id).gte("work_date", d30.slice(0, 10));
+      const rows = (att ?? []) as Record<string, unknown>[];
+      if (rows.length) f.push(`Last 30 days: ${rows.length} attendance records for ${new Set(rows.map((r) => r["staff_id"])).size} staff; ${rows.filter((r) => ((r["flags"] as string[]) ?? []).includes("late")).length} late check-ins; ${rows.filter((r) => !r["check_out_at"]).length} without check-out`);
+      const { data: lv } = await sb.from("leave_requests").select("status").eq("business_id", id).gte("created_at", d30);
+      if ((lv ?? []).length) f.push(`Leave requests last 30 days: ${(lv ?? []).length}`);
+    });
+  }
+  if (a === "seo") {
+    await tryq(async () => {
+      const { data: au } = await sb.from("seo_audits").select("url, score, summary").eq("business_id", id).eq("status", "done").order("created_at", { ascending: false }).limit(1);
+      const r = ((au ?? []) as Record<string, unknown>[])[0];
+      if (r) f.push(`Latest website check of ${r["url"]}: ${r["summary"]}`);
+      const { data: kw } = await sb.from("seo_keywords").select("keyword").eq("business_id", id).limit(20);
+      if ((kw ?? []).length) f.push(`Target keywords: ${((kw ?? []) as { keyword: string }[]).map((k) => k.keyword).join(", ")}`);
+      const { data: ls } = await sb.from("listings").select("platform, status").eq("business_id", id);
+      if ((ls ?? []).length) f.push(`Listings: ${((ls ?? []) as Record<string, unknown>[]).map((l) => `${l["platform"]} ${l["status"]}`).join(", ")}`);
+    });
+  }
+  return f;
+}
+
+export const askStudio = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, assistant: z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]), question: z.string().trim().min(3).max(2000), language: z.string().max(40).default("English") }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const b = await biz(sb, data.businessId);
+    const f = await facts(sb, data.businessId, data.assistant);
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "studio");
+    const answer = await generateText(buildStudioPrompt({ assistant: data.assistant, businessName: b.name, category: b.category, location: b.location, facts: f, question: data.question, language: data.language }), "medium", "studio", { businessId: data.businessId, feature: "studio", taskSettings });
+    return { answer, factsUsed: f };
+  });
+
+export const suggestKeywords = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, language: z.string().max(40).default("English") }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const b = await biz(sb, data.businessId);
+    const { data: sv } = await sb.from("business_services").select("name").eq("business_id", data.businessId).limit(40);
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "seo");
+    const raw = await generateText(buildKeywordPrompt({ businessName: b.name, category: b.category, location: b.location, services: ((sv ?? []) as { name: string }[]).map((s) => s.name), language: data.language }), "low", "studio", { businessId: data.businessId, feature: "seo", taskSettings });
+    return parseStructuredAiOutput(raw, keywordSchema).keywords;
+  });
+
+export const draftTicketReply = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, ticketId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const { data: t } = await sb.from("support_tickets").select("subject, description, name").eq("id", data.ticketId).eq("business_id", data.businessId).maybeSingle();
+    if (!t) throw new Error("Ticket not found");
+    const [{ data: msgs }, { data: kb }] = await Promise.all([
+      sb.from("ticket_messages").select("author_kind, body, internal").eq("ticket_id", data.ticketId).order("created_at"),
+      sb.from("kb_articles").select("title, body").eq("business_id", data.businessId).eq("published", true).limit(8),
+    ]);
+    const b = await biz(sb, data.businessId);
+    const thread = [{ who: "Customer", text: String(t.description ?? "") }, ...((msgs ?? []) as Record<string, unknown>[]).filter((m) => !m["internal"]).map((m) => ({ who: m["author_kind"] === "staff" ? "Team" : "Customer", text: String(m["body"]) }))];
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "support");
+    return generateText(buildTicketReplyPrompt({ businessName: b.name, subject: String(t.subject), thread, kb: (kb ?? []) as { title: string; body: string }[] }), "low", "studio", { businessId: data.businessId, feature: "support", taskSettings });
+  });
+
+export const writeCaptions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, topic: z.string().trim().min(3).max(500), channel: z.string().max(40), language: z.string().max(40).default("English") }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const b = await biz(sb, data.businessId);
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
+    const raw = await generateText(buildCaptionPrompt({ businessName: b.name, category: b.category, location: b.location, topic: data.topic, channel: data.channel, language: data.language }), "low", "studio", { businessId: data.businessId, feature: "growth", taskSettings });
+    return parseStructuredAiOutput(raw, captionsSchema).options;
+  });
+
+export const explainAudit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, auditId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const { data: a } = await sb.from("seo_audits").select("url, score, findings").eq("id", data.auditId).eq("business_id", data.businessId).maybeSingle();
+    if (!a) throw new Error("Audit not found");
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "seo");
+    const text = await generateText(buildAuditExplainPrompt({ url: String(a.url), score: Number(a.score ?? 0), findings: (a.findings ?? []) as { title: string; severity: string; detail: string }[] }), "low", "studio", { businessId: data.businessId, feature: "seo", taskSettings });
+    await sb.from("seo_audits").update({ summary: text }).eq("id", data.auditId);
+    return text;
+  });
+
+export const runStudioTool = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    businessId,
+    tool: z.enum(STUDIO_TOOLS.map((t) => t.id) as [StudioTool, ...StudioTool[]]),
+    input: z.string().trim().min(3).max(4000),
+    language: z.string().max(40).default("English"),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    await gate(sb, data.businessId);
+    const b = await biz(sb, data.businessId);
+    const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "studio");
+    const output = await generateText(
+      buildStudioToolPrompt({ tool: data.tool, businessName: b.name, category: b.category, location: b.location, input: data.input, language: data.language }),
+      "low",
+      "studio",
+      { businessId: data.businessId, feature: "studio", taskSettings },
+    );
+    return { output };
+  });
+
+// ---------- AI Chat (saved conversations) ----------
+// Conversations are private to the person and business (RLS: own rows + "ai.use"); every answer goes
+// through the central AI router (generateText) with the same rate limit and plan quota as AI Studio.
+const assistantId = z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]);
+
+async function answerChat(sb: Sb, businessId: string, conversationId: string, message: string, history: { role: "user" | "assistant"; content: string }[], assistant: StudioAssistant, language: string, supabase: unknown) {
+  await gate(sb, businessId);
+  const b = await biz(sb, businessId);
+  const f = await facts(sb, businessId, assistant);
+  const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
+  const { buildChatPrompt } = await import("./studio-prompts");
+  const taskSettings = await loadBusinessAiTaskSettings(supabase as never, businessId, "studio");
+  const answer = await generateText(buildChatPrompt({ assistant, businessName: b.name, category: b.category, location: b.location, facts: f, history, message, language }), "medium", "studio", { businessId, feature: "studio", taskSettings });
+  const { data: saved, error } = await sb.from("ai_chat_messages").insert({ conversation_id: conversationId, business_id: businessId, role: "assistant", content: answer }).select("id, role, content, created_at").single();
+  if (error) throw new Error("The answer was written but couldn't be saved. Please try again.");
+  return saved as { id: string; role: "assistant"; content: string; created_at: string };
+}
+
+async function loadConversation(sb: Sb, businessId: string, conversationId: string) {
+  const { data: conv, error } = await sb.from("ai_chat_conversations").select("id, business_id, assistant, language").eq("id", conversationId).eq("business_id", businessId).maybeSingle();
+  if (error || !conv) throw new Error("This conversation isn't available.");
+  const { data: msgs, error: mErr } = await sb.from("ai_chat_messages").select("id, role, content, created_at").eq("conversation_id", conversationId).order("created_at", { ascending: true }).limit(500);
+  if (mErr) throw new Error("Couldn't read this conversation. Please try again.");
+  return { conv: conv as { id: string; assistant: StudioAssistant; language: string }, msgs: (msgs ?? []) as { id: string; role: "user" | "assistant"; content: string; created_at: string }[] };
+}
+
+/** Sends a message. Creates the conversation when conversationId is missing. */
+export const sendChatMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid().optional(), assistant: assistantId.default("business"), language: z.string().trim().min(2).max(40).default("English"), message: z.string().trim().min(1).max(4000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    const { chatTitleFrom } = await import("./studio-prompts");
+    let conversationId = data.conversationId;
+    let history: { role: "user" | "assistant"; content: string }[] = [];
+    let assistant = data.assistant; let language = data.language;
+    if (conversationId) {
+      const { conv, msgs } = await loadConversation(sb, data.businessId, conversationId);
+      history = msgs; assistant = conv.assistant; language = data.language || conv.language;
+      if (language !== conv.language) await sb.from("ai_chat_conversations").update({ language }).eq("id", conversationId);
+    } else {
+      const { data: conv, error } = await sb.from("ai_chat_conversations").insert({ business_id: data.businessId, title: chatTitleFrom(data.message), assistant, language }).select("id").single();
+      if (error || !conv) throw new Error("You can't start an AI chat in this business.");
+      conversationId = (conv as { id: string }).id;
+    }
+    const { data: userMsg, error: uErr } = await sb.from("ai_chat_messages").insert({ conversation_id: conversationId, business_id: data.businessId, role: "user", content: data.message }).select("id, role, content, created_at").single();
+    if (uErr) throw new Error("Your message couldn't be saved. Please try again.");
+    const userMessage = userMsg as { id: string; role: "user"; content: string; created_at: string };
+    // The question is saved even when no answer can be written, so the person can press Regenerate later.
+    try {
+      const reply = await answerChat(sb, data.businessId, conversationId!, data.message, history, assistant, language, context.supabase);
+      return { conversationId: conversationId!, userMessage, reply, error: null as string | null };
+    } catch (e) {
+      return { conversationId: conversationId!, userMessage, reply: null, error: e instanceof Error ? e.message : "The AI couldn't answer. Please try again." };
+    }
+  });
+
+/** Regenerates the last answer, or — with editMessageId — edits that message, drops everything after it and answers again. */
+export const regenerateChatReply = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid(), editMessageId: z.string().uuid().optional(), newText: z.string().trim().min(1).max(4000).optional(), language: z.string().trim().min(2).max(40).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as unknown as Sb;
+    const { conv, msgs } = await loadConversation(sb, data.businessId, data.conversationId);
+    const idx = data.editMessageId ? msgs.findIndex((m) => m.id === data.editMessageId && m.role === "user") : msgs.map((m) => m.role).lastIndexOf("user");
+    if (idx < 0) throw new Error("There is no message to answer again.");
+    const target = msgs[idx]!;
+    const text = data.editMessageId && data.newText ? data.newText : target.content;
+    const later = msgs.slice(idx + 1).map((m) => m.id);
+    if (later.length) { const { error } = await sb.from("ai_chat_messages").delete().in("id", later); if (error) throw new Error("Couldn't replace the old answer. Please try again."); }
+    if (text !== target.content) { const { error } = await sb.from("ai_chat_messages").update({ content: text }).eq("id", target.id); if (error) throw new Error("Couldn't save the edited message."); }
+    const language = data.language ?? conv.language;
+    const reply = await answerChat(sb, data.businessId, conv.id, text, msgs.slice(0, idx), conv.assistant, language, context.supabase);
+    return { removed: later, editedId: target.id, editedText: text, reply };
+  });

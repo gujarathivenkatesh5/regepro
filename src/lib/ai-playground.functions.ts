@@ -1,0 +1,127 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { aiHubPermissionAllowed, classifyAiError, DEFAULT_ACCESS, estimateCost, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, type BusinessAiAccess } from "./ai-hub-rules";
+
+const playgroundInput = z.object({
+  scope: z.enum(["platform", "business"]),
+  businessId: z.string().regex(BUSINESS_ID_RE).nullable().optional(),
+  providerId: z.string().uuid(),
+  keyId: z.string().uuid(),
+  modelId: z.string().trim().min(1).max(160),
+  systemPrompt: z.string().max(4000).optional(),
+  userPrompt: z.string().trim().min(1).max(8000),
+  temperature: z.number().min(0).max(2).optional(),
+  maxTokens: z.number().int().min(1).max(16384).optional(),
+  jsonMode: z.boolean().optional(),
+});
+
+export type PlaygroundResponse = {
+  ok: boolean;
+  provider: string;
+  requestedModel: string;
+  actualModel: string;
+  httpStatus: number | null;
+  ms: number;
+  text: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  estimatedCostUsd: number | null;
+  error: string;
+  errorKind: string | null;
+  redactedRequest: { endpoint: string; protocol: string; model: string; temperature?: number; maxTokens?: number; jsonMode: boolean; hasSystemPrompt: boolean; authorization: string };
+  rawResponseJson: string | null;
+};
+
+/** Runs a single authenticated Playground request against a saved provider key with full diagnostics and credential redaction. */
+export const runAiPlayground = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => playgroundInput.parse(d))
+  .handler(async ({ data, context }): Promise<PlaygroundResponse> => {
+    const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as unknown as { from: (t: string) => any };
+    const businessId = data.scope === "business" ? data.businessId ?? null : null;
+
+    if (data.scope === "platform") {
+      const { data: allowed } = await rpc("has_platform_permission", { _perm: "ai.manage" });
+      if (!allowed) throw new Error("Only an admin with AI access can use the platform Playground.");
+    } else {
+      if (!businessId) throw new Error("Business ID is required.");
+      const { data: allowed } = await rpc("can_manage_business", { _business_id: businessId });
+      if (!allowed) throw new Error("You can't manage this business.");
+      const { data: row } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
+      const acc: BusinessAiAccess = row ? { ...DEFAULT_ACCESS, ...row } : DEFAULT_ACCESS;
+      if (!aiHubPermissionAllowed(acc.hub_permissions, "models") || !aiHubPermissionAllowed(acc.hub_permissions, "keys")) {
+        throw new Error("Missing AI hub permissions to run Playground tests.");
+      }
+      if (!providerAllowedForBusiness(acc, data.providerId) || !modelAllowedForBusiness(acc, data.modelId)) {
+        throw new Error("This provider or model isn't allowed for your business.");
+      }
+    }
+
+    const secret = process.env["AI_KEYS_SECRET"];
+    if (!secret) throw new Error("AI key encryption is unavailable.");
+
+    let kq = db.from("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
+    kq = businessId ? kq.eq("business_id", businessId) : kq.is("business_id", null);
+    const { data: keyRow } = await kq.maybeSingle();
+    if (!keyRow) throw new Error("The selected API key is not available in this scope.");
+
+    const { data: p } = await db.from("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+    if (!p || (p.business_owned && p.business_id !== businessId)) throw new Error("The selected provider is not available.");
+
+    const { data: modelRow } = await db.from("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
+    const { decryptSecret } = await import("./ai-crypto");
+    const { providerGenerateFull } = await import("./ai-providers.server");
+    const apiKey = await decryptSecret(keyRow.ciphertext, keyRow.iv, secret);
+
+    const redactedRequest = {
+      endpoint: String(p.base_url),
+      protocol: String(p.protocol),
+      model: data.modelId,
+      ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+      ...(data.maxTokens !== undefined ? { maxTokens: data.maxTokens } : {}),
+      jsonMode: !!data.jsonMode,
+      hasSystemPrompt: !!data.systemPrompt?.trim(),
+      authorization: "[REDACTED]",
+    };
+
+    const t0 = Date.now();
+    try {
+      const r = await providerGenerateFull(p, apiKey, data.modelId, data.userPrompt, {
+        ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+        ...(data.maxTokens !== undefined ? { maxTokens: data.maxTokens } : {}),
+        ...(data.systemPrompt?.trim() ? { systemPrompt: data.systemPrompt.trim() } : {}),
+        ...(data.jsonMode ? { jsonMode: true } : {}),
+      });
+      const ms = Date.now() - t0;
+      const estimatedCostUsd = estimateCost(r.inputTokens, r.outputTokens, modelRow?.price_in_per_m ?? null, modelRow?.price_out_per_m ?? null);
+      await db.from("ai_call_logs").insert({
+        task: "playground", feature: "playground", provider: p.name, provider_id: p.id, key_id: keyRow.id, model: data.modelId,
+        business_id: businessId, scope: data.scope, ok: true, ms, is_test: true,
+        input_tokens: r.inputTokens, output_tokens: r.outputTokens, cost_usd: estimatedCostUsd, source: data.scope === "business" ? "byok" : "platform",
+      });
+      return {
+        ok: true, provider: String(p.name), requestedModel: data.modelId, actualModel: r.actualModel ?? data.modelId,
+        httpStatus: r.httpStatus ?? 200, ms, text: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens,
+        estimatedCostUsd, error: "", errorKind: null, redactedRequest, rawResponseJson: r.rawResponse != null ? JSON.stringify(r.rawResponse, null, 2).slice(0, 12_000) : null,
+      };
+    } catch (e) {
+      const ms = Date.now() - t0;
+      const error = redactProviderCredential(redactErrorText(e instanceof Error ? e.message : String(e)), apiKey);
+      const errorKind = classifyAiError(error);
+      const statusMatch = error.match(/error (\d{3})/i)?.[1];
+      const httpStatus = statusMatch ? Number(statusMatch) : null;
+      await db.from("ai_call_logs").insert({
+        task: "playground", feature: "playground", provider: p.name, provider_id: p.id, key_id: keyRow.id, model: data.modelId,
+        business_id: businessId, scope: data.scope, ok: false, ms, error, error_kind: errorKind, is_test: true,
+        source: data.scope === "business" ? "byok" : "platform",
+      });
+      return {
+        ok: false, provider: String(p.name), requestedModel: data.modelId, actualModel: data.modelId,
+        httpStatus, ms, text: "", inputTokens: null, outputTokens: null, estimatedCostUsd: null,
+        error, errorKind, redactedRequest, rawResponseJson: null,
+      };
+    }
+  });

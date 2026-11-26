@@ -1,0 +1,62 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+
+export const Route = createFileRoute("/invite/$token")({
+  head: () => ({
+    meta: [
+      { title: "Join your team — Business Growth OS" },
+      { name: "description", content: "Accept your invitation to join a business team." },
+      { property: "og:title", content: "Join your team — Business Growth OS" },
+      { property: "og:description", content: "Accept your invitation to join a business team." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  staticData: { sitemap: false },
+  component: InvitePage,
+});
+
+type Info = { business_name: string; full_name: string; email: string; role_name: string; status: string; expired: boolean };
+
+function InvitePage() {
+  const { token } = Route.useParams();
+  const navigate = useNavigate();
+  const [info, setInfo] = useState<Info | null | undefined>(undefined);
+  const [email, setEmail] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void supabase.rpc("invitation_info", { _token: token }).then(({ data }) => setInfo(((data as Info[] | null) ?? [])[0] ?? null));
+    void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
+  }, [token]);
+  async function accept() {
+    setBusy(true);
+    const { error } = await supabase.rpc("accept_staff_invitation", { _token: token });
+    setBusy(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success("You've joined the team");
+    navigate({ to: "/work" });
+  }
+  const back = `/invite/${token}`;
+  return (
+    <main className="mx-auto grid min-h-screen max-w-md place-items-center p-6">
+      <div className="glass w-full rounded-2xl p-6">
+        {info === undefined ? <Loader2 className="mx-auto animate-spin" /> : !info ? <p>This invitation link isn't valid.</p> : (
+          <div className="grid gap-3">
+            <h1 className="font-display text-2xl">Join {info.business_name}</h1>
+            <p className="text-sm text-muted-foreground">{info.full_name}, you've been invited as <b>{info.role_name}</b> using {info.email}.</p>
+            {info.status !== "pending" ? <p className="text-sm">This invitation has already been used or cancelled.</p>
+              : info.expired ? <p className="text-sm">This invitation has expired. Ask for a new one.</p>
+              : !email ? <Button asChild variant="hero"><Link to="/auth" search={{ redirect: back }}>Sign in or create an account</Link></Button>
+              : email.toLowerCase() !== info.email.toLowerCase() ? <p className="text-sm">You're signed in as {email}. Sign out and sign in with {info.email} to accept.</p>
+              : <Button variant="hero" disabled={busy} onClick={accept}>{busy && <Loader2 className="animate-spin" />} Accept invitation</Button>}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

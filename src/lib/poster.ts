@@ -1,0 +1,136 @@
+// Draws the printable review poster on a canvas. Layout is designed at 1200×1800 and scaled.
+import QRCode from "qrcode";
+
+export const POSTER_SIZES = [
+  { label: "Business card", w: 1200, h: 1800 },
+  { label: "Flyer / brochure", w: 2400, h: 3600 },
+  { label: "Table stand / menu", w: 3200, h: 4800 },
+  { label: "Poster", w: 4000, h: 6000 },
+  { label: "Wall sign / banner", w: 4800, h: 7200 },
+  { label: "Outdoor sign", w: 8000, h: 12000 },
+] as const;
+
+export type PosterOptions = {
+  url: string;
+  name: string;
+  location: string;
+  logoUrl: string;
+  message: string;
+  primary: string;
+  secondary: string;
+  showLogo: boolean;
+  showGoogle: boolean;
+  /** Platform attribution line, e.g. "Powered by Business Growth OS · +91 88852 88817". Empty = plain "Powered by". */
+  platformLine?: string;
+};
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((res) => {
+    const i = new Image();
+    if (!src.startsWith("data:")) i.crossOrigin = "anonymous";
+    i.onload = () => res(i);
+    i.onerror = () => res(null);
+    i.src = src;
+  });
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = (Math.PI / 5) * i - Math.PI / 2;
+    ctx.lineTo(cx + rad * Math.cos(a), cy + rad * Math.sin(a));
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight = 800, family = "Sora") {
+  let s = size;
+  do {
+    ctx.font = `${weight} ${s}px ${family}, sans-serif`;
+    s -= 4;
+  } while (ctx.measureText(text).width > maxW && s > 20);
+}
+
+export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number, o: PosterOptions) {
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not supported");
+  const k = w / 1200;
+  ctx.scale(k, k);
+  const W = 1200;
+  const H = 1800;
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, o.primary);
+  grad.addColorStop(1, o.secondary);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = "#ffffff";
+  roundRect(ctx, 70, 70, W - 140, H - 140, 56);
+  ctx.fill();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  let y = 150;
+
+  if (o.showLogo && o.logoUrl) {
+    const img = await loadImage(o.logoUrl);
+    if (img) {
+      const s = 200;
+      ctx.save();
+      roundRect(ctx, W / 2 - s / 2, y, s, s, 40);
+      ctx.clip();
+      ctx.drawImage(img, W / 2 - s / 2, y, s, s);
+      ctx.restore();
+      y += s + 40;
+    }
+  }
+
+  ctx.fillStyle = "#0f172a";
+  fitText(ctx, o.name || "Our Business", W - 260, 92);
+  y += 80;
+  ctx.fillText(o.name || "Our Business", W / 2, y);
+  if (o.location) {
+    ctx.fillStyle = "#475569";
+    ctx.font = `500 44px Manrope, sans-serif`;
+    y += 64;
+    ctx.fillText(o.location, W / 2, y);
+  }
+
+  y += 70;
+  ctx.fillStyle = "#f5b301";
+  for (let i = 0; i < 5; i++) star(ctx, W / 2 - 200 + i * 100, y + 20, 38);
+  y += 110;
+  ctx.fillStyle = "#0f172a";
+  ctx.font = `800 60px Sora, sans-serif`;
+  ctx.fillText(o.showGoogle ? "Review us on Google" : "Review us", W / 2, y);
+
+  const qrSize = 620;
+  const qr = document.createElement("canvas");
+  await QRCode.toCanvas(qr, o.url, { width: qrSize, margin: 1, errorCorrectionLevel: "H", color: { dark: "#0f172a", light: "#ffffff" } });
+  y += 50;
+  ctx.drawImage(qr, W / 2 - qrSize / 2, y, qrSize, qrSize);
+  y += qrSize + 80;
+
+  ctx.fillStyle = o.primary;
+  fitText(ctx, o.message || "Scan to leave a review!", W - 260, 56, 700);
+  ctx.fillText(o.message || "Scan to leave a review!", W / 2, y);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = `600 30px Manrope, sans-serif`;
+  ctx.fillText(o.platformLine?.trim() || "Powered by Business Growth OS", W / 2, H - 120);
+}

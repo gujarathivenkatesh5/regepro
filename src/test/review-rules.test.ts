@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import { BUSINESS_TYPES, getDefaultServices } from "@/lib/business-types";
+import {
+  businessAvailability,
+  classifySetup,
+  demoEndDateFrom,
+  confirmedStaff,
+  contactDetailsOk,
+  describeSelection,
+  feedbackStats,
+  filterServicesForDepartment,
+  filterServicesForGender,
+  hasEnoughToWrite,
+  aiGatePassed,
+  isPrivateFeedbackRating,
+  respectfulTitle,
+  reviewDestination,
+  reviewDraftTextFits,
+} from "@/lib/review-rules";
+import { buildReviewPrompt } from "@/lib/review-prompt";
+
+const today = new Date("2026-11-22T10:00:00Z");
+
+describe("rating split", () => {
+  it("shows the private feedback form first for 1 to 3 stars", () => {
+    expect([1, 2, 3].every(isPrivateFeedbackRating)).toBe(true);
+  });
+  it("shows the review writer first for 4 and 5 stars", () => {
+    expect(isPrivateFeedbackRating(4)).toBe(false);
+    expect(isPrivateFeedbackRating(5)).toBe(false);
+  });
+});
+
+describe("review draft character limit", () => {
+  it("accepts exactly 4,000 Unicode characters and rejects 4,001", () => {
+    expect(reviewDraftTextFits("a".repeat(4000))).toBe(true);
+    expect(reviewDraftTextFits("a".repeat(4001))).toBe(false);
+    expect(reviewDraftTextFits("🙂".repeat(4000))).toBe(true);
+  });
+});
+
+describe("public AI access gates", () => {
+  it("requires a confirmed true result and no database error", () => {
+    expect(aiGatePassed(true, null)).toBe(true);
+    expect(aiGatePassed(false, null)).toBe(false);
+    expect(aiGatePassed(null, null)).toBe(false);
+    expect(aiGatePassed(true, new Error("unavailable"))).toBe(false);
+  });
+});
+
+describe("new business demo", () => {
+  it("lasts 7 days from creation", () => {
+    expect(demoEndDateFrom(today)).toBe("2026-11-29");
+  });
+});
+
+describe("review page availability", () => {
+  it("is open for active businesses regardless of demo date", () => {
+    expect(businessAvailability("active", "2020-01-01", today).available).toBe(true);
+  });
+  it("keeps pending businesses paused until approved", () => {
+    expect(businessAvailability("demo", "2026-12-30", today, "pending")).toEqual({ available: false, reason: "account_paused" });
+  });
+  it("is closed for expired and inactive businesses", () => {
+    expect(businessAvailability("expired", null, today).available).toBe(false);
+    expect(businessAvailability("inactive", null, today).available).toBe(false);
+  });
+  it("is open on the last demo day and closed the day after", () => {
+    expect(businessAvailability("demo", "2026-11-22", today)).toEqual({ available: true, demoDaysLeft: 0 });
+    expect(businessAvailability("demo", "2026-11-21", today).available).toBe(false);
+  });
+});
+
+describe("default services", () => {
+  it("gives food businesses the five food services", () => {
+    expect(getDefaultServices("food_beverage").map((s) => s.name)).toEqual([
+      "Dining Experience",
+      "Food Quality",
+      "Service",
+      "Atmosphere",
+      "Delivery/Takeout",
+    ]);
+  });
+  it("falls back to Custom Business services for an unknown type", () => {
+    expect(getDefaultServices("unknown").map((s) => s.name)).toEqual([
+      "Overall Service",
+      "Customer Service",
+      "Quality",
+      "Value",
+    ]);
+  });
+  it("has all 28 categories from the original app", () => {
+    expect(BUSINESS_TYPES).toHaveLength(28);
+  });
+});
+
+describe("admin setup status", () => {
+  it("classifies businesses like the original admin list", () => {
+    expect(classifySetup({ name: "", setup_completed: false })).toBe("Un-setup / Empty");
+    expect(classifySetup({ name: "Annapurna", setup_completed: false })).toBe("Partially Setup");
+    expect(classifySetup({ name: "Annapurna", setup_completed: true })).toBe("Setup Completed");
+  });
+});
+
+describe("gender-specific services", () => {
+  const services = [{ name: "Men's Haircut" }, { name: "Women's Haircut" }, { name: "Facial" }];
+  it("does not confuse women with men", () => {
+    expect(filterServicesForGender(services, "Male", true).map((s) => s.name)).toEqual(["Men's Haircut", "Facial"]);
+    expect(filterServicesForGender(services, "Female", true).map((s) => s.name)).toEqual(["Women's Haircut", "Facial"]);
+  });
+  it("shows everything when the business is not gender specific", () => {
+    expect(filterServicesForGender(services, "Male", false)).toHaveLength(3);
+  });
+  it("never re-introduces excluded services when all services are excluded", () => {
+    expect(filterServicesForGender([{ name: "Women's Haircut" }], "Male", true)).toEqual([]);
+  });
+});
+
+describe("department-scoped services", () => {
+  const services = [
+    { name: "Wedding Shoot", department_id: "dept-photo" },
+    { name: "Video Editing", department_id: "dept-video" },
+    { name: "General Consultation", department_id: null },
+  ];
+  it("returns only matching department services plus business-wide services", () => {
+    expect(filterServicesForDepartment(services, "dept-photo").map((s) => s.name)).toEqual(["Wedding Shoot", "General Consultation"]);
+  });
+  it("returns all services when no department is specified", () => {
+    expect(filterServicesForDepartment(services, null)).toHaveLength(3);
+  });
+});
+
+describe("staff mentioned in the review", () => {
+  const staff = [
+    { name: "Ravi", gender: "Male", role: "Owner" },
+    { name: "Lakshmi", gender: "Female", role: "Manager" },
+  ];
+  it("mentions nobody unless the customer confirms who helped", () => {
+    expect(confirmedStaff(staff, null)).toBeNull();
+  });
+  it("only accepts a name from the business's own team", () => {
+    expect(confirmedStaff(staff, "Lakshmi")?.role).toBe("Manager");
+    expect(confirmedStaff(staff, "Someone Else")).toBeNull();
+  });
+  it("uses Dr. for doctors and Mr./Ms. otherwise", () => {
+    expect(respectfulTitle({ name: "A", gender: "Female", role: "Dentist" })).toBe("Dr.");
+    expect(respectfulTitle({ name: "B", gender: "Male", role: "Chef" })).toBe("Mr.");
+    expect(respectfulTitle({ name: "C", gender: "Female", role: "Manager" })).toBe("Ms.");
+  });
+});
+
+describe("services in the review", () => {
+  const biryani = { name: "Biryani", sub_services: ["Chicken Biryani", "Mutton Biryani"] };
+  it("uses only what the customer picked, never extra items", () => {
+    expect(describeSelection([biryani], ["Mutton Biryani"]).combined).toBe("Biryani and Mutton Biryani");
+  });
+  it("drops items that don't belong to a chosen service", () => {
+    expect(describeSelection([biryani], ["Paneer Tikka"]).subServices).toEqual([]);
+  });
+  it("needs a chosen service or at least 10 characters of the customer's own words", () => {
+    expect(hasEnoughToWrite(0, "good")).toBe(false);
+    expect(hasEnoughToWrite(0, "Tasty and quick")).toBe(true);
+    expect(hasEnoughToWrite(1, "")).toBe(true);
+  });
+});
+
+describe("review prompt", () => {
+  const base = {
+    businessName: "Annapurna",
+    location: "Wanaparthy",
+    businessType: "food_beverage",
+    isGenderSpecific: false,
+    reviewerGender: "" as const,
+    rating: 5,
+    serviceName: "Biryani",
+    combinedServices: "Biryani",
+    serviceType: "repeat",
+    serviceCategory: "Non-Veg",
+    experience: "",
+    language: "Telugu",
+    tone: "natural" as const,
+    length: "short" as const,
+    random: () => 0.99,
+  };
+  it("tells the AI not to name staff when none was confirmed", () => {
+    expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do NOT mention any staff member by name");
+  });
+  it("writes in the customer's chosen language", () => {
+    expect(buildReviewPrompt({ ...base, staff: null })).toContain("Write the whole review in Telugu");
+  });
+  it("uses a neutral perspective unless the customer chose one", () => {
+    expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do not assume or reveal the reviewer's gender");
+  });
+});
+
+describe("private feedback contact details", () => {
+  it("are optional when the customer doesn't ask to be contacted", () => {
+    expect(contactDetailsOk(false, "", "")).toBe(true);
+  });
+  it("need an email or phone when the customer asks to be contacted", () => {
+    expect(contactDetailsOk(true, "", "")).toBe(false);
+    expect(contactDetailsOk(true, "", "+91 98765 43210")).toBe(true);
+  });
+  it("reject an invalid email even when optional", () => {
+    expect(contactDetailsOk(false, "not-an-email", "")).toBe(false);
+  });
+});
+
+describe("owner dashboard numbers", () => {
+  it("counts 4+ stars as high and 1-2 stars as low; 3 is neither", () => {
+    expect(feedbackStats([5, 4, 3, 2, 1])).toEqual({ total: 5, average: 3, high: 2, low: 2 });
+  });
+});
+
+describe("google review link", () => {
+  it("uses the write-review page when a Place ID is set", () => {
+    expect(reviewDestination("ChIJabc", "", "X", "Y").url).toBe(
+      "https://search.google.com/local/writereview?placeid=ChIJabc",
+    );
+  });
+  it("uses the owner's manual link when there is no Place ID", () => {
+    expect(reviewDestination("", "https://g.page/r/abc/review", "X", "Y")).toEqual({
+      url: "https://g.page/r/abc/review",
+      kind: "manual",
+    });
+  });
+  it("falls back to a labelled Maps search for name and location", () => {
+    expect(reviewDestination("", "", "Annapurna", "Wanaparthy")).toEqual({
+      url: "https://www.google.com/maps/search/?api=1&query=Annapurna%20Wanaparthy",
+      kind: "maps_search",
+    });
+  });
+});

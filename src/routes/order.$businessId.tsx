@@ -1,0 +1,155 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useMemo, useState } from "react";
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { getOrderStatus, getPublicMenu, placeOrder } from "@/lib/operations-public.functions";
+import { cartTotal, catalogueWord, cleanCart, ORDER_LABELS, ORDER_MODES, type CartLine, type OrderMode, type OrderStatus } from "@/lib/operations";
+import { NotAvailable, PublicShell, inr } from "@/components/operations/PublicShell";
+
+const DIET: Record<string, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg", vegan: "Vegan" };
+
+// Customer menu + ordering page. Table QR codes open it with ?table=<code> so orders go straight to that table.
+export const Route = createFileRoute("/order/$businessId")({
+  staticData: { sitemap: false },
+  validateSearch: z.object({ table: z.string().max(40).optional(), order: z.string().uuid().optional() }),
+  loaderDeps: ({ search }) => ({ table: search.table }),
+  loader: async ({ params, deps }) => {
+    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    return getPublicMenu({ data: { businessId: params.businessId, ...(deps.table ? { table: deps.table } : {}) } });
+  },
+  head: ({ loaderData }) => {
+    const n = loaderData?.business.name ?? "Menu";
+    const t = `${n} — ${catalogueWord(loaderData?.business.business_type).title} & order`;
+    const d = `See the ${catalogueWord(loaderData?.business.business_type).title.toLowerCase()} of ${n} and order online.`;
+    return { meta: [{ title: t }, { name: "description", content: d }, { property: "og:title", content: t }, { property: "og:description", content: d }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] };
+  },
+  component: OrderPage,
+});
+
+function OrderPage() {
+  const data = Route.useLoaderData();
+  const { businessId } = Route.useParams();
+  const { table, order } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const place = useServerFn(placeOrder);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const isFood = data?.business.business_type === "food_beverage";
+  const [mode, setMode] = useState<OrderMode>(isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup");
+  const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
+  const [busy, setBusy] = useState(false);
+
+  const menu = data?.items ?? [];
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof menu>();
+    for (const i of menu) m.set(i.category || "Other", [...(m.get(i.category || "Other") ?? []), i]);
+    return [...m.entries()];
+  }, [menu]);
+
+  if (!data) return <NotAvailable text="This business isn't taking orders here right now." />;
+  const word = catalogueWord(data.business.business_type);
+  if (order) return <OrderStatusView orderId={order} business={data.business} onNew={() => navigate({ search: table ? { table } : {} })} />;
+
+  const qty = (id: string) => cart.find((c) => c.id === id)?.qty ?? 0;
+  const setQty = (id: string, q: number) => setCart(cleanCart(q <= 0 ? cart.filter((c) => c.id !== id) : cart.some((c) => c.id === id) ? cart.map((c) => (c.id === id ? { ...c, qty: q } : c)) : [...cart, { id, qty: q }], menu));
+  const total = cartTotal(cart, menu);
+  const count = cart.reduce((a, c) => a + c.qty, 0);
+
+  async function submit() {
+    setBusy(true);
+    try {
+      const r = await place({ data: { businessId, table: table ?? "", mode, items: cart, ...form } });
+      toast.success(`Order #${r.orderNo} placed`);
+      setCart([]);
+      navigate({ search: { ...(table ? { table } : {}), order: r.orderId } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not place the order");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <PublicShell business={data.business} title={data.table ? `Table ${data.table.label}` : word.title}>
+      {table && !data.table && <p className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">This table QR code isn't active. You can still order takeaway or pickup.</p>}
+      {menu.length === 0 ? <p className="text-muted-foreground">The {word.title.toLowerCase()} isn't ready yet.</p> : (
+        <div className="space-y-6 pb-40">
+          {groups.map(([cat, items]) => (
+            <section key={cat}>
+              <h2 className="mb-2 font-display text-lg font-semibold">{cat}</h2>
+              <ul className="space-y-2">{items.map((i) => (
+                <li key={i.id} className="glass flex items-start justify-between gap-3 rounded-2xl p-3">
+                  <div className="min-w-0">
+                    <div className="font-medium">{i.name} {i.diet && <Badge variant="secondary" className="ml-1">{DIET[i.diet]}</Badge>}</div>
+                    {i.description && <p className="text-sm text-muted-foreground">{i.description}</p>}
+                    <p className="mt-1 text-sm font-semibold">{inr(i.price)}</p>
+                  </div>
+                  {!i.is_available ? <span className="text-sm text-muted-foreground">Sold out</span> : qty(i.id) === 0 ? (
+                    <Button size="sm" variant="glass" onClick={() => setQty(i.id, 1)}><Plus /> Add</Button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Button size="icon" variant="glass" aria-label={`Remove one ${i.name}`} onClick={() => setQty(i.id, qty(i.id) - 1)}><Minus /></Button>
+                      <span className="w-6 text-center font-semibold">{qty(i.id)}</span>
+                      <Button size="icon" variant="glass" aria-label={`Add one ${i.name}`} onClick={() => setQty(i.id, qty(i.id) + 1)}><Plus /></Button>
+                    </div>
+                  )}
+                </li>
+              ))}</ul>
+            </section>
+          ))}
+          {count > 0 && (
+            <section className="glass space-y-3 rounded-2xl p-4">
+              <h2 className="font-display text-lg font-semibold">Your order</h2>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(ORDER_MODES) as OrderMode[])
+                  .filter((m) => (isFood ? m !== "dine_in" || data.table : m === "pickup" || m === "delivery"))
+                  .map((m) => (
+                  <Button key={m} size="sm" variant={mode === m ? "hero" : "glass"} onClick={() => setMode(m)}>{ORDER_MODES[m]}</Button>
+                ))}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div><Label htmlFor="o-name">Name {mode === "dine_in" && "(optional)"}</Label><Input id="o-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={80} /></div>
+                <div><Label htmlFor="o-phone">Phone {mode === "dine_in" && "(optional)"}</Label><Input id="o-phone" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={20} /></div>
+              </div>
+              {mode === "delivery" && <div><Label htmlFor="o-addr">Delivery address</Label><Textarea id="o-addr" rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} maxLength={300} /></div>}
+              <div><Label htmlFor="o-note">Note for the {data.business.business_type === "food_beverage" ? "kitchen" : "shop"} (optional)</Label><Input id="o-note" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={300} /></div>
+            </section>
+          )}
+        </div>
+      )}
+      {count > 0 && (
+        <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+            <p className="font-semibold">{count} item{count > 1 ? "s" : ""} · {inr(total)}</p>
+            <Button variant="hero" disabled={busy} onClick={submit}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
+          </div>
+        </div>
+      )}
+    </PublicShell>
+  );
+}
+
+function OrderStatusView({ orderId, business, onNew }: { orderId: string; business: { name: string; logo_url: string; location: string }; onNew: () => void }) {
+  const fetchStatus = useServerFn(getOrderStatus);
+  const { data, isLoading } = useQuery({ queryKey: ["order-status", orderId], queryFn: () => fetchStatus({ data: { orderId } }), refetchInterval: 15000 });
+  return (
+    <PublicShell business={business} title="Your order">
+      {isLoading ? <p className="text-muted-foreground">Loading…</p> : !data ? <p className="text-muted-foreground">Order not found.</p> : (
+        <div className="glass space-y-3 rounded-2xl p-5">
+          <p className="text-sm text-muted-foreground">Order #{data.orderNo}{data.table ? ` · Table ${data.table}` : ""}</p>
+          <p className="font-display text-3xl font-bold">{ORDER_LABELS[data.status as OrderStatus] ?? data.status}</p>
+          <ul className="text-sm">{data.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.qty} × {i.name}</span><span>{inr(i.price * i.qty)}</span></li>)}</ul>
+          <p className="flex justify-between border-t border-border pt-2 font-semibold"><span>Total</span><span>{inr(data.subtotal)}</span></p>
+          <p className="text-xs text-muted-foreground">This page updates by itself. Pay at the counter unless the business tells you otherwise.</p>
+          <Button variant="glass" onClick={onNew}>Order more</Button>
+        </div>
+      )}
+    </PublicShell>
+  );
+}

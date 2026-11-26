@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ExternalLink, HeartHandshake, Link2, Star } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export const Route = createFileRoute("/thanks/$businessId")({
+  staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Thank you for your feedback — Business Growth OS" },
+      { name: "description", content: "Your feedback has been sent privately to the business owner." },
+      { property: "og:title", content: "Thank you for your feedback" },
+      { property: "og:description", content: "Your feedback has been sent privately to the business owner." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: ThanksPage,
+});
+
+type Stored = {
+  rating: number;
+  submittedAt: string;
+  businessName: string;
+  reviewUrl?: string;
+  googleLabel?: string;
+  thankYou?: string;
+  extraLink?: { label: string; url: string } | null;
+};
+
+function ThanksPage() {
+  const { businessId } = Route.useParams();
+  const [info, setInfo] = useState<Stored | null>(null);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("rgp_feedback");
+      if (raw) setInfo(JSON.parse(raw) as Stored);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const rating = info?.rating ?? 0;
+  return (
+    <div className="grid min-h-screen place-items-center px-4">
+      <div className="glass w-full max-w-md animate-rise rounded-3xl p-8 text-center">
+        <HeartHandshake className="mx-auto size-12 text-primary" />
+        <h1 className="mt-4 text-2xl font-bold">Thank you{info?.businessName ? ` for helping ${info.businessName}` : ""}</h1>
+        <p className="mt-2 text-muted-foreground">
+          {info?.thankYou?.trim() ||
+            (rating === 3
+              ? "We appreciate your honest feedback and will use it to do better."
+              : "We're truly sorry about your experience. The owner will look into it personally.")}
+        </p>
+        {rating > 0 && (
+          <div className="mt-4 flex justify-center gap-1">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Star key={i} className={i <= rating ? "size-5 fill-star text-star" : "size-5 text-muted-foreground/40"} />
+            ))}
+          </div>
+        )}
+        {info?.submittedAt && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Received {new Date(info.submittedAt).toLocaleString("en-IN")}
+          </p>
+        )}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          {info?.reviewUrl?.startsWith("https://") && (
+            <Button asChild variant="glass">
+              <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLink /> {info.googleLabel?.trim() || "Post a public Google review"}
+              </a>
+            </Button>
+          )}
+          {info?.extraLink?.url?.startsWith("https://") && (
+            <Button asChild variant="glass">
+              <a href={info.extraLink.url} target="_blank" rel="noopener noreferrer">
+                <Link2 /> {info.extraLink.label}
+              </a>
+            </Button>
+          )}
+          <Button asChild variant="ghost">
+            <Link to="/r/$businessId" params={{ businessId }}>Back to review page</Link>
+          </Button>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">Posting publicly is always your choice.</p>
+        <PlatformPromoFooter />
+      </div>
+    </div>
+  );
+}

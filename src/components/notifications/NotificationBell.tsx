@@ -1,0 +1,66 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, CheckCheck, Settings2, Trash2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { db } from "@/lib/db";
+import { toast } from "sonner";
+import { NOTIFICATION_KINDS, notificationHref, type NotificationRow } from "@/lib/notification-rules";
+
+// In-app notifications are written only by database triggers; each person sees and clears only their own.
+export function NotificationBell({ userId }: { userId: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const key = ["notifications", userId];
+  const { data = [], error, isLoading, refetch } = useQuery({
+    queryKey: key,
+    queryFn: async () => { const r = await db.from("notifications").select("id, kind, title, body, link, read_at, created_at, business_id").eq("user_id", userId).order("created_at", { ascending: false }).limit(50); if (r.error) throw new Error(r.error.message); return (r.data ?? []) as NotificationRow[]; },
+    refetchInterval: 60_000,
+  });
+  const prefs = useQuery({ queryKey: ["notification-prefs", userId], enabled: settings, queryFn: async () => { const r = await db.from("notification_prefs").select("kind, enabled").eq("user_id", userId); if (r.error) throw new Error(r.error.message); return (r.data ?? []) as { kind: string; enabled: boolean }[]; } });
+  const unreadQuery = useQuery({ queryKey: ["notification-unread", userId], queryFn: async () => { const r = await db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).is("read_at", null); if (r.error) throw new Error(r.error.message); return r.count ?? 0; }, refetchInterval: 30_000 });
+  const unread = unreadQuery.data ?? 0;
+  const reload = async () => { await Promise.all([qc.invalidateQueries({ queryKey: key }), qc.invalidateQueries({ queryKey: ["notification-unread", userId] })]); };
+  async function action(work: () => PromiseLike<{ error: { message: string } | null }>, refresh: () => unknown) { try { const r = await work(); if (r.error) throw new Error(r.error.message); await refresh(); return true; } catch { toast.error("The notification change could not be saved."); return false; } }
+  async function markAll() { await action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).is("read_at", null), reload); }
+  async function markOne(id: string) { return action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).eq("id", id).is("read_at", null), reload); }
+  async function clearRead() { await action(() => db.from("notifications").delete().eq("user_id", userId).not("read_at", "is", null), reload); }
+  async function setPref(kind: string, enabled: boolean) { await action(() => db.from("notification_prefs").upsert({ user_id: userId, kind, enabled }), () => qc.invalidateQueries({ queryKey: ["notification-prefs", userId] })); }
+  return (
+    <Popover open={open} onOpenChange={(value) => { setOpen(value); if (value) void reload(); }}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative">
+          <Bell />
+          {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}</span>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
+        <div className="flex items-center justify-between border-b border-border px-3 py-2">
+          <p className="text-sm font-medium">{settings ? "Notification settings" : "Notifications"}</p>
+          <div className="flex gap-1">
+            {!settings && <Button size="icon" variant="ghost" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
+            {!settings && <Button size="icon" variant="ghost" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
+            {!settings && <Button size="icon" variant="ghost" aria-label="Clear read notifications" onClick={clearRead}><Trash2 /></Button>}
+            <Button size="icon" variant="ghost" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
+          </div>
+        </div>
+        {(settings ? prefs.error : error || unreadQuery.error) ? <div role="alert" className="space-y-2 p-4"><p className="text-sm text-destructive">Notifications could not be loaded.</p><Button variant="outline" size="sm" onClick={() => void (settings ? prefs.refetch() : Promise.all([refetch(), unreadQuery.refetch()]))}>Retry</Button></div> : (settings ? prefs.isLoading : isLoading) ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : settings ? (
+          <ul className="grid gap-2 p-3">{NOTIFICATION_KINDS.map((k) => {
+            const on = prefs.data?.find((p) => p.kind === k.kind)?.enabled ?? true;
+            return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
+          })}</ul>
+        ) : data.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">You're all caught up.</p> : (
+          <ul className="max-h-96 overflow-y-auto">{data.map((n) => {
+            const href = notificationHref(n.link);
+            const body = <><p className={`text-sm ${n.read_at ? "" : "font-medium"}`}>{n.title}</p>{n.body ? <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p> : null}<p className="text-[11px] text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p></>;
+            return <li key={n.id} className={`border-b border-border/60 px-3 py-2 ${n.read_at ? "" : "bg-primary/5"}`}>
+              {href ? <a href={href} className="block" onClick={(event) => { event.preventDefault(); void markOne(n.id).then((ok) => { if (ok) { setOpen(false); window.location.assign(href); } }); }}>{body}</a> : <Button variant="ghost" className="block h-auto w-full whitespace-normal p-0 text-left" onClick={() => void markOne(n.id)}>{body}</Button>}
+            </li>;
+          })}</ul>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}

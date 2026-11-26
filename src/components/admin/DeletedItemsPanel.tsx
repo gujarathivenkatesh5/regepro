@@ -1,0 +1,447 @@
+import { ConfirmIdInput } from "@/components/common/ConfirmIdInput";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { ArrowUpDown, Download, Loader2, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ForceDeleteBusinessDialog } from "@/components/admin/ForceDeleteBusinessDialog";
+import { confirmIdMatches, retentionDaysLeft, retentionDeadline } from "@/lib/deletion-rules";
+import { bulkForceDeleteEntities, forceDeleteEntity, listRecoveryCenter, restoreRecoveryEntity, type RecoveryItem } from "@/lib/recovery.functions";
+import { errorMessage } from "@/lib/db";
+
+type FilterTab =
+  | "all"
+  | "archived_biz"
+  | "deleted_biz"
+  | "agency"
+  | "enterprise"
+  | "branch"
+  | "employee"
+  | "landing_page"
+  | "qr_nfc"
+  | "feedback"
+  | "expired"
+  | "audit";
+
+/** Centralized admin-only Recovery Center for archived, soft-deleted, and permanently deleted records. */
+export function DeletedItemsPanel() {
+  const qc = useQueryClient();
+  const fetchCenter = useServerFn(listRecoveryCenter);
+  const runRestore = useServerFn(restoreRecoveryEntity);
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<FilterTab>("all");
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest" | "name_asc" | "name_desc" | "type">("newest");
+  const [page, setPage] = useState(0);
+  const [auditPage, setAuditPage] = useState(0);
+  const PAGE_SIZE = 25;
+  const [selected, setSelected] = useState<Record<string, RecoveryItem>>({});
+  const [purgingBiz, setPurgingBiz] = useState<RecoveryItem | null>(null);
+  const [forceItem, setForceItem] = useState<RecoveryItem | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
+  const { data, isLoading, error } = useQuery({ queryKey: ["recovery-center"], queryFn: () => fetchCenter() });
+  const items = data?.items ?? [];
+  const auditLogs = data?.auditLogs ?? [];
+  const now = new Date();
+
+  const stats = useMemo(() => {
+    const archived = items.filter((i) => i.state === "archived").length;
+    const softDeleted = items.filter((i) => i.state === "soft_deleted").length;
+    const expired = items.filter((i) => i.state === "soft_deleted" && retentionDaysLeft(i.deletedAt, now) === 0).length;
+    const permanent = auditLogs.filter((a) => a.action === "force_delete").length;
+    return { archived, softDeleted, recoverable: items.length - expired, expired, permanent };
+  }, [items, auditLogs]);
+
+  const rows = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const filtered = items.filter((r) => {
+      if (tab === "archived_biz" && !(r.entityType === "business" && r.state === "archived")) return false;
+      if (tab === "deleted_biz" && !(r.entityType === "business" && r.state === "soft_deleted")) return false;
+      if (tab === "agency" && r.entityType !== "agency") return false;
+      if (tab === "enterprise" && r.entityType !== "enterprise") return false;
+      if (tab === "branch" && r.entityType !== "branch") return false;
+      if (tab === "employee" && r.entityType !== "employee") return false;
+      if (tab === "landing_page" && r.entityType !== "landing_page") return false;
+      if (tab === "qr_nfc" && r.entityType !== "review_qr" && r.entityType !== "smart_code") return false;
+      if (tab === "feedback" && r.entityType !== "feedback") return false;
+      if (tab === "expired" && !(r.state === "soft_deleted" && retentionDaysLeft(r.deletedAt, now) === 0)) return false;
+      if (!s) return true;
+      return `${r.id} ${r.publicId} ${r.name} ${r.reason} ${r.parentLabel ?? ""} ${r.referenceId ?? ""}`.toLowerCase().includes(s);
+    });
+    return filtered.sort((a, b) => {
+      if (sortOrder === "name_asc") return (a.name || "").localeCompare(b.name || "");
+      if (sortOrder === "name_desc") return (b.name || "").localeCompare(a.name || "");
+      if (sortOrder === "type") return a.entityType.localeCompare(b.entityType) || Date.parse(b.deletedAt) - Date.parse(a.deletedAt);
+      const diff = Date.parse(a.deletedAt) - Date.parse(b.deletedAt);
+      return sortOrder === "newest" ? -diff : diff;
+    });
+  }, [items, tab, q, sortOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageRows = rows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
+  const auditTotalPages = Math.max(1, Math.ceil(auditLogs.length / PAGE_SIZE));
+  const safeAuditPage = Math.min(auditPage, auditTotalPages - 1);
+  const pageAuditLogs = auditLogs.slice(safeAuditPage * PAGE_SIZE, (safeAuditPage + 1) * PAGE_SIZE);
+
+  const pageKeys = pageRows.map((r) => `${r.entityType}-${r.id}`);
+  const allPageSelected = pageKeys.length > 0 && pageKeys.every((k) => !!selected[k]);
+  const somePageSelected = pageKeys.some((k) => !!selected[k]);
+
+  function toggleSelectPage(checked: boolean) {
+    setSelected((prev) => {
+      const next = { ...prev };
+      for (const r of pageRows) {
+        const k = `${r.entityType}-${r.id}`;
+        if (checked) next[k] = r;
+        else delete next[k];
+      }
+      return next;
+    });
+  }
+
+  function selectAllMatching() {
+    const next: Record<string, RecoveryItem> = {};
+    for (const r of rows) next[`${r.entityType}-${r.id}`] = r;
+    setSelected(next);
+  }
+
+  const restore = useMutation({
+    mutationFn: (item: RecoveryItem) => runRestore({ data: { entityType: item.entityType, entityId: item.id } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["recovery-center"] });
+      qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      qc.invalidateQueries({ queryKey: ["admin-orgs"] });
+      toast.success("Record restored");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const bulkRestore = useMutation({
+    mutationFn: async (list: RecoveryItem[]) => {
+      let succeeded = 0;
+      const failed: string[] = [];
+      for (const item of list) {
+        try {
+          await runRestore({ data: { entityType: item.entityType, entityId: item.id } });
+          succeeded++;
+        } catch (e) {
+          failed.push(`${item.name}: ${errorMessage(e)}`);
+        }
+      }
+      return { succeeded, failed };
+    },
+    onSuccess: ({ succeeded, failed }) => {
+      setSelected({});
+      qc.invalidateQueries({ queryKey: ["recovery-center"] });
+      qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      qc.invalidateQueries({ queryKey: ["admin-orgs"] });
+      if (succeeded > 0) toast.success(`Restored ${succeeded} record${succeeded === 1 ? "" : "s"}`);
+      if (failed.length > 0) toast.error(`Could not restore ${failed.length}: ${failed.slice(0, 2).join("; ")}`);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  function exportCsv() {
+    const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = ["Name", "Public ID", "Type", "State", "Original Location", "Reason", "Date", "Reference"];
+    const lines = rows.map((r) => [r.name, r.publicId, r.entityType, r.state, r.parentLabel ?? "", r.reason, r.deletedAt, r.referenceId ?? ""].map(esc).join(","));
+    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `archive-recycle-center-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const selectedList = Object.values(selected);
+
+  const tabs: { id: FilterTab; label: string }[] = [
+    { id: "all", label: `All (${items.length})` },
+    { id: "archived_biz", label: "Archived Businesses" },
+    { id: "deleted_biz", label: "Deleted Businesses" },
+    { id: "agency", label: "Agencies" },
+    { id: "enterprise", label: "Enterprises" },
+    { id: "branch", label: "Branches" },
+    { id: "employee", label: "Employees" },
+    { id: "landing_page", label: "Landing Pages" },
+    { id: "qr_nfc", label: "QR & NFC" },
+    { id: "feedback", label: "Reviews & Feedback" },
+    { id: "expired", label: `Expired Recovery (${stats.expired})` },
+    { id: "audit", label: `Deletion Audit (${auditLogs.length})` },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Archived</p><p className="mt-1 text-2xl font-semibold">{stats.archived}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Soft Deleted</p><p className="mt-1 text-2xl font-semibold">{stats.softDeleted}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Recoverable</p><p className="mt-1 text-2xl font-semibold">{stats.recoverable}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Expired Recovery</p><p className="mt-1 text-2xl font-semibold">{stats.expired}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Permanently Deleted</p><p className="mt-1 text-2xl font-semibold">{stats.permanent}</p></div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {tabs.map((t) => (
+          <Button key={t.id} size="sm" variant={tab === t.id ? "default" : "glass"} onClick={() => { setTab(t.id); setPage(0); setSelected({}); }}>{t.label}</Button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-56 flex-1">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="pl-9" placeholder="Search ID, name, business, reason, or deletion reference..." value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        </div>
+        <select
+          aria-label="Sort deleted items"
+          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
+        >
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="name_asc">Name A–Z</option>
+          <option value="name_desc">Name Z–A</option>
+          <option value="type">Category</option>
+        </select>
+        <Button variant="glass" size="sm" onClick={exportCsv} disabled={rows.length === 0}>
+          <Download /> Export CSV
+        </Button>
+      </div>
+
+      {tab !== "audit" && selectedList.length > 0 && (
+        <div className="glass flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{selectedList.length} selected</Badge>
+            {rows.length > selectedList.length && (
+              <Button variant="ghost" size="sm" onClick={selectAllMatching}>Select all {rows.length} matching</Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => setSelected({})}>Clear selection</Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="hero" size="sm" disabled={bulkRestore.isPending} onClick={() => bulkRestore.mutate(selectedList)}>
+              {bulkRestore.isPending ? <Loader2 className="animate-spin" /> : <RotateCcw />} Restore selected ({selectedList.length})
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => setBulkDeleteOpen(true)}>
+              <Trash2 /> Delete permanently ({selectedList.length})
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {tab === "audit" ? (
+        <div className="glass overflow-x-auto rounded-2xl">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="text-left text-xs text-muted-foreground"><tr className="border-b"><th className="p-3">Reference</th><th className="p-3">Entity</th><th className="p-3">Action</th><th className="p-3">Actor</th><th className="p-3">Reason</th><th className="p-3">Date</th></tr></thead>
+            <tbody>
+              {auditLogs.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No deletion audit entries yet.</td></tr>}
+              {pageAuditLogs.map((a) => (
+                <tr key={a.id} className="border-b last:border-0">
+                  <td className="p-3 font-mono text-xs">{a.reference_id}</td>
+                  <td className="p-3"><p className="font-medium">{a.entity_name}</p><p className="text-xs text-muted-foreground capitalize">{a.entity_type} · {a.entity_public_id || a.entity_id}</p></td>
+                  <td className="p-3"><Badge variant={a.action === "force_delete" ? "destructive" : "outline"}>{a.action.replace("_", " ")}</Badge></td>
+                  <td className="p-3 text-xs">{a.actor_email || "Admin"}</td>
+                  <td className="p-3 text-xs text-muted-foreground max-w-56">{a.reason || "—"}</td>
+                  <td className="p-3 text-xs whitespace-nowrap">{new Date(a.created_at).toLocaleString("en-IN")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {auditLogs.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
+              <span>Page {safeAuditPage + 1} of {auditTotalPages} · {auditLogs.length} entries</span>
+              <div className="flex gap-1">
+                <Button size="sm" variant="ghost" disabled={safeAuditPage === 0} onClick={() => setAuditPage(safeAuditPage - 1)}>Previous</Button>
+                <Button size="sm" variant="ghost" disabled={safeAuditPage + 1 >= auditTotalPages} onClick={() => setAuditPage(safeAuditPage + 1)}>Next</Button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="glass overflow-x-auto rounded-2xl">
+          <table className="w-full min-w-[780px] text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr className="border-b">
+                <th className="w-10 p-3">
+                  <Checkbox
+                    aria-label="Select all on this page"
+                    checked={allPageSelected ? true : somePageSelected ? "indeterminate" : false}
+                    disabled={pageRows.length === 0}
+                    onCheckedChange={(v) => toggleSelectPage(!!v)}
+                  />
+                </th>
+                <th className="p-3">Record</th><th className="p-3">Category</th><th className="p-3">Status</th><th className="p-3">Reason</th><th className="p-3">Recovery window</th><th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">Loading Archive & Recycle Center…</td></tr>}
+              {error && <tr><td colSpan={7} className="p-6 text-center text-destructive">{errorMessage(error)}</td></tr>}
+              {!isLoading && !error && rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No matching archived or deleted records.</td></tr>}
+              {pageRows.map((r) => {
+                const left = retentionDaysLeft(r.deletedAt, now);
+                const rowKey = `${r.entityType}-${r.id}`;
+                return (
+                  <tr key={rowKey} className="border-b last:border-0">
+                    <td className="p-3">
+                      <Checkbox
+                        checked={!!selected[rowKey]}
+                        aria-label={`Select ${r.name}`}
+                        onCheckedChange={(v) => setSelected((prev) => {
+                          const next = { ...prev };
+                          if (v) next[rowKey] = r; else delete next[rowKey];
+                          return next;
+                        })}
+                      />
+                    </td>
+                    <td className="p-3">
+                      <p className="font-medium">{r.name || "Unnamed"}</p>
+                      <p className="text-xs text-muted-foreground font-mono">{r.publicId}{r.parentLabel ? ` · ${r.parentLabel}` : ""}{r.referenceId ? ` · ${r.referenceId}` : ""}</p>
+                    </td>
+                    <td className="p-3 capitalize text-xs">{r.entityType.replace("_", " ")}</td>
+                    <td className="p-3"><Badge variant={r.state === "archived" ? "secondary" : "outline"}>{r.state === "archived" ? "Archived" : "Soft Deleted"}</Badge></td>
+                    <td className="max-w-56 p-3 text-xs text-muted-foreground">{r.reason || "—"}</td>
+                    <td className="whitespace-nowrap p-3 text-xs">
+                      {r.state === "archived" ? <Badge variant="outline">Recovery Available</Badge> : (
+                        <>
+                          <div>{retentionDeadline(r.deletedAt).toLocaleDateString("en-IN")}</div>
+                          <div className="mt-1">{left > 0 ? <Badge variant="outline">{left} days left</Badge> : <Badge variant="secondary">Recovery Expired</Badge>}</div>
+                        </>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap p-3 text-right">
+                      <Button variant="ghost" size="sm" disabled={restore.isPending} onClick={() => restore.mutate(r)}><RotateCcw /> Restore</Button>
+                      {r.entityType !== "smart_code" && (
+                        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => (r.entityType === "business" ? setPurgingBiz(r) : setForceItem(r))}><Trash2 /> Force delete now</Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
+              <span>Page {safePage + 1} of {totalPages} · {rows.length} record{rows.length === 1 ? "" : "s"}</span>
+              <div className="flex gap-1">
+                <Button size="sm" variant="ghost" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Previous</Button>
+                <Button size="sm" variant="ghost" disabled={safePage + 1 >= totalPages} onClick={() => setPage(safePage + 1)}>Next</Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {purgingBiz && <ForceDeleteBusinessDialog business={{ id: purgingBiz.id, name: purgingBiz.name, publicId: purgingBiz.publicId, deletedAt: purgingBiz.deletedAt }} onClose={() => setPurgingBiz(null)} />}
+      {forceItem && <ForceDeleteDialog item={forceItem} onClose={() => setForceItem(null)} />}
+      {bulkDeleteOpen && (
+        <BulkForceDeleteDialog
+          items={selectedList}
+          onClose={() => setBulkDeleteOpen(false)}
+          onDone={() => { setSelected({}); setBulkDeleteOpen(false); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function BulkForceDeleteDialog({ items, onClose, onDone }: { items: RecoveryItem[]; onClose: () => void; onDone: () => void }) {
+  const qc = useQueryClient();
+  const runBulk = useServerFn(bulkForceDeleteEntities);
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+  const mut = useMutation({
+    mutationFn: () => runBulk({
+      data: {
+        items: items.map((i) => ({ entityType: i.entityType, entityId: i.id, name: i.name, publicId: i.publicId })),
+        confirmText: typed,
+        reason,
+      },
+    }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["recovery-center"] });
+      qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      qc.invalidateQueries({ queryKey: ["admin-orgs"] });
+      qc.invalidateQueries({ queryKey: ["data-management"] });
+      if (res.succeeded > 0) toast.success(`Permanently deleted ${res.succeeded} record${res.succeeded === 1 ? "" : "s"}`);
+      if (res.failed.length > 0) toast.error(`Could not delete ${res.failed.length}: ${res.failed.slice(0, 2).map((f) => `${f.name} (${f.error})`).join("; ")}`);
+      onDone();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Permanently delete {items.length} record{items.length === 1 ? "" : "s"}?</DialogTitle>
+          <DialogDescription>This permanently removes the selected records and cannot be undone. Held businesses and retired smart codes are skipped safely.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 py-2">
+          <div className="space-y-1">
+            <Label htmlFor="bulk-del-reason">Reason for permanent deletion</Label>
+            <Input id="bulk-del-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Cleanup of expired test accounts" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="bulk-del-confirm">Type <span className="font-mono font-semibold">DELETE</span> to confirm</Label>
+            <Input id="bulk-del-confirm" type="text" inputMode="text" autoComplete="off" autoCorrect="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="DELETE" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="destructive" disabled={typed.trim().toUpperCase() !== "DELETE" || reason.trim().length < 3 || mut.isPending} onClick={() => mut.mutate()}>
+            {mut.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete permanently
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ForceDeleteDialog({ item, onClose }: { item: RecoveryItem; onClose: () => void }) {
+  const qc = useQueryClient();
+  const runForce = useServerFn(forceDeleteEntity);
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+  const expected =
+    item.entityType === "agency" || item.entityType === "enterprise"
+      ? item.publicId
+      : item.entityType === "feedback"
+        ? item.id.slice(0, 8)
+        : item.name;
+  const mut = useMutation({
+    mutationFn: () => runForce({ data: { entityType: item.entityType, entityId: item.id, confirmText: typed, reason } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["recovery-center"] });
+      qc.invalidateQueries({ queryKey: ["admin-orgs"] });
+      toast.success("Permanently deleted and logged");
+      onClose();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Force Delete {item.name}?</DialogTitle>
+          <DialogDescription>This permanently removes the {item.entityType} record. Permanent IDs are retired and never reused. Independently owned businesses are unlinked, not deleted.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1"><Label htmlFor="fd-reason">Reason</Label><Input id="fd-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for permanent deletion" /></div>
+          <ConfirmIdInput id="fd-confirm" expected={expected} value={typed} onChange={setTyped} label="To confirm, enter:" />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="destructive" disabled={!confirmIdMatches(typed, expected) || !reason.trim() || mut.isPending} onClick={() => mut.mutate()}>
+            {mut.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Force Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

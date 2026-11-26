@@ -1,0 +1,198 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Download, Eye, RefreshCw, Search, Star, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { AnswersList } from "@/components/manage/AnswersList";
+import type { Tables } from "@/integrations/supabase/types";
+import { cn } from "@/lib/utils";
+
+type Draft = Tables<"review_drafts">;
+
+function csvCell(v: unknown) {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** AI drafts customers created. These are drafts, not published Google reviews. */
+export function DraftsTab({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const key = ["drafts", businessId];
+  const { data = [], isFetching, refetch } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("review_drafts")
+        .select("*")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return data;
+    },
+  });
+  const [search, setSearch] = useState("");
+  const [detail, setDetail] = useState<Draft | null>(null);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return data;
+    return data.filter((d) =>
+      [d.final_text, d.draft, d.services.join(" "), d.staff_name, d.language].some((x) => x.toLowerCase().includes(q)),
+    );
+  }, [data, search]);
+
+  const approved = data.filter((d) => d.approved).length;
+  const opened = data.filter((d) => d.google_opened).length;
+
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("review_drafts").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setDetail(null);
+      void qc.invalidateQueries({ queryKey: key });
+      toast.success("Draft deleted");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't delete"),
+  });
+
+  function exportCsv() {
+    const head = ["Created", "Rating", "Services", "Items", "Staff", "Language", "Style", "Length", "Approved", "Opened Google", "Final text"];
+    const lines = data.map((d) =>
+      [d.created_at, d.rating, d.services.join("; "), d.sub_services.join("; "), d.staff_name, d.language, d.tone, d.length, d.approved, d.google_opened, d.final_text || d.draft]
+        .map(csvCell)
+        .join(","),
+    );
+    const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `review-drafts-${businessId}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-muted-foreground">
+        Drafts customers wrote with the AI. A draft is not a published review — customers post on Google themselves.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[
+          ["Drafts written", data.length],
+          ["Approved by customer", approved],
+          ["Opened Google review page", opened],
+        ].map(([k, v]) => (
+          <div key={k} className="glass rounded-2xl p-4">
+            <p className="text-sm text-muted-foreground">{k}</p>
+            <p className="font-display text-3xl font-bold">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <div className="relative min-w-56 flex-1">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="pl-9" placeholder="Search drafts, services, staff…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <Button variant="glass" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={cn(isFetching && "animate-spin")} /> Refresh
+        </Button>
+        <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
+          <Download /> Export CSV
+        </Button>
+      </div>
+      <div className="glass overflow-x-auto rounded-2xl">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead className="border-b border-border text-left text-muted-foreground">
+            <tr>
+              <th className="p-3 font-medium">Date</th>
+              <th className="p-3 font-medium">Rating</th>
+              <th className="p-3 font-medium">Review</th>
+              <th className="p-3 font-medium">Language</th>
+              <th className="p-3 font-medium">Status</th>
+              <th className="p-3" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                  No drafts yet. They appear here when customers use the AI review writer.
+                </td>
+              </tr>
+            )}
+            {rows.map((d) => (
+              <tr key={d.id} className="border-b border-border/60 last:border-0">
+                <td className="whitespace-nowrap p-3 text-muted-foreground">{new Date(d.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                <td className="p-3">
+                  <span className="inline-flex" aria-label={`${d.rating} stars`}>
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <Star key={i} className={cn("size-3.5", i <= d.rating ? "fill-star text-star" : "text-muted-foreground/30")} />
+                    ))}
+                  </span>
+                </td>
+                <td className="max-w-md truncate p-3">{d.final_text || d.draft}</td>
+                <td className="p-3">{d.language}</td>
+                <td className="p-3">
+                  <div className="flex flex-wrap gap-1">
+                    {d.approved ? <Badge>Approved</Badge> : <Badge variant="secondary">Draft only</Badge>}
+                    {d.google_opened && <Badge variant="outline">Opened Google</Badge>}
+                  </div>
+                </td>
+                <td className="whitespace-nowrap p-3 text-right">
+                  <Button size="icon" variant="ghost" aria-label="View draft" onClick={() => setDetail(d)}>
+                    <Eye />
+                  </Button>
+                  <Button size="icon" variant="ghost" aria-label="Delete draft" onClick={() => remove.mutate(d.id)} disabled={remove.isPending}>
+                    <Trash2 />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="glass max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Review draft</DialogTitle>
+            <DialogDescription>Written with AI from what the customer chose. Not a published review.</DialogDescription>
+          </DialogHeader>
+          {detail && (
+            <div className="space-y-3 text-sm">
+              {detail.final_text && detail.final_text !== detail.draft && (
+                <>
+                  <p className="font-medium">Customer's final text</p>
+                  <p className="whitespace-pre-wrap rounded-xl bg-secondary/60 p-3 leading-relaxed">{detail.final_text}</p>
+                </>
+              )}
+              <p className="font-medium">AI draft</p>
+              <p className="whitespace-pre-wrap rounded-xl bg-secondary/60 p-3 leading-relaxed">{detail.draft}</p>
+              <AnswersList answers={detail.answers} />
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                {[
+                  ["Services", detail.services.join(", ") || "—"],
+                  ["Items", detail.sub_services.join(", ") || "—"],
+                  ["Staff confirmed", detail.staff_name || "—"],
+                  ["Customer's words", detail.experience || "—"],
+                  ["Language / style / length", `${detail.language} · ${detail.tone} · ${detail.length}`],
+                ].map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-muted-foreground">{k}</dt>
+                    <dd className="break-words">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

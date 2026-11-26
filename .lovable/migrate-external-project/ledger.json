@@ -1,0 +1,117 @@
+{
+  "source": "code-archive: bright-review-replies-main (ReviewGeniePro / Business Growth OS)",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "src/ (routes, components, lib, translated bundles, tests)",
+      "outcome": "migrate",
+      "status": "done",
+      "next_action": "Source copied into this project; build check pending"
+    },
+    {
+      "capability": "schema",
+      "source": "drizzle/migrations 0000-0030 (tables, RLS, functions, triggers, seed catalog rows)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Apply drizzle/migrations 0000-0097 (99 steps, ~1 MB SQL) to the new Cloud database"
+    },
+    {
+      "capability": "reference data",
+      "source": "data/india-mandals.csv.gz, data/india-places.csv.gz (all-India place pages)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - 9,396 mandals and 707,415 villages loaded; India pages and sitemaps return 200 (legacy india_localities left empty, unused by the app)"
+    },
+    {
+      "capability": "records",
+      "source": "old Lovable Cloud database (no export in archive)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request CSV/JSON exports of application tables from the old project (More > Database > Tables > Export)"
+    },
+    {
+      "capability": "auth identities",
+      "source": "old Lovable Cloud auth users (no export)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request users export (emails + original IDs); existing owners/staff re-link by confirmed email on first sign-in (business_owners/staff_members triggers) and set a new password"
+    },
+    {
+      "capability": "authorization",
+      "source": "user_roles, can_manage_business, business_members, has_business_permission, grant_main_admin trigger",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - test owner registered a business and saw 'You don't have access' on another business"
+    },
+    {
+      "capability": "sign-in providers",
+      "source": "email/password, Google, Lovable OAuth (@lovable.dev/cloud-auth-js)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - email/password, Google and Lovable enabled; email session sign-in checked"
+    },
+    {
+      "capability": "AI",
+      "source": "@lovable.dev/ai-gateway (src/lib/ai.server.ts)",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - AI review draft generated on the sample restaurant and saved on the new backend"
+    },
+    {
+      "capability": "storage",
+      "source": "private hr-documents bucket (staff HR files)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: Private hr-documents bucket created (10 MB); old HR file bytes need download from the old project"
+    },
+    {
+      "capability": "Google Business Profile",
+      "source": "connector gateway (src/lib/google.server.ts), GOOGLE_BUSINESS_PROFILE_API_KEY",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - workspace connection linked; account list read OK (3 accounts)"
+    },
+    {
+      "capability": "schedules",
+      "source": "30-min POST /api/public/jobs/google-review-sync (cron-auth)",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - google-review-sync runs every 30 minutes against /api/public/jobs/google-review-sync; admin links each business to its Google profile again"
+    },
+    {
+      "capability": "public endpoints",
+      "source": "sitemap.xml, sitemap-main.xml, per-state sitemaps, jobs route",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - sitemap.xml, sitemap-main.xml and per-state sitemaps return 200; sitemap/canonical links still point to review-genie-table-tales.lovable.app"
+    },
+    {
+      "capability": "payments",
+      "source": "Razorpay mentioned in plans only, not implemented",
+      "outcome": "none",
+      "status": "not applicable",
+      "next_action": "None"
+    },
+    {
+      "capability": "secrets",
+      "source": "Cloud-managed values + LOVABLE_API_KEY + connector key",
+      "outcome": "platform-managed",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: None - LOVABLE_API_KEY and cron secret present"
+    },
+    {
+      "capability": "cutover",
+      "source": "old Lovable project",
+      "outcome": "user action",
+      "status": "pending",
+      "next_action": "Publish; point review-genie-table-tales.lovable.app or a custom domain here, or update SITE_URL in src/lib/seo.ts and both sitemap routes"
+    },
+    {
+      "capability": "verification",
+      "source": "",
+      "outcome": "verify",
+      "status": "pending",
+      "next_action": "Re-do on the new Cloud backend after schema: Imported-user first sign-in pending until user/record exports arrive"
+    }
+  ]
+}

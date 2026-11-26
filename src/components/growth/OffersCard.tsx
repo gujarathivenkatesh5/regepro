@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Copy, Gift, Share2, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { formatInr } from "@/lib/billing-rules";
+import { errorMessage } from "@/lib/db";
+import { myGrowth, redeemBenefitCode } from "@/lib/growth-owner.functions";
+import { publicOrigin } from "@/lib/public-origin";
+
+/** Owner view: wallet credit, loyalty tier, refer & earn link and benefit codes. */
+export function OffersCard({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const load = useServerFn(myGrowth); const redeem = useServerFn(redeemBenefitCode);
+  const { data } = useQuery({ queryKey: ["my-growth", businessId], queryFn: () => load({ data: { businessId } }) });
+  const [code, setCode] = useState(""); const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  const s = data.summary;
+  const link = data.code && typeof window !== "undefined" ? `${publicOrigin()}/?ref=${data.code}` : "";
+  async function submit() {
+    setBusy(true);
+    try {
+      const r = await redeem({ data: { businessId, code } });
+      const what: Record<string, string> = { trial_days: `${r.value} extra trial days`, free_months: `${r.value} free month(s)`, wallet_credit: `₹${r.value} wallet credit`, ai_credits: `${r.value} extra AI requests this month` };
+      toast.success(`Code applied: ${what[r.benefit] ?? "benefit added"}`); setCode("");
+      await qc.invalidateQueries({ queryKey: ["my-growth", businessId] }); await qc.invalidateQueries({ queryKey: ["billing", businessId] });
+    } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  }
+  return (
+    <section className="glass grid gap-4 rounded-2xl p-5 md:grid-cols-3">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Wallet className="size-5 text-primary" /> Wallet</h2>
+        <p className="mt-1 text-2xl font-bold">{formatInr(s.wallet_paise)}</p>
+        <p className="text-xs text-muted-foreground">Credit you can use towards your next plan payment. Not cash.</p>
+        {s.tier && <p className="mt-2 text-sm">Loyalty tier: <Badge variant="secondary">{s.tier.name}</Badge>{s.tier.discount_percent > 0 ? ` · ${s.tier.discount_percent}% loyalty benefit` : ""}</p>}
+      </div>
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Share2 className="size-5 text-primary" /> Refer & earn</h2>
+        {s.referral_enabled && data.code ? <>
+          <p className="mt-1 text-sm text-muted-foreground">Share your link. When a new business pays for a plan, you get {formatInr(s.referrer_reward_paise)} wallet credit{s.referee_discount_paise ? ` and they get ${formatInr(s.referee_discount_paise)} off` : ""}.</p>
+          <div className="mt-2 flex gap-2"><Input readOnly aria-label="Your referral link" value={link} className="text-xs" /><Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button></div>
+          {s.referrals && <p className="mt-2 text-xs text-muted-foreground">{s.referrals.total} signed up · {s.referrals.rewarded} rewarded · {s.referrals.pending} waiting for payment</p>}
+        </> : <p className="mt-1 text-sm text-muted-foreground">Refer & earn isn't available for this business right now.</p>}
+      </div>
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Gift className="size-5 text-primary" /> Have a gift or voucher code?</h2>
+        <p className="mt-1 text-xs text-muted-foreground">For trial days, free months, wallet credit or AI requests. Discount coupons go in the box above the plan prices.</p>
+        <div className="mt-2 flex gap-2"><Input aria-label="Gift or voucher code" placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /><Button variant="glass" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>Redeem</Button></div>
+      </div>
+    </section>
+  );
+}

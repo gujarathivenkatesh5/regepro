@@ -1,0 +1,237 @@
+// Calls an admin-configured (or business BYOK) outside AI provider. Every address is checked
+// against private networks before the call and redirects are refused.
+import { ipIsPrivate, redactProviderCredential, safeEndpoint } from "./ai-hub-rules";
+import type { AiGenerationOverrides } from "./ai-task-settings";
+
+/** Looks up every public address before the request; Workerd does not expose arbitrary DNS pinning for fetch. */
+export async function assertPublicHost(host: string, signal?: AbortSignal): Promise<void> {
+  if (/^[\d.]+$/.test(host) || host.includes(":")) return; // literal IPs already checked by safeEndpoint
+  let foundAddress = false;
+  for (const type of ["A", "AAAA"]) {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, { headers: { accept: "application/dns-json" }, ...(signal ? { signal } : {}) });
+    if (!r.ok) throw new Error("Address not allowed: host lookup failed");
+    const j = (await r.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
+    if (j.Status !== undefined && j.Status !== 0 && j.Status !== 3) throw new Error("Address not allowed: host lookup failed");
+    for (const a of j.Answer ?? []) {
+      if (a.type !== 1 && a.type !== 28) continue;
+      foundAddress = true;
+      if (ipIsPrivate(a.data)) throw new Error("Address not allowed: it points to a private network");
+    }
+  }
+  if (!foundAddress) throw new Error("Address not allowed: host has no public address");
+}
+
+export type ProviderRow = {
+  id: string; name: string; protocol: "openai" | "anthropic" | "gemini" | "custom"; base_url: string;
+  extra_headers: Record<string, string>; active: boolean; auth_header?: string; timeout_ms?: number;
+  org_id?: string | null; project_id?: string | null; region?: string | null; api_version?: string | null;
+  chat_path?: string | null; models_path?: string | null;
+};
+export type GenResult = {
+  text: string; inputTokens: number | null; outputTokens: number | null;
+  actualModel?: string; httpStatus?: number; rawResponse?: unknown;
+};
+export type GenerateOptions = AiGenerationOverrides & { systemPrompt?: string | undefined; jsonMode?: boolean | undefined };
+
+const base = (u: string) => u.replace(/\/+$/, "");
+const cleanPath = (p: string | null | undefined, fallback: string) => {
+  const s = (p ?? "").trim();
+  if (!s) return fallback;
+  return s.startsWith("/") ? s : `/${s}`;
+};
+
+/** Keep the provider's useful reason, never its credential or arbitrary response fields. */
+function responseFailure(status: number, body: string, headers: HeadersInit, credential: string): Error {
+  let detail = "";
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
+    const message = typeof parsed.error === "string" ? parsed.error : parsed.error?.message ?? parsed.message;
+    if (typeof message === "string") detail = message;
+  } catch { /* Non-JSON responses carry no safe structured explanation. */ }
+  new Headers(headers).forEach((value, name) => {
+    if (/(key|auth|token|secret)/i.test(name) && value.length >= 8) {
+      detail = detail.split(value).join("[REDACTED]");
+      if (value.startsWith("Bearer ")) detail = detail.split(value.slice(7)).join("[REDACTED]");
+    }
+  });
+  return new Error(redactProviderCredential(`Provider error ${status}${detail ? `: ${detail}` : ""}`, credential));
+}
+
+function headersFor(p: ProviderRow, key: string): Record<string, string> {
+  const extra = Object.fromEntries(Object.entries(p.extra_headers ?? {}).filter(([k]) => /^[A-Za-z0-9-]{1,60}$/.test(k) && !/^(host|content-length|authorization|cookie)$/i.test(k)).map(([k, v]) => [k, String(v).slice(0, 500)]));
+  if (p.protocol === "anthropic") return { "content-type": "application/json", "x-api-key": key, "anthropic-version": p.api_version?.trim() || "2023-06-01", ...extra };
+  if (p.protocol === "gemini") return { "content-type": "application/json", "x-goog-api-key": key, ...extra };
+  const h: Record<string, string> = { "content-type": "application/json", ...extra };
+  if (p.auth_header === "x-api-key") h["x-api-key"] = key;
+  else if (p.auth_header === "api-key") h["api-key"] = key;
+  else if (p.auth_header !== "none") h["authorization"] = `Bearer ${key}`;
+  if (p.org_id?.trim()) h["openai-organization"] = p.org_id.trim().slice(0, 120);
+  if (p.project_id?.trim()) h["openai-project"] = p.project_id.trim().slice(0, 120);
+  if (p.region?.trim()) h["x-provider-region"] = p.region.trim().slice(0, 80);
+  if (p.api_version?.trim() && p.protocol === "custom") h["x-api-version"] = p.api_version.trim().slice(0, 80);
+  return h;
+}
+
+async function req(p: ProviderRow, path: string, init: RequestInit, credential: string): Promise<unknown> {
+  const safe = safeEndpoint(`${base(p.base_url)}${path}`);
+  if (!safe.ok) throw new Error(`Address not allowed: ${safe.reason}`);
+  const ac = new AbortController();
+  const parentSignal = init.signal;
+  const onAbort = () => ac.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) ac.abort();
+    else parentSignal.addEventListener("abort", onAbort, { once: true });
+  }
+  let timedOut = false;
+  const t = setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
+  try {
+    await assertPublicHost(safe.url.hostname, ac.signal);
+    const r = await fetch(safe.url, { ...init, redirect: "manual", signal: ac.signal });
+    if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
+    const text = await r.text();
+    if (!r.ok) throw responseFailure(r.status, text, init.headers ?? {}, credential);
+    return text ? JSON.parse(text) : {};
+  } catch (e) {
+    const message = timedOut ? "Provider request timed out" : e instanceof Error ? e.message : String(e);
+    throw new Error(redactProviderCredential(message, credential));
+  } finally {
+    clearTimeout(t);
+    parentSignal?.removeEventListener("abort", onAbort);
+  }
+}
+
+export async function providerGenerateFull(p: ProviderRow, key: string, model: string, input: string, generation: GenerateOptions = {}, signal?: AbortSignal): Promise<GenResult> {
+  const h = headersFor(p, key);
+  const signalOption = signal ? { signal } : {};
+  let text = ""; let inTok: number | null = null; let outTok: number | null = null; let actualModel = model; let rawResponse: unknown = null;
+  const sys = generation.systemPrompt?.trim();
+  if (p.protocol === "anthropic") {
+    const j = (await req(p, cleanPath(p.chat_path, "/messages"), { method: "POST", headers: h, body: JSON.stringify({ model, max_tokens: generation.maxTokens ?? 4096, ...(sys ? { system: sys } : {}), ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] }), ...signalOption }, key)) as { model?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; stop_reason?: string | null };
+    rawResponse = j; if (j.model) actualModel = j.model;
+    if (j.stop_reason === "max_tokens") throw new Error("Provider answer was truncated at its output-token limit");
+    text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+    inTok = j.usage?.input_tokens ?? null; outTok = j.usage?.output_tokens ?? null;
+  } else if (p.protocol === "gemini") {
+    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}) };
+    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(model)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
+    rawResponse = j; if (j.modelVersion) actualModel = j.modelVersion;
+    const candidate = j.candidates?.[0];
+    if (candidate?.finishReason === "MAX_TOKENS") throw new Error("Provider answer was truncated at its output-token limit");
+    text = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
+    inTok = j.usageMetadata?.promptTokenCount ?? null; outTok = j.usageMetadata?.candidatesTokenCount ?? null;
+  } else {
+    const messages = [...(sys ? [{ role: "system", content: sys }] : []), { role: "user", content: input }];
+    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    rawResponse = j; if (j.model) actualModel = j.model;
+    if (j.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
+    text = j.choices?.[0]?.message?.content ?? "";
+    inTok = j.usage?.prompt_tokens ?? null; outTok = j.usage?.completion_tokens ?? null;
+  }
+  text = text.trim();
+  if (!text) throw new Error("Provider returned an empty answer");
+  return { text, inputTokens: inTok, outputTokens: outTok, actualModel, httpStatus: 200, rawResponse };
+}
+
+export async function providerGenerate(p: ProviderRow, key: string, model: string, input: string): Promise<string> {
+  return (await providerGenerateFull(p, key, model, input)).text;
+}
+
+export async function providerModels(p: ProviderRow, key: string): Promise<string[]> {
+  const modelsPath = cleanPath(p.models_path, "/models");
+  const seen = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < 1000; page++) {
+    const sep = modelsPath.includes("?") ? "&" : "?";
+    const cursorParam = p.protocol === "gemini" ? "pageToken" : p.protocol === "anthropic" ? "after_id" : "after";
+    const path = cursor ? `${modelsPath}${sep}${cursorParam}=${encodeURIComponent(cursor)}` : modelsPath;
+    let j: { data?: { id?: string }[]; models?: { name?: string }[]; nextPageToken?: string; next_page_token?: string; has_more?: boolean; last_id?: string };
+    try {
+      j = (await req(p, path, { method: "GET", headers: headersFor(p, key) }, key)) as typeof j;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (page === 0 && /Provider error (404|405)\b/.test(msg)) throw new Error("Discovery unsupported by this provider endpoint");
+      throw e;
+    }
+    const ids = j.data?.map((m) => m.id ?? "") ?? j.models?.map((m) => (m.name ?? "").replace(/^models\//, "")) ?? [];
+    for (const id of ids) if (id) seen.add(id);
+    const nextCursor = j.nextPageToken ?? j.next_page_token ?? (j.has_more && j.last_id ? j.last_id : null);
+    if (!nextCursor) return [...seen];
+    if (cursors.has(nextCursor)) throw new Error("The provider repeated its model-list cursor. The incomplete list was not saved.");
+    cursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+  throw new Error("The provider model list exceeded the safe page limit. The incomplete list was not saved.");
+}
+
+export type StreamControl = { onDelta: (text: string) => void; signal?: AbortSignal | undefined };
+
+/** Genuine streaming generation. Text pieces are forwarded as they arrive; nothing is buffered first.
+ * Gemini providers with a custom chat path can't stream, so they fall back to one honest final piece (streamed=false). */
+export async function providerStreamFull(p: ProviderRow, key: string, model: string, input: string, generation: AiGenerationOverrides, ctl: StreamControl): Promise<GenResult & { streamed: boolean }> {
+  const { createSseParser, pieceFromProviderEvent, providerStreamOutcomeError } = await import("./ai-sse");
+  if (p.protocol === "gemini" && p.chat_path?.trim()) {
+    const r = await providerGenerateFull(p, key, model, input, generation, ctl.signal);
+    ctl.onDelta(r.text);
+    return { ...r, streamed: false };
+  }
+  const h = headersFor(p, key);
+  let path: string; let body: Record<string, unknown>;
+  if (p.protocol === "anthropic") {
+    path = cleanPath(p.chat_path, "/messages");
+    body = { model, max_tokens: generation.maxTokens ?? 4096, stream: true, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] };
+  } else if (p.protocol === "gemini") {
+    path = `/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+    const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}) };
+    body = { contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) };
+  } else {
+    path = cleanPath(p.chat_path, "/chat/completions");
+    body = { model, stream: true, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), messages: [{ role: "user", content: input }] };
+  }
+  const safe = safeEndpoint(`${base(p.base_url)}${path}`);
+  if (!safe.ok) throw new Error(`Address not allowed: ${safe.reason}`);
+  const ac = new AbortController();
+  const onAbort = () => ac.abort();
+  if (ctl.signal) { if (ctl.signal.aborted) ac.abort(); else ctl.signal.addEventListener("abort", onAbort, { once: true }); }
+  // The configured timeout covers DNS preflight and first byte; after that, 30 s of silence ends the stream.
+  let timedOut = false;
+  let timer = setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
+  const idle = () => { clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, 30_000); };
+  let text = ""; let inTok: number | null = null; let outTok: number | null = null; let streamError = ""; let completed = false; let truncated = false;
+  try {
+    await assertPublicHost(safe.url.hostname, ac.signal);
+    const r = await fetch(safe.url, { method: "POST", headers: { ...h, accept: "text/event-stream" }, body: JSON.stringify(body), redirect: "manual", signal: ac.signal });
+    if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
+    if (!r.ok) throw responseFailure(r.status, await r.text(), h, key);
+    if (!r.body) throw new Error("Provider returned no response body");
+    const reader = r.body.getReader(); const dec = new TextDecoder();
+    const push = createSseParser((e) => {
+      const piece = pieceFromProviderEvent(p.protocol, e);
+      if (piece.error) streamError = piece.error;
+      if (piece.done) completed = true;
+      if (piece.truncated) truncated = true;
+      if (piece.inputTokens !== undefined) inTok = piece.inputTokens;
+      if (piece.outputTokens !== undefined) outTok = piece.outputTokens;
+      if (piece.text) { text += piece.text; ctl.onDelta(piece.text); }
+    });
+    idle();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) { push(dec.decode(), true); break; }
+      idle();
+      push(dec.decode(value, { stream: true }));
+      if (streamError) { await reader.cancel().catch(() => {}); break; }
+    }
+  } catch (e) {
+    if (ctl.signal?.aborted) throw new Error("Stopped by the user");
+    const message = timedOut ? "Provider request timed out" : e instanceof Error ? e.message : String(e);
+    throw new Error(redactProviderCredential(message, key));
+  } finally {
+    clearTimeout(timer);
+    ctl.signal?.removeEventListener("abort", onAbort);
+  }
+  if (streamError) throw new Error(redactProviderCredential(`Provider stream error: ${streamError}`, key));
+  const outcomeError = providerStreamOutcomeError({ completed, truncated, text });
+  if (outcomeError) throw new Error(outcomeError);
+  return { text: text.trim(), inputTokens: inTok, outputTokens: outTok, streamed: true };
+}

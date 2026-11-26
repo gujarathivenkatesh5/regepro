@@ -1,0 +1,56 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Loader2, Play, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { getAiModelRun, runAiModelVerification } from "@/lib/ai-model-runs.functions";
+import type { ModelRunProgress } from "@/lib/ai-model-runs";
+import { errorMessage } from "@/lib/db";
+
+export function ModelRunControl({ businessId }: { businessId?: string }) {
+  const load = useServerFn(getAiModelRun);
+  const step = useServerFn(runAiModelVerification);
+  const qc = useQueryClient();
+  const scope = businessId ? { businessId } : {};
+  const queryKey = ["ai-model-run", businessId ?? "platform"];
+  const saved = useQuery({ queryKey, queryFn: () => load({ data: scope }) });
+  const [current, setCurrent] = useState<ModelRunProgress | null>(null);
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const run = current ?? saved.data;
+  async function start() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      let result = await step({ data: scope });
+      if (mounted.current) setCurrent(result);
+      while (mounted.current && result.status === "pending") {
+        result = await step({ data: { ...scope, runId: result.id } });
+        if (mounted.current) setCurrent(result);
+      }
+      if (mounted.current && result.status === "completed") toast.success(`${result.tested} tested · ${result.passed} passed · ${result.failed} failed · ${result.working} working · ${result.assigned} tasks assigned`);
+      if (mounted.current && result.status === "paused") toast.error(result.error || "Tests paused. Check provider access before starting another run.");
+    } catch (e) { if (mounted.current) toast.error(errorMessage(e)); }
+    finally {
+      if (mounted.current) {
+        setBusy(false);
+        for (const key of [queryKey, ["ai-setup"], ["ai-overview"], ["my-ai", businessId], ["my-ai-models", businessId], ["my-ai-overview", businessId]]) void qc.invalidateQueries({ queryKey: key });
+      }
+    }
+  }
+  return <div className="grid max-w-xl gap-2">
+    <Button size="sm" variant="glass" disabled={busy || run?.status === "running"} onClick={() => void start()}>
+      {busy ? <Loader2 className="size-4 animate-spin" /> : run?.status === "pending" ? <Play className="size-4" /> : <RefreshCw className="size-4" />}
+      {busy ? "Testing models…" : run?.status === "pending" ? "Resume tests & assign" : "Test all & assign to tasks"}
+    </Button>
+    {run && <div role="status" className="text-xs text-muted-foreground">
+      <p>{run.processed} / {run.total} processed · {run.passed} passed · {run.failed} failed · {run.skipped} skipped</p>
+      {run.status === "completed" && <p>{run.working} working models · {run.assigned} tasks assigned</p>}
+      {run.error && <p className="break-words text-destructive">{run.error}</p>}
+      {run.status === "running" && !busy && <p>A request is still reserved. It will not be repeated automatically; check request history before another test.</p>}
+    </div>}
+    {saved.error && <p className="text-xs text-destructive">{errorMessage(saved.error)}</p>}
+  </div>;
+}

@@ -1,0 +1,2 @@
+alter table public.booking_special_days add column if not exists id uuid not null default gen_random_uuid();
+create unique index if not exists booking_special_days_id_key on public.booking_special_days (id);

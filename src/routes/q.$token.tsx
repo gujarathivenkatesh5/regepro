@@ -1,0 +1,78 @@
+import { useState, type FormEvent } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { CheckCircle2, Loader2, Printer, XCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { PublicShell, publicHead } from "@/components/public/PublicShell";
+import { answerQuote, getPublicQuote } from "@/lib/ops-public.functions";
+import { formatMoney } from "@/lib/crm-rules";
+import { canCustomerDecide } from "@/lib/quote-rules";
+
+export const Route = createFileRoute("/q/$token")({
+  staticData: { sitemap: false },
+  loader: ({ params }) => getPublicQuote({ data: { token: params.token } }).catch(() => null),
+  head: ({ loaderData }) => publicHead(loaderData ? `Quotation ${loaderData.number} — ${loaderData.business.name}` : "Quotation", "View and answer your quotation online."),
+  component: QuotePage,
+});
+
+const STATUS: Record<string, string> = { sent: "Waiting for your answer", accepted: "Accepted", rejected: "Declined", expired: "Expired" };
+
+function QuotePage() {
+  const q = Route.useLoaderData();
+  const { token } = Route.useParams();
+  const answer = useServerFn(answerQuote);
+  const [status, setStatus] = useState(q?.status ?? "");
+  const [f, setF] = useState({ name: "", comment: "" });
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const [err, setErr] = useState("");
+  if (!q) return <PublicShell title="Quotation not found"><p className="glass rounded-2xl p-6 text-center text-sm text-muted-foreground">This link doesn't match a quotation, or it isn't shared yet.</p></PublicShell>;
+  const cur = q.currency || "INR";
+  async function decide(e: FormEvent, accept: boolean) {
+    e.preventDefault(); setErr("");
+    if (!f.name.trim()) { setErr("Please enter your name"); return; }
+    setBusy(accept ? "yes" : "no");
+    try { setStatus(await answer({ data: { token, accept, name: f.name, comment: f.comment } })); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't send your answer"); }
+    setBusy(null);
+  }
+  return (
+    <PublicShell title={q.business.name} subtitle={`Quotation ${q.number}${q.title ? ` · ${q.title}` : ""}`} wide>
+      <article className="glass grid gap-4 rounded-2xl p-6 text-sm print:shadow-none">
+        <div className="flex flex-wrap justify-between gap-2">
+          <div>{q.business.logo_url && <img src={q.business.logo_url} alt={`${q.business.name} logo`} className="mb-2 h-12 w-auto" />}
+            <p className="text-muted-foreground">{[q.business.address, q.business.phone, q.business.email].filter(Boolean).join(" · ")}</p></div>
+          <div className="text-right"><p>Date: {new Date(q.created_at).toLocaleDateString("en-IN")}</p>{q.valid_until && <p>Valid until: {q.valid_until}</p>}<p className="font-medium">{STATUS[status] ?? status}</p></div>
+        </div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
+          <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Item</th><th>Qty</th><th>Price</th><th>Tax</th><th className="text-right">Amount</th></tr></thead>
+          <tbody>{q.items.map((i, n) => (
+            <tr key={n} className="border-t border-border align-top"><td className="py-1.5"><p className="font-medium">{i.name}</p>{i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}</td>
+              <td>{i.qty}{i.unit ? ` ${i.unit}` : ""}</td><td>{formatMoney(i.price, cur)}</td><td>{i.tax}%</td><td className="text-right">{formatMoney(Math.round(i.qty * i.price * 100) / 100, cur)}</td></tr>))}</tbody>
+        </table></div>
+        <dl className="ml-auto grid w-full max-w-xs grid-cols-2 gap-1">
+          <dt>Subtotal</dt><dd className="text-right">{formatMoney(q.subtotal, cur)}</dd>
+          {q.discount > 0 && <><dt>Discount</dt><dd className="text-right">− {formatMoney(q.discount, cur)}</dd></>}
+          <dt>Tax</dt><dd className="text-right">{formatMoney(q.tax_total, cur)}</dd>
+          <dt className="font-semibold">Total</dt><dd className="text-right font-semibold">{formatMoney(q.total, cur)}</dd>
+        </dl>
+        {q.notes && <p className="whitespace-pre-wrap">{q.notes}</p>}
+        {q.terms && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{q.terms}</p>}
+        <Button variant="glass" className="justify-self-start print:hidden" onClick={() => window.print()}><Printer /> Print / save as PDF</Button>
+      </article>
+      {canCustomerDecide({ status, valid_until: q.valid_until }) ? (
+        <form className="glass grid gap-3 rounded-2xl p-5 print:hidden" onSubmit={(e) => decide(e, true)}>
+          <p className="font-semibold">Your answer</p>
+          <div className="grid gap-1.5"><Label htmlFor="qa-name">Your name</Label><Input id="qa-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="qa-c">Comment (optional)</Label><Textarea id="qa-c" rows={2} maxLength={1000} value={f.comment} onChange={(e) => setF({ ...f, comment: e.target.value })} /></div>
+          {err && <p className="text-sm text-destructive">{err}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="hero" disabled={!!busy}>{busy === "yes" ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Accept quotation</Button>
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={(e) => void decide(e as unknown as FormEvent, false)}>{busy === "no" ? <Loader2 className="animate-spin" /> : <XCircle />} Decline</Button>
+          </div>
+        </form>
+      ) : status === "accepted" ? <p className="glass rounded-2xl p-4 text-center text-sm">Thank you — the business has your acceptance.</p> : null}
+    </PublicShell>
+  );
+}

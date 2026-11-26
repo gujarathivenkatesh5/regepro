@@ -1,0 +1,439 @@
+import { generateResponse, streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
+import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
+import { resolveOwnKeyRoute } from "./ai-own-route.server";
+import { platformAiApproved } from "./ai-discovery-rules";
+import { afterError, aiRouteFeatureCandidates, canReleaseAiRequestClaim, verifiedKeyProviders, type OwnKeyRef, keyCooldown, legacyTaskSettingsFeature, retryDelay, modelApproved, orderKeys, planTargets, reasonFromError, resolveAiRequestClaim, routeFailureMessage, type FallbackReason, type FeatureRoute } from "./ai-features";
+import { aiGenerationOverrides, applyAiTaskPreferences, isAiTaskEnabled, type AiGenerationOverrides, type AiTaskPromptSettings, type AiTaskRuntimeSettings } from "./ai-task-settings";
+import { branchSettingsSchema, keyMatchesScope, resolveBranchStrategy, type BranchSettings } from "./ai-branch-rules";
+import { providerStreamOutcomeError } from "./ai-sse";
+
+export const TEXT_MODEL = "openai/gpt-6-astra" as const;
+
+/** Live-writing hooks: when onDelta is set, text is streamed piece by piece from the provider. */
+export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: { provider: string; model: string; streaming: boolean }) => void; signal?: AbortSignal | undefined };
+export type AiCallOptions = { businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
+type Db = { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
+type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
+type Target = { providerId: string; model: string; scope: "platform" | "business" };
+type KeyExtra = { role: string; last_used_at: string | null; weight: number; cooldown_until: string | null; business_id: string | null; branch_ids: string[]; key_group: string };
+
+class AiStop extends Error {}
+
+async function adminDb(): Promise<Db> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as unknown as Db;
+}
+
+/** Business limits first (switched off, feature list, monthly quota, per-minute rate). Throws a friendly message. */
+async function businessGate(db: Db, businessId: string, feature: string): Promise<BusinessAiAccess & { default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; taskRuntime: AiTaskRuntimeSettings }> {
+  const [accessResult, taskResult] = await Promise.all([
+    db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle(),
+    db.from("business_ai_task_settings").select("enabled, temperature, max_tokens").eq("business_id", businessId).eq("feature", legacyTaskSettingsFeature(feature)).maybeSingle(),
+  ]);
+  const { data, error } = accessResult;
+  const { data: taskData, error: taskError } = taskResult;
+  // Fail closed: if limits can't be read or a slot can't be taken, no AI runs for the business.
+  if (error || taskError) { console.error("AI access check failed", error?.message ?? taskError?.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
+  const taskRuntime = (taskData ?? { enabled: true }) as AiTaskRuntimeSettings;
+  if (!isAiTaskEnabled(taskRuntime)) throw new AiStop("This AI task is turned off for this business.");
+  const rawAccess = { ...DEFAULT_ACCESS, default_provider: null, default_model: "", fallback_provider: null, fallback_model: "", ...(data ?? {}) };
+  const access = { ...rawAccess, allow_platform: platformAiApproved(rawAccess) };
+  if (!featureAllowed(access, feature)) throw new AiStop(access.ai_enabled ? "This AI feature is not included for this business." : slotMessage("disabled"));
+  const feat = await db.rpc("has_feature", { _business_id: businessId, _key: "ai" });
+  if (feat.error) { console.error("AI plan check failed", feat.error.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
+  if (feat.data === false) throw new AiStop("AI is not included in this business's current plan.");
+  const slot = await db.rpc("ai_take_business_slot", { _business_id: businessId });
+  if (slot.error) { console.error("AI slot check failed", slot.error.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
+  if (slot.data !== "ok") throw new AiStop(slotMessage(String(slot.data)));
+  return { ...access, taskRuntime };
+}
+
+type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_only?: boolean; max_retries?: number; circuit_open_until?: string | null; consecutive_failures?: number | null };
+
+async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; stream?: AiStreamHooks | undefined }): Promise<string | null> {
+  if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
+  if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
+  const { data: provider } = await db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as { data: ProviderFull | null };
+  // Platform keys need the admin's (test-gated) activation; a business's own tested keys may use any connectable
+  // platform provider, while business gateways must be verified.
+  if (!provider || provider.catalogue_only || isCircuitOpen(provider.circuit_open_until)) { ctx.onError("provider_inactive"); return null; }
+  if (!provider.active && (t.scope === "platform" || (provider as ProviderFull & { business_owned?: boolean }).business_owned)) { ctx.onError("provider_inactive"); return null; }
+  // Approval gate: only admin-approved models run, for platform and business keys alike.
+  const { data: m } = await db.from("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle();
+  if (!m || !modelApproved(m.status) || !isTextGenerationModelType(m.model_type)) { ctx.onError("unverified"); return null; }
+  const { decryptSecret, monthKey } = await import("./ai-crypto");
+  const { providerGenerateFull, providerStreamFull } = await import("./ai-providers.server");
+  const month = monthKey(); const day = todayKey();
+  let q = db.from("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
+  q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
+  const { data: keyRows, error: keyError } = await q;
+  if (keyError) throw new AiStop("AI key status could not be checked. Please try again later.");
+  let testsQuery = db.from("ai_model_key_tests").select("key_id,test_status").eq("model_id", m.id).eq("scope", t.scope);
+  testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);
+  const tests = await testsQuery;
+  if (tests.error) throw new AiStop("AI model verification could not be checked. Please try again later.");
+  const verified = new Set(((tests.data ?? []) as { key_id: string; test_status: string }[]).filter((r) => r.test_status === "ok").map((r) => r.key_id));
+  const scopedKeys = ((keyRows ?? []) as KeyRow[]).filter((k) => k.active && k.last_test_ok !== false && keyMatchesScope(k, t.scope === "business" ? ctx.businessId : null, ctx.branchId, t.scope === "business" ? ctx.keyGroup : "") && (!k.allowed_models.length || k.allowed_models.includes(t.model)));
+  const quotaBlocked = scopedKeys.some((k) => keyQuotaExceeded(k, day, month) !== null);
+  const eligibleKeys = scopedKeys.filter((k) => keyUsable(k, t.model, day));
+  const keys = orderKeys(eligibleKeys.filter((k) => verified.has(k.id)), ctx.strategy, day);
+  if (!keys.length) { ctx.onError(eligibleKeys.length ? "unverified" : quotaBlocked ? "quota" : "no_key"); return null; }
+  const maxRetries = Math.min(3, Math.max(0, provider.max_retries ?? 1));
+  for (const k of keys) {
+    const plain = await decryptSecret(k.ciphertext, k.iv, secret);
+    for (let attempt = 0; ; attempt++) {
+      if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
+      const reservation = await db.rpc("ai_key_reserve", { _key: k.id });
+      if (reservation.error) {
+        console.error("AI key quota reservation failed", reservation.error.message);
+        throw new AiStop("AI key usage limits could not be checked. Please try again later.");
+      }
+      if (reservation.data !== "reserved") {
+        ctx.onError(reservation.data === "quota" ? "quota" : "no_key");
+        break;
+      }
+      if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
+      const t0 = Date.now();
+      const log = { task: ctx.task, feature: ctx.feature, provider: provider.name, provider_id: t.providerId, key_id: k.id, model: t.model, business_id: ctx.businessId, scope: t.scope,
+        fallback: ctx.fallback, fallback_reason: ctx.fallback ? ctx.fallbackReason : null, source: t.scope === "business" ? "byok" : "platform", request_id: ctx.requestId };
+      let r: Awaited<ReturnType<typeof providerGenerateFull>>;
+      let emitted = false;
+      try {
+        if (ctx.stream) {
+          const hooks = ctx.stream;
+          hooks.onRoute?.({ provider: provider.name, model: t.model, streaming: true });
+          ctx.onProviderStart();
+          r = await providerStreamFull(provider, plain, t.model, input, ctx.generation, { onDelta: (d) => { emitted = true; hooks.onDelta(d); }, signal: hooks.signal });
+        } else {
+          ctx.onProviderStart();
+          r = await providerGenerateFull(provider, plain, t.model, input, ctx.generation);
+        }
+      } catch (e) {
+        const msg = redactErrorText(e instanceof Error ? e.message : String(e));
+        // Live writing: a user stop or a break after text arrived ends here. Never retry or fail over invisibly,
+        // because that would restart or duplicate text the user is already reading.
+        if (ctx.stream?.signal?.aborted) {
+          await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: "Stopped by the user", error_kind: "cancelled" }).then(() => {}, () => {});
+          throw new AiStop("Stopped.");
+        }
+        if (emitted) {
+          await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: classifyAiError(msg) }).then(() => {}, () => {});
+          throw new AiStop(/truncated at its output-token limit/i.test(msg)
+            ? "The answer reached its output limit. The partial text is kept; try asking for a shorter answer."
+            : "The connection to the AI provider was interrupted. The text received so far is kept.");
+        }
+        if (isIncompleteAiOutput(msg)) {
+          await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: "incomplete_output" }).then(() => {}, () => {});
+          throw new AiStop("The provider did not confirm a complete answer. Check request history before trying again.");
+        }
+        const kind = classifyAiError(msg);
+        if (!isTransientAiFailure(kind)) {
+          await db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
+        }
+        ctx.onError(kind);
+        await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: kind }).then(() => {}, () => {});
+        if (shouldCountProviderFailure(kind)) {
+          const cb = nextCircuitState(provider.consecutive_failures ?? 0);
+          provider.consecutive_failures = cb.consecutive_failures;
+          await db.from("ai_providers").update({ consecutive_failures: cb.consecutive_failures, ...(cb.tripped ? { circuit_open_until: cb.circuit_open_until } : {}) }).eq("id", t.providerId).then(() => {}, () => {});
+        }
+        if (kind === "auth") await db.from("ai_provider_keys").update({ last_test_ok: false, last_error: msg, last_test_at: new Date().toISOString() }).eq("id", k.id);
+        const cooldown = keyCooldown(kind, Date.now());
+        if (cooldown) await db.from("ai_provider_keys").update({ cooldown_until: cooldown, last_error: msg }).eq("id", k.id);
+        // Provider policy/access denials and credit failures are terminal, not a reason to rotate keys.
+        if (/error (402|403)\b/.test(msg)) throw new AiStop(/free tier.*not available|set up billing|paid tier/i.test(msg)
+          ? "Google requires paid billing for this project before Gemini can generate text. Enable billing in Google AI Studio, then test your model again."
+          : kind === "quota" ? "The provider requires billing or credits before this request can run. Check your provider account."
+          : "The provider denied access to this model. Check provider permissions in AI settings before trying again.");
+        const next = afterError(kind, attempt, maxRetries);
+        if (next === "stop") throw new AiStop(kind === "rate" ? "The provider is rate-limited. Please wait before trying again." : "The provider did not confirm the result. Check request history before starting a new request.");
+        if (next === "retry") { await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt))); continue; }
+        if (next === "next_key") break;
+        return null;
+      }
+      // Bookkeeping is separate: a failure here must never trigger a second (charged) generation.
+      if (!r.text.trim()) {
+        await db.from("ai_model_key_tests").update({ test_status: "failed", test_error: "The model returned an empty answer.", tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
+        throw new AiStop("The model returned an empty answer and has been removed from available models. Test it again in AI settings.");
+      }
+      try {
+        if ((provider.consecutive_failures ?? 0) > 0 || provider.circuit_open_until) {
+          await db.from("ai_providers").update({ consecutive_failures: 0, circuit_open_until: null }).eq("id", t.providerId);
+        }
+        const keySuccess = await db.from("ai_provider_keys").update({ last_success_at: new Date().toISOString() }).eq("id", k.id);
+        if (keySuccess.error) throw new Error(keySuccess.error.message);
+        const cost = estimateCost(r.inputTokens, r.outputTokens, m.price_in_per_m ?? null, m.price_out_per_m ?? null);
+        await db.from("ai_call_logs").insert({ ...log, ok: true, ms: Date.now() - t0, input_tokens: r.inputTokens, output_tokens: r.outputTokens, est_cost: cost });
+        if (ctx.businessId && cost) await addCost(db, ctx.businessId, cost);
+      } catch (e) { console.error("AI usage bookkeeping failed", e); }
+      return r.text;
+    }
+  }
+  return null;
+}
+
+async function addCost(db: Db, businessId: string, cost: number) {
+  const r = await db.rpc("ai_add_business_cost", { _business_id: businessId, _cost: cost });
+  if (r.data === true) {
+    await Promise.all([
+      db.from("audit_logs").insert({ business_id: businessId, action: "ai_budget.warning", details: { level: "80%" } }),
+      db.from("notifications").insert({ business_id: businessId, kind: "ai_budget_warning", title: "AI monthly budget at 80%", body: "This business has used 80% of its monthly AI budget." }),
+    ]);
+  }
+}
+
+type FRow = FeatureRoute & { business_id: string | null; feature: string };
+
+/** Picks targets from feature routes (business first, then platform, then legacy task routes) and runs them in order. */
+type BuiltinInfo = { kind: "builtin"; fallback: boolean; fallbackReason: FallbackReason | null; generation: AiGenerationOverrides };
+async function routedGenerate(input: string, task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void): Promise<string | BuiltinInfo> {
+  const secret = process.env["AI_KEYS_SECRET"];
+  const businessId = opts.businessId ?? null;
+  const feature = opts.feature ?? task;
+  const db = await adminDb();
+  const access = businessId ? await businessGate(db, businessId, feature) : null;
+  let branchSettings: BranchSettings | null = null;
+  const branchId = opts.branchId ?? null;
+  if (branchId) {
+    if (!businessId) throw new AiStop("A branch needs its business context.");
+    const branch = await db.from("branches").select("id").eq("id", branchId).eq("business_id", businessId).maybeSingle();
+    if (branch.error || !branch.data) throw new AiStop("This branch does not belong to this business.");
+    const setting = await db.from("business_ai_branch_settings").select("key_strategy, routes").eq("business_id", businessId).eq("branch_id", branchId).maybeSingle();
+    if (setting.error) throw new AiStop("Branch AI settings could not be loaded.");
+    if (setting.data) branchSettings = branchSettingsSchema.parse(setting.data);
+  }
+  const [fr, legacy, st, bk] = await Promise.all([
+    db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
+    db.from("ai_routes").select("*").in("task", [task, "default"]),
+    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model").eq("id", 1).maybeSingle(),
+    businessId ? db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business") : Promise.resolve({ data: [] }),
+  ]);
+  const rows = (fr.data ?? []) as FRow[];
+  let platformRoute: FeatureRoute | null = rows.find((r) => r.feature === feature && r.business_id === null) ?? rows.find((r) => r.feature !== feature && r.business_id === null) ?? null;
+  if (!platformRoute) {
+    const list = (legacy.data ?? []) as Route[];
+    const r = list.find((x) => x.task === task && x.active) ?? list.find((x) => x.task === "default" && x.active);
+    if (r?.provider_id && r.model) platformRoute = { provider_id: r.provider_id, model: r.model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: r.fallback_to_builtin };
+  }
+  const settings = (st.data ?? {}) as { strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null };
+  // Admin's chosen platform backup model fills the gap when a feature has no platform route.
+  if (!platformRoute && settings.fallback_provider_id && settings.fallback_model) {
+    platformRoute = { provider_id: settings.fallback_provider_id, model: settings.fallback_model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true };
+  }
+  let businessRoute: FeatureRoute | null = businessId ? rows.find((r) => r.feature === feature && r.business_id === businessId) ?? rows.find((r) => r.feature !== feature && r.business_id === businessId) ?? null : null;
+  const branchRoute = branchSettings?.routes[feature] ?? (feature === "review_reply" ? branchSettings?.routes["growth"] : undefined);
+  if (branchRoute) businessRoute = { ...branchRoute, byok_policy: "optional", fallback_to_builtin: true };
+  if (!businessRoute && access?.default_provider && access.default_model) businessRoute = { provider_id: access.default_provider, model: access.default_model, backup_provider_id: access.fallback_provider, backup_model: access.fallback_model, byok_policy: "optional", fallback_to_builtin: true };
+  const ownKeys = (bk.data ?? []) as OwnKeyRef[];
+  const verifiedOwn = verifiedKeyProviders(ownKeys);
+  // A tested, active own key is used for every feature: when no model was chosen for it (or the chosen provider
+  // has no working key any more), the router picks an approved, tested model on the business's own key provider.
+  if (businessId && access?.allow_byok && verifiedOwn.length && (!businessRoute?.provider_id || !verifiedOwn.includes(businessRoute.provider_id))) {
+    const auto = await resolveOwnKeyRoute(db, businessId, access, ownKeys).catch(() => null);
+    if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
+  }
+  const plan = planTargets({ businessRoute, platformRoute, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId });
+  if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
+  const generation = aiGenerationOverrides(access?.taskRuntime);
+  let reason: FallbackReason | null = plan.fallbackReason ?? null;
+  let ownTried = false;
+  let lastErrorKind: string | null = null;
+  let lastModel: string | null = null;
+  if (secret) {
+    for (const t of plan.targets) {
+      const isFallback = !!access && t.scope === "platform" && access.preferred_mode !== "platform";
+      const text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart,
+        onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
+      if (text) return text;
+      if (t.scope === "business" && !ownTried) { ownTried = true; reason = reason ?? "key_failed"; }
+    }
+  }
+  if (!plan.builtin) {
+    console.error("AI routes failed", feature);
+    throw new AiStop(routeFailureMessage({ lastErrorKind, lastModel, ownKeyOnly: !!access && (!access.allow_platform || access.preferred_mode === "byok") }));
+  }
+  return { kind: "builtin", fallback: !!access && access.preferred_mode !== "platform", fallbackReason: access ? reason : null, generation };
+}
+
+/** Runs one text generation and returns the plain output text. Pass businessId so business limits and keys apply.
+ * Pass requestKey (a per-action id) so a repeated click reuses the finished answer instead of paying twice. */
+async function hashIdempotencyKey(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return `ai_${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export async function generateText(input: string, effort: "low" | "medium" = "low", task = "default", opts: AiCallOptions = {}): Promise<string> {
+  const suppliedRequestKey = opts.requestKey && /^[A-Za-z0-9_-]{16,100}$/.test(opts.requestKey) ? opts.requestKey : null;
+  const requestId = suppliedRequestKey ?? crypto.randomUUID();
+  const prompt = applyAiTaskPreferences(input, opts.taskSettings);
+  const idemKey = suppliedRequestKey ? await hashIdempotencyKey(`${opts.businessId ?? "-"}\u0000${opts.branchId ?? "-"}\u0000${task}\u0000${opts.feature ?? task}\u0000${effort}\u0000${suppliedRequestKey}\u0000${prompt}`) : null;
+  const guardedDb = opts.businessId ? await adminDb() : null;
+  if (guardedDb && opts.businessId) {
+    const feature = opts.feature ?? task;
+    const taskFeature = legacyTaskSettingsFeature(feature);
+    const { data: enabled, error } = await guardedDb.rpc("business_ai_task_enabled", { _business_id: opts.businessId, _feature: taskFeature });
+    if (error) { console.error("AI task setting check failed", error.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
+    if (enabled === false) throw new AiStop("This AI task is turned off for this business.");
+  }
+  if (idemKey) {
+    const db = guardedDb ?? await adminDb();
+    const claimResult = await db.rpc("claim_ai_idempotency", { _request_key: idemKey, _business_id: opts.businessId ?? null, _feature: opts.feature ?? task });
+    if (claimResult.error) {
+      console.error("AI request claim failed", claimResult.error.message);
+      throw new Error("This AI request couldn't be safely confirmed. Start a new request instead of repeating it.");
+    }
+    const claim = resolveAiRequestClaim(claimResult.data);
+    if (claim.kind === "cached") {
+      opts.stream?.onDelta(claim.text);
+      return claim.text;
+    }
+    if (claim.kind === "blocked") throw new Error("This AI request is already running or its result is unknown. Do not repeat the same request.");
+  }
+  let providerStarted = false;
+  let text: string;
+  try {
+    text = await generateUncached(input, effort, task, opts, requestId, () => { providerStarted = true; });
+  } catch (error) {
+    if (idemKey && canReleaseAiRequestClaim(providerStarted)) {
+      try {
+        const db = await adminDb();
+        const released = await db.from("ai_idempotency").delete().eq("request_key", idemKey).eq("status", "running");
+        if (released.error) throw new Error(released.error.message);
+      } catch (releaseError) {
+        console.error("AI request lock could not be cleared before inference", releaseError);
+        throw new Error("The AI request did not start, but its duplicate-protection lock could not be cleared. Use a new request instead.");
+      }
+    }
+    throw error;
+  }
+  if (idemKey) {
+    const db = await adminDb();
+    const { data: saved, error } = await db.from("ai_idempotency").update({ status: "done", result: text }).eq("request_key", idemKey).eq("status", "running").select("request_key").maybeSingle();
+    if (error || !saved) {
+      console.error("AI request completion save failed", error?.message ?? "claim was not running");
+      throw new Error("The AI answer was created, but its completion couldn't be saved. Do not repeat this request.");
+    }
+    const cleanup = await db.from("ai_idempotency").delete().eq("status", "done").lt("created_at", new Date(Date.now() - 86_400_000).toISOString());
+    if (cleanup.error) console.error("Completed AI request cleanup failed", cleanup.error.message);
+  }
+  return text;
+}
+
+async function generateUncached(input: string, effort: "low" | "medium", task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void): Promise<string> {
+  const t0 = Date.now();
+  let info: BuiltinInfo | null = null;
+  const prompt = applyAiTaskPreferences(input, opts.taskSettings);
+  try {
+    const routed = await routedGenerate(prompt, task, opts, requestId, onProviderStart).catch((e): BuiltinInfo => {
+      if (e instanceof AiStop) throw new Error(e.message);
+      console.error("AI route lookup failed", e);
+      // Business calls must not skip their limits because routing broke.
+      if (opts.businessId) throw new Error("AI is temporarily unavailable. Please try again later.");
+      return { kind: "builtin", fallback: false, fallbackReason: null, generation: {} };
+    });
+    if (typeof routed === "string") return routed;
+    info = routed;
+    if (opts.stream) {
+      const hooks = opts.stream;
+      hooks.onRoute?.({ provider: "Built-in AI", model: TEXT_MODEL, streaming: true });
+      const controller = new AbortController();
+      const parentSignal = hooks.signal;
+      const onAbort = () => controller.abort();
+      if (parentSignal) {
+        if (parentSignal.aborted) controller.abort();
+        else parentSignal.addEventListener("abort", onAbort, { once: true });
+      }
+      let timedOut = false;
+      let timer = setTimeout(() => { timedOut = true; controller.abort(); }, 45_000);
+      const resetIdleTimeout = () => {
+        clearTimeout(timer);
+        timedOut = false;
+        timer = setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
+      };
+      let text = ""; let usage: unknown = null; let completed = false; let truncated = false;
+      try {
+        if (parentSignal?.aborted) throw new Error("Stopped.");
+        onProviderStart();
+        const events = await streamResponse({ model: TEXT_MODEL, input: prompt, reasoning: { effort }, ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}) }, { signal: controller.signal, maxRetries: 0 });
+        for await (const ev of events) {
+          resetIdleTimeout();
+          const e = ev as { type?: string; delta?: string; response?: { usage?: unknown; incomplete_details?: { reason?: string } | null } };
+          if (e.type === "response.output_text.delta" && e.delta) { text += e.delta; hooks.onDelta(e.delta); }
+          else if (e.type === "response.completed") { completed = true; usage = e.response?.usage ?? null; }
+          else if (e.type === "response.incomplete") truncated = e.response?.incomplete_details?.reason === "max_output_tokens";
+        }
+      } catch (e) {
+        // The outer handler logs the failure once.
+        if (parentSignal?.aborted) throw new Error("Stopped.");
+        if (timedOut) throw new Error(text ? "The AI answer timed out. The text received so far is kept." : "Built-in AI timed out");
+        if (truncated) throw new Error("The answer reached its output-token limit. The partial text is kept; try asking for a shorter answer.");
+        if (text) throw new Error("The connection to the AI was interrupted. The text received so far is kept.");
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        parentSignal?.removeEventListener("abort", onAbort);
+      }
+      const outcomeError = providerStreamOutcomeError({ completed, truncated, text });
+      if (outcomeError) {
+        if (truncated) throw new Error("The answer reached its output-token limit. The partial text is kept; try asking for a shorter answer.");
+        throw new Error(outcomeError);
+      }
+      void logBuiltin(task, opts, Date.now() - t0, usage, info, requestId, null);
+      return text.trim();
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45_000);
+    let r: Awaited<ReturnType<typeof generateResponse>>;
+    try {
+      onProviderStart();
+      r = await generateResponse({
+        model: TEXT_MODEL,
+        input: prompt,
+        reasoning: { effort },
+        ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
+      }, { signal: controller.signal });
+    } catch (e) {
+      if (controller.signal.aborted) throw new Error("Built-in AI timed out");
+      throw e;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (r.status !== "completed") {
+      if (r.incomplete_details?.reason === "max_output_tokens") throw new Error("The answer reached its output-token limit. Please try a shorter request.");
+      throw new Error("The built-in AI did not confirm a complete answer. Check request history before trying again.");
+    }
+    const parts: string[] = [];
+    for (const item of r.output ?? []) {
+      if (item.type === "message") {
+        for (const c of item.content ?? []) {
+          if (c.type === "output_text") parts.push(c.text);
+        }
+      }
+    }
+    const text = parts.join("").trim();
+    if (!text) throw new Error("The AI returned an empty answer. Please try again.");
+    void logBuiltin(task, opts, Date.now() - t0, r.usage, info, requestId, null);
+    return text;
+  } catch (e) {
+    if (info) void logBuiltin(task, opts, Date.now() - t0, null, info, requestId, redactErrorText(e instanceof Error ? e.message : String(e)));
+    if (e instanceof GatewayError) {
+      console.error("AI gateway error", e.code, e.httpStatus);
+      if (e.httpStatus === 429) throw new Error("Too many requests right now. Please wait a moment and try again.");
+      if (e.httpStatus === 402) throw new Error("AI writing is temporarily unavailable. Please try again later.");
+      throw new Error("Couldn't write the review right now. Please try again.");
+    }
+    throw e;
+  }
+}
+
+/** Built-in AI calls are logged too (successes and failures), so usage screens show every request (cost is not known here). */
+async function logBuiltin(task: string, opts: AiCallOptions, ms: number, usage: unknown, info: BuiltinInfo, requestId: string, error: string | null) {
+  try {
+    const u = (usage ?? {}) as { input_tokens?: number; output_tokens?: number };
+    const db = await adminDb();
+    await db.from("ai_call_logs").insert({ task, feature: opts.feature ?? task, provider: "Built-in AI", model: TEXT_MODEL, business_id: opts.businessId ?? null, scope: "platform",
+      ok: !error, ms, input_tokens: u.input_tokens ?? null, output_tokens: u.output_tokens ?? null, source: "builtin", fallback: info.fallback, fallback_reason: info.fallbackReason,
+      request_id: requestId, ...(error ? { error: error.slice(0, 500), error_kind: classifyAiError(error) } : {}) });
+  } catch (e) { console.error("built-in AI log failed", e); }
+}

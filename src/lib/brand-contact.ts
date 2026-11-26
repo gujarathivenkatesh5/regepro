@@ -1,0 +1,142 @@
+// Our own company's contact identity (not customer businesses). Pure helpers, covered by src/test/brand-contact.test.ts.
+// Values come from the `brand_settings` row; BRAND_DEFAULTS is only the fallback while it loads.
+
+export type BrandSettings = {
+  brand_name: string;
+  primary_phone: string;
+  primary_enabled: boolean;
+  secondary_phone: string;
+  secondary_enabled: boolean;
+  call_target: "primary" | "secondary" | string;
+  whatsapp_target: "primary" | "secondary" | string;
+  whatsapp_enabled: boolean;
+  whatsapp_message: string;
+  brand_email: string;
+  tagline: string;
+  announcement: string;
+  announcement_enabled: boolean;
+  show_on_customer_pages: boolean;
+  qr_branding_enabled: boolean;
+  footer_headline: string;
+  footer_text: string;
+  website_url: string;
+};
+
+export const BRAND_DEFAULTS: BrandSettings = {
+  brand_name: "Business Growth OS",
+  primary_phone: "8885288817",
+  primary_enabled: true,
+  secondary_phone: "",
+  secondary_enabled: false,
+  call_target: "primary",
+  whatsapp_target: "primary",
+  whatsapp_enabled: true,
+  whatsapp_message: "Hi Business Growth OS team, I would like to know more about growing my business with you.",
+  brand_email: "",
+  tagline: "Grow Your Business With Us",
+  announcement: "Request a free consultation — call or WhatsApp our team",
+  announcement_enabled: true,
+  show_on_customer_pages: true,
+  qr_branding_enabled: true,
+  footer_headline: "Need a similar solution for your business?",
+  footer_text: "Get more Google reviews, leads and repeat customers with one simple app.",
+  website_url: "",
+};
+
+export const BRAND_CTAS = [
+  "Contact Our Team",
+  "Chat With Our Team on WhatsApp",
+  "Call Our Marketing Team",
+  "Get Started Today",
+  "Request a Free Consultation",
+  "Explore Our Services",
+  "Partner With Us",
+  "Grow Your Business With Us",
+] as const;
+
+/** 10-digit Indian mobile, or "" when invalid. Accepts +91 / 0 prefixes and spaces. */
+export function normaliseIndianMobile(v: string): string {
+  let d = v.replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? d : "";
+}
+export function displayPhone(ten: string): string {
+  return ten.length === 10 ? `+91 ${ten.slice(0, 5)} ${ten.slice(5)}` : ten;
+}
+export function telHref(ten: string): string { return `tel:+91${ten}`; }
+export function waHref(ten: string, message = ""): string {
+  return `https://wa.me/91${ten}${message.trim() ? `?text=${encodeURIComponent(message.trim())}` : ""}`;
+}
+
+function pick(s: BrandSettings, target: string): string {
+  const primary = s.primary_enabled ? normaliseIndianMobile(s.primary_phone) : "";
+  const secondary = s.secondary_enabled ? normaliseIndianMobile(s.secondary_phone) : "";
+  return target === "secondary" ? secondary || primary : primary || secondary;
+}
+/** Numbers actually shown: call number, WhatsApp number (null when switched off), and all enabled numbers. */
+export function brandNumbers(s: BrandSettings) {
+  const call = pick(s, s.call_target);
+  const whatsapp = s.whatsapp_enabled ? pick(s, s.whatsapp_target) : "";
+  const all = [s.primary_enabled ? normaliseIndianMobile(s.primary_phone) : "", s.secondary_enabled ? normaliseIndianMobile(s.secondary_phone) : ""].filter(Boolean);
+  return { call: call || null, whatsapp: whatsapp || null, all: [...new Set(all)] };
+}
+
+/** Pages that belong to customer businesses — they keep their own contacts; our number appears only as an extra "Powered by" section. */
+const CUSTOMER_PREFIXES = ["/r/", "/review/", "/b/", "/card/", "/p/", "/thanks/", "/quote/"];
+export function isCustomerPage(pathname: string): boolean {
+  return CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
+}
+/** Our own marketing pages get floating call/WhatsApp buttons and the sticky mobile bar. */
+const MARKETING_PAGES = ["/", "/about", "/contact", "/auth", "/features", "/pricing", "/faq", "/industries", "/privacy", "/terms", "/refund-policy"];
+const MARKETING_PREFIXES = ["/industries/"];
+export function isMarketingPage(pathname: string): boolean {
+  const p = pathname.replace(/\/+$/, "") || "/";
+  return MARKETING_PAGES.includes(p) || MARKETING_PREFIXES.some((x) => p.startsWith(x));
+}
+
+function vEsc(v: string) { return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/[,;]/g, (c) => `\\${c}`); }
+export function brandVcard(s: BrandSettings, siteUrl: string): string {
+  const { all } = brandNumbers(s);
+  return [
+    "BEGIN:VCARD", "VERSION:3.0", `FN:${vEsc(s.brand_name)}`, `ORG:${vEsc(s.brand_name)}`,
+    ...all.map((n, i) => `TEL;TYPE=${i === 0 ? "WORK,VOICE,PREF" : "WORK,VOICE"}:+91${n}`),
+    s.brand_email ? `EMAIL;TYPE=WORK:${vEsc(s.brand_email)}` : "",
+    siteUrl ? `URL:${siteUrl}` : "",
+    `NOTE:${vEsc(s.tagline)}`, "END:VCARD",
+  ].filter(Boolean).join("\r\n");
+}
+
+export const BUILT_IN_QR = [
+  { code: "whatsapp", label: "WhatsApp contact", cta: "Chat With Our Team on WhatsApp" },
+  { code: "call", label: "Direct call", cta: "Call Our Marketing Team" },
+  { code: "vcard", label: "Save our contact", cta: "Save Our Contact" },
+  { code: "contact", label: "Company enquiry", cta: "Request a Free Consultation" },
+  { code: "register", label: "Get started", cta: "Get Started Today" },
+] as const;
+export type BrandDestination = "whatsapp" | "call" | "vcard" | "contact" | "register";
+
+/** Where a scanned brand QR (/go/<code>) should send the visitor. */
+export function resolveBrandDestination(dest: string, s: BrandSettings, campaign = ""): { kind: "external" | "internal" | "vcard"; href: string } {
+  const n = brandNumbers(s);
+  const q = campaign ? `?src=${encodeURIComponent(campaign)}` : "";
+  if (dest === "whatsapp" && n.whatsapp) return { kind: "external", href: waHref(n.whatsapp, s.whatsapp_message) };
+  if (dest === "call" && n.call) return { kind: "external", href: telHref(n.call) };
+  if (dest === "vcard") return { kind: "vcard", href: "" };
+  if (dest === "register") return { kind: "internal", href: "/auth" };
+  return { kind: "internal", href: `/contact${q}` };
+}
+export function cleanCampaignCode(v: string): string {
+  return v.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+/** Small attribution printed under business QR codes/posters; never replaces the business's own details. "" when switched off. */
+export function platformQrLine(s: BrandSettings): string {
+  if (!s.qr_branding_enabled) return "";
+  const { call } = brandNumbers(s);
+  return call ? `Powered by ${s.brand_name} · ${displayPhone(call)}` : `Powered by ${s.brand_name}`;
+}
+/** Show the marketing section on business QR landing pages? */
+export function showPlatformPromo(s: BrandSettings): boolean {
+  return s.show_on_customer_pages && (!!brandNumbers(s).call || !!brandNumbers(s).whatsapp);
+}

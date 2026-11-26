@@ -1,0 +1,125 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
+import {
+  BOOT_KEY, DEFAULT_APPEARANCE, STORAGE_KEY, appearanceAttrs, customColorVars, parseAppearance, resolveMode,
+  type Appearance,
+} from "@/lib/theme";
+
+type Ctx = {
+  /** The saved choice. */
+  appearance: Appearance;
+  /** "light" or "dark" actually on screen right now. */
+  resolved: "light" | "dark";
+  /** Save and apply (device + account when signed in). */
+  save: (next: Appearance) => void;
+  /** Show a choice on screen without saving it (settings preview). Pass null to go back to the saved one. */
+  preview: (next: Appearance | null) => void;
+};
+
+const ThemeContext = createContext<Ctx | null>(null);
+const MEDIA = "(prefers-color-scheme: dark)";
+let appliedVarNames: string[] = [];
+
+function systemDark() {
+  return typeof window !== "undefined" && window.matchMedia(MEDIA).matches;
+}
+
+/** Puts an appearance on <html>: light/dark class, data-* attributes and the person's own colours. */
+function applyToDocument(a: Appearance): "light" | "dark" {
+  const root = document.documentElement;
+  const mode = resolveMode(a.mode, systemDark());
+  root.classList.toggle("dark", mode === "dark");
+  root.classList.toggle("light", mode === "light");
+  root.style.colorScheme = mode;
+  for (const [k, v] of Object.entries(appearanceAttrs(a))) root.setAttribute(`data-${k}`, v);
+  const vars = customColorVars(a.custom);
+  for (const name of appliedVarNames) if (!(name in vars)) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+  appliedVarNames = Object.keys(vars);
+  return mode;
+}
+
+function storeLocally(a: Appearance) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(a));
+    localStorage.setItem(BOOT_KEY, JSON.stringify({ mode: a.mode, attrs: appearanceAttrs(a), vars: customColorVars(a.custom) }));
+  } catch {
+    // Private browsing / storage full: the theme still applies for this visit.
+  }
+}
+
+function readLocal(): Appearance {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? parseAppearance(JSON.parse(raw)) : DEFAULT_APPEARANCE;
+  } catch {
+    return DEFAULT_APPEARANCE;
+  }
+}
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [appearance, setAppearance] = useState<Appearance>(DEFAULT_APPEARANCE);
+  const [previewing, setPreviewing] = useState<Appearance | null>(null);
+  const [resolved, setResolved] = useState<"light" | "dark">("dark");
+  const [ready, setReady] = useState(false);
+  const userIdRef = useRef<string | null>(null);
+
+  // Device choice first (already painted by the head script), then the account's saved choice once signed in.
+  useEffect(() => {
+    setAppearance(readLocal());
+    setReady(true);
+    let cancelled = false;
+    async function loadFor(userId: string | null) {
+      userIdRef.current = userId;
+      if (!userId) return;
+      const { data, error } = await supabase.from("user_preferences").select("appearance").eq("user_id", userId).maybeSingle();
+      if (cancelled || error || !data) return;
+      const fromAccount = parseAppearance(data.appearance);
+      storeLocally(fromAccount);
+      setAppearance(fromAccount);
+    }
+    supabase.auth.getSession().then(({ data }) => loadFor(data.session?.user.id ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") void loadFor(session?.user.id ?? null);
+    });
+    return () => { cancelled = true; sub.subscription.unsubscribe(); };
+  }, []);
+
+  const shown = previewing ?? appearance;
+  useEffect(() => {
+    // Until the device choice is read, keep what the head script already painted.
+    if (!ready) return;
+    setResolved(applyToDocument(shown));
+    if (shown.mode !== "system") return;
+    const mq = window.matchMedia(MEDIA);
+    const onChange = () => setResolved(applyToDocument(shown));
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [shown, ready]);
+
+  const save = useCallback((next: Appearance) => {
+    const clean = parseAppearance(next);
+    setAppearance(clean);
+    setPreviewing(null);
+    storeLocally(clean);
+    const userId = userIdRef.current;
+    if (!userId) return;
+    void supabase
+      .from("user_preferences")
+      .upsert({ user_id: userId, appearance: clean as unknown as Json, updated_at: new Date().toISOString() })
+      .then(({ error }) => {
+        if (error) toast.error("Your theme is saved on this device, but couldn't be saved to your account.");
+      });
+  }, []);
+
+  const value = useMemo<Ctx>(() => ({ appearance, resolved, save, preview: setPreviewing }), [appearance, resolved, save]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme(): Ctx {
+  const ctx = useContext(ThemeContext);
+  if (!ctx) throw new Error("useTheme must be used inside ThemeProvider");
+  return ctx;
+}

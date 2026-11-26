@@ -1,0 +1,142 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { generateTempPassword, isValidMobile, mobileLoginEmail, normalizeMobile, passwordStrongEnough, TEMP_PASSWORD_DAYS } from "./account-rules";
+import { EMAIL_RE } from "./review-rules";
+
+type Caller = { supabase: import("@supabase/supabase-js").SupabaseClient<import("@/integrations/supabase/types").Database>; userId: string };
+
+/** Load the staff row with the caller's own session (RLS) and require staff.manage for its branch. */
+async function authorise(context: Caller, staffId: string) {
+  const { data: staff } = await context.supabase
+    .from("staff_members")
+    .select("id, business_id, branch_id, full_name, user_id, email, login_created_here")
+    .eq("id", staffId)
+    .maybeSingle();
+  if (!staff) throw new Error("Staff member not found.");
+  const { data: ok } = await context.supabase.rpc("has_business_permission", {
+    _business_id: staff.business_id,
+    _permission: "staff.manage",
+    ...(staff.branch_id ? { _branch_id: staff.branch_id } : {}),
+  });
+  if (!ok) throw new Error("You are not allowed to manage this staff member's login.");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return { staff, admin: supabaseAdmin };
+}
+
+function expiry() {
+  return new Date(Date.now() + TEMP_PASSWORD_DAYS * 86_400_000).toISOString();
+}
+
+/**
+ * Create a login for a staff member (email or mobile). The temporary password is returned once and never stored.
+ * If the email/mobile already has an account, the staff record is linked to it and no password is changed.
+ */
+export const createStaffLogin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        staffId: z.string().uuid(),
+        email: z.string().trim().toLowerCase().max(255).default(""),
+        mobile: z.string().trim().max(20).default(""),
+        password: z.string().max(200).default(""),
+      })
+      .refine((v) => !!v.email || !!v.mobile, { message: "Enter an email or a mobile number for the login." })
+      .refine((v) => !v.email || EMAIL_RE.test(v.email), { message: "Enter a valid email." })
+      .refine((v) => !v.mobile || isValidMobile(v.mobile), { message: "Enter a valid mobile number." })
+      .refine((v) => !v.password || passwordStrongEnough(v.password), {
+        message: "Password needs 8+ characters with a letter and a number (or leave it empty to generate one).",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { staff, admin } = await authorise(context as Caller, data.staffId);
+    if (staff.user_id) throw new Error("This person already has a login.");
+    const mobile = data.mobile ? normalizeMobile(data.mobile) : "";
+    const loginEmail = data.email || mobileLoginEmail(mobile);
+    const password = data.password || generateTempPassword();
+
+    const created = await admin.auth.admin.createUser({
+      email: loginEmail,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: staff.full_name },
+    });
+
+    if (created.error || !created.data.user) {
+      const msg = created.error?.message?.toLowerCase() ?? "";
+      if (!(msg.includes("already") || msg.includes("exists") || msg.includes("registered"))) {
+        console.error("createStaffLogin failed", created.error?.message);
+        throw new Error("Couldn't create the login. Please check the details and try again.");
+      }
+      // Existing account: link it, never touch its password.
+      let existingId: string | null = null;
+      const { data: s } = await admin.from("staff_members").select("user_id").eq("login_email", loginEmail).not("user_id", "is", null).limit(1);
+      existingId = s?.[0]?.user_id ?? null;
+      if (!existingId) {
+        const { data: o } = await admin.from("owner_accounts").select("user_id").eq("login_email", loginEmail).maybeSingle();
+        existingId = o?.user_id ?? null;
+      }
+      if (existingId) {
+        const up = await admin.from("staff_members").update({ user_id: existingId, status: "active", login_email: loginEmail, login_mobile: mobile }).eq("id", staff.id);
+        if (up.error) throw new Error("That account is already linked to this business.");
+      } else if (data.email) {
+        // A self-registered account: the email link connects them (now if confirmed, otherwise when they confirm).
+        await admin.from("staff_members").update({ email: data.email }).eq("id", staff.id);
+      } else {
+        throw new Error("That mobile number already has a login that can't be linked here.");
+      }
+      await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: staff.business_id, action: "staff.login_linked", details: { name: staff.full_name } });
+      return { linkedExisting: true, loginEmail, mobile, password: null as string | null };
+    }
+
+    const up = await admin
+      .from("staff_members")
+      .update({
+        user_id: created.data.user.id,
+        status: "active",
+        ...(data.email ? { email: data.email } : {}),
+        login_email: loginEmail,
+        login_mobile: mobile,
+        login_created_here: true,
+        must_change_password: true,
+        temp_password_expires_at: expiry(),
+      })
+      .eq("id", staff.id);
+    if (up.error) {
+      await admin.auth.admin.deleteUser(created.data.user.id);
+      throw new Error("Couldn't save the login. Please try again.");
+    }
+    await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: staff.business_id, action: "staff.login_created", details: { name: staff.full_name, generated_password: !data.password } });
+    return { linkedExisting: false, loginEmail, mobile, password };
+  });
+
+/**
+ * New temporary password for a login this business created. Refused for people who also own, manage or work for
+ * another business (they use "Forgot password" instead), so one business can never take over another's account.
+ */
+export const resetStaffPassword = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ staffId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { staff, admin } = await authorise(context as Caller, data.staffId);
+    if (!staff.user_id || !staff.login_created_here) throw new Error("Only logins created here can be reset. The person can use “Forgot password”.");
+    const uid = staff.user_id;
+    const [others, owner, member, role] = await Promise.all([
+      admin.from("staff_members").select("id").eq("user_id", uid).neq("id", staff.id).limit(1),
+      admin.from("owner_accounts").select("user_id").eq("user_id", uid).maybeSingle(),
+      admin.from("business_members").select("id").eq("user_id", uid).limit(1),
+      admin.from("user_roles").select("id").eq("user_id", uid).limit(1),
+    ]);
+    if ((others.data?.length ?? 0) > 0 || owner.data || (member.data?.length ?? 0) > 0 || (role.data?.length ?? 0) > 0) {
+      throw new Error("This person's login is also used elsewhere. Ask them to use “Forgot password”.");
+    }
+    const password = generateTempPassword();
+    const { error } = await admin.auth.admin.updateUserById(uid, { password });
+    if (error) throw new Error("Couldn't reset the password. Please try again.");
+    const upd = await admin.from("staff_members").update({ must_change_password: true, temp_password_expires_at: expiry() }).eq("id", staff.id);
+    if (upd.error) throw new Error("The password was reset, but saving the temporary-password status failed. Please try again.");
+    await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: staff.business_id, action: "staff.password_reset", details: { name: staff.full_name } });
+    return { password };
+  });

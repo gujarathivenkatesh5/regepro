@@ -1,0 +1,166 @@
+import { useEffect } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { z } from "zod";
+import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { AppHeader } from "@/components/AppHeader";
+import { RegisterBusinessDialog } from "@/components/RegisterBusinessDialog";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { usePortfolio } from "@/hooks/use-portfolio";
+import { useWorkplaces } from "@/hooks/use-workplaces";
+import { getBusinessType } from "@/lib/business-types";
+import { PUBLIC_PLANS } from "@/lib/pricing";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
+
+export const Route = createFileRoute("/_authenticated/dashboard")({
+  staticData: { sitemap: false },
+  validateSearch: z.object({ plan: z.string().max(30).optional(), months: z.union([z.literal(1), z.literal(12)]).optional() }),
+  head: () => ({
+    meta: [
+      { title: "My businesses — Business Growth OS" },
+      { name: "description", content: "All your businesses in one place: reviews, feedback, leads and branches." },
+      { property: "og:title", content: "My businesses — Business Growth OS" },
+      { property: "og:description", content: "All your businesses in one place: reviews, feedback, leads and branches." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Dashboard,
+});
+
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", manager: "Manager", admin: "Admin access" };
+
+function Dashboard() {
+  const { plan, months } = Route.useSearch();
+  const selectedPlan = PUBLIC_PLANS.find((item) => item.id === plan && item.cta === "signup")?.id;
+  const selectedMonths = months === 12 ? 12 : 1;
+  const selectedPlanName = PUBLIC_PLANS.find((item) => item.id === selectedPlan)?.name ?? selectedPlan;
+  const { user } = useSession();
+  const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data = [], isLoading, error } = usePortfolio();
+  const { data: workplaces, isLoading: wpLoading } = useWorkplaces();
+  const navigate = useNavigate();
+  // Team members who don't own a business land on their work page instead of an empty list.
+  useEffect(() => {
+    if (!selectedPlan && !isLoading && !wpLoading && !error && data.length === 0 && !isAdmin && (workplaces?.length ?? 0) > 0) {
+      navigate({ to: "/work", replace: true });
+    }
+  }, [selectedPlan, isLoading, wpLoading, error, data.length, isAdmin, workplaces, navigate]);
+
+  const totals = data.reduce(
+    (t, b) => ({
+      feedbackNew: t.feedbackNew + Number(b.feedback_new),
+      drafts: t.drafts + Number(b.drafts_total),
+      leads: t.leads + Number(b.leads_open),
+      branches: t.branches + Number(b.branches),
+    }),
+    { feedbackNew: 0, drafts: 0, leads: 0, branches: 0 },
+  );
+
+  return (
+    <div className="min-h-screen">
+      <AppHeader />
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold">My businesses</h1>
+            <p className="mt-1 text-muted-foreground">
+              {isAdmin ? "As admin you can open every business." : "Every business you own or manage, with live numbers."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="ghost"><Link to="/organizations">Agencies & enterprises</Link></Button>
+            <Button asChild variant="ghost"><Link to="/affiliate">Affiliate programme</Link></Button>
+            {isAdmin && <Button asChild variant="glass"><Link to="/admin">Admin: create for a client</Link></Button>}
+            <RegisterBusinessDialog selectedMonths={selectedMonths} {...(selectedPlan ? { selectedPlan } : {})} />
+          </div>
+        </div>
+
+        {selectedPlan && <section className="mt-6 grid gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
+          <div><h2 className="font-semibold">Continue with {selectedPlanName}</h2><p className="text-sm text-muted-foreground">{selectedPlan === "free" ? "Register a new business to start the free trial." : `Choose a business for ${selectedMonths === 12 ? "annual" : "monthly"} billing, or register a new one.`}</p></div>
+          {selectedPlan !== "free" && data.length > 0 && <div className="flex flex-wrap gap-2">{data.map((business) => <Button key={business.id} asChild variant="outline"><Link to="/manage/$businessId" params={{ businessId: business.id }} search={{ tab: "plan", plan: selectedPlan, months: selectedMonths }}>{business.name || business.bid}</Link></Button>)}</div>}
+          <div><RegisterBusinessDialog label={selectedPlan === "free" ? "Register a business" : "Register a new business"} selectedMonths={selectedMonths} {...(selectedPlan ? { selectedPlan } : {})} /></div>
+        </section>}
+
+        {data.length > 1 && (
+          <div className="mt-6 grid gap-3 sm:grid-cols-4">
+            {[
+              { icon: Inbox, label: "New private feedback", value: totals.feedbackNew },
+              { icon: MessageSquareText, label: "AI review drafts", value: totals.drafts },
+              { icon: Users, label: "Open leads", value: totals.leads },
+              { icon: Building2, label: "Branches", value: totals.branches },
+            ].map((s) => (
+              <div key={s.label} className="glass rounded-2xl p-4">
+                <s.icon className="size-5 text-primary" />
+                <p className="mt-2 text-2xl font-bold">{s.value}</p>
+                <p className="text-xs text-muted-foreground">{s.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="glass h-40 animate-pulse rounded-2xl" />)}
+          </div>
+        ) : error ? (
+          <p className="mt-6 text-destructive">Couldn't load your businesses. Please refresh.</p>
+        ) : data.length === 0 ? (
+          <div className="glass mt-6 rounded-2xl p-8 text-center">
+            <Store className="mx-auto size-10 text-muted-foreground" />
+            <h2 className="mt-3 text-xl font-semibold">No business linked to {user?.email} yet</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Register your business now and start a 7-day free trial — or ask your admin to add it for you.
+            </p>
+            <div className="mt-4"><RegisterBusinessDialog label="Register my business" selectedMonths={selectedMonths} {...(selectedPlan ? { selectedPlan } : {})} /></div>
+          </div>
+        ) : (
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data.map((b) => {
+              const t = getBusinessType(b.business_type);
+              const paused = ["suspended", "archived"].includes(b.account_status);
+              const pending = b.account_status === "pending";
+              return (
+                <Link
+                  key={b.id}
+                  to="/manage/$businessId"
+                  params={{ businessId: b.id }}
+                  className="glass group rounded-2xl p-5 transition-all hover:-translate-y-0.5 hover:border-primary/60"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <CategoryIcon id={t.id} className="size-8 text-primary" />
+                    <div className="text-right">
+                      <p className="font-mono text-xs text-muted-foreground">{b.bid}</p>
+                      <div className="mt-1 flex justify-end gap-1">
+                        <Badge variant="secondary">{ROLE_LABEL[b.my_role] ?? b.my_role}</Badge>
+                        {b.plan_name && <Badge variant="outline">{b.plan_name}</Badge>}
+                      </div>
+                    </div>
+                  </div>
+                  <h2 className="mt-3 text-lg font-semibold">{b.name || "Unnamed business"}</h2>
+                  <p className="text-sm text-muted-foreground">{b.location || t.label}</p>
+                  {paused ? (
+                    <p className="mt-3 text-sm text-destructive">Account {b.account_status}</p>
+                  ) : pending ? (
+                    <p className="mt-3 text-sm text-warning">Pending admin approval — finish setup while you wait</p>
+                  ) : (
+                    <dl className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
+                      <div><dt className="sr-only">Average rating</dt><dd className="flex items-center justify-center gap-0.5 text-sm font-semibold"><Star className="size-3.5 text-primary" />{b.avg_rating ?? "—"}</dd><span className="text-muted-foreground">rating</span></div>
+                      <div><dt className="sr-only">New feedback</dt><dd className="text-sm font-semibold">{Number(b.feedback_new)}</dd><span className="text-muted-foreground">new</span></div>
+                      <div><dt className="sr-only">Drafts</dt><dd className="text-sm font-semibold">{Number(b.drafts_total)}</dd><span className="text-muted-foreground">drafts</span></div>
+                      <div><dt className="sr-only">Open leads</dt><dd className="text-sm font-semibold">{Number(b.leads_open)}</dd><span className="text-muted-foreground">leads</span></div>
+                    </dl>
+                  )}
+                  <p className="mt-3 flex items-center gap-1 text-sm text-primary">
+                    {b.setup_completed ? "Open" : "Finish setup"} <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

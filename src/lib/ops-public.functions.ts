@@ -1,0 +1,108 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+// Customer-facing booking, queue, support and shop actions. Everything goes through
+// security-definer database functions with the publishable key, so visitors only ever see
+// what those functions choose to return (free/busy times, token numbers, their own ticket).
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { createPublicClient } from "./public-client.server";
+
+const bid = z.string().regex(BUSINESS_ID_RE, "Invalid business");
+type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
+async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const sb = createPublicClient() as unknown as Rpc;
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message.replace(/^.*?ERROR:\s*/, ""));
+  return data as T;
+}
+
+export type BookingPage = {
+  name: string; timezone: string; slot_minutes: number; days_ahead: number; open_hours: Record<string, [string, string]>;
+  services: { name: string; minutes: number; price: number }[]; note: string; deposit_note: string; require_confirmation: boolean;
+  resources: { id: string; name: string; kind: string }[];
+  capacity_mode: "resource" | "guests"; venue_capacity: number | null; slot_capacity: Record<string, number>; max_guests: number; buffer_minutes: number;
+  special_days: { day: string; closed: boolean; open: string | null; close: string | null; capacity: number | null }[];
+  blocks: { starts_at: string; ends_at: string }[];
+};
+export const getBookingPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
+  .handler(({ data }) => call<BookingPage | null>("booking_page", { _business_id: data.businessId }));
+
+export const getBookingBusy = createServerFn({ method: "POST" })
+  .inputValidator((d: { businessId: string; from: string; to: string }) => z.object({ businessId: bid, from: z.string().datetime(), to: z.string().datetime() }).parse(d))
+  .handler(({ data }) => call<{ resource_id: string | null; starts_at: string; ends_at: string }[]>("booking_busy", { _business_id: data.businessId, _from: data.from, _to: data.to }));
+
+export const bookAppointment = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({
+    businessId: bid, resource: z.string().uuid().nullable(), starts: z.string().datetime(), service: z.string().max(160),
+    name: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(30), email: z.string().trim().max(200), notes: z.string().max(1000),
+    guests: z.number().int().min(1).max(1000).default(1),
+  }).parse(d))
+  .handler(({ data }) => call<{ number: string; cancel_token: string }>("book_appointment", { _business_id: data.businessId, _resource: data.resource, _starts: data.starts, _service: data.service, _name: data.name, _phone: data.phone, _email: data.email, _notes: data.notes, _guests: data.guests }));
+
+export const getBookingLoad = createServerFn({ method: "POST" })
+  .inputValidator((d: { businessId: string; from: string; to: string }) => z.object({ businessId: bid, from: z.string().datetime(), to: z.string().datetime() }).parse(d))
+  .handler(({ data }) => call<{ starts_at: string; ends_at: string; guests: number }[]>("booking_guest_load", { _business_id: data.businessId, _from: data.from, _to: data.to }));
+
+const linkToken = z.string().regex(/^[0-9a-f]{32}$/, "Invalid link");
+export type BookingLookup = { number: string; status: string; starts_at: string; guests: number; service: string; business: string; timezone: string | null } | null;
+export const lookupBooking = createServerFn({ method: "GET" }).inputValidator((d: { token: string }) => ({ token: linkToken.parse(d.token) }))
+  .handler(({ data }) => call<BookingLookup>("booking_lookup", { _token: data.token }));
+export const cancelBooking = createServerFn({ method: "POST" }).inputValidator((d: { token: string }) => ({ token: linkToken.parse(d.token) }))
+  .handler(({ data }) => call<{ number: string; status: string }>("cancel_booking", { _token: data.token }));
+
+export type PublicQuote = {
+  number: string; title: string; items: { name: string; description: string; qty: number; price: number; tax: number; unit?: string }[];
+  subtotal: number; discount: number; tax_total: number; total: number; currency: string; status: string; valid_until: string | null;
+  notes: string; terms: string; created_at: string; decided_at: string | null;
+  business: { name: string; phone: string | null; email: string | null; address: string | null; logo_url: string | null };
+} | null;
+export const getPublicQuote = createServerFn({ method: "GET" }).inputValidator((d: { token: string }) => ({ token: linkToken.parse(d.token) }))
+  .handler(({ data }) => call<PublicQuote>("quote_public", { _token: data.token }));
+export const answerQuote = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ token: linkToken, accept: z.boolean(), name: z.string().trim().min(1).max(120), comment: z.string().max(1000) }).parse(d))
+  .handler(({ data }) => call<string>("decide_quote", { _token: data.token, _accept: data.accept, _name: data.name, _comment: data.comment }));
+
+export type QueueBoard = { id: string | null; name: string | null; now: string | null; waiting: number }[];
+export const getQueueBoard = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
+  .handler(async ({ data }) => {
+    const sb = createPublicClient();
+    const [board, biz] = await Promise.all([
+      call<QueueBoard | null>("queue_board", { _business_id: data.businessId }),
+      sb.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
+    ]);
+    return { name: (biz.data?.name as string | undefined) ?? "", counters: (board ?? []).filter((c) => c.id) };
+  });
+
+export const takeQueueToken = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ businessId: bid, counter: z.string().uuid(), name: z.string().max(80), phone: z.string().max(30) }).parse(d))
+  .handler(({ data }) => call<{ token: string; ahead: number; counter: string }>("take_queue_token", { _business_id: data.businessId, _counter: data.counter, _name: data.name, _phone: data.phone }));
+
+export const getSupportPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
+  .handler(({ data }) => call<{ business: string; articles: { id: string; title: string; category: string; body: string }[] } | null>("public_kb", { _business_id: data.businessId }));
+
+export const createSupportTicket = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({
+    businessId: bid, name: z.string().trim().min(1).max(120), email: z.string().trim().max(200), phone: z.string().trim().max(30),
+    subject: z.string().trim().min(1).max(200), description: z.string().max(5000),
+  }).parse(d))
+  .handler(({ data }) => call<string>("create_support_ticket", { _business_id: data.businessId, _name: data.name, _email: data.email, _phone: data.phone, _subject: data.subject, _description: data.description }));
+
+const token = z.string().min(20).max(80).regex(/^[A-Za-z0-9_-]+$/);
+export type TicketView = { business: string; number: string; subject: string; description: string; status: string; priority: string; created_at: string; csat: number | null; messages: { author: string; name: string; body: string; at: string }[] };
+export const getTicket = createServerFn({ method: "GET" }).inputValidator((d: { token: string }) => ({ token: token.parse(d.token) }))
+  .handler(({ data }) => call<TicketView | null>("ticket_portal", { _token: data.token }));
+export const replyTicket = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ token, body: z.string().trim().min(1).max(5000) }).parse(d))
+  .handler(async ({ data }) => { await call("ticket_portal_reply", { _token: data.token, _body: data.body }); return true; });
+export const rateTicket = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ token, csat: z.number().int().min(1).max(5), comment: z.string().max(1000) }).parse(d))
+  .handler(async ({ data }) => { await call("ticket_portal_rate", { _token: data.token, _csat: data.csat, _comment: data.comment }); return true; });
+
+export type ShopPage = { name: string; logo: string | null; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string; products: { id: string; name: string; description: string; price: number; tax: number; unit: string; image: string | null; category: string; in_stock: boolean }[] };
+export const getShopPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
+  .handler(({ data }) => call<ShopPage | null>("shop_page", { _business_id: data.businessId }));
+
+export const placeShopOrder = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({
+    businessId: bid, items: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().positive().max(999) })).min(1).max(50),
+    name: z.string().trim().min(1).max(120), phone: z.string().trim().min(8).max(30), email: z.string().trim().max(200), address: z.string().max(500),
+    fulfilment: z.enum(["delivery", "pickup"]), notes: z.string().max(1000),
+  }).parse(d))
+  .handler(({ data }) => call<string>("place_shop_order", { _business_id: data.businessId, _items: data.items, _name: data.name, _phone: data.phone, _email: data.email, _address: data.address, _fulfilment: data.fulfilment, _notes: data.notes }));

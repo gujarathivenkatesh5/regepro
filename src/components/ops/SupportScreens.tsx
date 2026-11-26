@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowLeft, ExternalLink, Loader2, Send, Sparkles } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { draftTicketReply } from "@/lib/studio.functions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
+import { has, StatusBadge, type ModuleProps } from "./common";
+import { db, errorMessage } from "@/lib/db";
+import { DEFAULT_SLA, ticketOverdue, type SlaSettings } from "@/lib/ops-rules";
+import { publicOrigin } from "@/lib/public-origin";
+
+const PRIORITY = opts([["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]);
+const STATUS = opts([["open", "Open"], ["pending", "Waiting on customer"], ["resolved", "Resolved"], ["closed", "Closed"]]);
+const CHANNEL = opts([["manual", "Manual"], ["phone", "Phone"], ["email", "Email"], ["walk_in", "Walk-in"], ["whatsapp", "WhatsApp"], ["portal", "Help page"], ["web", "Website"]]);
+
+export function TicketsScreen({ businessId, perms }: ModuleProps) {
+  const [open, setOpen] = useState<Row | null>(null);
+  const write = has(perms, "support.manage");
+  if (open) return <TicketDetail businessId={businessId} perms={perms} ticket={open} onBack={() => setOpen(null)} />;
+  return (
+    <div className="grid gap-4">
+      <SectionCard title="Customer help page" description="Customers send requests and read your help articles here. Each ticket gets a private link for replies."
+        actions={<Button asChild size="sm" variant="glass"><a href={`/support/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Open help page</a></Button>}>
+        <SupportSettings businessId={businessId} owner={perms.all} />
+      </SectionCard>
+      <RecordTable businessId={businessId} table="support_tickets" title="Tickets" description="Due times follow your response targets. Overdue tickets are flagged." canWrite={write}
+        order={{ column: "created_at" }} search={["number", "subject", "name", "email", "phone"]} onOpen={setOpen} addLabel="New ticket" customEntity="support_tickets"
+        filters={[{ key: "status", label: "Status", options: STATUS }, { key: "priority", label: "Priority", options: PRIORITY }]}
+        stats={(rows) => [
+          { label: "Open", value: rows.filter((r) => ["open", "pending"].includes(String(r["status"]))).length },
+          { label: "Overdue", value: rows.filter((r) => ticketOverdue(r as never)).length },
+          { label: "Resolved", value: rows.filter((r) => ["resolved", "closed"].includes(String(r["status"]))).length },
+          { label: "Avg rating", value: (() => { const r = rows.filter((x) => x["csat"]); return r.length ? (r.reduce((a, x) => a + Number(x["csat"]), 0) / r.length).toFixed(1) : "—"; })() },
+        ]}
+        fields={[
+          { key: "number", label: "No.", list: true, form: false },
+          { key: "subject", label: "Subject", required: true, list: true, render: (r) => <span className={ticketOverdue(r as never) ? "font-medium text-destructive" : ""}>{String(r["subject"])}</span> },
+          { key: "name", label: "Customer name", required: true, list: true },
+          { key: "phone", label: "Phone", type: "phone" },
+          { key: "email", label: "Email", type: "email" },
+          { key: "customer_id", label: "Linked customer", type: "ref", ref: { table: "customers", label: "name" } },
+          { key: "priority", label: "Priority", type: "select", options: PRIORITY, required: true, list: true, default: "normal" },
+          { key: "status", label: "Status", type: "select", options: STATUS, required: true, list: true, default: "open" },
+          { key: "channel", label: "Came in by", type: "select", options: CHANNEL, required: true, default: "manual" },
+          { key: "assignee_staff_id", label: "Assigned to", type: "ref", ref: { table: "staff_members", label: "full_name" }, list: true },
+          { key: "due_at", label: "Due", type: "datetime", list: true, form: false },
+          { key: "description", label: "Details", type: "textarea" },
+        ]} />
+      <RecordTable businessId={businessId} table="kb_articles" title="Help articles" description="Published articles appear on your help page." canWrite={write} order={{ column: "position", ascending: true }}
+        fields={[
+          { key: "title", label: "Question / title", required: true, list: true },
+          { key: "category", label: "Category", list: true },
+          { key: "published", label: "Published", type: "bool", list: true },
+          { key: "position", label: "Order", type: "number", default: 0 },
+          { key: "body", label: "Answer", type: "textarea", max: 20000 },
+        ]} />
+    </div>
+  );
+}
+
+function SupportSettings({ businessId, owner }: { businessId: string; owner: boolean }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["support-settings", businessId], queryFn: async () => ((await db.from("support_settings").select("*").eq("business_id", businessId).maybeSingle()).data as (SlaSettings & { portal_enabled: boolean }) | null) ?? { ...DEFAULT_SLA, portal_enabled: true } });
+  const [s, setS] = useState<(SlaSettings & { portal_enabled: boolean }) | null>(null);
+  const v = s ?? data;
+  if (!v) return null;
+  async function save() {
+    const { error } = await db.from("support_settings").upsert({ business_id: businessId, ...v });
+    if (error) toast.error(errorMessage(error)); else { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["support-settings", businessId] }); }
+  }
+  const field = (k: keyof SlaSettings, label: string) => <div className="grid gap-1.5"><Label htmlFor={`sla-${k}`}>{label}</Label><Input id={`sla-${k}`} inputMode="numeric" disabled={!owner} value={v[k]} onChange={(e) => setS({ ...v, [k]: Number(e.target.value) || 1 })} /></div>;
+  return (
+    <div className="grid gap-3">
+      <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Help page accepts requests<Switch disabled={!owner} checked={v.portal_enabled} onCheckedChange={(c) => setS({ ...v, portal_enabled: c })} /></label>
+      <p className="text-sm font-medium">Response targets (hours)</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{field("sla_urgent_hours", "Urgent")}{field("sla_high_hours", "High")}{field("sla_normal_hours", "Normal")}{field("sla_low_hours", "Low")}</div>
+      {owner && <Button size="sm" variant="glass" className="justify-self-start" onClick={save}>Save</Button>}
+    </div>
+  );
+}
+
+function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { ticket: Row; onBack: () => void }) {
+  const qc = useQueryClient();
+  const write = has(perms, "support.manage");
+  const key = ["ticket", ticket.id];
+  const { data } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [t, m] = await Promise.all([db.from("support_tickets").select("*").eq("id", ticket.id).maybeSingle(), db.from("ticket_messages").select("*").eq("ticket_id", ticket.id).order("created_at")]);
+      return { t: (t.data ?? ticket) as Row, msgs: (m.data ?? []) as Row[] };
+    },
+  });
+  const [body, setBody] = useState("");
+  const [internal, setInternal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const draft = useServerFn(draftTicketReply);
+  const t = data?.t ?? ticket;
+  async function aiDraft() {
+    setDrafting(true);
+    try { setBody(await draft({ data: { businessId, ticketId: ticket.id } })); setInternal(false); toast.success("Draft written — check it before sending"); } catch (e) { toast.error(errorMessage(e)); }
+    setDrafting(false);
+  }
+  async function send() {
+    setBusy(true);
+    const { error } = await db.from("ticket_messages").insert({ business_id: businessId, ticket_id: ticket.id, author_kind: "staff", author_name: "", body: body.trim(), internal });
+    setBusy(false);
+    if (error) toast.error(errorMessage(error)); else { setBody(""); qc.invalidateQueries({ queryKey: key }); }
+  }
+  async function setField(patch: Record<string, unknown>) {
+    const { error } = await db.from("support_tickets").update(patch).eq("id", ticket.id);
+    if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["records", "support_tickets", businessId] }); }
+  }
+  const link = typeof window !== "undefined" ? `${publicOrigin()}/ticket/${String(t["portal_token"])}` : "";
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="font-display text-xl font-bold">{String(t["number"])} · {String(t["subject"])}</h2><StatusBadge value={String(t["status"])} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+        <SectionCard title="Conversation">
+          {t["description"] ? <p className="mb-3 whitespace-pre-wrap rounded-xl bg-secondary/40 p-3 text-sm">{String(t["description"])}</p> : null}
+          <ul className="grid gap-2">{(data?.msgs ?? []).map((m) => <li key={m.id} className={`rounded-xl p-3 text-sm ${m["internal"] ? "border border-dashed border-border" : m["author_kind"] === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground">{m["author_kind"] === "staff" ? "Team" : String(m["author_name"] || "Customer")}{m["internal"] ? " · internal note" : ""} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap">{String(m["body"])}</p></li>)}</ul>
+          {write && <div className="mt-3 grid gap-2"><Textarea aria-label="Reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
+            <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
+        </SectionCard>
+        <div className="grid content-start gap-3">
+          <SimpleSelect id="tk-status" label="Status" value={String(t["status"])} onChange={(v) => setField({ status: v })} options={STATUS} />
+          <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"])} onChange={(v) => setField({ priority: v })} options={PRIORITY} />
+          <div className="rounded-xl border border-border p-3 text-sm"><p className="font-medium">{String(t["name"])}</p><p className="text-muted-foreground">{[t["phone"], t["email"]].filter(Boolean).join(" · ")}</p>
+            {t["due_at"] ? <p className="mt-1 text-xs">Due {new Date(String(t["due_at"])).toLocaleString()}</p> : null}{t["csat"] ? <p className="mt-1 text-xs">Customer rating {String(t["csat"])}/5</p> : null}</div>
+          {link && <Button variant="glass" size="sm" onClick={() => { void navigator.clipboard.writeText(link); toast.success("Customer link copied"); }}>Copy customer's ticket link</Button>}
+        </div>
+      </div>
+      <Stat label="Messages" value={data?.msgs.length ?? 0} />
+    </div>
+  );
+}

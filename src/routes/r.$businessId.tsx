@@ -1,0 +1,530 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { z } from "zod";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { AlertTriangle, ExternalLink, Link2, Lock, MessageSquareLock, PenLine, Send } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ReviewWriter, type WriterInput } from "@/components/review/ReviewWriter";
+import { writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
+import { StarPicker } from "@/components/review/StarPicker";
+import { BusinessContact } from "@/components/review/BusinessContact";
+import { JourneyQuestions } from "@/components/review/JourneyQuestions";
+import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
+import { approveReviewDraft, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
+import { getPublicReviewBusiness } from "@/lib/public-review.functions";
+import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
+import { StaffQrCard } from "@/components/review/StaffQrCard";
+import { refineReviewDraft, trackEvent } from "@/lib/growth-public.functions";
+import { cleanSource } from "@/lib/growth-rules";
+import type { RefineAction } from "@/lib/growth-prompts";
+import { getBusinessType } from "@/lib/business-types";
+import { classificationLabel } from "@/lib/industry-directory";
+import {
+  actionsFor,
+  checkAnswers,
+  checkPrivateFeedback,
+  firstActionFor,
+  questionsFor,
+  stepFor,
+  type JourneyAction,
+  type StarStep,
+} from "@/lib/review-journey";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import {
+  businessAvailability,
+  filterServicesForDepartment,
+  filterServicesForGender,
+  reviewDestination,
+  type AccountStatus,
+  type Gender,
+  type ServiceItem,
+  type SubscriptionStatus,
+} from "@/lib/review-rules";
+
+export const Route = createFileRoute("/r/$businessId")({
+  staticData: { sitemap: false },
+  validateSearch: z.object({ src: z.string().max(60).optional(), staff: z.string().max(40).optional() }),
+  loaderDeps: ({ search }) => ({ staff: search.staff ?? "", src: search.src ?? "" }),
+  loader: async ({ params, deps }) => {
+    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
+    const [data, qrStaff] = await Promise.all([
+      getPublicReviewBusiness({ data: { id: params.businessId } }),
+      deps.staff || deps.src
+        ? getReviewStaff({ data: { businessId: params.businessId, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
+        : Promise.resolve<StaffLookup>({ state: "none" }),
+    ]);
+    if (!data.business) throw notFound();
+    return { ...data, qrStaff };
+  },
+  head: ({ loaderData }) => {
+    const b = loaderData?.business;
+    const title = b?.name ? `Review ${b.name} — ${b.location}` : "Leave a review";
+    const desc = b?.name
+      ? `Tell us how your visit to ${b.name} went. It takes 10 seconds.`
+      : "Share your experience in 10 seconds.";
+    const meta = [
+      { title },
+      { name: "description", content: desc },
+      { property: "og:title", content: title },
+      { property: "og:description", content: desc },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ];
+    if (b?.logo_url?.startsWith("https://")) {
+      meta.push({ property: "og:image", content: b.logo_url }, { name: "twitter:image", content: b.logo_url });
+    }
+    return { meta };
+  },
+  notFoundComponent: () => (
+    <div className="grid min-h-screen place-items-center px-4 text-center">
+      <div>
+        <h1 className="text-2xl font-bold">Review page not found</h1>
+        <p className="mt-2 text-muted-foreground">Please check the QR code or link and try again.</p>
+        <PlatformPromoFooter />
+      </div>
+    </div>
+  ),
+  component: ReviewPage,
+});
+
+function ReviewPage() {
+  const { business: b, team, services, checklist, settings, journey, qrStaff } = Route.useLoaderData();
+  const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
+  if (!b) throw new Error("Business not found");
+  const business = b;
+  const navigate = useNavigate();
+  const approveDraft = useServerFn(approveReviewDraft);
+  const sendFeedback = useServerFn(submitPrivateFeedback);
+  const refine = useServerFn(refineReviewDraft);
+  const track = useServerFn(trackEvent);
+  const source = cleanSource(Route.useSearch().src) || (scanned ? "staff-qr" : "");
+  const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open") =>
+    void track({ data: { businessId: business.id, event, source, pageId: null } }).catch(() => undefined);
+
+  useEffect(() => {
+    trackOnce("review_page_view");
+    if (source) trackOnce("qr_scan");
+  }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const availability = businessAvailability(
+    business.subscription_status as SubscriptionStatus,
+    business.demo_end_date,
+    new Date(),
+    business.account_status as AccountStatus,
+  );
+  const askGender = business.is_gender_specific;
+  const [gender, setGender] = useState<Gender>("");
+  const [genderAnswered, setGenderAnswered] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [review, setReview] = useState<GeneratedReview | null>(null);
+  const [streamRequest, setStreamRequest] = useState<ReviewStreamRequest | null>(null);
+  const [options, setOptions] = useState<WriterOptions>(() => writerDefaults(settings));
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [chosenAction, setChosenAction] = useState<JourneyAction | null>(null);
+  const lastInput = useRef<WriterInput | null>(null);
+  const lastCall = useRef(0);
+  const inFlight = useRef(false);
+  const activeStreamId = useRef<string | null>(null);
+
+  const visibleServices = useMemo(
+    () => filterServicesForGender(filterServicesForDepartment(services, scanned?.departmentId), gender, business.is_gender_specific),
+    [services, scanned?.departmentId, gender, business.is_gender_specific],
+  );
+  const staffList = useMemo(
+    () => [
+      ...(business.owner_name ? [{ name: business.owner_name, gender: business.owner_gender, role: "Owner" }] : []),
+      ...team.filter((m) => m.name.trim()),
+    ],
+    [business.owner_name, business.owner_gender, team],
+  );
+  const writerStaff = useMemo(() => withQrStaff(staffList, scanned), [staffList, scanned]
+  );
+  const destination = reviewDestination(
+    business.google_place_id,
+    business.manual_review_url,
+    business.name,
+    business.location,
+  );
+  const typeInfo = getBusinessType(business.business_type);
+  const categoryDisplay = classificationLabel(business) || business.custom_business_type_name || typeInfo.label;
+
+  function write(input: WriterInput, opts: WriterOptions = options) {
+    if (inFlight.current || Date.now() - lastCall.current < 3000) return;
+    inFlight.current = true;
+    lastCall.current = Date.now();
+    lastInput.current = input;
+    const requestKey = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${lastCall.current}`;
+    activeStreamId.current = requestKey;
+    setDialogOpen(true);
+    setLoading(true);
+    setError(null);
+    setReview(null);
+    setStreamRequest({
+      id: requestKey,
+      input: { businessId: business.id, rating, gender, ...input, ...opts, source, answers, staffCode: scanned?.code || null, requestKey },
+    });
+  }
+
+  function finishStream(requestId: string, result: GeneratedReview | null, streamError: string | null) {
+    if (activeStreamId.current !== requestId) return;
+    activeStreamId.current = null;
+    inFlight.current = false;
+    setLoading(false);
+    setStreamRequest(null);
+    if (result?.review.trim()) {
+      setReview(result);
+      setError(streamError ?? (result.cancelled
+        ? "Generation stopped. You can edit or copy the text received so far."
+        : result.partial
+          ? "The connection ended early. You can edit or copy the text received so far."
+          : null));
+    } else {
+      setReview(null);
+      setError(streamError ?? "Couldn't write the review. Please try again.");
+    }
+  }
+
+  async function approve(finalText: string, googleOpened: boolean) {
+    if (googleOpened) trackOnce("google_open");
+    if (!review?.draftId || !review.token) return;
+    try {
+      await approveDraft({ data: { draftId: review.draftId, token: review.token, finalText, googleOpened } });
+    } catch {
+      /* recording the approval must never block the customer */
+    }
+  }
+
+  if (!availability.available) {
+    return (
+      <Shell business={business}>
+        <div className="glass rounded-2xl p-6 text-center">
+          <Lock className="mx-auto size-8 text-muted-foreground" />
+          <h2 className="mt-3 text-xl font-semibold">Reviews are paused</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This review page isn't active right now. Please ask the staff for help.
+          </p>
+        </div>
+      </Shell>
+    );
+  }
+
+  const showRating = !askGender || genderAnswered;
+  // The owner's journey for the chosen rating decides what opens first and what else is offered.
+  const step = stepFor(journey, rating);
+  const actions = step ? actionsFor(step) : null;
+  const questions = questionsFor(journey, rating);
+  const active: JourneyAction | null = rating ? (chosenAction ?? firstActionFor(journey, rating, answers)) : null;
+  const answersOk = () => {
+    const c = checkAnswers(journey, rating, answers);
+    if (!c.ok) toast.error(c.error);
+    return c.ok;
+  };
+  const googleLabel =
+    journey.googleLabel.trim() || (destination.kind === "maps_search" ? "Find us on Google Maps" : "Open Google review page");
+
+  return (
+    <Shell business={business}>
+      {availability.demoDaysLeft !== null && availability.demoDaysLeft <= 7 && (
+        <p className="mb-4 flex items-center justify-center gap-2 rounded-xl bg-warning/15 px-3 py-2 text-xs text-warning">
+          <AlertTriangle className="size-4" /> Demo page · {availability.demoDaysLeft} day
+          {availability.demoDaysLeft === 1 ? "" : "s"} left
+        </p>
+      )}
+
+      {askGender && (
+        <section className="glass mb-4 animate-rise rounded-2xl p-5 text-center">
+          <h2 className="text-lg font-semibold">Which services should we show?</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Optional — this only filters the list.</p>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            {(["Male", "Female", ""] as const).map((g) => {
+              const on = genderAnswered && gender === g;
+              return (
+                <Button
+                  key={g || "skip"}
+                  variant={on ? "hero" : "glass"}
+                  size="lg"
+                  onClick={() => {
+                    setGender(g);
+                    setGenderAnswered(true);
+                  }}
+                  aria-pressed={on}
+                >
+                  {g === "Male" ? "Men's" : g === "Female" ? "Women's" : "Show all"}
+                </Button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {qrStaff.state !== "none" && <StaffQrCard lookup={qrStaff} />}
+
+      {showRating && (
+        <section className="glass animate-rise rounded-2xl p-5 text-center">
+          <h2 className="text-lg font-semibold">{journey.ratingTitle}</h2>
+          {journey.ratingSubtitle && <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>}
+          <div className="mt-4">
+            <StarPicker
+              value={rating}
+              onChange={(r) => {
+                setRating(r);
+                setChosenAction(null);
+              }}
+            />
+          </div>
+        </section>
+      )}
+
+      {step && (step.headline || step.message) && (
+        <section className="glass mt-4 animate-rise rounded-2xl p-5 text-center">
+          {step.headline && <h2 className="text-lg font-semibold">{step.headline}</h2>}
+          {step.message && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{step.message}</p>}
+        </section>
+      )}
+
+      {step && <JourneyQuestions questions={questions} answers={answers} onChange={setAnswers} />}
+
+      {active === "ai_review" && actions?.aiWriter && (
+        <ReviewWriter
+          services={visibleServices}
+          staff={writerStaff}
+          initialStaffName={scanned?.name ?? null}
+          checklist={checklist}
+          settings={settings}
+          options={options}
+          onOptionsChange={setOptions}
+          busy={loading}
+          onWrite={(v) => answersOk() && write(v)}
+        />
+      )}
+
+      {active === "private_feedback" && actions?.privateFeedback && step && (
+        <PrivateFeedbackForm
+          key={rating}
+          step={step}
+          services={visibleServices}
+          onSubmit={async (v) => {
+            if (!answersOk()) throw new Error("");
+            const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null } });
+            sessionStorage.setItem(
+              "rgp_feedback",
+              JSON.stringify({
+                rating,
+                submittedAt: r.submittedAt,
+                businessName: business.name,
+                reviewUrl: destination.url,
+                googleLabel: journey.googleLabel.trim(),
+                thankYou: step.thankYou,
+                extraLink: actions.extraLink,
+              }),
+            );
+            navigate({ to: "/thanks/$businessId", params: { businessId: business.id } });
+          }}
+        />
+      )}
+
+      {rating > 0 && actions && (
+        <section className="glass mt-4 grid gap-3 rounded-2xl p-5 text-center">
+          <p className="text-sm text-muted-foreground">
+            {active === "google" ? "Share your experience on Google." : "Posting a public review on Google is always your choice."}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {actions.aiWriter && active !== "ai_review" && (
+              <Button variant="glass" onClick={() => setChosenAction("ai_review")}>
+                <PenLine /> Write a public review with AI
+              </Button>
+            )}
+            {actions.privateFeedback && active !== "private_feedback" && (
+              <Button variant="glass" onClick={() => setChosenAction("private_feedback")}>
+                <MessageSquareLock /> Send private feedback
+              </Button>
+            )}
+            <Button variant={active === "google" ? "hero" : "glass"} size={active === "google" ? "lg" : "default"} asChild>
+              <a href={destination.url} target="_blank" rel="noopener noreferrer" onClick={() => trackOnce("google_open")}>
+                <ExternalLink /> {googleLabel}
+              </a>
+            </Button>
+            {actions.extraLink && (
+              <Button variant="glass" asChild>
+                <a href={actions.extraLink.url} target="_blank" rel="noopener noreferrer">
+                  <Link2 /> {actions.extraLink.label}
+                </a>
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="mt-8">
+        <BusinessContact b={business} />
+      </div>
+      <p className="mt-6 text-center text-xs text-muted-foreground">
+        <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {team.length + (business.owner_name ? 1 : 0)}
+      </p>
+
+      <ReviewDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        data={review}
+        streamRequest={streamRequest}
+        onStreamFinish={finishStream}
+        loading={loading}
+        error={error}
+        rating={rating}
+        options={options}
+        onOptionsChange={setOptions}
+        onRegenerate={() => lastInput.current && write(lastInput.current)}
+        destination={destination}
+        onApprove={approve}
+        settings={settings}
+        onRefine={async (text: string, action: RefineAction) => {
+          const r = await refine({ data: { businessId: business.id, text, action, language: options.language as "English", rating } });
+          return r.text;
+        }}
+      />
+    </Shell>
+  );
+}
+
+function PrivateFeedbackForm({
+  step,
+  services,
+  onSubmit,
+}: {
+  step: StarStep;
+  services: ServiceItem[];
+  onSubmit: (v: { email: string; phone: string; comments: string; consent: boolean; service: string }) => Promise<void>;
+}) {
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [comments, setComments] = useState("");
+  const [service, setService] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const sent = useRef(false);
+  const showContact = step.contact !== "hidden";
+  const contactRequired = step.contact === "required";
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || sent.current) return;
+    const problem = checkPrivateFeedback(step, { comments, email, phone, consent });
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSubmit({ email: email.trim(), phone: phone.trim(), comments: comments.trim(), consent: consent || contactRequired, service });
+      sent.current = true;
+    } catch (err) {
+      if (err instanceof Error && err.message) toast.error(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="glass mt-4 grid animate-rise gap-4 rounded-2xl p-5">
+      <div>
+        <h2 className="text-lg font-semibold">{step.feedbackTitle || "Private feedback"}</h2>
+        {step.feedbackPrompt && <p className="text-sm text-muted-foreground">{step.feedbackPrompt}</p>}
+      </div>
+      {services.length > 0 && (
+        <div className="grid gap-2">
+          <Label htmlFor="fb-service">What was it about? (optional)</Label>
+          <Select value={service || "__none"} onValueChange={(v) => setService(v === "__none" ? "" : v)}>
+            <SelectTrigger id="fb-service">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">General</SelectItem>
+              {services.map((s) => (
+                <SelectItem key={s.id} value={s.name}>
+                  {s.emoji} {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className="grid gap-2">
+        <Label htmlFor="fb-comments">Your feedback {step.minComment === 0 ? "(optional)" : ""}</Label>
+        <Textarea id="fb-comments" rows={4} maxLength={3000} value={comments} onChange={(e) => setComments(e.target.value)} />
+      </div>
+      {showContact && !contactRequired && (
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" />
+          <span>The business may contact me about this feedback.</span>
+        </label>
+      )}
+      {contactRequired && (
+        <p className="text-sm text-muted-foreground">Please leave an email or phone number — the business will contact you about this feedback.</p>
+      )}
+      {showContact && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="fb-email">Email {consent || contactRequired ? "" : "(optional)"}</Label>
+            <Input id="fb-email" type="email" maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="fb-phone">Phone {consent || contactRequired ? "" : "(optional)"}</Label>
+            <Input id="fb-phone" type="tel" maxLength={20} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </div>
+        </div>
+      )}
+      <Button type="submit" variant="hero" size="lg" disabled={busy}>
+        <Send /> {busy ? "Sending…" : "Send privately"}
+      </Button>
+    </form>
+  );
+}
+
+function Shell({
+  business,
+  children,
+}: {
+  business: { name: string; location: string; logo_url: string; business_type: string; description?: string };
+  children: ReactNode;
+}) {
+  const t = getBusinessType(business.business_type);
+  return (
+    <div className="min-h-screen px-4 py-8">
+      <div className="mx-auto max-w-xl">
+        <header className="mb-6 animate-rise text-center">
+          {business.logo_url ? (
+            <img
+              src={business.logo_url}
+              alt={`${business.name} logo`}
+              className="mx-auto size-20 rounded-2xl border border-border object-cover shadow-glow"
+            />
+          ) : (
+            <div className="mx-auto grid size-20 place-items-center rounded-2xl bg-brand text-4xl shadow-glow"><CategoryIcon id={t.id} className="size-10 text-primary-foreground" /></div>
+          )}
+          <h1 className="mt-4 text-3xl font-extrabold">{business.name || "Our Business"}</h1>
+          {business.location && <p className="text-muted-foreground">{business.location}</p>}
+          {business.description && <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{business.description}</p>}
+        </header>
+        {children}
+        <footer className="mt-10 text-center text-xs text-muted-foreground">
+          Powered by{" "}
+          <Link to="/" className="text-primary hover:underline">
+            Business Growth OS
+          </Link>
+        </footer>
+        <PlatformPromoFooter />
+      </div>
+    </div>
+  );
+}

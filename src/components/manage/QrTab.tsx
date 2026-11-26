@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from "react";
+import { useBrand } from "@/hooks/use-brand";
+import { platformQrLine } from "@/lib/brand-contact";
+import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Copy, CreditCard, Download, ExternalLink, Image as ImageIcon, Loader2, MessageCircle, Save, Share2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import { reviewLink } from "@/lib/bid";
+import { drawPoster, POSTER_SIZES, type PosterOptions } from "@/lib/poster";
+import { publicOrigin } from "@/lib/public-origin";
+import { buildWhatsAppShareUrl, copyCanvasImage, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
+
+export function QrTab({ business }: { business: Tables<"businesses"> }) {
+  const qc = useQueryClient();
+  const [origin, setOrigin] = useState("");
+  const [message, setMessage] = useState(business.qr_message);
+  const [primary, setPrimary] = useState("#0891b2");
+  const [secondary, setSecondary] = useState("#1e3a8a");
+  const [showLogo, setShowLogo] = useState(true);
+  const [showGoogle, setShowGoogle] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const preview = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => setOrigin(publicOrigin()), []);
+  // Printed posters carry the short BID link; ?src=qr counts scans (attribution only).
+  const url = origin ? reviewLink(origin, business.bid, "qr") : "";
+  const link = origin ? reviewLink(origin, business.bid) : "";
+
+  const platformLine = platformQrLine(useBrand().settings);
+  const opts: PosterOptions = {
+    url,
+    name: business.name,
+    location: business.location,
+    logoUrl: business.logo_url,
+    message,
+    primary,
+    secondary,
+    showLogo,
+    showGoogle,
+    platformLine,
+  };
+
+  useEffect(() => {
+    if (!url || !preview.current) return;
+    const t = setTimeout(() => {
+      drawPoster(preview.current!, 600, 900, opts).catch(() => undefined);
+    }, 150);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, message, primary, secondary, showLogo, showGoogle, business.name, business.location, business.logo_url, platformLine]);
+
+  async function download(label: string, w: number, h: number) {
+    setBusy(label);
+    try {
+      const c = document.createElement("canvas");
+      await drawPoster(c, w, h, opts);
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+      if (!blob) throw new Error("This size is too large for your device. Try a smaller one.");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${(business.name || "business").replace(/[^\w]+/g, "_")}_QR_${label.replace(/[^\w]+/g, "_")}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't create the image");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveMessage() {
+    const { error } = await supabase.from("businesses").update({ qr_message: message.slice(0, 50) }).eq("id", business.id);
+    if (error) { toast.error(error.message); return; }
+    qc.invalidateQueries({ queryKey: ["manage", business.id] });
+    toast.success("Message saved");
+  }
+
+  async function sharePoster() {
+    if (!link) return;
+    const res = await shareQrAsset({
+      canvas: preview.current,
+      url: link,
+      title: `${business.name} — Review QR`,
+      text: `Scan this QR code to review ${business.name}`,
+      fileName: `${(business.name || "business").replace(/[^\w]+/g, "_")}_QR`,
+    });
+    if (!res.shared) {
+      await navigator.clipboard?.writeText(link);
+      toast.success("Review link copied");
+    }
+  }
+
+  async function copyImage() {
+    if (!preview.current) return;
+    const ok = await copyCanvasImage(preview.current);
+    if (ok) toast.success("QR image copied");
+    else toast.error("Image copy isn't supported in this browser — download or share instead.");
+  }
+
+  async function downloadJpg() {
+    if (!preview.current) return;
+    const ok = await downloadCanvasImage(preview.current, `${(business.name || "business").replace(/[^\w]+/g, "_")}_QR`, "jpg");
+    if (!ok) toast.error("Couldn't create JPG image");
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="space-y-5">
+        <section className="glass rounded-2xl p-5">
+          <h3 className="text-lg font-semibold">Your review link</h3>
+          <div className="mt-3 flex gap-2">
+            <Input readOnly value={link} />
+            <Button variant="glass" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied"))}><Copy /> Copy</Button>
+            <Button asChild variant="glass"><a href={link} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>
+          </div>
+          <Button asChild variant="link" className="mt-2 px-0">
+            <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
+              <CreditCard /> Open digital business card (for NFC tags)
+            </Link>
+          </Button>
+        </section>
+
+        <section className="glass grid gap-4 rounded-2xl p-5 sm:grid-cols-2">
+          <h3 className="text-lg font-semibold sm:col-span-2">Customise the poster</h3>
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label>Message (max 50 characters)</Label>
+            <div className="flex gap-2">
+              <Input maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
+              <Button variant="glass" onClick={saveMessage}><Save /> Save</Button>
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="c1">Main colour</Label>
+            <Input id="c1" type="color" className="h-10 p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="c2">Second colour</Label>
+            <Input id="c2" type="color" className="h-10 p-1" value={secondary} onChange={(e) => setSecondary(e.target.value)} />
+          </div>
+          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Include logo <Switch checked={showLogo} onCheckedChange={setShowLogo} /></label>
+          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Mention Google <Switch checked={showGoogle} onCheckedChange={setShowGoogle} /></label>
+        </section>
+
+        <section className="glass rounded-2xl p-5">
+          <h3 className="text-lg font-semibold">Download for printing</h3>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {POSTER_SIZES.map((s) => (
+              <Button key={s.label} variant="glass" className="justify-between" disabled={!!busy || !url} onClick={() => download(s.label, s.w, s.h)}>
+                <span>{s.label}</span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {s.w}×{s.h} {busy === s.label ? <Loader2 className="animate-spin" /> : <Download />}
+                </span>
+              </Button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">Very large sizes may fail on phones — use a computer for wall and outdoor signs.</p>
+        </section>
+      </div>
+      <div>
+        <p className="mb-2 text-sm text-muted-foreground">Preview</p>
+        <canvas ref={preview} className="w-full rounded-2xl shadow-glow" />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="hero" disabled={!link} onClick={sharePoster}><Share2 /> Share QR</Button>
+          <Button size="sm" variant="glass" disabled={!link} asChild>
+            <a href={buildWhatsAppShareUrl(link, business.name)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
+          </Button>
+          <Button size="sm" variant="glass" disabled={!link} onClick={copyImage}><ImageIcon /> Copy image</Button>
+          <Button size="sm" variant="glass" disabled={!link} onClick={downloadJpg}><Download /> JPG</Button>
+        </div>
+      </div>
+    </div>
+  );
+}

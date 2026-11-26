@@ -1,0 +1,280 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+/**
+ * Master Admin commercial synchronization server functions:
+ * Vouchers & gift credits, unified stacking discounts, separate marketing plans,
+ * custom pricing deals, plan price history, and owner commercial summary.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { evaluateVoucher } from "./commercial-rules";
+
+type Ctx = { supabase: unknown; userId: string };
+async function requireAdmin(context: Ctx) {
+  const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
+  // Bound on purpose: the Cloud client reads `this.rest` inside rpc().
+  const [isAdmin, canGrowth, canPay] = await Promise.all([
+    rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    rpc("has_platform_permission", { _perm: "growth.manage" }),
+    rpc("has_platform_permission", { _perm: "payments.manage" }),
+  ]);
+  if (!isAdmin.data && !canGrowth.data && !canPay.data) throw new Error("Missing permission: Growth & Revenue or Change bills. The Super Admin can add it in Admin → Admin Team & Roles.");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+function ok<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+}
+
+export const listCommercialHub = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const db = await requireAdmin(context);
+    const [vouchers, discounts, marketingPlans, assignments, deals, priceHistory] = await Promise.all([
+      db.from("platform_vouchers").select("*").order("created_at", { ascending: false }).limit(200),
+      db.from("platform_discounts").select("*").order("priority", { ascending: true }).limit(200),
+      db.from("marketing_plans").select("*").order("monthly_price", { ascending: true }).limit(100),
+      db.from("business_marketing_plans").select("*, marketing_plans(name, tier)").order("created_at", { ascending: false }).limit(200),
+      db.from("custom_pricing_deals").select("*").order("created_at", { ascending: false }).limit(200),
+      db.from("plan_price_history").select("*").order("created_at", { ascending: false }).limit(100),
+    ]);
+    return {
+      vouchers: ok(vouchers) ?? [],
+      discounts: ok(discounts) ?? [],
+      marketingPlans: ok(marketingPlans) ?? [],
+      assignments: ok(assignments) ?? [],
+      deals: ok(deals) ?? [],
+      priceHistory: ok(priceHistory) ?? [],
+    };
+  });
+
+export const createVouchers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    prefix: z.string().trim().min(2).max(16).default("GIFT"),
+    name: z.string().trim().min(1).max(120),
+    voucherKind: z.enum(["gift", "compensation", "partner", "promotional"]).default("gift"),
+    discountType: z.enum(["fixed", "percent"]).default("fixed"),
+    valueRupees: z.number().min(0).max(10_000_000).default(0),
+    percentValue: z.number().min(0).max(100).nullable().default(null),
+    maxUses: z.number().int().min(1).max(1000).default(1),
+    count: z.number().int().min(1).max(50).default(1),
+    targetBusinessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
+    expiresAt: z.string().nullable().default(null),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    if (data.discountType === "percent" && (!data.percentValue || data.percentValue <= 0)) {
+      throw new Error("Percentage vouchers require a percentage greater than 0.");
+    }
+    if (data.discountType === "fixed" && data.valueRupees <= 0) {
+      throw new Error("Fixed vouchers require an amount greater than 0.");
+    }
+    const valuePaise = Math.round(data.valueRupees * 100);
+    const rows = Array.from({ length: data.count }, () => {
+      const code = `${data.prefix.toUpperCase()}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+      return {
+        code,
+        name: data.name,
+        voucher_kind: data.voucherKind,
+        discount_type: data.discountType,
+        value_paise: valuePaise,
+        remaining_paise: valuePaise,
+        percent_value: data.discountType === "percent" ? data.percentValue : null,
+        max_uses: data.maxUses,
+        target_business_id: data.targetBusinessId,
+        expires_at: data.expiresAt || null,
+        created_by: context.userId,
+      };
+    });
+    const inserted = ok(await db.from("platform_vouchers").insert(rows).select("id, code"));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.created", details: { count: rows.length, prefix: data.prefix } });
+    return { created: inserted ?? [] };
+  });
+
+export const redeemVoucherAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    code: z.string().trim().min(2).max(60),
+    orderRupees: z.number().positive(),
+    businessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
+    reference: z.string().max(120).default(""),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const v = ok(await db.from("platform_vouchers").select("*").eq("code", data.code.toUpperCase()).maybeSingle());
+    if (!v) throw new Error("Voucher code not found.");
+    const evalRes = evaluateVoucher(
+      {
+        status: v.status,
+        discount_type: v.discount_type as "fixed" | "percent",
+        value_paise: Number(v.value_paise),
+        remaining_paise: Number(v.remaining_paise),
+        percent_value: v.percent_value == null ? null : Number(v.percent_value),
+        max_uses: v.max_uses,
+        used_count: v.used_count,
+        target_business_id: v.target_business_id,
+        expires_at: v.expires_at,
+      },
+      Math.round(data.orderRupees * 100),
+      data.businessId,
+    );
+    if (!evalRes.valid) throw new Error(evalRes.reason ?? "Voucher cannot be redeemed.");
+    if (evalRes.discountPaise <= 0) throw new Error("Voucher has no redeemable discount value.");
+    const nextUses = v.used_count + 1;
+    const exhausted = (v.discount_type === "fixed" && evalRes.newRemainingPaise <= 0) || nextUses >= v.max_uses;
+    const updated = ok(await db.from("platform_vouchers").update({
+      remaining_paise: evalRes.newRemainingPaise,
+      used_count: nextUses,
+      status: exhausted ? "exhausted" : "active",
+      updated_at: new Date().toISOString(),
+    }).eq("id", v.id).eq("used_count", v.used_count).eq("remaining_paise", v.remaining_paise).select("id").maybeSingle());
+    if (!updated) throw new Error("Voucher was modified concurrently. Please try again.");
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: data.businessId,
+      action: "voucher.redeemed",
+      details: { voucherId: v.id, code: v.code, amountPaise: evalRes.discountPaise, reference: data.reference },
+    });
+    return { discountPaise: evalRes.discountPaise, remainingPaise: evalRes.newRemainingPaise };
+  });
+
+export const savePlatformDiscount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    name: z.string().trim().min(1).max(120),
+    discountCategory: z.enum(["seasonal", "festival", "early_bird", "bulk", "agency", "enterprise", "renewal", "loyalty", "upgrade", "custom"]).default("seasonal"),
+    discountType: z.enum(["percent", "fixed"]).default("percent"),
+    discountValue: z.number().min(0).max(10_000_000),
+    maxDiscountRupees: z.number().min(0).nullable().default(null),
+    minOrderRupees: z.number().min(0).default(0),
+    autoApply: z.boolean().default(false),
+    stackable: z.boolean().default(false),
+    priority: z.number().int().min(1).max(100).default(10),
+    validUntil: z.string().nullable().default(null),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const row = ok(await db.from("platform_discounts").insert({
+      name: data.name,
+      discount_category: data.discountCategory,
+      discount_type: data.discountType,
+      discount_value: data.discountValue,
+      max_discount_paise: data.maxDiscountRupees != null ? Math.round(data.maxDiscountRupees * 100) : null,
+      min_order_paise: Math.round(data.minOrderRupees * 100),
+      auto_apply: data.autoApply,
+      stackable: data.stackable,
+      priority: data.priority,
+      valid_until: data.validUntil || null,
+      created_by: context.userId,
+    }).select("id").single());
+    const id = row?.id ?? "";
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "discount.created", details: { id, name: data.name } });
+    return { ok: true, id };
+  });
+
+export const toggleDiscountStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "paused", "archived"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    ok(await db.from("platform_discounts").update({ status: data.status, updated_at: new Date().toISOString() }).eq("id", data.id));
+    return { ok: true };
+  });
+
+export const saveMarketingPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    id: z.string().regex(/^[a-z0-9_-]{2,40}$/),
+    name: z.string().trim().min(1).max(100),
+    tier: z.enum(["starter", "growth", "professional", "premium", "enterprise", "custom"]).default("starter"),
+    description: z.string().max(400).default(""),
+    monthlyPrice: z.number().min(0).max(10_000_000),
+    annualPrice: z.number().min(0).max(100_000_000).nullable().default(null),
+    features: z.array(z.string().max(60)).max(30).default([]),
+    isPublic: z.boolean().default(true),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    ok(await db.from("marketing_plans").upsert({
+      id: data.id,
+      name: data.name,
+      tier: data.tier,
+      description: data.description,
+      monthly_price: data.monthlyPrice,
+      annual_price: data.annualPrice,
+      features: data.features,
+      is_public: data.isPublic,
+      status: "active",
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "id" }));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "marketing_plan.saved", details: { id: data.id, name: data.name } });
+    return { ok: true };
+  });
+
+export const assignMarketingPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    businessId: z.string().regex(BUSINESS_ID_RE),
+    marketingPlanId: z.string().min(2).max(40),
+    customPrice: z.number().min(0).nullable().default(null),
+    expiresAt: z.string().nullable().default(null),
+    notes: z.string().max(300).default(""),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    ok(await db.from("business_marketing_plans").upsert({
+      business_id: data.businessId,
+      marketing_plan_id: data.marketingPlanId,
+      status: "active",
+      custom_price: data.customPrice,
+      expires_at: data.expiresAt || null,
+      notes: data.notes,
+      assigned_by: context.userId,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "business_id" }));
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "marketing_plan.assigned", details: { marketingPlanId: data.marketingPlanId } });
+    return { ok: true };
+  });
+
+export const saveCustomDeal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    businessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
+    title: z.string().trim().min(1).max(120),
+    planId: z.string().max(40).nullable().default(null),
+    billingCycle: z.enum(["monthly", "quarterly", "half_yearly", "annual", "lifetime", "custom"]).default("annual"),
+    customPriceRupees: z.number().min(0).max(100_000_000),
+    discountPercent: z.number().min(0).max(100).default(0),
+    validUntil: z.string().nullable().default(null),
+    notes: z.string().max(300).default(""),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const row = ok(await db.from("custom_pricing_deals").insert({
+      business_id: data.businessId,
+      title: data.title,
+      plan_id: data.planId || null,
+      billing_cycle: data.billingCycle,
+      custom_price_paise: Math.round(data.customPriceRupees * 100),
+      discount_percent: data.discountPercent,
+      valid_until: data.validUntil || null,
+      notes: data.notes,
+      created_by: context.userId,
+    }).select("id").single());
+    const id = row?.id ?? "";
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "custom_deal.created", details: { id, title: data.title } });
+    return { ok: true, id };
+  });
+
+export const getBusinessCommercialSummary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const [mp, deals] = await Promise.all([
+      context.supabase.from("business_marketing_plans").select("*, marketing_plans(name, tier, monthly_price, features)").eq("business_id", data.businessId).maybeSingle(),
+      context.supabase.from("custom_pricing_deals").select("id, title, billing_cycle, custom_price_paise, discount_percent, valid_until, status").eq("business_id", data.businessId).eq("status", "active"),
+    ]);
+    return { marketingPlan: ok(mp) ?? null, customDeals: ok(deals) ?? [] };
+  });

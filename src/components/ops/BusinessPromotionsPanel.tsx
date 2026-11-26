@@ -1,0 +1,165 @@
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { createPromotionOffer, listBusinessPromotions, redeemPromotion, reversePromotion, updatePromotionStatus } from "@/lib/promotion.functions";
+import { formatDiscountLabel, MODULE_PROMOTION_REGISTRY, promotionsToCsv, type DiscountType, type PromotionKind } from "@/lib/promotion-engine";
+import type { ModuleProps } from "./common";
+import { publicOrigin } from "@/lib/public-origin";
+
+export function PromotionsScreen({ businessId }: ModuleProps) {
+  return <BusinessPromotionsPanel businessId={businessId} />;
+}
+
+export function BusinessPromotionsPanel({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const [kind, setKind] = useState<PromotionKind>("voucher");
+  const [code, setCode] = useState("");
+  const [title, setTitle] = useState("");
+  const [discountType, setDiscountType] = useState<DiscountType>("percent");
+  const [discountValue, setDiscountValue] = useState("10");
+  const [maxUses, setMaxUses] = useState("50");
+  const [sale, setSale] = useState({ code: "", customer: "", amount: "", reference: "", module: "services" });
+  const [receipt, setReceipt] = useState<{ discount: number; final: number } | null>(null);
+  const retry = useRef<{ signature: string; key: string } | null>(null);
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["biz-promotions", businessId],
+    queryFn: () => listBusinessPromotions({ data: { businessId } }),
+  });
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] });
+
+  const redeemMut = useMutation({
+    mutationFn: () => {
+      const signature = JSON.stringify(sale);
+      if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() };
+      return redeemPromotion({ data: { code: sale.code.trim(), customerKey: sale.customer.trim(), moduleKey: sale.module, orderAmountPaise: Math.round(Number(sale.amount) * 100), businessId, reference: sale.reference.trim(), idempotencyKey: retry.current.key } });
+    },
+    onSuccess: (result) => {
+      if (!result.ok) { toast.error(result.error ?? "Could not redeem this offer."); return; }
+      setReceipt({ discount: result.discount_paise ?? 0, final: result.final_amount_paise ?? 0 });
+      retry.current = null;
+      setSale((current) => ({ ...current, reference: "" }));
+      toast.success("Redemption recorded");
+      void refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const reverseMut = useMutation({
+    mutationFn: (redemptionId: string) => reversePromotion({ data: { redemptionId, reason: "Business manager corrected this sale redemption" } }),
+    onSuccess: (result) => { if (result.ok) { toast.success("Redemption reversed"); void refresh(); } else toast.error(result.error ?? "Could not reverse redemption."); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const createMut = useMutation({
+    mutationFn: () =>
+      createPromotionOffer({
+        data: {
+          scope: "business",
+          businessId,
+          kind,
+          codePrefix: code.trim() || "OFFER10",
+          codeMode: "single",
+          count: 1,
+          title: title.trim() || "Special Offer",
+          discountType,
+          discountValue: discountType === "percent" ? Number(discountValue) || 0 : Math.round((Number(discountValue) || 0) * 100),
+          maxUses: maxUses ? Number(maxUses) : null,
+          applicableModules: ["shop", "bookings", "invoices", "services", "loyalty"],
+          visibility: "public",
+        },
+      }),
+    onSuccess: (r) => { toast.success(`Created ${r.firstCode}`); setCode(""); setTitle(""); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const statusMut = useMutation({
+    mutationFn: (p: { offerId: string; status: "active" | "paused" | "revoked" }) =>
+      updatePromotionStatus({ data: { ...p, businessId } }),
+    onSuccess: () => { toast.success("Offer updated"); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const exportCsv = () => {
+    const csv = promotionsToCsv((data?.offers ?? []) as Record<string, unknown>[]);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `business-${businessId}-promotions.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading promotions…</p>;
+  if (isError || !data) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{error?.message ?? "Promotions could not be loaded."}</p><Button variant="outline" onClick={() => void refetch()}>Try again</Button></div>;
+
+  return (
+    <div className="space-y-4">
+      {data && !data.vouchersEnabled && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          Voucher & coupon creation is currently paused for this business by the platform administrator.
+        </div>
+      )}
+      {data.vouchersEnabled && data.canCreate && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Create Business Voucher or Coupon</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><Label htmlFor="biz-promo-type">Type</Label><Select value={kind} onValueChange={(v) => setKind(v as PromotionKind)}><SelectTrigger id="biz-promo-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="voucher">Voucher</SelectItem><SelectItem value="coupon">Coupon</SelectItem></SelectContent></Select></div>
+            <div><Label htmlFor="biz-promo-code">Code</Label><Input id="biz-promo-code" maxLength={24} value={code} onChange={(e) => setCode(e.target.value)} placeholder="SAVE15" /></div>
+            <div><Label htmlFor="biz-promo-title">Title</Label><Input id="biz-promo-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Weekend 15% Off" /></div>
+            <div><Label htmlFor="biz-promo-discount">Discount</Label><Select value={discountType} onValueChange={(v) => setDiscountType(v as DiscountType)}><SelectTrigger id="biz-promo-discount"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percent">Percent (%)</SelectItem><SelectItem value="fixed">Fixed (₹)</SelectItem><SelectItem value="free_service">Free service</SelectItem><SelectItem value="bogo">Buy 1 Get 1</SelectItem></SelectContent></Select></div>
+            <div><Label htmlFor="biz-promo-value">{discountType === "percent" ? "Percent" : "Amount (₹)"}</Label><Input id="biz-promo-value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} /></div>
+            <div><Label htmlFor="biz-promo-max">Max Uses</Label><Input id="biz-promo-max" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></div>
+            <div className="sm:col-span-3"><Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>{createMut.isPending ? "Creating…" : "Create Offer"}</Button></div>
+          </CardContent>
+        </Card>
+      )}
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap gap-2 items-center justify-between">
+          <CardTitle className="text-base">Your Vouchers & Coupons ({data?.offers?.length ?? 0})</CardTitle>
+          {data.canExport && <Button size="sm" variant="outline" onClick={exportCsv}>Export CSV</Button>}
+        </CardHeader>
+        <CardContent>
+          {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : (data?.offers ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No offers created yet.</p> : (
+            <div className="space-y-2">
+              {(data?.offers ?? []).map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm">
+                  <div>
+                    <span className="font-mono font-semibold">{o.code}</span> · {o.title} ({formatDiscountLabel(o.discount_type as DiscountType, o.discount_value)})
+                    <div className="text-xs text-muted-foreground">{o.used_count}{o.max_uses ? `/${o.max_uses}` : ""} redeemed · {o.claimed_count} claimed · {o.status}</div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <Button size="sm" variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(`${publicOrigin()}/offer/${o.code}`); toast.success("QR offer link copied"); } catch { toast.error("Could not copy offer link."); } }}>Copy QR Link</Button>
+                    {data.canManage && (o.status === "active" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button> : o.status === "paused" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button> : null)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      {data.canRedeem && <section className="space-y-3">
+        <h3 className="text-base font-semibold">Record sale redemption</h3>
+        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); redeemMut.mutate(); }}>
+          <div><Label htmlFor="redeem-code">Offer code</Label><Input id="redeem-code" required maxLength={60} value={sale.code} onChange={(event) => setSale({ ...sale, code: event.target.value })} /></div>
+          <div><Label htmlFor="redeem-customer">Customer email or phone</Label><Input id="redeem-customer" required minLength={3} maxLength={160} value={sale.customer} onChange={(event) => setSale({ ...sale, customer: event.target.value })} /></div>
+          <div><Label htmlFor="redeem-amount">Sale amount (₹)</Label><Input id="redeem-amount" required type="number" min={0} step="0.01" value={sale.amount} onChange={(event) => setSale({ ...sale, amount: event.target.value })} /></div>
+          <div><Label htmlFor="redeem-reference">Sale reference</Label><Input id="redeem-reference" required maxLength={120} value={sale.reference} onChange={(event) => setSale({ ...sale, reference: event.target.value })} /></div>
+          <div><Label htmlFor="redeem-module">Sale category</Label><Select value={sale.module} onValueChange={(module) => setSale({ ...sale, module })}><SelectTrigger id="redeem-module"><SelectValue /></SelectTrigger><SelectContent>{MODULE_PROMOTION_REGISTRY.filter((module) => ["services", "shop", "bookings", "invoices", "loyalty"].includes(module.key)).map((module) => <SelectItem key={module.key} value={module.key}>{module.name}</SelectItem>)}</SelectContent></Select></div>
+          <div className="self-end"><Button type="submit" disabled={redeemMut.isPending}>{redeemMut.isPending ? "Recording…" : "Record redemption"}</Button></div>
+        </form>
+        {receipt && <p role="status" className="text-sm">Discount ₹{(receipt.discount / 100).toLocaleString("en-IN")} · Final amount ₹{(receipt.final / 100).toLocaleString("en-IN")}</p>}
+      </section>}
+      <section className="space-y-2">
+        <h3 className="text-base font-semibold">Redemption history ({data.redemptions.length})</h3>
+        {data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{redemption.reference} · ₹{(redemption.discount_paise / 100).toLocaleString("en-IN")} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>}
+      </section>
+    </div>
+  );
+}

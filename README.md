@@ -1,29 +1,21 @@
-# Welcome to your Lovable project
+# ReviewGeniePro
 
-This project was built with [Lovable](https://lovable.dev).
+AI review writer and customer feedback platform for local businesses (rebuild of the original PHP app).
+Full requirements: `docs/master-build-prompt.md`. Running notes and decisions: `chat.md`. Task list: `roadmap.md`.
 
-## Build with Lovable
+## What it does
+- Customer page `/r/<6-digit id>`: star rating; AI review writer (customer picks services/items, optionally confirms who helped, adds own words, chooses language/style/length, edits and copies the draft); private feedback form for low ratings. Every customer always has the Google review link (no review gating). Nothing is ever posted automatically.
+- Owner dashboard: feedback inbox, review drafts, business setup (with optional AI assistant and voice typing), QR posters.
+- Admin dashboard: create/manage businesses, subscriptions and 7-day demos.
+- Digital business card `/card/<id>`.
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+## Stack
+TanStack Start (React 19, TypeScript, Vite), Tailwind CSS v4, shadcn/ui, Lovable Cloud (Postgres, auth, RLS), Lovable AI.
 
 ## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+bun install
+bun run dev
+bunx vitest run   # business-rule tests
+```
+Database changes live in `drizzle/migrations/`. See `.env.example` for environment variables.

@@ -1,0 +1,51 @@
+// Outgoing webhooks: signed JSON POSTs to the business's own https endpoints, logged per delivery.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { signWebhook } from "./api-keys";
+import { assertPublicHost } from "./ai-providers.server";
+import { validateWebhookUrl } from "./webhook-rules";
+
+export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: string, endpointId: string, event: string, payload: unknown): Promise<{ ok: boolean; status: number | null }> {
+  const { data: ep } = await sb.from("webhook_endpoints").select("url, secret, secret_ciphertext, secret_iv, active").eq("id", endpointId).eq("business_id", businessId).maybeSingle();
+  if (!ep || !ep.active) return { ok: false, status: null };
+  const target = validateWebhookUrl(ep.url);
+  if (!target.ok) return saveResult(sb, businessId, endpointId, event, false, null, "Destination rejected by network safety checks.");
+  let signingSecret = "";
+  try {
+    const encryptionKey = process.env["AI_KEYS_SECRET"] ?? "";
+    const { decryptSecret, encryptSecret } = await import("./ai-crypto");
+    if (ep.secret_ciphertext && ep.secret_iv) {
+      signingSecret = await decryptSecret(ep.secret_ciphertext, ep.secret_iv, encryptionKey);
+    } else if (ep.secret) {
+      const encrypted = await encryptSecret(ep.secret, encryptionKey);
+      const { error } = await sb.from("webhook_endpoints").update({
+        secret: "",
+        secret_ciphertext: encrypted.ciphertext,
+        secret_iv: encrypted.iv,
+        secret_last4: encrypted.last4,
+      }).eq("id", endpointId).eq("business_id", businessId);
+      if (error) throw error;
+      signingSecret = ep.secret;
+    } else {
+      throw new Error("Missing signing secret");
+    }
+    await assertPublicHost(target.url.hostname);
+  } catch (e) {
+    const reason = e instanceof Error && e.message.includes("Address not allowed") ? e.message : "Webhook secret could not be read safely.";
+    console.warn("Webhook delivery blocked", reason);
+    return saveResult(sb, businessId, endpointId, event, false, null, reason);
+  }
+  const body = JSON.stringify({ event, business_id: businessId, sent_at: new Date().toISOString(), data: payload });
+  let status: number | null = null; let text = ""; let ok = false;
+  try {
+    const res = await fetch(target.url, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", "X-BGO-Event": event, "X-BGO-Signature": `sha256=${await signWebhook(signingSecret, body)}` }, body, signal: AbortSignal.timeout(8000) });
+    status = res.status; ok = res.ok; text = (await res.text()).slice(0, 1000);
+  } catch (e) { text = e instanceof Error ? e.message.slice(0, 300) : "failed"; }
+  return saveResult(sb, businessId, endpointId, event, ok, status, text);
+}
+
+async function saveResult(sb: SupabaseClient<Database>, businessId: string, endpointId: string, event: string, ok: boolean, status: number | null, response: string) {
+  await sb.from("webhook_deliveries").insert({ business_id: businessId, endpoint_id: endpointId, event, ok, status_code: status, response: response.slice(0, 1000) });
+  await sb.from("webhook_endpoints").update({ last_status: status, last_delivery_at: new Date().toISOString() }).eq("id", endpointId).eq("business_id", businessId);
+  return { ok, status };
+}

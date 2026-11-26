@@ -1,0 +1,347 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { useBrand } from "@/hooks/use-brand";
+import { platformQrLine } from "@/lib/brand-contact";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
+import { toast } from "sonner";
+import { Ban, Copy, Download, Eye, Mail, MessageCircle, MessageSquare, Plus, QrCode, Share2, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import { INVITE_LANGUAGES, inviteMessage, inviteShareHref, normalizeContact, QR_KINDS, slugify, type InviteLanguage } from "@/lib/growth-rules";
+import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invitation-rules";
+import { prepareReviewInvitation, recordReviewInvitationHandoff } from "@/lib/review-invitations.functions";
+import { copyText } from "@/components/review/copy-text";
+import { SectionCard, SimpleSelect } from "./shared";
+import { publicOrigin } from "@/lib/public-origin";
+import { getDefaultDepartments } from "@/lib/business-types";
+import { buildWhatsAppShareUrl, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
+
+type Named = { name: string };
+type TeamMember = { id?: string; name: string };
+
+export function InviteTab({ business, team, services }: { business: Tables<"businesses">; team: TeamMember[]; services: Named[] }) {
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(publicOrigin()), []);
+  return (
+    <div className="grid gap-4">
+      <QrCodes businessId={business.id} businessBid={business.bid} businessName={business.name} businessType={business.business_type} origin={origin} team={team} services={services} />
+      <Invitations business={business} origin={origin} />
+    </div>
+  );
+}
+
+function QrCodes({ businessId, businessBid, businessName, businessType, origin, team, services }: { businessId: string; businessBid: string | null; businessName: string; businessType: string; origin: string; team: TeamMember[]; services: Named[] }) {
+  const { settings: brandSettings } = useBrand();
+  const qc = useQueryClient();
+  const key = ["qr-codes", businessId];
+  const { data } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [codes, scans, depts] = await Promise.all([
+        supabase.from("review_qr_codes").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("created_at"),
+        supabase.from("growth_events").select("source, event").eq("business_id", businessId).eq("event", "qr_scan").limit(5000),
+        supabase.from("departments").select("name").eq("business_id", businessId).eq("is_active", true).order("position"),
+      ]);
+      const [drafts, fb] = await Promise.all([
+        supabase.from("review_drafts").select("source").eq("business_id", businessId).neq("source", "").limit(5000),
+        supabase.from("feedback").select("source").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).neq("source", "").limit(5000),
+      ]);
+      const count = (list: { source: string }[] | null) => {
+        const m = new Map<string, number>();
+        for (const r of list ?? []) m.set(r.source, (m.get(r.source) ?? 0) + 1);
+        return m;
+      };
+      return { codes: codes.data ?? [], departments: (depts.data ?? []).map((d) => d.name), scans: count(scans.data), drafts: count(drafts.data), feedback: count(fb.data) };
+    },
+  });
+  const [kind, setKind] = useState("staff");
+  const [label, setLabel] = useState("");
+  const [previewItem, setPreviewItem] = useState<{ label: string; code: string; url: string } | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  const deptSuggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const d of [...(data?.departments ?? []), ...getDefaultDepartments(businessType)]) {
+      const k = d.trim().toLowerCase();
+      if (k && !seen.has(k)) { seen.add(k); out.push(d.trim()); }
+    }
+    return out;
+  }, [data?.departments, businessType]);
+
+  const suggestions = kind === "staff" ? team.map((t) => t.name) : kind === "service" ? services.map((s) => s.name) : kind === "department" ? deptSuggestions : [];
+  const sampleName = team[0]?.name || "Team member";
+  const sampleDept = deptSuggestions[0] || "Department";
+  const placeholder = kind === "staff" ? `Staff name, e.g. ${sampleName}` : kind === "department" ? `Department, e.g. ${sampleDept}` : kind === "service" ? `Service, e.g. ${services[0]?.name || "Service"}` : "Name, e.g. Diwali campaign";
+
+  async function add() {
+    const l = label.trim();
+    if (!l) { toast.error("Enter a name for this QR"); return; }
+    // A staff QR must point at a real team member, so scanning it chooses that exact person on the review page.
+    const member = kind === "staff" ? findTeamMember(team, l) : null;
+    if (kind === "staff" && !member?.id) { toast.error("Pick a staff name from your team list (add them in Business Setup → Team first)"); return; }
+    const code = `${kind.slice(0, 4)}-${slugify(l)}`.slice(0, 40).replace(/-+$/, "");
+    const { error } = await supabase.from("review_qr_codes").insert({ business_id: businessId, kind, label: (member?.name ?? l).slice(0, 80), code, ...(member?.id ? { team_member_id: member.id } : {}) });
+    if (error) { toast.error(error.code === "23505" ? "A QR with this name already exists" : error.message); return; }
+    const createdLabel = (member?.name ?? l).slice(0, 80);
+    const createdUrl = kind === "review_destination" && businessBid
+      ? `${origin}/review-destinations/${encodeURIComponent(businessBid)}?src=${encodeURIComponent(code)}`
+      : `${origin}/r/${businessId}?src=${code}`;
+    setPreviewItem({ label: createdLabel, code, url: createdUrl });
+    setLabel("");
+    void qc.invalidateQueries({ queryKey: key });
+  }
+
+  const platformLine = platformQrLine(brandSettings);
+
+  useEffect(() => {
+    if (!previewItem || !previewCanvasRef.current) return;
+    void QRCode.toCanvas(previewCanvasRef.current, previewItem.url, { width: 320, margin: 2, errorCorrectionLevel: "M" }).catch(() => undefined);
+  }, [previewItem]);
+  async function download(l: string, url: string) {
+    const qr = document.createElement("canvas");
+    await QRCode.toCanvas(qr, url, { width: 800, margin: 2, errorCorrectionLevel: "M" });
+    // Same QR, with the label and the platform attribution printed underneath (outside the code).
+    const canvas = document.createElement("canvas");
+    canvas.width = 800; canvas.height = platformLine ? 940 : 880;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(qr, 0, 0);
+      ctx.textAlign = "center"; ctx.fillStyle = "#0f172a"; ctx.font = "700 34px system-ui, sans-serif";
+      ctx.fillText(l.slice(0, 40), 400, 845, 760);
+      if (platformLine) { ctx.fillStyle = "#64748b"; ctx.font = "600 24px system-ui, sans-serif"; ctx.fillText(platformLine, 400, 910, 760); }
+    }
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `${(businessName || "business").replace(/[^\w]+/g, "_")}_${l.replace(/[^\w]+/g, "_")}_QR.png`;
+    a.click();
+  }
+
+  return (
+    <SectionCard title="Review QR codes for staff, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; the customer can still change it.">
+      <div className="mb-4 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
+        <SimpleSelect id="qr-kind" value={kind} onChange={setKind} options={QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
+        <Input list="qr-suggest" placeholder={placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} aria-label="QR name" />
+        <datalist id="qr-suggest">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+        <Button variant="hero" onClick={add}><Plus /> Create QR</Button>
+      </div>
+      {previewItem && (
+        <div className="mb-4 flex flex-col items-center gap-4 rounded-2xl border border-border bg-secondary/25 p-4 sm:flex-row sm:items-start">
+          <div className="rounded-xl bg-white p-3 shadow-sm">
+            <canvas ref={previewCanvasRef} className="size-44" aria-label={`QR preview for ${previewItem.label}`} />
+          </div>
+          <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">{previewItem.label}</p>
+                <p className="break-all font-mono text-xs text-muted-foreground">{previewItem.url}</p>
+              </div>
+              <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="Close preview" onClick={() => setPreviewItem(null)}><X className="size-4" /></Button>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+              <Button size="sm" variant="hero" onClick={() => download(previewItem.label, previewItem.url)}><Download /> PNG</Button>
+              <Button size="sm" variant="glass" onClick={() => previewCanvasRef.current && void downloadCanvasImage(previewCanvasRef.current, `${(businessName || "business").replace(/[^\w]+/g, "_")}_${previewItem.label.replace(/[^\w]+/g, "_")}_QR`, "jpg")}><Download /> JPG</Button>
+              <Button size="sm" variant="glass" onClick={async () => {
+                const res = await shareQrAsset({ canvas: previewCanvasRef.current, url: previewItem.url, title: `${businessName} — ${previewItem.label}`, text: `Scan this QR code for ${previewItem.label}`, fileName: previewItem.code });
+                if (!res.shared && (await copyText(previewItem.url))) toast.success("Link copied");
+              }}><Share2 /> Share QR</Button>
+              <Button size="sm" variant="glass" asChild>
+                <a href={buildWhatsAppShareUrl(previewItem.url, `${businessName} — ${previewItem.label}`)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
+              </Button>
+              <Button size="sm" variant="glass" onClick={async () => (await copyText(previewItem.url)) && toast.success("Link copied")}><Copy /> Copy link</Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {(data?.codes ?? []).length === 0 ? (
+        <p className="text-sm text-muted-foreground">No extra QR codes yet. Your main QR poster is in "QR & card".</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr><th className="py-2">Name</th><th>Type</th><th>Scans</th><th>Drafts</th><th>Feedback</th><th>Active</th><th /></tr>
+            </thead>
+            <tbody>
+              {data!.codes.map((c: Tables<"review_qr_codes">) => {
+                const link = c.kind === "review_destination" && businessBid
+                  ? `${origin}/review-destinations/${encodeURIComponent(businessBid)}?src=${encodeURIComponent(c.code)}`
+                  : `${origin}/r/${businessId}?src=${c.code}`;
+                return (
+                  <tr key={c.id} className="border-t border-border">
+                    <td className="py-2 font-medium">{c.label}<div className="font-mono text-[11px] text-muted-foreground">{c.code}</div></td>
+                    <td className="capitalize">
+                      {c.kind === "review_destination" ? "Review destination" : c.kind}
+                      {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
+                    </td>
+                    <td>{data!.scans.get(c.code) ?? 0}</td>
+                    <td>{data!.drafts.get(c.code) ?? 0}</td>
+                    <td>{data!.feedback.get(c.code) ?? 0}</td>
+                    <td><Switch checked={c.active} aria-label="Active" onCheckedChange={async (v) => { await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); void qc.invalidateQueries({ queryKey: key }); }} /></td>
+                    <td className="whitespace-nowrap text-right">
+                      <Button variant="ghost" size="icon" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye /></Button>
+                      <Button variant="ghost" size="icon" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy /></Button>
+                      <Button variant="ghost" size="icon" aria-label="Download QR" onClick={() => download(c.label, link)}><Download /></Button>
+                      <Button variant="ghost" size="icon" aria-label="Delete QR" onClick={async () => { if (!window.confirm("Move this QR to the Archive & Recycle Center? Printed copies will still open the review page.")) return; await supabase.from("review_qr_codes").update({ active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Invites" }).eq("id", c.id); void qc.invalidateQueries({ queryKey: key }); }}><Trash2 /></Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+function findTeamMember(team: TeamMember[], name: string): TeamMember | null {
+  const n = name.trim().toLowerCase();
+  const hits = team.filter((t) => t.name.trim().toLowerCase() === n);
+  return hits.length === 1 ? hits[0]! : null;
+}
+
+/** Which team member a staff QR chooses on the review page; unlinked codes can be linked here. */
+function StaffLinkCell({ qr, team, onSaved }: { qr: Tables<"review_qr_codes">; team: TeamMember[]; onSaved: () => void }) {
+  const linked = team.find((t) => t.id && t.id === qr.team_member_id) ?? null;
+  if (linked) return <div className="text-[11px] normal-case text-primary">Chooses {linked.name}</div>;
+  const options = team.filter((t) => t.id);
+  return (
+    <div className="mt-1 normal-case">
+      <span className="text-[11px] text-destructive">Not linked to a staff member</span>
+      <select
+        aria-label={`Link ${qr.label} to a staff member`}
+        className="mt-1 block w-full max-w-[180px] rounded-md border border-input bg-background px-2 py-1 text-xs"
+        defaultValue=""
+        onChange={async (e) => {
+          const id = e.target.value;
+          if (!id) return;
+          const { error } = await supabase.from("review_qr_codes").update({ team_member_id: id }).eq("id", qr.id);
+          if (error) { toast.error(error.message); return; }
+          toast.success("Staff QR linked");
+          onSaved();
+        }}
+      >
+        <option value="">Choose staff…</option>
+        {options.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function Invitations({ business, origin }: { business: Tables<"businesses">; origin: string }) {
+  const qc = useQueryClient();
+  const prepare = useServerFn(prepareReviewInvitation);
+  const recordHandoff = useServerFn(recordReviewInvitationHandoff);
+  const key = ["invitations", business.id];
+  const { data } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [inv, opt] = await Promise.all([
+        supabase.from("review_invitations").select("*").eq("business_id", business.id).order("created_at", { ascending: false }).limit(200),
+        supabase.from("contact_opt_outs").select("*").eq("business_id", business.id).order("created_at", { ascending: false }),
+      ]);
+      return { invitations: inv.data ?? [], optOuts: opt.data ?? [] };
+    },
+  });
+  const [channel, setChannel] = useState<"whatsapp" | "sms" | "email" | "link">("whatsapp");
+  const [language, setLanguage] = useState<InviteLanguage>("English");
+  const [recipient, setRecipient] = useState("");
+  const [name, setName] = useState("");
+  const [campaign, setCampaign] = useState("");
+  const src = `invite-${channel}${campaign ? `-${slugify(campaign)}` : ""}`.slice(0, 40).replace(/-+$/, "");
+  const link = origin ? `${origin}/r/${business.id}?src=${src}` : "";
+  const auto = useMemo(() => inviteMessage(language, business.name || "us", link, name), [language, business.name, link, name]);
+  const [message, setMessage] = useState("");
+  const [edited, setEdited] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!edited) setMessage(auto); }, [auto, edited]);
+  const [optOut, setOptOut] = useState("");
+  const optOutContacts = (data?.optOuts ?? []).map((o) => o.contact);
+  const block = reviewInvitationBlock({ channel, recipient, consent, optOuts: optOutContacts });
+
+  async function openHandoff() {
+    if (block) { toast.error(invitationBlockMessage(block)); return; }
+    const popup = channel === "link" ? null : window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    setBusy(true);
+    try {
+      const prepared = await prepare({ data: { businessId: business.id, channel, recipient: recipient.trim(), language, message: message.slice(0, 1500), consent } });
+      if (channel === "link") {
+        if (!(await copyText(message))) throw new Error("Couldn't copy the message. It remains prepared and was not marked shared.");
+      }
+      await recordHandoff({ data: { businessId: business.id, invitationId: prepared.id } });
+      if (channel !== "link") {
+        const href = inviteShareHref(channel, recipient, message, `Your feedback for ${business.name}`);
+        if (popup) popup.location.href = href;
+        else window.location.assign(href);
+      } else toast.success("Message copied to your clipboard");
+      setConsent(false);
+      void qc.invalidateQueries({ queryKey: key });
+    } catch (error) {
+      popup?.close();
+      toast.error(error instanceof Error ? error.message : "Couldn't open the message app.");
+    } finally { setBusy(false); }
+  }
+
+  async function addOptOut() {
+    const c = normalizeContact(optOut);
+    if (c.length < 3) return;
+    const { error } = await supabase.from("contact_opt_outs").insert({ business_id: business.id, contact: c });
+    if (error && error.code !== "23505") { toast.error(error.message); return; }
+    setOptOut("");
+    void qc.invalidateQueries({ queryKey: key });
+  }
+
+  return (
+    <SectionCard title="Review invitations" description="Send a neutral request from your own WhatsApp, SMS or email app. Nothing is sent automatically, and the message never asks for a positive rating.">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-3">
+          <div className="grid grid-cols-2 gap-3">
+          <SimpleSelect id="inv-ch" label="Channel" value={channel} onChange={(v) => { setChannel(v as typeof channel); setConsent(false); }} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" }, { value: "link", label: "Copy message (receipt, website…)" }]} />
+            <SimpleSelect id="inv-lang" label="Language" value={language} onChange={(v) => { setLanguage(v as InviteLanguage); setEdited(false); }} options={INVITE_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5"><Label htmlFor="inv-to">{channel === "email" ? "Customer email" : "Customer phone"} {channel === "link" ? "(optional)" : "(required)"}</Label><Input id="inv-to" value={recipient} onChange={(e) => { setRecipient(e.target.value); setConsent(false); }} maxLength={255} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="inv-name">Customer name (optional)</Label><Input id="inv-name" value={name} onChange={(e) => { setName(e.target.value); setEdited(false); }} maxLength={60} /></div>
+          </div>
+          <div className="grid gap-1.5"><Label htmlFor="inv-camp">Campaign name (optional, for tracking)</Label><Input id="inv-camp" value={campaign} onChange={(e) => { setCampaign(e.target.value); setEdited(false); }} maxLength={30} placeholder="e.g. November" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="inv-msg">Message</Label><Textarea id="inv-msg" rows={5} maxLength={1500} value={message} onChange={(e) => { setMessage(e.target.value); setEdited(true); }} /></div>
+          {(channel !== "link" || recipient.trim()) && <label className="flex items-center gap-2 text-sm"><Switch checked={consent} onCheckedChange={setConsent} aria-label="Customer agreed to receive this invitation" />Customer agreed to receive this invitation</label>}
+          {block && <p className="flex items-center gap-2 text-sm text-destructive"><Ban className="size-4" /> {invitationBlockMessage(block)}</p>}
+          <p className="text-xs text-muted-foreground">Opening an app or copying a message is a handoff only; this screen cannot confirm that it was sent or delivered.</p>
+          <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
+            {channel === "whatsapp" ? <MessageCircle /> : channel === "sms" ? <MessageSquare /> : channel === "email" ? <Mail /> : <Copy />}
+            {busy ? "Preparing…" : channel === "link" ? "Copy message" : `Open ${channel === "whatsapp" ? "WhatsApp" : channel === "sms" ? "SMS" : "email"}`}
+          </Button>
+        </div>
+        <div className="grid content-start gap-4">
+          <div>
+            <h4 className="mb-2 text-sm font-semibold">Opt-outs</h4>
+            <div className="flex gap-2"><Input placeholder="Phone or email that asked not to be contacted" value={optOut} onChange={(e) => setOptOut(e.target.value)} aria-label="Opt-out contact" /><Button variant="glass" onClick={addOptOut}><Ban /> Add</Button></div>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {(data?.optOuts ?? []).map((o) => (
+                <li key={o.id} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs">{o.contact}<button type="button" aria-label={`Remove ${o.contact}`} onClick={async () => { await supabase.from("contact_opt_outs").delete().eq("id", o.id); void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button></li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><QrCode className="size-4" /> Invitation history</h4>
+            {(data?.invitations ?? []).length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : (
+              <ul className="grid max-h-72 gap-1 overflow-y-auto text-sm">
+                {data!.invitations.map((i) => <li key={i.id} className="flex justify-between gap-2 border-b border-border py-1"><span className="truncate">{i.recipient || "(general link)"} · {i.channel} · {i.language}</span><span className="shrink-0 text-xs text-muted-foreground">{i.status === "handoff_opened" ? "Handoff opened" : i.consent_at ? "Prepared" : "Handoff not recorded"} · {new Date(i.created_at).toLocaleDateString()}</span></li>)}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}

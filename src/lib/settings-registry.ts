@@ -1,0 +1,89 @@
+// One searchable home for every important setting. Each entry says where it lives, who controls it,
+// and whether it is a plan entitlement (what was bought) or a permission (who may do it).
+export type SettingScope = "business" | "admin" | "global";
+export type SettingKind = "setting" | "permission" | "entitlement";
+export type SettingEntry = {
+  id: string; title: string; section: string; scope: SettingScope; kind: SettingKind;
+  /** business scope: manage-page tab; admin scope: admin tab; global: absolute in-app path. */
+  target: string; keywords: string; who: string; help: string;
+};
+
+export const SETTINGS: SettingEntry[] = [
+  // Business growth
+  { id: "overview", title: "Business dashboard", section: "Business Growth", scope: "business", kind: "setting", target: "overview", keywords: "overview home kpi growth summary", who: "Owner & managers", help: "Reviews, leads and growth at a glance." },
+  { id: "businesses", title: "My businesses", section: "Business Growth", scope: "global", kind: "setting", target: "/dashboard", keywords: "add business register switch businesses list", who: "Owner", help: "Add or open a business." },
+  { id: "landing", title: "Websites & landing pages", section: "Business Growth", scope: "business", kind: "setting", target: "landing", keywords: "website builder landing page create website branding edit websites", who: "Owner & managers with Landing pages", help: "Build and publish pages for your business." },
+  { id: "reviews", title: "Reputation & review replies", section: "Business Growth", scope: "business", kind: "setting", target: "responses", keywords: "reviews google reputation reply manage reviews respond", who: "Owner & managers with Review replies", help: "Reply to reviews with AI help; nothing is auto-posted." },
+  { id: "invite", title: "Review invitations & campaigns", section: "Business Growth", scope: "business", kind: "setting", target: "invite", keywords: "review campaign invitation request reviews qr", who: "Owner & managers", help: "Send review invitations to customers who agreed." },
+  { id: "growth", title: "Marketing & growth tools", section: "Business Growth", scope: "business", kind: "setting", target: "growth", keywords: "marketing campaign create marketing campaign social seo growth automation", who: "Owner & managers with Marketing tools", help: "Campaigns, social posts and growth tools." },
+  { id: "crm", title: "CRM & leads", section: "Business Growth", scope: "business", kind: "setting", target: "leads", keywords: "crm leads pipeline customers sales follow up assignment", who: "Owner & staff with CRM access", help: "Lead pipeline, assignment and follow-ups." },
+  { id: "insights", title: "Analytics & review insights", section: "Business Growth", scope: "business", kind: "setting", target: "insights", keywords: "analytics reports insights performance view analytics", who: "Owner & managers with Analytics", help: "Ratings, trends and performance." },
+  // AI & integrations
+  { id: "ai-keys", title: "AI providers & API keys", section: "AI & Integrations", scope: "business", kind: "setting", target: "aiconfig", keywords: "api key ai key openai claude anthropic gemini groq add ai integration manage api keys byok own key rotate", who: "Owner, if the administrator allowed own keys", help: "Add, test and rotate your own AI keys." },
+  { id: "ai-keys-perm", title: "Permission: add your own AI API keys", section: "Access Control", scope: "business", kind: "permission", target: "access", keywords: "manage api key permissions why can't i add an api key administrator permission required own keys request access", who: "Platform administrator approves", help: "Request it from Access & permissions; the administrator approves it in the Permissions Center." },
+  { id: "ai-usage", title: "AI usage & limits", section: "AI & Integrations", scope: "business", kind: "entitlement", target: "aiconfig", keywords: "ai usage tokens cost limit increase ai usage quota budget", who: "Plan sets the allowance; owner can set lower caps", help: "AI allowance comes from your plan; you can add your own daily cap." },
+  { id: "ai-review", title: "AI review writing settings", section: "AI & Integrations", scope: "business", kind: "setting", target: "ai", keywords: "ai review tone writer instructions model", who: "Owner & managers", help: "How the AI helps customers write reviews." },
+  { id: "integrations", title: "API & Integrations Center", section: "AI & Integrations", scope: "global", kind: "setting", target: "/api-center", keywords: "integrations webhooks api credentials place id health connect", who: "Owner & admins with integration permissions", help: "Credentials, webhooks, Place IDs and health." },
+  // Organization
+  { id: "profile", title: "Business profile", section: "Organization", scope: "business", kind: "setting", target: "profile", keywords: "profile name logo address hours contact settings", who: "Owner & managers", help: "Your public business details." },
+  { id: "team", title: "Staff & team members", section: "Organization", scope: "business", kind: "setting", target: "staff", keywords: "team members invite team staff employees add member", who: "Owner & managers with Staff management", help: "Invite and manage staff logins." },
+  { id: "roles", title: "Staff roles & permissions", section: "Access Control", scope: "business", kind: "permission", target: "roles", keywords: "roles permissions who can edit websites employee access custom role staff permissions why can't my employee access", who: "Owner", help: "Custom roles decide what each staff member can do." },
+  { id: "branches", title: "Branches & departments", section: "Organization", scope: "business", kind: "setting", target: "organisation", keywords: "branches departments locations workspaces", who: "Owner", help: "Branches and departments of this business." },
+  { id: "orgs", title: "Agencies & enterprises", section: "Agency Management", scope: "global", kind: "setting", target: "/organizations", keywords: "agency clients client workspace add client workspace enterprise departments subsidiaries", who: "Organization owners & admins", help: "Manage client businesses and departments." },
+  { id: "activity", title: "Business activity log", section: "Access Control", scope: "business", kind: "setting", target: "activity", keywords: "audit log activity history changes", who: "Owner", help: "Who changed what in this business." },
+  // Access control
+  { id: "access", title: "Access & permissions (this business)", section: "Access Control", scope: "business", kind: "permission", target: "access", keywords: "permissions access request access blocked why can't missing permission features included subscription seo access", who: "Owner sees and requests; administrator approves", help: "See every feature, why it's on or off, and request access." },
+  // Plans & billing
+  { id: "plan", title: "Subscription & plan payments", section: "Plans & Billing", scope: "business", kind: "entitlement", target: "plan", keywords: "subscription plan upgrade renew billing payment customize subscription which features included", who: "Owner", help: "Your plan, renewals, upgrades and scheduled downgrades." },
+  // System
+  { id: "account", title: "My login & security", section: "System Settings", scope: "global", kind: "setting", target: "/account", keywords: "password security login theme appearance notifications account", who: "You", help: "Password, appearance and your own preferences." },
+  // Master admin
+  { id: "a-access", title: "Permissions Center (Access Control)", section: "Access Control", scope: "admin", kind: "permission", target: "access", keywords: "permissions center access control business permissions organization permissions restrict enable feature", who: "Admins with Access Control", help: "Turn features on, off or restrict them for any business, organization or person." },
+  { id: "a-requests", title: "Access requests", section: "Access Control", scope: "admin", kind: "permission", target: "requests", keywords: "access requests approve permission requests pending temporary access", who: "Admins with Access Control", help: "Approve or deny what owners asked for, with optional time limits." },
+  { id: "a-team", title: "Admin team & roles", section: "Access Control", scope: "admin", kind: "permission", target: "team", keywords: "who has administrator access admin roles custom roles admin team", who: "Super Admin", help: "Delegated admin roles and their permissions." },
+  { id: "a-activity", title: "Platform audit log", section: "Access Control", scope: "admin", kind: "setting", target: "activity", keywords: "audit logs activity history permission changes", who: "Admins with Activity log", help: "Every platform change." },
+  { id: "a-plans", title: "Plan Builder & entitlements", section: "Plans & Billing", scope: "admin", kind: "entitlement", target: "plans", keywords: "plan builder features entitlements limits user limits ai usage limit increase ai usage storage pricing trial add-ons", who: "Admins", help: "Plan prices, limits and included features; per-business limit overrides." },
+  { id: "a-commercial", title: "Vouchers, discounts & marketing plans", section: "Plans & Billing", scope: "admin", kind: "setting", target: "commercial", keywords: "voucher discount custom deal marketing plan gift credit", who: "Admins with Growth or Payments", help: "Vouchers, stacking discounts and custom deals." },
+  { id: "a-billing", title: "Bills & add-ons", section: "Plans & Billing", scope: "admin", kind: "setting", target: "billing", keywords: "bills add-ons extra credits invoices", who: "Admins with Payments", help: "Bills and add-ons." },
+  { id: "a-ai", title: "AI Provider Hub", section: "AI & Integrations", scope: "admin", kind: "setting", target: "ai", keywords: "ai providers models routing api key rotation token cost own keys byok allow business ai access", who: "Admins with AI providers", help: "Platform providers, models, routes and each business's AI access." },
+  { id: "a-accounts", title: "Manage all accounts", section: "Organization", scope: "admin", kind: "setting", target: "accounts", keywords: "accounts approve signups suspend block assign agency", who: "Admins with Accounts", help: "Logins, statuses and sign-up approvals." },
+  { id: "a-orgs", title: "Agencies & enterprises (admin)", section: "Agency Management", scope: "admin", kind: "setting", target: "orgs", keywords: "agencies enterprises organizations clients", who: "Admins", help: "Every agency and enterprise." },
+  { id: "a-health", title: "Security, jobs & health", section: "System Settings", scope: "admin", kind: "setting", target: "health", keywords: "security jobs health developer settings", who: "Admins with Security", help: "Scheduled jobs and platform health." },
+];
+
+const STOP = new Set(["the", "a", "an", "to", "my", "i", "can", "can't", "cant", "how", "do", "what", "is", "of", "for", "who", "why", "does", "not", "me", "our", "in", "on", "and", "or"]);
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter((w) => w && !STOP.has(w));
+
+/** "Why can't …" / "missing permission" style questions — the UI offers the access explanation first. */
+export function isAccessQuestion(q: string): boolean {
+  return /\b(why|can'?t|cannot|unable|blocked|denied|missing permission|not allowed|no access|permission required)\b/i.test(q);
+}
+
+/** Ranked settings search. Admin entries are shown only to admins. */
+export function searchSettings(q: string, opts: { isAdmin: boolean; limit?: number }): SettingEntry[] {
+  const terms = words(q);
+  const pool = SETTINGS.filter((s) => opts.isAdmin || s.scope !== "admin");
+  if (terms.length === 0) return [];
+  const access = isAccessQuestion(q);
+  const scored = pool.map((s) => {
+    const title = s.title.toLowerCase(); const kw = s.keywords.toLowerCase(); const sec = s.section.toLowerCase();
+    let score = 0;
+    for (const t of terms) {
+      if (title.includes(t)) score += 3;
+      if (kw.includes(t)) score += 2;
+      if (sec.includes(t)) score += 1;
+    }
+    if (kw.includes(q.toLowerCase().trim())) score += 4;
+    if (access && s.kind === "permission") score += 2;
+    return { s, score };
+  }).filter((x) => x.score >= 2);
+  scored.sort((a, b) => b.score - a.score || a.s.title.localeCompare(b.s.title));
+  return scored.slice(0, opts.limit ?? 8).map((x) => x.s);
+}
+
+/** In-app link for an entry; business entries need a business. */
+export function settingHref(s: SettingEntry, businessId: string | null): string | null {
+  if (s.scope === "global") return s.target;
+  if (s.scope === "admin") return `/admin?tab=${s.target}`;
+  return businessId ? `/manage/${businessId}?tab=${s.target}` : null;
+}

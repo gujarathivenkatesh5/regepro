@@ -1,0 +1,692 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795500303325,
+      "tag": "0000_foundation_roles_businesses_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795500373040,
+      "tag": "0001_review_writer_owner_accounts_checklist_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795500437300,
+      "tag": "0002_growth_suite_and_review_journey",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795500510842,
+      "tag": "0003_stage1_foundation_bid_plans_branches_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795500630911,
+      "tag": "0004_stage2_people_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795500751801,
+      "tag": "0005_stage3_crm_sales",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795500810039,
+      "tag": "0006_crm_fixes_brand_contact_marketing",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795500902860,
+      "tag": "0007_staff_appreciation_and_performance",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795500995831,
+      "tag": "0008_staff_tasks_announcements_payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795501053428,
+      "tag": "0009_review_platforms_hr_documents_google_sync_india",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795502241259,
+      "tag": "0010_growth_os_foundation_notifications_approvals_org_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795502365450,
+      "tag": "0011_growth_os_finance_inventory_purchasing",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795502541944,
+      "tag": "0012_growth_os_bookings_queue_projects_support_loyalty_shop",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795502705928,
+      "tag": "0013_growth_os_growth_automation_marketplace_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795503177925,
+      "tag": "0014_growth_os_business_gstin_review_alert_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795505917364,
+      "tag": "0015_growth_os_fix_business_group_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795507406189,
+      "tag": "0016_growth_os_merge_platform_admin_viewas_recovery_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795508143262,
+      "tag": "0017_growth_os_merge_ai_provider_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795508669909,
+      "tag": "0018_growth_os_merge_smart_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795508840444,
+      "tag": "0019_growth_os_merge_restaurant_hotel_studio",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795513742234,
+      "tag": "0020_feature_flags_admin_only_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795513860945,
+      "tag": "0021_user_preferences_appearance",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795515045160,
+      "tag": "0022_ai_hub_feature_routes_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795521553723,
+      "tag": "0023_plans_custom_plans_entitlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795521622738,
+      "tag": "0024_booking_guest_capacity",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795521679537,
+      "tag": "0025_quotes_share_convert",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795521718883,
+      "tag": "0026_ai_fallback_model_tests_payments_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795522358826,
+      "tag": "0027_special_days_row_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795523406530,
+      "tag": "0028_model_lifecycle_finance_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795580644964,
+      "tag": "0029_business_ai_review_links_invitation_webhook_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795581483010,
+      "tag": "0030_require_active_business_for_public_ai_and_review_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795582302886,
+      "tag": "0031_granular_business_ai_hub_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795582556873,
+      "tag": "0032_secure_business_ai_key_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795582598030,
+      "tag": "0033_track_business_ai_key_import_fingerprints",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795583204018,
+      "tag": "0034_save_business_setup_atomically",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795583371134,
+      "tag": "0035_enforce_review_invitation_crm_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795584631442,
+      "tag": "0036_ai_key_selection_and_cooldowns",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795584707772,
+      "tag": "0037_complete_finance_and_feedback_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795584871947,
+      "tag": "0038_durable_scoped_ai_key_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795585102743,
+      "tag": "0039_complete_smart_connect_overview",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795585218483,
+      "tag": "0040_scoped_ai_branch_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795586641083,
+      "tag": "0041_ai_provider_controls_and_usage_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795589769060,
+      "tag": "0042_ai_hub_completion_metadata_health_allowlists",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795591188377,
+      "tag": "0043_live_writing_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795591268821,
+      "tag": "0044_business_bulk_import_connectable_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795600580278,
+      "tag": "0045_organizations_and_access_control",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795600799584,
+      "tag": "0046_growth_and_revenue",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795600836983,
+      "tag": "0047_growth_refund_trigger_on_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795601071092,
+      "tag": "0048_access_and_growth_admin_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795601171678,
+      "tag": "0049_org_links_need_direct_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795602933229,
+      "tag": "0050_recovery_center_and_svg_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795605627302,
+      "tag": "0051_global_ids_place_ids_api_center",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795606705861,
+      "tag": "0052_fix_record_visibility_null_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795607493026,
+      "tag": "0053_master_admin_account_control",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795607547254,
+      "tag": "0054_account_admin_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795608119959,
+      "tag": "0055_business_signup_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795608343834,
+      "tag": "0056_security_fix_overview_and_catalogues",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795609027576,
+      "tag": "0057_archive_help_links_and_admin_bi",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795610743780,
+      "tag": "0058_commercial_sync_and_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795611011307,
+      "tag": "0059_platform_vouchers",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795611689209,
+      "tag": "0060_subscription_eligibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795617574121,
+      "tag": "0061_permission_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795619061429,
+      "tag": "0062_force_delete_and_ai_log_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795620307151,
+      "tag": "0063_org_force_delete_and_lifecycle_filters",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795621093134,
+      "tag": "0064_roles_and_unified_promotions",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795622436604,
+      "tag": "0065_promotion_authorization_and_workflow_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795622865630,
+      "tag": "0066_public_promotion_lifecycle_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795626496619,
+      "tag": "0067_staff_qr_review_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795627109816,
+      "tag": "0068_staff_behavior_rating",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795670113898,
+      "tag": "0069_staff_review_qr_team_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795670830382,
+      "tag": "0070_fix_staff_review_qr_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795672164004,
+      "tag": "0071_affiliate_payout_and_commission_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795672200633,
+      "tag": "0072_reject_referral_cancels_unpaid_commissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795673536370,
+      "tag": "0073_service_departments_and_staff_qr_dept",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795689430866,
+      "tag": "0074_ai_chat_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795690555314,
+      "tag": "0075_industry_directory_and_ai_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795691157648,
+      "tag": "0076_fix_business_setup_save",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795691637075,
+      "tag": "0077_fix_business_delete_and_bulk_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795692734027,
+      "tag": "0078_fix_place_id_history_on_business_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795693311821,
+      "tag": "0079_restrict_industry_category_settings_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795693536067,
+      "tag": "0080_industry_category_settings_via_function",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795696622963,
+      "tag": "0081_alphanumeric_business_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795697919899,
+      "tag": "0082_ten_character_business_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1795698112959,
+      "tag": "0083_scoped_ai_model_verification_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795698374750,
+      "tag": "0084_verified_model_pools_and_legacy_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1795698603888,
+      "tag": "0085_ai_verification_key_rotation_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795700124926,
+      "tag": "0086_own_key_defaults_and_request_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795700309924,
+      "tag": "0087_atomic_ai_access_decisions_and_model_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1795700405751,
+      "tag": "0088_optional_access_decision_duration",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795701298295,
+      "tag": "0089_smart_connect_permanent_chip_links_and_locked_readback",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795701795485,
+      "tag": "0090_smart_connect_offer_destination_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1795702855353,
+      "tag": "0091_business_custom_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1795704931069,
+      "tag": "0092_restore_public_business_profile_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1795705024351,
+      "tag": "0093_limit_public_business_profile_rows",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795705197190,
+      "tag": "0094_check_is_not_needed",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795706683031,
+      "tag": "0095_ai_request_integrity_unicode",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795707347898,
+      "tag": "0096_reject_oversized_review_final_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795716409501,
+      "tag": "0097_fix_ai_model_test_business_fk_cascade",
+      "breakpoints": true
+    }
+  ]
+}

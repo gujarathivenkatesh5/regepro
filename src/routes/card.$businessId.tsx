@@ -1,0 +1,246 @@
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useEffect, useState, type FormEvent } from "react";
+import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { submitLead, trackEvent } from "@/lib/growth-public.functions";
+import { leadPreferredContact } from "@/lib/growth-rules";
+import { Calendar, Contact, Globe, Mail, MapPin, MessageSquare, Phone, Send, Share2, Star } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { BusinessContact } from "@/components/review/BusinessContact";
+import { CustomLinksList } from "@/components/shared/CustomLinksList";
+import { getPublicCardBusiness } from "@/lib/public-review.functions";
+import { getBusinessType } from "@/lib/business-types";
+import { classificationLabel } from "@/lib/industry-directory";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
+
+export const Route = createFileRoute("/card/$businessId")({
+  staticData: { sitemap: false },
+  loader: async ({ params }) => {
+    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    const data = await getPublicCardBusiness({ data: { id: params.businessId } });
+    if (!data.business) throw notFound();
+    return data;
+  },
+  head: ({ loaderData }) => {
+    const b = loaderData?.business;
+    const title = b?.name ? `${b.name} — Business card` : "Business card";
+    const desc = b?.name ? `Contact ${b.name}${b.location ? ` in ${b.location}` : ""}: call, directions and social links.` : "Digital business card";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:type", content: "profile" },
+        { name: "twitter:card", content: "summary" },
+        ...(b?.logo_url?.startsWith("https://") ? [{ property: "og:image", content: b.logo_url }, { name: "twitter:image", content: b.logo_url }] : []),
+      ],
+    };
+  },
+  notFoundComponent: () => (
+    <div className="grid min-h-screen place-items-center px-4 text-center">
+      <div><p>Card not found</p><PlatformPromoFooter /></div>
+    </div>
+  ),
+  component: CardPage,
+});
+
+function vcardEscape(v: string) {
+  return v.replace(/[\\,;]/g, (m) => `\\${m}`).replace(/\n/g, "\\n");
+}
+
+function CardPage() {
+  const { business, services, customLinks, bookingEnabled } = Route.useLoaderData();
+  if (!business) throw new Error("Business not found");
+  const b = business;
+  const t = getBusinessType(b.business_type);
+  const categoryDisplay = classificationLabel(b) || b.custom_business_type_name || t.label;
+  const phones = [b.phone, b.phone2, b.phone3].filter(Boolean);
+  const track = useServerFn(trackEvent);
+  const sendLead = useServerFn(submitLead);
+  const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [leadSent, setLeadSent] = useState(false);
+  const [leadBusy, setLeadBusy] = useState(false);
+  const [leadForm, setLeadForm] = useState({ name: "", phone: "", email: "", interest: "", message: "", consent: false });
+
+  useEffect(() => {
+    void track({ data: { businessId: b.id, event: "card_view", source: "", pageId: null } }).catch(() => undefined);
+  }, [b.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function saveContact() {
+    const lines = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `FN:${vcardEscape(b.name)}`,
+      `ORG:${vcardEscape(b.name)}`,
+      ...phones.map((p) => `TEL;TYPE=WORK,VOICE:${p}`),
+      b.location ? `ADR;TYPE=WORK:;;${vcardEscape(b.location)};;;;` : "",
+      b.maps_direction_link ? `URL:${b.maps_direction_link}` : "",
+      ...[b.instagram, b.facebook, b.youtube, b.twitter, b.linkedin, b.whatsapp].filter(Boolean).map((u) => `URL:${u}`),
+      b.logo_url.startsWith("https://") ? `PHOTO;VALUE=URI:${b.logo_url}` : "",
+      "END:VCARD",
+    ].filter(Boolean);
+    const blob = new Blob([lines.join("\r\n")], { type: "text/vcard" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${b.name.replace(/[^\w]+/g, "_") || "contact"}.vcf`;
+    a.click();
+  }
+
+  async function shareProfile() {
+    const url = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: b.name, text: `${b.name}${b.location ? ` — ${b.location}` : ""}`, url });
+        return;
+      } catch {
+        // fall through to copy
+      }
+    }
+    await navigator.clipboard?.writeText(url);
+    toast.success("Profile link copied");
+  }
+
+  async function onSubmitInquiry(e: FormEvent) {
+    e.preventDefault();
+    if (!leadForm.name.trim()) { toast.error("Please enter your name"); return; }
+    if (!leadForm.phone.trim() && !leadForm.email.trim()) { toast.error("Enter a phone number or email"); return; }
+    if (!leadForm.consent) { toast.error("Please confirm we may contact you"); return; }
+    setLeadBusy(true);
+    try {
+      await sendLead({
+        data: {
+          businessId: b.id,
+          pageId: null,
+          source: "business_profile",
+          campaign: "",
+          name: leadForm.name.trim(),
+          phone: leadForm.phone.trim(),
+          email: leadForm.email.trim(),
+          interest: leadForm.interest.trim(),
+          preferredContact: leadPreferredContact(!!leadForm.phone.trim()),
+          preferredTime: "",
+          message: leadForm.message.trim(),
+          consent: true,
+        },
+      });
+      setLeadSent(true);
+      toast.success("Inquiry sent!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send inquiry. Please try again.");
+    } finally {
+      setLeadBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen place-items-center px-4 py-8">
+      <div className="glass w-full max-w-lg animate-rise space-y-6 rounded-3xl p-6 text-center sm:p-8">
+        <div>
+        {b.logo_url ? (
+          <img src={b.logo_url} alt={`${b.name} logo`} loading="eager" fetchPriority="high" className="mx-auto size-24 rounded-3xl border border-border object-cover shadow-glow" />
+        ) : (
+          <div className="mx-auto grid size-24 place-items-center rounded-3xl bg-brand text-5xl shadow-glow"><CategoryIcon id={t.id} className="size-12 text-primary-foreground" /></div>
+        )}
+        <h1 className="mt-4 text-2xl font-extrabold">{b.name}</h1>
+        <p className="text-sm text-muted-foreground">{categoryDisplay}</p>
+        {b.description && <p className="mt-2 text-sm text-foreground/90">{b.description}</p>}
+        {b.location && (
+          <a
+            href={b.maps_direction_link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.name} ${b.location}`)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+          >
+            <MapPin className="size-4" /> {b.location}
+          </a>
+        )}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          {phones.map((p) => (
+            <Button key={p} asChild variant="glass"><a href={`tel:${p.replace(/\s/g, "")}`}><Phone /> {p}</a></Button>
+          ))}
+          {b.website && /^https?:\/\//i.test(b.website) && (
+            <Button asChild variant="glass"><a href={b.website} target="_blank" rel="noopener noreferrer"><Globe /> Website</a></Button>
+          )}
+          {b.business_email && (
+            <Button asChild variant="glass"><a href={`mailto:${b.business_email}`}><Mail /> Email</a></Button>
+          )}
+          {bookingEnabled && (
+            <Button asChild variant="hero" className="sm:col-span-2">
+              <Link to="/book/$businessId" params={{ businessId: b.id }}><Calendar /> Book an appointment</Link>
+            </Button>
+          )}
+          <Button variant={bookingEnabled ? "glass" : "hero"} onClick={() => setInquiryOpen((v) => !v)}>
+            <MessageSquare /> {inquiryOpen ? "Hide inquiry form" : "Send an inquiry"}
+          </Button>
+          <Button variant="hero" onClick={saveContact}><Contact /> Save contact</Button>
+          <Button asChild variant="glass">
+            <Link to="/r/$businessId" params={{ businessId: b.id }}><Star /> Leave us a review</Link>
+          </Button>
+          <Button variant="glass" onClick={shareProfile}><Share2 /> Share profile</Button>
+        </div>
+
+        {inquiryOpen && (
+          <section className="rounded-2xl border border-border bg-secondary/25 p-4 text-left">
+            <h2 className="text-base font-semibold">Send an inquiry</h2>
+            {leadSent ? (
+              <p className="mt-2 text-sm text-primary">Thank you for contacting {b.name}. We have received your inquiry and will contact you shortly.</p>
+            ) : (
+              <form onSubmit={onSubmitInquiry} className="mt-3 grid gap-3">
+                <div className="grid gap-1"><Label htmlFor="cp-name" className="text-xs">Full name *</Label><Input id="cp-name" required maxLength={100} value={leadForm.name} onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })} /></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1"><Label htmlFor="cp-phone" className="text-xs">Phone</Label><Input id="cp-phone" type="tel" maxLength={25} value={leadForm.phone} onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })} /></div>
+                  <div className="grid gap-1"><Label htmlFor="cp-email" className="text-xs">Email</Label><Input id="cp-email" type="email" maxLength={120} value={leadForm.email} onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })} /></div>
+                </div>
+                {services.length > 0 && (
+                  <div className="grid gap-1">
+                    <Label htmlFor="cp-svc" className="text-xs">Service interested in</Label>
+                    <select id="cp-svc" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={leadForm.interest} onChange={(e) => setLeadForm({ ...leadForm, interest: e.target.value })}>
+                      <option value="">Choose a service (optional)</option>
+                      {services.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="grid gap-1"><Label htmlFor="cp-msg" className="text-xs">Message</Label><Textarea id="cp-msg" rows={3} maxLength={1000} value={leadForm.message} onChange={(e) => setLeadForm({ ...leadForm, message: e.target.value })} /></div>
+                <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                  <Checkbox checked={leadForm.consent} onCheckedChange={(v) => setLeadForm({ ...leadForm, consent: v === true })} />
+                  <span>I agree that {b.name} may contact me about this inquiry.</span>
+                </label>
+                <Button type="submit" variant="hero" disabled={leadBusy}><Send /> {leadBusy ? "Sending…" : "Submit inquiry"}</Button>
+              </form>
+            )}
+          </section>
+        )}
+
+        <CustomLinksList links={customLinks} />
+
+        {services.length > 0 && (
+          <section className="space-y-2.5 text-left">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Services</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {services.slice(0, 8).map((s) => (
+                <div key={s.id} className="rounded-xl border border-border bg-secondary/30 p-3">
+                  <p className="text-sm font-medium">{s.emoji} {s.name}</p>
+                  {s.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div>
+          <BusinessContact b={{ ...b, phone: "" }} />
+        </div>
+        <PlatformPromoFooter className="mt-8" />
+      </div>
+    </div>
+  );
+}

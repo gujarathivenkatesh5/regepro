@@ -1,0 +1,92 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+import { formatInr, renewalsDue } from "@/lib/billing-rules";
+
+/** Finance view: plan payments, failures, renewals due soon and outstanding bills. Read-only. */
+export function FinancePanel() {
+  const payments = useQuery({
+    queryKey: ["finance-payments"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("subscription_payments")
+        .select("id, business_id, business_name, plan_id, months, amount_paise, status, rzp_payment_id, paid_at, period_end, failure_reason, created_at")
+        .order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      return data;
+    },
+  });
+  const bills = useQuery({
+    queryKey: ["finance-bills-due"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("billing_records").select("id, business_id, period, description, amount, tax, status").eq("status", "due").order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      return data;
+    },
+  });
+  const renewals = useQuery({
+    queryKey: ["finance-renewals"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("platform_business_directory", { _search: "", _status: "all", _limit: 200, _offset: 0 });
+      if (error) throw error;
+      return renewalsDue((data ?? []).map((r) => ({ id: r.id, name: r.name, paid_until: r.paid_until })), 15);
+    },
+  });
+  const rows = payments.data ?? [];
+  const totals = useMemo(() => ({
+    paid: rows.filter((r) => r.status === "paid").reduce((a, r) => a + r.amount_paise, 0),
+    failed: rows.filter((r) => r.status === "failed").length,
+    pending: rows.filter((r) => r.status === "pending").length,
+  }), [rows]);
+
+  function exportCsv() {
+    const header = ["Date", "Business", "Plan", "Months", "Amount (INR)", "Status", "Razorpay payment", "Paid until"];
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = rows.map((r) => [r.created_at, `${r.business_name} #${r.business_id}`, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
+    a.download = `plan-payments-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[["Collected (last 500)", formatInr(totals.paid)], ["Waiting for payment", totals.pending], ["Failed", totals.failed],
+          ["Bills outstanding", formatInr(Math.round((bills.data ?? []).reduce((a, b) => a + Number(b.amount) + Number(b.tax), 0) * 100))]].map(([l, v]) => (
+          <div key={String(l)} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 font-display text-2xl font-bold">{v}</p></div>
+        ))}
+      </div>
+      <section className="glass rounded-2xl p-4">
+        <h3 className="font-semibold">Renewals due in the next 15 days</h3>
+        {(renewals.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
+          <ul className="mt-2 grid gap-1 text-sm">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} (Business ID {r.id}) — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
+        )}
+      </section>
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold">Plan payments</h3>
+        <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
+      </div>
+      <div className="glass overflow-x-auto rounded-2xl">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Business</th><th className="p-3">Plan</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Paid until</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No plan payments yet.</td></tr>}
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0">
+                <td className="p-3 whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
+                <td className="p-3">{r.business_name} <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span></td>
+                <td className="p-3">{r.plan_id} · {r.months === 12 ? "1 year" : "1 month"}</td>
+                <td className="p-3">{formatInr(r.amount_paise)}</td>
+                <td className="p-3"><Badge variant={r.status === "paid" ? "default" : r.status === "failed" ? "destructive" : "outline"}>{r.status}</Badge>{r.failure_reason && <span className="block text-xs text-muted-foreground">{r.failure_reason}</span>}</td>
+                <td className="p-3">{r.period_end ? new Date(r.period_end).toLocaleDateString() : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

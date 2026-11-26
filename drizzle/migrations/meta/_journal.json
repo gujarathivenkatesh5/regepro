@@ -708,6 +708,20 @@
       "when": 1795724963154,
       "tag": "0100_ai_access_mode_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795725638785,
+      "tag": "0101_limit_public_team_services_to_live_businesses",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795725702397,
+      "tag": "0102_limit_public_links_checklist_to_live_businesses",
+      "breakpoints": true
     }
   ]
 }

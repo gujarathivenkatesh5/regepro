@@ -13751,6 +13751,10 @@ export type Database = {
       }
       business_permissions: { Args: { _business_id: string }; Returns: Json }
       business_plan_id: { Args: { _business_id: string }; Returns: string }
+      business_publicly_listed: {
+        Args: { _business_id: string }
+        Returns: boolean
+      }
       business_usage: {
         Args: { _business_id: string }
         Returns: {

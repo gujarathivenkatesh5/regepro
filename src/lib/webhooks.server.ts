@@ -12,7 +12,8 @@ export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: s
   if (!target.ok) return saveResult(sb, businessId, endpointId, event, false, null, "Destination rejected by network safety checks.");
   let signingSecret = "";
   try {
-    const encryptionKey = process.env["AI_KEYS_SECRET"] ?? "";
+    const encryptionKey = process.env["AI_KEYS_SECRET"];
+    if (!encryptionKey) throw new Error("Encryption secret is not set");
     const { decryptSecret, encryptSecret } = await import("./ai-crypto");
     if (ep.secret_ciphertext && ep.secret_iv) {
       signingSecret = await decryptSecret(ep.secret_ciphertext, ep.secret_iv, encryptionKey);

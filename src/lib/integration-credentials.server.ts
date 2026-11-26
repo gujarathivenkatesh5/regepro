@@ -13,7 +13,7 @@ export type SecretBag = Partial<Record<SecretField, string | undefined>>;
 
 function secretKey(): string {
   const s = process.env["AI_KEYS_SECRET"];
-  if (!s) throw new Error("Credential encryption is not configured");
+  if (!s) throw new Error("Encryption secret is not set: add the AI_KEYS_SECRET backend secret in Project Settings → Secrets.");
   return s;
 }
 

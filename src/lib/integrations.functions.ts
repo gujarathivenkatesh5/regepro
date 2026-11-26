@@ -49,7 +49,8 @@ export const listBusinessWebhooks = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId).order("created_at", { ascending: false });
     if (error) throw new Error("Couldn't load webhook endpoints.");
     const { encryptSecret } = await import("./ai-crypto");
-    const secretKey = process.env["AI_KEYS_SECRET"] ?? "";
+    const secretKey = process.env["AI_KEYS_SECRET"];
+    if (!secretKey) throw new Error("Encryption secret is not set: add the AI_KEYS_SECRET backend secret in Project Settings → Secrets.");
     const output = [];
     for (const row of rows ?? []) {
       let secretLast4 = row.secret_last4;
@@ -86,7 +87,9 @@ export const createWebhookEndpoint = createServerFn({ method: "POST" })
     if (!target.ok) throw new Error(target.reason);
     const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
     const { encryptSecret } = await import("./ai-crypto");
-    const encrypted = await encryptSecret(secret, process.env["AI_KEYS_SECRET"] ?? "");
+    const encKey = process.env["AI_KEYS_SECRET"];
+    if (!encKey) throw new Error("Encryption secret is not set: add the AI_KEYS_SECRET backend secret in Project Settings → Secrets.");
+    const encrypted = await encryptSecret(secret, encKey);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: row, error } = await supabaseAdmin.from("webhook_endpoints").insert({
       business_id: data.businessId,

@@ -29,7 +29,7 @@ async function manager(context: Ctx, businessId: string, required: AiHubPermissi
   }
   return db;
 }
-function secret() { const s = process.env["AI_KEYS_SECRET"]; if (!s) throw new Error("AI keys can't be saved right now."); return s; }
+function secret() { const s = process.env["AI_KEYS_SECRET"]; if (!s) throw new Error("Encryption secret is not set: add the AI_KEYS_SECRET backend secret in Project Settings → Secrets."); return s; }
 function check<T>(r: { data: T; error: { message: string } | null }): T { if (r.error) throw new Error(r.error.message); return r.data; }
 const short = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 const audit = (db: Db, ctx: Ctx, businessId: string, action: string, details: Record<string, unknown>) => db.from("audit_logs").insert({ actor_id: ctx.userId, business_id: businessId, action, details });

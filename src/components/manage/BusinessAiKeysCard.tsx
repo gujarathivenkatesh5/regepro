@@ -1,3 +1,4 @@
+import { modeBlockMessage } from "@/lib/ai-access-modes";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -55,6 +56,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const keyCounts = data.keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k.provider_id]: (m[k.provider_id] ?? 0) + 1 }), {});
   const selP = selId ? data.catalog.find((p) => p.id === selId) ?? null : null;
   const aiMode = a.preferred_mode ?? (a.allow_byok && a.allow_platform ? "hybrid" : a.allow_byok ? "byok" : "platform");
+  const modeBlocked = modeBlockMessage(aiMode, a.modePolicy);
   const level = budgetLevel(data.spentThisMonth, a.monthly_budget_usd);
   const lim = limits ?? { daily: a.daily_request_quota?.toString() ?? "", budget: a.monthly_budget_usd?.toString() ?? "" };
 
@@ -63,11 +65,12 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
       {can("routes") && <SectionCard title="AI mode" description="Choose how this business uses AI. Administrator access controls always take priority.">
         <div className="flex flex-wrap items-end gap-2">
           <div className="grid gap-1.5"><Label htmlFor="business-ai-mode">Operating mode</Label><select id="business-ai-mode" className={sel} value={aiMode} onChange={(e) => { const mode = e.target.value as "platform" | "byok" | "hybrid"; void run("mode", () => saveMode({ data: { businessId, mode } }), "AI mode saved"); }}>
-            <option value="platform" disabled={!a.allow_platform}>Platform AI</option>
-            <option value="byok" disabled={!a.allow_byok}>Bring your own key</option>
-            <option value="hybrid" disabled={!a.allow_byok || !a.allow_platform}>Hybrid</option>
+            <option value="platform" disabled={!a.allow_platform || !a.modePolicy.managed}>Admin-Managed AI{a.modePolicy.managed ? "" : " (switched off)"}</option>
+            <option value="byok" disabled={!a.allow_byok || !a.modePolicy.byok}>Bring your own key (BYOK){a.modePolicy.byok ? "" : " (switched off)"}</option>
+            <option value="hybrid" disabled={!a.allow_byok || !a.allow_platform || !a.modePolicy.hybrid}>Hybrid{a.modePolicy.hybrid ? "" : " (switched off)"}</option>
           </select></div>
-          <p className="max-w-2xl text-xs text-muted-foreground">Platform AI uses the platform's approved provider. BYOK uses only this business's tested keys. Hybrid tries your keys first and uses platform AI only when administrator settings allow it.</p>
+          {modeBlocked && <p role="alert" className="max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{modeBlocked}</p>}
+          <p className="max-w-2xl text-xs text-muted-foreground">Admin-Managed AI uses the platform's approved provider, with no key needed. BYOK uses only this business's tested keys. Hybrid tries your keys first and uses platform AI only when administrator settings allow it.</p>
         </div>
       </SectionCard>}
       {can("usage") && <SectionCard title="AI allowance" description="Usage allowances and optional caps set by your administrator.">

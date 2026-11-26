@@ -14,6 +14,15 @@ describe("planTargets", () => {
     expect(p.targets[0]).toEqual({ providerId: "O", model: "own", scope: "business" });
     expect(p.targets.at(-1)?.scope).toBe("platform");
   });
+  it("Hybrid with admin-managed first tries managed models before own keys", () => {
+    const p = planTargets({ businessRoute: route({ provider_id: "O", model: "own" }), platformRoute: route(), allowByok: true, allowPlatform: true, isBusiness: true, hasBusinessKeys: true, preferredMode: "hybrid", hybridOrder: "managed_first" });
+    expect(p.targets[0]?.scope).toBe("platform");
+    expect(p.targets.at(-1)?.scope).toBe("business");
+  });
+  it("managed-first order never adds platform AI to a BYOK-only business", () => {
+    const p = planTargets({ businessRoute: route({ provider_id: "O", model: "own" }), platformRoute: route(), allowByok: true, allowPlatform: true, isBusiness: true, hasBusinessKeys: true, preferredMode: "byok", hybridOrder: "managed_first" });
+    expect(p.targets.every((t) => t.scope === "business")).toBe(true);
+  });
   it("never uses platform AI when the business may not", () => {
     const p = planTargets({ businessRoute: null, platformRoute: route(), allowByok: true, allowPlatform: false, isBusiness: true, hasBusinessKeys: false });
     expect(p.targets).toEqual([]); expect(p.builtin).toBe(false); expect(p.reason).toBeTruthy();

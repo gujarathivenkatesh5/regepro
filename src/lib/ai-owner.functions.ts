@@ -11,6 +11,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { AI_FEATURE_IDS, KEY_STRATEGIES, ownDefaultStillUsable } from "./ai-features";
 import { DEFAULT_AI_HUB_PERMISSIONS, aiHubPermissionAllowed, canManageBusinessAiKeys, canSelectAiMode, classifyAiError, featureAllowed, guessModelType, isRunnableTextGenerationModel, isTextGenerationModelType, isTransientAiFailure, modelAllowedForBusiness, providerAllowedForBusiness, type AiHubPermission } from "./ai-hub-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
+import { applyModePolicy, modeBlockMessage, type EnabledModes } from "./ai-access-modes";
 import type { CatalogProvider } from "./ai-catalog";
 
 const bid = z.string().regex(BUSINESS_ID_RE);
@@ -59,7 +60,11 @@ async function access(db: Db, businessId: string) {
   const { data, error } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
   if (error) throw new Error("AI permissions could not be loaded.");
   const resolved = { ...DEFAULT_ACCESS, ...(data ?? {}) };
-  return { ...resolved, allow_platform: platformAiApproved(resolved) } as {
+  // The admin's AI mode switches narrow what this business may do (own keys, admin-managed models) everywhere below.
+  const { loadModePolicy } = await import("./ai-access-policy.server");
+  const policy = await loadModePolicy(db, businessId);
+  return { ...applyModePolicy({ ...resolved, allow_platform: platformAiApproved(resolved) }, policy.enabled), modePolicy: policy.enabled } as {
+    modePolicy: EnabledModes;
     ai_enabled: boolean; allow_platform: boolean; allow_byok: boolean; allow_custom_gateway: boolean; allowed_features: string[];
     allowed_provider_ids?: string[]; allowed_model_ids?: string[]; allowed_capabilities?: string[];
     monthly_request_quota: number | null; daily_request_quota: number | null; monthly_budget_usd: number | null; rate_per_minute: number;
@@ -357,6 +362,8 @@ export const saveMyAiMode = createServerFn({ method: "POST" }).middleware([requi
   .handler(async ({ data, context }) => {
     const db = await manager(context, data.businessId, ["view", "routes"]);
     const current = await access(db, data.businessId);
+    const policyBlock = modeBlockMessage(data.mode, current.modePolicy);
+    if (policyBlock) throw new Error(policyBlock);
     if (!canSelectAiMode(data.mode, current)) throw new Error("Your administrator hasn't enabled that AI mode for this business. Request it in Settings → Access & permissions.");
     const existing = check(await db.from("business_ai_access").select("business_id").eq("business_id", data.businessId).maybeSingle()) as { business_id: string } | null;
     const write = existing

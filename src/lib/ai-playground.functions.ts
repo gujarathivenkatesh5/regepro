@@ -52,6 +52,9 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       if (!allowed) throw new Error("You can't manage this business.");
       const { data: row } = await db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle();
       const acc: BusinessAiAccess = row ? { ...DEFAULT_ACCESS, ...row } : DEFAULT_ACCESS;
+      const { loadModePolicy } = await import("./ai-access-policy.server");
+      const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
+      if (!acc.allow_byok || !ownKeysAllowedByPolicy((await loadModePolicy(db, businessId)).enabled)) throw new Error("Own API keys aren't enabled for this business, so its keys can't be tested here.");
       if (!aiHubPermissionAllowed(acc.hub_permissions, "models") || !aiHubPermissionAllowed(acc.hub_permissions, "keys")) {
         throw new Error("Missing AI hub permissions to run Playground tests.");
       }

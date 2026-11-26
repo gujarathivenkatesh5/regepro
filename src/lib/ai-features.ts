@@ -60,6 +60,8 @@ export function planTargets(input: {
   preferredMode?: PreferredAiMode | null;
   platformFallbackEnabled?: boolean;
   requestId?: string;
+  /** Hybrid only: try admin-managed models before the business's own keys. */
+  hybridOrder?: "own_first" | "managed_first";
 }): Plan & { fallbackReason?: FallbackReason } {
   const { businessRoute: br, platformRoute: pr, isBusiness, hasBusinessKeys } = input;
   // "Platform AI" mode skips own keys only while platform AI is actually approved; otherwise the own key still runs.
@@ -85,7 +87,8 @@ export function planTargets(input: {
   }
   const platformAllowed = !isBusiness || (allowPlatform && fallbackOn);
   const plat: Target[] = platformAllowed && policy !== "required" ? pairs(pr).map(([providerId, model]) => ({ providerId, model, scope: "platform" as const })) : [];
-  const targets = [...own, ...plat];
+  const managedFirst = input.hybridOrder === "managed_first" && input.preferredMode !== "byok" && input.preferredMode !== "platform";
+  const targets = managedFirst ? [...plat, ...own] : [...own, ...plat];
   const builtin = platformAllowed && policy !== "required" && (pr ? pr.fallback_to_builtin : true);
   if (!targets.length && !builtin) {
     const reason = isBusiness ? ownKeySetupMessage(fallbackReason, { hasSavedKeys: !!input.hasSavedKeys, fallbackOn, allowPlatform }) : "AI is not available for this feature right now.";

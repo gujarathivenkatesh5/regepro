@@ -296,6 +296,30 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_access_mode_policy: {
+        Row: {
+          account_level: string
+          enabled: boolean
+          mode: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          account_level: string
+          enabled?: boolean
+          mode: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_level?: string
+          enabled?: boolean
+          mode?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       ai_business_counters: {
         Row: {
           budget_alert_month: string
@@ -342,6 +366,8 @@ export type Database = {
       }
       ai_call_logs: {
         Row: {
+          billing_owner_id: string | null
+          billing_owner_type: string | null
           business_id: string | null
           created_at: string
           error: string
@@ -366,6 +392,8 @@ export type Database = {
           task: string
         }
         Insert: {
+          billing_owner_id?: string | null
+          billing_owner_type?: string | null
           business_id?: string | null
           created_at?: string
           error?: string
@@ -390,6 +418,8 @@ export type Database = {
           task: string
         }
         Update: {
+          billing_owner_id?: string | null
+          billing_owner_type?: string | null
           business_id?: string | null
           created_at?: string
           error?: string
@@ -1060,6 +1090,7 @@ export type Database = {
           byok_available: boolean
           fallback_model: string | null
           fallback_provider_id: string | null
+          hybrid_order: string
           id: number
           last_sync_at: string | null
           live_writing_default: Json | null
@@ -1075,6 +1106,7 @@ export type Database = {
           byok_available?: boolean
           fallback_model?: string | null
           fallback_provider_id?: string | null
+          hybrid_order?: string
           id?: number
           last_sync_at?: string | null
           live_writing_default?: Json | null
@@ -1090,6 +1122,7 @@ export type Database = {
           byok_available?: boolean
           fallback_model?: string | null
           fallback_provider_id?: string | null
+          hybrid_order?: string
           id?: number
           last_sync_at?: string | null
           live_writing_default?: Json | null
@@ -2666,6 +2699,7 @@ export type Database = {
           fallback_model: string
           fallback_provider: string | null
           hub_permissions: string[]
+          hybrid_order: string | null
           key_strategy: string
           monthly_budget_usd: number | null
           monthly_request_quota: number | null
@@ -2693,6 +2727,7 @@ export type Database = {
           fallback_model?: string
           fallback_provider?: string | null
           hub_permissions?: string[]
+          hybrid_order?: string | null
           key_strategy?: string
           monthly_budget_usd?: number | null
           monthly_request_quota?: number | null
@@ -2720,6 +2755,7 @@ export type Database = {
           fallback_model?: string
           fallback_provider?: string | null
           hub_permissions?: string[]
+          hybrid_order?: string | null
           key_strategy?: string
           monthly_budget_usd?: number | null
           monthly_request_quota?: number | null

@@ -26,6 +26,9 @@ async function authorized(client: SupabaseClient<Database>, businessId: string |
     if (r.error) throw new Error("AI permissions could not be loaded.");
     const preferred = r.data?.preferred_mode;
     const current: BusinessAiAccess = { ...DEFAULT_ACCESS, ...r.data, preferred_mode: preferred === "byok" || preferred === "hybrid" || preferred === "platform" ? preferred : null };
+    const { loadModePolicy } = await import("./ai-access-policy.server");
+    const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
+    if (!ownKeysAllowedByPolicy((await loadModePolicy(db as never, businessId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
     if (!canManageBusinessAiKeys(current)) throw new Error("Own AI keys are not enabled for this business.");
     access = current;
   }

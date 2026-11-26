@@ -701,6 +701,13 @@
       "when": 1795723192991,
       "tag": "0099_seed_ai_provider_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795724963154,
+      "tag": "0100_ai_access_mode_policy",
+      "breakpoints": true
     }
   ]
 }

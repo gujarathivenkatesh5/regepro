@@ -8,6 +8,7 @@ import { AiLogManagementPanel } from "@/components/admin/DataManagementPanels";
 import { AiPlayground } from "@/components/ai/AiPlayground";
 import { ProviderDirectory } from "@/components/admin/ai/ProviderDirectory";
 import { AiDiagnostics } from "@/components/admin/ai/AiDiagnostics";
+import { AiAccessManagement } from "@/components/admin/ai/AiAccessManagement";
 
 const AREAS = [
   { id: "hub", label: "AI Provider Hub", sections: [
@@ -20,6 +21,7 @@ const AREAS = [
     { id: "logs", label: "Provider logs", hint: "Requests, tokens, costs and errors; log retention." },
   ] },
   { id: "setup", label: "AI Setup & Configuration", sections: [
+    { id: "access", label: "AI Access Management", hint: "Turn Hybrid, BYOK and Admin-Managed AI on or off per account type, and assign each business its mode." },
     { id: "routing", label: "Models, routing & fallback", hint: "Default models per task, backup model and key strategy are set on each provider under Connected providers." },
     { id: "permissions", label: "Business AI settings & permissions", hint: "Per-business AI mode, limits and hub permissions." },
     { id: "general", label: "General configuration", hint: "AI setup policy for new businesses." },
@@ -50,8 +52,9 @@ export function AdminAiHub({ canManage, onOpenAccess }: { canManage: boolean; on
     {section === "playground" && <AiPlayground scope="platform" />}
     {section === "logs" && <div className="grid gap-4"><AiUsagePanel /><AiLogManagementPanel /></div>}
     {section === "permissions" && <div className="rounded-xl border bg-card p-5 text-sm">
-      <p className="text-muted-foreground">Each business has one AI mode: own keys only, platform AI, own keys with platform backup, or AI off — plus hub permissions and limits. They live in Access Control next to every other permission, so there is one place to change them.</p>
+      <p className="text-muted-foreground">Assign AI modes (Hybrid, BYOK, Admin-Managed) under AI Access Management. Limits, allowed models and hub permissions live in Access Control next to every other permission.</p>
       {onOpenAccess && <Button className="mt-3" onClick={onOpenAccess}>Open Access Control</Button>}</div>}
     {section === "general" && <AiOnboardingPolicyPanel />}
+    {section === "access" && <AiAccessManagement />}
   </div>;
 }

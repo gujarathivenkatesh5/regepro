@@ -6,6 +6,8 @@ import { afterError, aiRouteFeatureCandidates, canReleaseAiRequestClaim, verifie
 import { aiGenerationOverrides, applyAiTaskPreferences, isAiTaskEnabled, type AiGenerationOverrides, type AiTaskPromptSettings, type AiTaskRuntimeSettings } from "./ai-task-settings";
 import { branchSettingsSchema, keyMatchesScope, resolveBranchStrategy, type BranchSettings } from "./ai-branch-rules";
 import { providerStreamOutcomeError } from "./ai-sse";
+import { applyModePolicy, billingOwner, effectiveStoredMode, modeBlockMessage, resolveHybridOrder } from "./ai-access-modes";
+import { loadModePolicy } from "./ai-access-policy.server";
 
 export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
@@ -26,7 +28,7 @@ async function adminDb(): Promise<Db> {
 }
 
 /** Business limits first (switched off, feature list, monthly quota, per-minute rate). Throws a friendly message. */
-async function businessGate(db: Db, businessId: string, feature: string): Promise<BusinessAiAccess & { default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; taskRuntime: AiTaskRuntimeSettings }> {
+async function businessGate(db: Db, businessId: string, feature: string): Promise<BusinessAiAccess & { default_provider: string | null; default_model: string; fallback_provider: string | null; fallback_model: string; hybrid_order?: string | null; taskRuntime: AiTaskRuntimeSettings }> {
   const [accessResult, taskResult] = await Promise.all([
     db.from("business_ai_access").select("*").eq("business_id", businessId).maybeSingle(),
     db.from("business_ai_task_settings").select("enabled, temperature, max_tokens").eq("business_id", businessId).eq("feature", legacyTaskSettingsFeature(feature)).maybeSingle(),
@@ -38,7 +40,15 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
   const taskRuntime = (taskData ?? { enabled: true }) as AiTaskRuntimeSettings;
   if (!isAiTaskEnabled(taskRuntime)) throw new AiStop("This AI task is turned off for this business.");
   const rawAccess = { ...DEFAULT_ACCESS, default_provider: null, default_model: "", fallback_provider: null, fallback_model: "", ...(data ?? {}) };
-  const access = { ...rawAccess, allow_platform: platformAiApproved(rawAccess) };
+  const approved = { ...rawAccess, allow_platform: platformAiApproved(rawAccess) };
+  // Admin's AI mode switches (business level + parent agency/enterprise). A switched-off mode stops with a clear
+  // message; it never silently runs the business in a different mode.
+  const policy = await loadModePolicy(db, businessId).catch((e: unknown) => { console.error("AI mode policy check failed", e instanceof Error ? e.message : e); throw new AiStop("AI is temporarily unavailable. Please try again later."); });
+  if (approved.ai_enabled) {
+    const blocked = modeBlockMessage(effectiveStoredMode(approved), policy.enabled);
+    if (blocked) throw new AiStop(blocked);
+  }
+  const access = applyModePolicy(approved, policy.enabled);
   if (!featureAllowed(access, feature)) throw new AiStop(access.ai_enabled ? "This AI feature is not included for this business." : slotMessage("disabled"));
   const feat = await db.rpc("has_feature", { _business_id: businessId, _key: "ai" });
   if (feat.error) { console.error("AI plan check failed", feat.error.message); throw new AiStop("AI is temporarily unavailable. Please try again later."); }
@@ -96,7 +106,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
       if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
       const t0 = Date.now();
       const log = { task: ctx.task, feature: ctx.feature, provider: provider.name, provider_id: t.providerId, key_id: k.id, model: t.model, business_id: ctx.businessId, scope: t.scope,
-        fallback: ctx.fallback, fallback_reason: ctx.fallback ? ctx.fallbackReason : null, source: t.scope === "business" ? "byok" : "platform", request_id: ctx.requestId };
+        fallback: ctx.fallback, fallback_reason: ctx.fallback ? ctx.fallbackReason : null, source: t.scope === "business" ? "byok" : "platform", request_id: ctx.requestId, ...billingOwner(t.scope, ctx.businessId) };
       let r: Awaited<ReturnType<typeof providerGenerateFull>>;
       let emitted = false;
       try {
@@ -193,6 +203,10 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const feature = opts.feature ?? task;
   const db = await adminDb();
   const access = businessId ? await businessGate(db, businessId, feature) : null;
+  if (!businessId) {
+    const policy = await loadModePolicy(db, null).catch(() => { throw new AiStop("AI is temporarily unavailable. Please try again later."); });
+    if (!policy.enabled.managed) throw new AiStop("Admin-Managed AI is switched off for admin accounts. Switch it on in AI Access Management.");
+  }
   let branchSettings: BranchSettings | null = null;
   const branchId = opts.branchId ?? null;
   if (branchId) {
@@ -206,7 +220,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const [fr, legacy, st, bk] = await Promise.all([
     db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
     db.from("ai_routes").select("*").in("task", [task, "default"]),
-    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model").eq("id", 1).maybeSingle(),
+    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order").eq("id", 1).maybeSingle(),
     businessId ? db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business") : Promise.resolve({ data: [] }),
   ]);
   const rows = (fr.data ?? []) as FRow[];
@@ -216,7 +230,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const r = list.find((x) => x.task === task && x.active) ?? list.find((x) => x.task === "default" && x.active);
     if (r?.provider_id && r.model) platformRoute = { provider_id: r.provider_id, model: r.model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: r.fallback_to_builtin };
   }
-  const settings = (st.data ?? {}) as { strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null };
+  const settings = (st.data ?? {}) as { strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null; hybrid_order?: string | null };
   // Admin's chosen platform backup model fills the gap when a feature has no platform route.
   if (!platformRoute && settings.fallback_provider_id && settings.fallback_model) {
     platformRoute = { provider_id: settings.fallback_provider_id, model: settings.fallback_model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true };
@@ -233,7 +247,9 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const auto = await resolveOwnKeyRoute(db, businessId, access, ownKeys).catch(() => null);
     if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
   }
-  const plan = planTargets({ businessRoute, platformRoute, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId });
+  const hybridOrder = resolveHybridOrder(access?.hybrid_order, settings.hybrid_order);
+  const managedFirst = !!access && hybridOrder === "managed_first" && access.preferred_mode !== "byok" && access.preferred_mode !== "platform";
+  const plan = planTargets({ businessRoute, platformRoute, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder });
   if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
   const generation = aiGenerationOverrides(access?.taskRuntime);
   let reason: FallbackReason | null = plan.fallbackReason ?? null;
@@ -242,7 +258,8 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   let lastModel: string | null = null;
   if (secret) {
     for (const t of plan.targets) {
-      const isFallback = !!access && t.scope === "platform" && access.preferred_mode !== "platform";
+      // Own keys are primary unless Hybrid is set to try admin-managed models first.
+      const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
       const text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart,
         onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
       if (text) return text;
@@ -433,7 +450,7 @@ async function logBuiltin(task: string, opts: AiCallOptions, ms: number, usage: 
     const u = (usage ?? {}) as { input_tokens?: number; output_tokens?: number };
     const db = await adminDb();
     await db.from("ai_call_logs").insert({ task, feature: opts.feature ?? task, provider: "Built-in AI", model: TEXT_MODEL, business_id: opts.businessId ?? null, scope: "platform",
-      ok: !error, ms, input_tokens: u.input_tokens ?? null, output_tokens: u.output_tokens ?? null, source: "builtin", fallback: info.fallback, fallback_reason: info.fallbackReason,
+      ok: !error, ms, input_tokens: u.input_tokens ?? null, output_tokens: u.output_tokens ?? null, source: "builtin", ...billingOwner("builtin", opts.businessId ?? null), fallback: info.fallback, fallback_reason: info.fallbackReason,
       request_id: requestId, ...(error ? { error: error.slice(0, 500), error_kind: classifyAiError(error) } : {}) });
   } catch (e) { console.error("built-in AI log failed", e); }
 }

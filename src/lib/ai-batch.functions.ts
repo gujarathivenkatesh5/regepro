@@ -27,6 +27,9 @@ async function authorized(context: Context, scope: Scope) {
   if (scope.businessId) {
     const access = await supabaseAdmin.from("business_ai_access").select("allow_byok").eq("business_id", scope.businessId).maybeSingle();
     if (access.error || access.data?.allow_byok !== true) throw new Error("Own API keys are not enabled for this business.");
+    const { loadModePolicy } = await import("./ai-access-policy.server");
+    const { ownKeysAllowedByPolicy } = await import("./ai-access-modes");
+    if (!ownKeysAllowedByPolicy((await loadModePolicy(supabaseAdmin as never, scope.businessId)).enabled)) throw new Error("Own API keys (BYOK and Hybrid) are switched off for this account by the administrator.");
   }
   return supabaseAdmin;
 }

@@ -1,3 +1,4 @@
+import { modeBlockMessage } from "@/lib/ai-access-modes";
 // Business AI hub: same sections as the admin hub (Overview, Providers, Models, Keys & settings, Usage & logs), scoped to this business.
 // Platform-wide controls (catalogue, platform keys, other businesses) stay admin-only.
 import { useEffect, useState } from "react";
@@ -71,7 +72,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   const kname = (id: string) => (id === "built-in" ? "Built-in AI" : info.data?.keys.find((k) => k.id === id)?.label ?? "Platform key");
   const access = info.data?.access;
   const mode = access?.preferred_mode ?? (access?.allow_byok && access.allow_platform ? "hybrid" : access?.allow_byok ? "byok" : "platform");
-  const overviewDescription = mode === "platform" ? "Platform AI is selected for this business; its own keys are not used." : mode === "byok" ? "Only this business's tested keys are used; platform AI is not a fallback." : overview.data?.platformBackup ? "Your tested key is tried first. Platform AI is used only as a backup when administrator settings allow it." : "Your tested keys are tried first, but platform AI backup is off for this business.";
+  const overviewDescription = access && modeBlockMessage(mode, access.modePolicy) ? modeBlockMessage(mode, access.modePolicy)! : mode === "platform" ? "Admin-Managed AI is selected for this business; its own keys are not used." : mode === "byok" ? "Only this business's tested keys are used; platform AI is not a fallback." : overview.data?.platformBackup ? "Your tested key is tried first. Platform AI is used only as a backup when administrator settings allow it." : "Your tested keys are tried first, but platform AI backup is off for this business.";
   const refreshAll = () => { for (const k of ["my-ai-models", "my-ai-overview", "my-ai", "my-ai-logs"]) void qc.invalidateQueries({ queryKey: [k, businessId] }); };
   const changeFilters = (updates: Partial<AnalyticsFilters>) => { setFilters((current) => ({ ...current, ...updates })); setPage(0); };
   async function run(id: string, fn: () => Promise<string>) { setBusy(id); try { toast.success(await fn()); refreshAll(); } catch (e) { toast.error(errorMessage(e)); } setBusy(null); }

@@ -29,7 +29,7 @@ async function logViewer(context: Ctx): Promise<AdminDb> {
 }
 type Cell = string | number | boolean | null;
 export type AdminRec = Record<string, Cell>;
-function secret() { const s = process.env["AI_KEYS_SECRET"]; if (!s) throw new Error("Encryption secret is not set"); return s; }
+function secret() { const s = process.env["AI_KEYS_SECRET"]; if (!s) throw new Error("Encryption secret is not set: add the AI_KEYS_SECRET backend secret in Project Settings → Secrets."); return s; }
 function check<T>(r: { data: T; error: { message: string } | null }): T { if (r.error) throw new Error(r.error.message); return r.data; }
 
 async function requireTextModel(db: AdminDb, providerId: string | null, model: string, businessId: string | null = null) {

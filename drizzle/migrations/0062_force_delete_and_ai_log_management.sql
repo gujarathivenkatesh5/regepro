@@ -170,6 +170,7 @@ begin
 end $$;
 revoke execute on function public.purge_expired_ai_logs() from public, anon, authenticated;
 
+create extension if not exists pg_cron;
 select cron.schedule('purge-expired-ai-logs', '30 2 * * *', 'select public.purge_expired_ai_logs()');
 
 -- 6. Force delete permanently now (bypasses the 30-day recovery window, never a legal hold)

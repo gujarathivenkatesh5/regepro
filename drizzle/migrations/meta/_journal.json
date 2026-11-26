@@ -687,6 +687,13 @@
       "when": 1795716409501,
       "tag": "0097_fix_ai_model_test_business_fk_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795720164448,
+      "tag": "0098_noop_apply_pending",
+      "breakpoints": true
     }
   ]
 }

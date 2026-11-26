@@ -5,22 +5,22 @@
       "capability": "code",
       "source": "src/ (routes, components, lib, translated bundles, tests)",
       "outcome": "migrate",
-      "status": "done",
-      "next_action": "Source copied into this project; build check pending"
+      "status": "verified",
+      "next_action": "None - build OK, public pages load"
     },
     {
       "capability": "schema",
       "source": "drizzle/migrations 0000-0030 (tables, RLS, functions, triggers, seed catalog rows)",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "Apply drizzle/migrations 0000-0097 (99 steps, ~1 MB SQL) to the new Cloud database"
+      "status": "verified",
+      "next_action": "None - all 98 database steps applied (236 tables); pg_cron enabled for the AI-log purge job"
     },
     {
       "capability": "reference data",
       "source": "data/india-mandals.csv.gz, data/india-places.csv.gz (all-India place pages)",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - 9,396 mandals and 707,415 villages loaded; India pages and sitemaps return 200 (legacy india_localities left empty, unused by the app)"
+      "status": "verified",
+      "next_action": "None - 9,396 mandals and 707,415 places loaded; /india loads"
     },
     {
       "capability": "records",
@@ -41,49 +41,49 @@
       "source": "user_roles, can_manage_business, business_members, has_business_permission, grant_main_admin trigger",
       "outcome": "migrate",
       "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - test owner registered a business and saw 'You don't have access' on another business"
+      "next_action": "Original rules applied; verify with a test owner"
     },
     {
       "capability": "sign-in providers",
       "source": "email/password, Google, Lovable OAuth (@lovable.dev/cloud-auth-js)",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - email/password, Google and Lovable enabled; email session sign-in checked"
+      "status": "done",
+      "next_action": "Email/password, Google and Lovable enabled; sign-in not yet exercised"
     },
     {
       "capability": "AI",
       "source": "@lovable.dev/ai-gateway (src/lib/ai.server.ts)",
       "outcome": "preserve",
       "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - AI review draft generated on the sample restaurant and saved on the new backend"
+      "next_action": "Lovable AI preserved; generate one review draft to verify"
     },
     {
       "capability": "storage",
       "source": "private hr-documents bucket (staff HR files)",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: Private hr-documents bucket created (10 MB); old HR file bytes need download from the old project"
+      "status": "partial",
+      "next_action": "Private hr-documents bucket (10 MB) with original access rules; old HR file bytes need download from old project"
     },
     {
       "capability": "Google Business Profile",
       "source": "connector gateway (src/lib/google.server.ts), GOOGLE_BUSINESS_PROFILE_API_KEY",
       "outcome": "preserve",
       "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - workspace connection linked; account list read OK (3 accounts)"
+      "next_action": "Reconnect Google Business Profile connector in this project"
     },
     {
       "capability": "schedules",
       "source": "30-min POST /api/public/jobs/google-review-sync (cron-auth)",
       "outcome": "preserve",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - google-review-sync runs every 30 minutes against /api/public/jobs/google-review-sync; admin links each business to its Google profile again"
+      "status": "done",
+      "next_action": "google-review-sync every 30 min, ai-model-sync and automations hourly; first runs not yet observed"
     },
     {
       "capability": "public endpoints",
       "source": "sitemap.xml, sitemap-main.xml, per-state sitemaps, jobs route",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - sitemap.xml, sitemap-main.xml and per-state sitemaps return 200; sitemap/canonical links still point to review-genie-table-tales.lovable.app"
+      "status": "done",
+      "next_action": "Routes present; sitemap/canonical URLs still point to the old domain"
     },
     {
       "capability": "payments",
@@ -96,8 +96,8 @@
       "capability": "secrets",
       "source": "Cloud-managed values + LOVABLE_API_KEY + connector key",
       "outcome": "platform-managed",
-      "status": "pending",
-      "next_action": "Re-do on the new Cloud backend after schema: None - LOVABLE_API_KEY and cron secret present"
+      "status": "done",
+      "next_action": "LOVABLE_API_KEY and cron auth are platform-managed"
     },
     {
       "capability": "cutover",

@@ -1,3 +1,4 @@
+import { BusinessIdLabel } from "@/components/ids/BusinessIdInput";
 // Admin plan builder: create, edit, copy, archive and switch plans on/off. Prices and limits live in the database.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -92,7 +93,7 @@ export function PlansAdminPanel() {
       <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Staff</th><th>AI drafts</th><th>Businesses</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
-          <td className="py-1.5"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? ` · business #${r.custom_business_id}` : ""}</p></td>
+          <td className="py-1.5"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
           <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price ?? (r.monthly_price == null ? null : r.monthly_price * 12))}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
           <td>{r.max_staff ?? "∞"}</td><td>{r.max_ai_drafts_month ?? "∞"}</td><td>{r.businesses}</td>
           <td><StatusBadge value={r.status === "active" ? "active" : r.status === "archived" ? "failed" : "pending"} label={r.status} /></td>

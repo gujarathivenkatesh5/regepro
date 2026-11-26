@@ -1,4 +1,4 @@
-import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
 import { z } from "zod";
@@ -54,12 +54,13 @@ export const Route = createFileRoute("/r/$businessId")({
   validateSearch: z.object({ src: z.string().max(60).optional(), staff: z.string().max(40).optional() }),
   loaderDeps: ({ search }) => ({ staff: search.staff ?? "", src: search.src ?? "" }),
   loader: async ({ params, deps }) => {
-    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    const key = await routeBusinessKey(params.businessId);
+    if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     const [data, qrStaff] = await Promise.all([
-      getPublicReviewBusiness({ data: { id: params.businessId } }),
+      getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
-        ? getReviewStaff({ data: { businessId: params.businessId, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
+        ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
         : Promise.resolve<StaffLookup>({ state: "none" }),
     ]);
     if (!data.business) throw notFound();

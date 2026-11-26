@@ -1,3 +1,4 @@
+import { BusinessIdInput, BusinessIdLabel } from "@/components/ids/BusinessIdInput";
 import { isBusinessId, normalizeBusinessIdInput } from "@/lib/business-id";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,13 +47,13 @@ export function DataManagementPanel() {
       <SectionCard title="Legal holds" description="A held business, agency or enterprise can't be permanently deleted by anyone until the hold is released.">
         <div className="mb-4 grid gap-2 sm:grid-cols-[160px_1fr_2fr_auto] sm:items-end">
           <div className="grid gap-1"><Label htmlFor="lh-type">Record type</Label><select id="lh-type" className={selectCls} value={form.entityType} onChange={(e) => setForm({ ...form, entityType: e.target.value as typeof form.entityType })}><option value="business">Business</option><option value="agency">Agency</option><option value="enterprise">Enterprise</option></select></div>
-          <div className="grid gap-1"><Label htmlFor="lh-id">{form.entityType === "business" ? "Business ID" : "Organization record ID"}</Label><Input id="lh-id" value={form.entityId} onChange={(e) => setForm({ ...form, entityId: e.target.value.trim() })} /></div>
+          <div className="grid gap-1"><Label htmlFor="lh-id">{form.entityType === "business" ? "Business ID" : "Organization record ID"}</Label>{form.entityType === "business" ? <BusinessIdInput key="biz" id="lh-id" value={form.entityId} onResolve={(id) => { if (id !== form.entityId) setForm((f) => ({ ...f, entityId: id })); }} /> : <Input key="org" id="lh-id" value={form.entityId} onChange={(e) => setForm({ ...form, entityId: e.target.value.trim() })} />}</div>
           <div className="grid gap-1"><Label htmlFor="lh-reason">Reason</Label><Input id="lh-reason" value={form.reason} maxLength={500} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="e.g. Tax enquiry open" /></div>
           <Button variant="glass" disabled={!form.entityId || form.reason.trim().length < 3 || addMut.isPending} onClick={() => addMut.mutate()}>{addMut.isPending ? <Loader2 className="animate-spin" /> : <Lock />} Add hold</Button>
         </div>
         {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p className="text-sm text-destructive">{errorMessage(q.error)}</p> : !q.data?.holds.length ? <p className="text-sm text-muted-foreground">No legal holds.</p> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Record</th><th>Reason</th><th>Since</th><th>Status</th><th></th></tr></thead>
-            <tbody>{q.data.holds.map((h) => <tr key={h.id} className="border-t border-border"><td className="py-1 capitalize">{h.entity_type} <span className="font-mono text-xs">{h.entity_id}</span></td><td className="text-xs text-muted-foreground">{h.reason}</td><td className="text-xs">{new Date(h.created_at).toLocaleDateString("en-IN")}</td><td>{h.active ? <Badge variant="destructive">Active</Badge> : <Badge variant="outline">Released</Badge>}</td><td className="text-right">{h.active && <Button size="sm" variant="ghost" disabled={relMut.isPending} onClick={() => relMut.mutate(h.id)}><Unlock /> Release</Button>}</td></tr>)}</tbody></table></div>
+            <tbody>{q.data.holds.map((h) => <tr key={h.id} className="border-t border-border"><td className="py-1 capitalize">{h.entity_type} <span className="font-mono text-xs">{h.entity_type === "business" ? <BusinessIdLabel id={h.entity_id} fallback={h.entity_id} /> : h.entity_id}</span></td><td className="text-xs text-muted-foreground">{h.reason}</td><td className="text-xs">{new Date(h.created_at).toLocaleDateString("en-IN")}</td><td>{h.active ? <Badge variant="destructive">Active</Badge> : <Badge variant="outline">Released</Badge>}</td><td className="text-right">{h.active && <Button size="sm" variant="ghost" disabled={relMut.isPending} onClick={() => relMut.mutate(h.id)}><Unlock /> Release</Button>}</td></tr>)}</tbody></table></div>
         )}
       </SectionCard>
       <SectionCard title="Permanent deletion record" description="Every permanent deletion with its reference, reason and what was removed or kept. This record can't be edited or cleared."
@@ -117,7 +118,7 @@ export function AiLogManagementPanel() {
         <div className="grid gap-1"><Label htmlFor="alm-from">From</Label><Input id="alm-from" type="date" value={filters.from} onChange={(e) => set({ from: e.target.value })} /></div>
         <div className="grid gap-1"><Label htmlFor="alm-to">To</Label><Input id="alm-to" type="date" value={filters.to} onChange={(e) => set({ to: e.target.value })} /></div>
         <div className="grid gap-1"><Label htmlFor="alm-provider">Provider</Label><select id="alm-provider" className={selectCls} value={filters.provider} onChange={(e) => set({ provider: e.target.value })}><option value="">All providers</option>{providers.map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
-        <div className="grid gap-1"><Label htmlFor="alm-biz">Business ID</Label><Input id="alm-biz" maxLength={10} autoCapitalize="characters" value={filters.businessId} onChange={(e) => set({ businessId: normalizeBusinessIdInput(e.target.value) })} /></div>
+        <div className="grid gap-1"><Label htmlFor="alm-biz">Business ID</Label><BusinessIdInput id="alm-biz" value={filters.businessId} onResolve={(id) => { if (id !== filters.businessId) set({ businessId: id }); }} /></div>
         <div className="grid gap-1"><Label htmlFor="alm-status">Outcome</Label><select id="alm-status" className={selectCls} value={filters.status} onChange={(e) => set({ status: e.target.value as LogFilters["status"] })}><option value="all">All</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
         <div className="grid gap-1"><Label htmlFor="alm-err">Error type</Label><select id="alm-err" className={selectCls} value={filters.errorKind} onChange={(e) => set({ errorKind: e.target.value })}><option value="">Any</option>{ERROR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
       </div>
@@ -130,7 +131,7 @@ export function AiLogManagementPanel() {
             return <tr key={id} className="border-t border-border">
               <td className="py-1">{info.data?.canDelete && <Checkbox aria-label={`Select log ${id}`} disabled={locked} checked={selected.has(id)} onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); if (v) n.add(id); else n.delete(id); return n; })} />}</td>
               <td className="whitespace-nowrap text-xs">{new Date(String(r["created_at"])).toLocaleString("en-IN")}</td>
-              <td>{String(r["business_id"] ?? "Platform")}</td>
+              <td className="font-mono text-xs">{r["business_id"] ? <BusinessIdLabel id={String(r["business_id"])} /> : "Platform"}</td>
               <td className="text-xs">{String(r["feature"] || r["task"] || "—")}</td>
               <td className="text-xs">{String(r["provider"] ?? "—")} / {String(r["model"] ?? "—")}</td>
               <td><StatusBadge value={r["ok"] ? "active" : "failed"} label={r["ok"] ? "OK" : String(r["error_kind"] || "Failed")} />{r["is_test"] ? <span className="ml-1 text-xs text-muted-foreground">test</span> : null}{r["fallback"] ? <span className="ml-1 text-xs text-muted-foreground">backup</span> : null}{locked ? <span className="ml-1 text-xs text-muted-foreground">billing</span> : null}</td>
@@ -182,7 +183,7 @@ function ClearAiLogsDialog({ mode, filters, ids, onClose, onDone }: { mode: AiLo
     onSuccess: (r) => { toast.success(`Cleared ${r.deleted} AI log(s)${r.protected ? `; ${r.protected} kept because they count towards this month's usage` : ""}.`); onDone(); onClose(); },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const scope = [filters.provider && `provider ${filters.provider}`, filters.businessId && `business ${filters.businessId}`].filter(Boolean).join(", ");
+  const scope = [filters.provider && `provider ${filters.provider}`, filters.businessId && "the selected business"].filter(Boolean).join(", ");
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">

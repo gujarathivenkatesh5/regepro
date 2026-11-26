@@ -1,7 +1,6 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
 import { z } from "zod";
-import { resolveBid } from "@/lib/public.functions";
 import { isValidBid, normaliseBid } from "@/lib/bid";
 import { cleanSource } from "@/lib/growth-rules";
 import { cleanStaffCode } from "@/lib/staff-review-link";
@@ -13,12 +12,10 @@ export const Route = createFileRoute("/review/$bid")({
   beforeLoad: async ({ params, search }) => {
     const bid = normaliseBid(params.bid);
     if (!isValidBid(bid)) throw notFound();
-    const { id } = await resolveBid({ data: { bid } });
-    if (!id) throw notFound();
     const src = cleanSource(search.src);
     // Keep a staff QR's code (even a bad one, so the review page can say it isn't active instead of silently dropping it).
     const staff = search.staff ? (cleanStaffCode(search.staff) ?? "invalid") : "";
-    throw redirect({ to: "/r/$businessId", params: { businessId: id }, search: { ...(src ? { src } : {}), ...(staff ? { staff } : {}) } });
+    throw redirect({ to: "/r/$businessId", params: { businessId: bid }, search: { ...(src ? { src } : {}), ...(staff ? { staff } : {}) } });
   },
   head: () => ({
     meta: [

@@ -1,6 +1,5 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
-import { resolveBid } from "@/lib/public.functions";
 import { isValidBid, normaliseBid } from "@/lib/bid";
 
 // Short business link: /b/BIZ-XXXXXXXX → the business's digital card.
@@ -9,9 +8,7 @@ export const Route = createFileRoute("/b/$bid")({
   beforeLoad: async ({ params }) => {
     const bid = normaliseBid(params.bid);
     if (!isValidBid(bid)) throw notFound();
-    const { id } = await resolveBid({ data: { bid } });
-    if (!id) throw notFound();
-    throw redirect({ to: "/card/$businessId", params: { businessId: id } });
+    throw redirect({ to: "/card/$businessId", params: { businessId: bid } });
   },
   head: () => ({
     meta: [

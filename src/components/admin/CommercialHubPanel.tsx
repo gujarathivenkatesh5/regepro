@@ -1,3 +1,4 @@
+import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -218,7 +219,7 @@ export function CommercialHubPanel() {
               <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value)} placeholder="GIFT" /></div>
               <div><Label>Value (₹)</Label><Input type="number" value={vRupees} onChange={(e) => setVRupees(e.target.value)} /></div>
               <div><Label>Quantity (1–50)</Label><Input type="number" value={vCount} onChange={(e) => setVCount(e.target.value)} /></div>
-              <div><Label>Business ID (optional)</Label><Input value={vBiz} onChange={(e) => setVBiz(e.target.value)} placeholder="10-character ID" /></div>
+              <div><Label>Business ID (optional)</Label><BusinessIdInput value={vBiz} onResolve={setVBiz} /></div>
               <div className="sm:col-span-5">
                 <Button disabled={!vName.trim() || createVoucherMut.isPending} onClick={() => createVoucherMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />Generate Voucher(s)
@@ -327,7 +328,7 @@ export function CommercialHubPanel() {
             <Card>
               <CardHeader><CardTitle className="text-base">Assign Marketing Plan to Business</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <div><Label>Business ID</Label><Input value={assignBiz} onChange={(e) => setAssignBiz(e.target.value)} placeholder="123456" /></div>
+                <div><Label>Business ID</Label><BusinessIdInput value={assignBiz} onResolve={setAssignBiz} /></div>
                 <div>
                   <Label>Marketing Plan</Label>
                   <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={assignPlanId} onChange={(e) => setAssignPlanId(e.target.value)}>
@@ -359,7 +360,7 @@ export function CommercialHubPanel() {
             <CardHeader><CardTitle className="text-base">Create Account-Specific Custom Deal</CardTitle></CardHeader>
             <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
               <div><Label>Deal Title</Label><Input value={dealTitle} onChange={(e) => setDealTitle(e.target.value)} placeholder="Enterprise Annual Contract" /></div>
-              <div><Label>Business ID (optional)</Label><Input value={dealBiz} onChange={(e) => setDealBiz(e.target.value)} placeholder="10-character ID" /></div>
+              <div><Label>Business ID (optional)</Label><BusinessIdInput value={dealBiz} onResolve={setDealBiz} /></div>
               <div>
                 <Label>Billing Cycle</Label>
                 <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={dealCycle} onChange={(e) => setDealCycle(e.target.value as typeof dealCycle)}>

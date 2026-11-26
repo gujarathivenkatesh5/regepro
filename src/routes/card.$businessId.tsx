@@ -1,4 +1,4 @@
-import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { useEffect, useState, type FormEvent } from "react";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
@@ -22,8 +22,9 @@ import { CategoryIcon } from "@/components/icons/CategoryIcon";
 export const Route = createFileRoute("/card/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
-    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
-    const data = await getPublicCardBusiness({ data: { id: params.businessId } });
+    const key = await routeBusinessKey(params.businessId);
+    if (!key) throw notFound();
+    const data = await getPublicCardBusiness({ data: { id: key } });
     if (!data.business) throw notFound();
     return data;
   },
@@ -57,6 +58,7 @@ function vcardEscape(v: string) {
 
 function CardPage() {
   const { business, services, customLinks, bookingEnabled } = Route.useLoaderData();
+  const { businessId: pageAddress } = Route.useParams();
   if (!business) throw new Error("Business not found");
   const b = business;
   const t = getBusinessType(b.business_type);
@@ -183,7 +185,7 @@ function CardPage() {
           </Button>
           <Button variant="hero" onClick={saveContact}><Contact /> Save contact</Button>
           <Button asChild variant="glass">
-            <Link to="/r/$businessId" params={{ businessId: b.id }}><Star /> Leave us a review</Link>
+            <Link to="/r/$businessId" params={{ businessId: pageAddress }}><Star /> Leave us a review</Link>
           </Button>
           <Button variant="glass" onClick={shareProfile}><Share2 /> Share profile</Button>
         </div>

@@ -1,3 +1,4 @@
+import { BusinessIdLabel } from "@/components/ids/BusinessIdInput";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -64,7 +65,7 @@ export function ViewAsSessionsPanel({ access, userId }: { access: PlatformAccess
                   </td>
                   <td className="p-3 whitespace-nowrap">{new Date(s.started_at).toLocaleString()}</td>
                   <td className="p-3"><p>{s.admin_email}</p><p className="text-xs text-muted-foreground">{s.admin_role}{s.ip ? ` · ${s.ip}` : ""}</p></td>
-                  <td className="p-3"><p>{s.business_name}</p><p className="font-mono text-xs text-muted-foreground">#{s.business_id}</p></td>
+                  <td className="p-3"><p>{s.business_name}</p><p className="font-mono text-xs text-muted-foreground"><BusinessIdLabel id={s.business_id} /></p></td>
                   <td className="p-3">{s.mode === "assist" ? "Assistance" : "Read-only"}</td>
                   <td className="max-w-64 p-3 text-xs">{s.reason}{s.end_reason ? <span className="block text-muted-foreground">Ended: {s.end_reason}</span> : null}</td>
                   <td className="p-3 whitespace-nowrap">{mins(s.started_at, s.ended_at ?? (st === "active" ? new Date().toISOString() : s.expires_at))} min</td>

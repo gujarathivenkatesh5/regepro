@@ -1,3 +1,5 @@
+import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
+import { fetchBusinessIdLabels } from "@/lib/business-ref";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -25,9 +27,11 @@ import { keyHint } from "@/lib/ai-catalog";
 type R = Record<string, unknown> & { id: string };
 
 /** Small admin-only editor for global tables (no business scope). RLS allows writes only for the admin role. */
-function GlobalTable({ table, title, description, fields, order, keyField = "id" }: { table: string; title: string; description?: string; fields: { key: string; label: string; type?: "text" | "number" | "bool" | "textarea" | "tags"; def?: unknown }[]; order: string; keyField?: string }) {
+function GlobalTable({ table, title, description, fields, order, keyField = "id" }: { table: string; title: string; description?: string; fields: { key: string; label: string; type?: "text" | "number" | "bool" | "textarea" | "tags" | "business"; def?: unknown }[]; order: string; keyField?: string }) {
   const qc = useQueryClient();
   const { data = [] } = useQuery({ queryKey: ["global", table], queryFn: async () => ((await db.from(table).select("*").order(order)).data ?? []) as R[] });
+  const bizKeys = fields.filter((f) => f.type === "business").map((f) => f.key);
+  const { data: bizLabels = {} } = useQuery({ queryKey: ["global-biz-labels", table, data.length], enabled: bizKeys.length > 0 && data.length > 0, queryFn: () => fetchBusinessIdLabels(data.flatMap((r) => bizKeys.map((k) => String(r[k] ?? "")))) });
   const blank = Object.fromEntries(fields.map((f) => [f.key, f.def ?? (f.type === "bool" ? true : f.type === "number" ? 0 : f.type === "tags" ? [] : "")]));
   const [form, setForm] = useState<Record<string, unknown> | null>(null);
   const [editKey, setEditKey] = useState<string | null>(null);
@@ -44,6 +48,7 @@ function GlobalTable({ table, title, description, fields, order, keyField = "id"
         <div className="mb-4 grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-2">
           {fields.map((f) => <div key={f.key} className={`grid gap-1.5 ${f.type === "textarea" ? "sm:col-span-2" : ""}`}><Label htmlFor={`g-${table}-${f.key}`}>{f.label}</Label>
             {f.type === "bool" ? <Switch id={`g-${table}-${f.key}`} checked={!!form[f.key]} onCheckedChange={(c) => setForm({ ...form, [f.key]: c })} />
+              : f.type === "business" ? <BusinessIdInput id={`g-${table}-${f.key}`} value={String(form[f.key] ?? "")} onResolve={(id) => setForm((cur) => (cur && String(cur[f.key] ?? "") !== id ? { ...cur, [f.key]: id } : cur))} />
               : f.type === "textarea" ? <Textarea id={`g-${table}-${f.key}`} rows={3} value={String(form[f.key] ?? "")} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               : <Input id={`g-${table}-${f.key}`} disabled={!!editKey && f.key === keyField} inputMode={f.type === "number" ? "decimal" : undefined} value={Array.isArray(form[f.key]) ? (form[f.key] as string[]).join(", ") : String(form[f.key] ?? "")} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />}</div>)}
           <div className="flex gap-2"><Button variant="hero" onClick={save}>Save</Button><Button variant="ghost" onClick={() => setForm(null)}>Cancel</Button></div>
@@ -51,7 +56,7 @@ function GlobalTable({ table, title, description, fields, order, keyField = "id"
       )}
       {data.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
         <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left text-muted-foreground">{fields.filter((f) => f.type !== "textarea").map((f) => <th key={f.key} className="py-1 pr-3 font-normal">{f.label}</th>)}<th /></tr></thead>
-          <tbody>{data.map((r) => <tr key={String(r[keyField])} className="border-t border-border/60">{fields.filter((f) => f.type !== "textarea").map((f) => <td key={f.key} className="py-1 pr-3">{f.type === "bool" ? (r[f.key] ? "Yes" : "No") : Array.isArray(r[f.key]) ? (r[f.key] as string[]).join(", ") : String(r[f.key] ?? "")}</td>)}
+          <tbody>{data.map((r) => <tr key={String(r[keyField])} className="border-t border-border/60">{fields.filter((f) => f.type !== "textarea").map((f) => <td key={f.key} className="py-1 pr-3">{f.type === "business" ? <span className="font-mono">{bizLabels[String(r[f.key] ?? "")] ?? "—"}</span> : f.type === "bool" ? (r[f.key] ? "Yes" : "No") : Array.isArray(r[f.key]) ? (r[f.key] as string[]).join(", ") : String(r[f.key] ?? "")}</td>)}
             <td className="whitespace-nowrap py-1 text-right"><Button size="sm" variant="ghost" onClick={() => { setForm(r); setEditKey(String(r[keyField])); }}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete" onClick={() => remove(String(r[keyField]))}><Trash2 /></Button></td></tr>)}</tbody></table></div>
       )}
     </SectionCard>
@@ -79,9 +84,9 @@ export function BillingAdminPanel() {
   return (
     <div className="grid gap-4">
       <GlobalTable table="plan_addons" title="Add-ons" order="name" fields={[{ key: "name", label: "Name" }, { key: "price", label: "Price (₹)", type: "number" }, { key: "unit", label: "Per", def: "month" }, { key: "active", label: "Active", type: "bool" }, { key: "description", label: "Description", type: "textarea" }]} />
-      <GlobalTable table="business_addons" title="Add-ons given to businesses" order="created_at" fields={[{ key: "business_id", label: "Business ID" }, { key: "addon_id", label: "Add-on ID" }, { key: "quantity", label: "Qty", type: "number", def: 1 }, { key: "active", label: "Active", type: "bool" }]} />
+      <GlobalTable table="business_addons" title="Add-ons given to businesses" order="created_at" fields={[{ key: "business_id", label: "Business ID", type: "business" }, { key: "addon_id", label: "Add-on ID" }, { key: "quantity", label: "Qty", type: "number", def: 1 }, { key: "active", label: "Active", type: "bool" }]} />
       <GlobalTable table="billing_records" title="Bills" description="Record bills and payments. Online collection starts once a payment account is connected." order="created_at" fields={[
-        { key: "business_id", label: "Business ID" }, { key: "period", label: "Period" }, { key: "description", label: "Description" }, { key: "amount", label: "Amount (₹)", type: "number" }, { key: "tax", label: "GST (₹)", type: "number" },
+        { key: "business_id", label: "Business ID", type: "business" }, { key: "period", label: "Period" }, { key: "description", label: "Description" }, { key: "amount", label: "Amount (₹)", type: "number" }, { key: "tax", label: "GST (₹)", type: "number" },
         { key: "status", label: "Status (due/paid/waived/refunded)", def: "due" }, { key: "method", label: "Method" }, { key: "reference", label: "Reference" }]} />
       <GlobalTable table="feature_flags" keyField="key" title="Feature switches" description="Turn a feature off for everyone, or limit it to plans (plan ids, comma separated; empty = all plans)." order="key" fields={[
         { key: "key", label: "Key (e.g. shop.online)" }, { key: "label", label: "Label" }, { key: "enabled", label: "On", type: "bool" }, { key: "plans", label: "Plans", type: "tags" }, { key: "description", label: "Description", type: "textarea" }]} />

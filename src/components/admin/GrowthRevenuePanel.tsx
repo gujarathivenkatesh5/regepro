@@ -1,3 +1,4 @@
+import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { isBusinessId, normalizeBusinessIdInput } from "@/lib/business-id";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -236,7 +237,7 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
   }
   return (
     <SectionCard title="Wallet credits" description="Platform credit a business can use towards plan payments. Credits are not cash and never count as revenue. Entries are permanent; mistakes are fixed with a deduction.">
-      <div className="flex gap-2"><Input aria-label="Business number" placeholder="10-character business ID" maxLength={10} autoCapitalize="characters" className="max-w-48" value={biz} onChange={(e) => setBiz(normalizeBusinessIdInput(e.target.value))} /><Button variant="glass" disabled={!isBusinessId(biz)} onClick={() => setOpen(biz)}><Wallet /> Open</Button></div>
+      <div className="flex gap-2"><BusinessIdInput aria-label="Business ID" className="max-w-48" value={biz} onResolve={setBiz} /><Button variant="glass" disabled={!isBusinessId(biz)} onClick={() => setOpen(biz)}><Wallet /> Open</Button></div>
       {q.data && <div className="mt-4 grid gap-3">
         <p className="text-sm"><span className="font-medium">{q.data.business?.name}</span> <span className="font-mono text-xs text-muted-foreground">{q.data.business?.bid}</span> · Balance <span className="font-semibold">{inr(q.data.balance)}</span></p>
         <div className="grid gap-2 sm:grid-cols-5 sm:items-end">

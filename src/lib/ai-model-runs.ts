@@ -48,3 +48,9 @@ export function assignTestedModels(working: readonly Pick<RunCandidate, "provide
 export function modelRunMustPause(kind: string): boolean {
   return !["model", "not_found"].includes(kind);
 }
+
+/** A stale reservation has an unknown billing outcome; pausing never replays it. */
+export function modelRunReservationExpired(status: string, updatedAt: string, now = Date.now()): boolean {
+  const updated = Date.parse(updatedAt);
+  return status === "running" && Number.isFinite(updated) && now - updated >= 10 * 60_000;
+}

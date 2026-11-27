@@ -56,7 +56,7 @@ export function classifyAiError(message: string): AiErrorKind {
 
 /** A completed, empty, truncated, or unconfirmed stream must not trigger another paid generation. */
 export function isIncompleteAiOutput(message: string): boolean {
-  return /(?:stream ended before its completion|truncated at its output-token limit|provider returned an empty answer|model returned an empty answer)/i.test(message);
+  return /(?:stream ended before its completion|truncated at its output-token limit|provider returned an empty answer|provider returned an invalid answer|model returned an empty answer)/i.test(message);
 }
 
 /** A missing usage count is not evidence that another AI request is allowed. */
@@ -243,8 +243,9 @@ export function slotMessage(reason: string): string {
 
 /** Estimated cost in USD from tokens and per-million prices; null when prices are unknown. */
 export function estimateCost(inTok: number | null, outTok: number | null, priceIn: number | null, priceOut: number | null): number | null {
-  if (priceIn == null && priceOut == null) return null;
-  return Math.round((((inTok ?? 0) * (priceIn ?? 0)) + ((outTok ?? 0) * (priceOut ?? 0))) / 1e6 * 1e6) / 1e6;
+  if ([inTok, outTok, priceIn, priceOut].some((value) => value == null || !Number.isFinite(value) || value < 0)) return null;
+  if (inTok == null || outTok == null || priceIn == null || priceOut == null) return null;
+  return Math.round((inTok * priceIn + outTok * priceOut)) / 1e6;
 }
 
 export function todayKey(d: Date = new Date()): string { return d.toISOString().slice(0, 10); }
@@ -257,7 +258,7 @@ export function keyQuotaExceeded(k: { daily_limit?: number | null; used_day?: st
 }
 
 export function keyUsable(k: { active: boolean; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; monthly_limit?: number | null; used_month?: string; used_count?: number; allowed_models: string[] }, model: string, day: string): boolean {
-  if (!k.active || k.last_test_ok === false) return false;
+  if (!k.active || k.last_test_ok !== true) return false;
   if (k.allowed_models.length && !k.allowed_models.includes(model)) return false;
   return keyQuotaExceeded(k, day) === null;
 }

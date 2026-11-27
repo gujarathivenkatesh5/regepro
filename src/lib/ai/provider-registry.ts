@@ -113,11 +113,11 @@ export function endpointProblem(protocol: string, baseUrl: string): string | nul
   const host = url.hostname.toLowerCase();
   const path = url.pathname.replace(/\/+$/, "");
   if (host === "generativelanguage.googleapis.com") {
-    if (protocol === "openai" && !/\/openai$/.test(path)) return "This Google address needs the Gemini protocol. Choose \"Gemini\", or use https://generativelanguage.googleapis.com/v1beta/openai for OpenAI style.";
+    if ((protocol === "openai" || protocol === "custom") && !/\/openai$/.test(path)) return "This Google address needs the Gemini protocol. Choose \"Gemini\", or use https://generativelanguage.googleapis.com/v1beta/openai for OpenAI style.";
     if (protocol === "gemini" && /\/openai$/.test(path)) return "This is Google's OpenAI-style address. Choose the \"OpenAI compatible\" protocol, or remove /openai from the address.";
     if (protocol === "anthropic") return "Google Gemini does not use the Anthropic protocol. Choose \"Gemini\".";
   }
-  if (host === "api.anthropic.com" && protocol === "gemini") return "Anthropic does not use the Gemini protocol. Choose \"Anthropic\".";
+  if (host === "api.anthropic.com" && protocol !== "anthropic") return "Anthropic requires the Anthropic protocol and x-api-key authentication. Choose \"Anthropic\".";
   if (host === "api.openai.com" && protocol !== "openai" && protocol !== "custom") return "OpenAI uses the OpenAI protocol.";
   return null;
 }

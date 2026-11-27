@@ -29,6 +29,6 @@ export function monthKey(d: Date = new Date()): string { return d.toISOString().
 /** Picks usable keys in priority order: active, last test not failed, under this month's limit. */
 export function usableKeys<T extends { active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null }>(keys: T[], month: string): T[] {
   return keys
-    .filter((k) => k.active && k.last_test_ok !== false && (k.monthly_limit == null || k.used_month !== month || k.used_count < k.monthly_limit))
+    .filter((k) => k.active && k.last_test_ok === true && (k.monthly_limit == null || k.used_month !== month || k.used_count < k.monthly_limit))
     .sort((a, b) => a.priority - b.priority);
 }

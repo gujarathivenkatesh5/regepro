@@ -142,12 +142,14 @@ export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSu
   .inputValidator((d: unknown) => z.object({ providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100), monthlyLimit: z.number().int().positive().nullable(), role: z.enum(["primary", "backup"]).default("primary") }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await admin(context);
+    const provider = check(await db.from("ai_providers").select("id").eq("id", data.providerId).eq("business_owned", false).eq("catalogue_only", false).is("deleted_at", null).single());
+    if (!provider) throw new Error("Choose a connectable platform provider.");
     const { encryptSecret } = await import("./ai-crypto");
     const e = await encryptSecret(data.key, secret());
-    const saved = check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, active: false, ...e }).select("id").single()) as { id: string };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
-    await discoverSavedKey(supabaseAdmin, saved.id, null);
+    const { saveKeyThenDiscover } = await import("./ai-key-save.server");
+    await saveKeyThenDiscover(async () => check(await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, monthly_limit: data.monthlyLimit, role: data.role, scope: "platform", business_id: null, active: false, last_test_ok: null, ...e }).select("id").single()) as { id: string }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_add", details: { label: data.label, last4: e.last4, role: data.role } });
     return { ok: true };
   });
@@ -229,7 +231,8 @@ export const rotateAiKey = createServerFn({ method: "POST" }).middleware([requir
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_rotate", details: { id: data.id, last4: e.last4 } });
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
-    await discoverSavedKey(supabaseAdmin, data.id, null);
+    const { saveKeyThenDiscover } = await import("./ai-key-save.server");
+    await saveKeyThenDiscover(async () => ({ id: data.id }), (saved) => discoverSavedKey(supabaseAdmin, saved.id, null));
     return { ok: true };
   });
 

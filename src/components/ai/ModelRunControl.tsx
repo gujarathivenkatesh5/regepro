@@ -22,6 +22,7 @@ export function ModelRunControl({ businessId }: { businessId?: string }) {
   const run = current ?? saved.data;
   async function start() {
     if (busy) return;
+    if (run?.status === "paused" && !confirm("The previous request may have been billed. Check its provider history first. Start a new paid test run?")) return;
     setBusy(true);
     try {
       let result = await step({ data: scope });
@@ -49,7 +50,7 @@ export function ModelRunControl({ businessId }: { businessId?: string }) {
       <p>{run.processed} / {run.total} processed · {run.passed} passed · {run.failed} failed · {run.skipped} skipped</p>
       {run.status === "completed" && <p>{run.working} working models · {run.assigned} tasks assigned</p>}
       {run.error && <p className="break-words text-destructive">{run.error}</p>}
-      {run.status === "running" && !busy && <p>A request is still reserved. It will not be repeated automatically; check request history before another test.</p>}
+      {run.status === "running" && !busy && <div className="flex flex-wrap items-center gap-2"><p>A request is still reserved. It will not be repeated automatically; check request history before another test.</p><Button size="sm" variant="ghost" onClick={async () => { const result = await saved.refetch(); if (result.data) setCurrent(result.data); }}><RefreshCw className="size-4" />Check status</Button></div>}
     </div>}
     {saved.error && <p className="text-xs text-destructive">{errorMessage(saved.error)}</p>}
   </div>;

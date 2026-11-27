@@ -22,8 +22,12 @@ describe("AI provider registry", () => {
   });
   it("flags the Gemini address used with OpenAI sign-in", () => {
     expect(endpointProblem("openai", "https://generativelanguage.googleapis.com/v1beta")).toMatch(/Gemini protocol/);
+    expect(endpointProblem("custom", "https://generativelanguage.googleapis.com/v1beta")).toMatch(/Gemini protocol/);
     expect(endpointProblem("openai", "https://generativelanguage.googleapis.com/v1beta/openai/")).toBeNull();
     expect(endpointProblem("gemini", "https://generativelanguage.googleapis.com/v1beta/openai")).toMatch(/OpenAI-style/);
+  });
+  it("rejects OpenAI authentication at the official Anthropic endpoint", () => {
+    expect(endpointProblem("openai", "https://api.anthropic.com/v1")).toMatch(/Anthropic protocol/);
   });
   it("marks signed/per-account providers as directory-only", () => {
     for (const s of ["amazon-bedrock", "vertex-ai", "azure-openai"]) expect(isCallable(registryEntry(s)!)).toBe(false);

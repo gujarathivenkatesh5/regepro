@@ -1,5 +1,5 @@
 import { readAllPages } from "./complete-read";
-import { assignTestedModels, modelRunItems, modelRunMustPause, type ModelRunProgress, type RunCandidate, type RunItem, type RunKey } from "./ai-model-runs";
+import { assignTestedModels, modelRunItems, modelRunMustPause, modelRunReservationExpired, type ModelRunProgress, type RunCandidate, type RunItem, type RunKey } from "./ai-model-runs";
 import { classifyAiError, isRunnableTextGenerationModel, redactErrorText, type BusinessAiAccess } from "./ai-hub-rules";
 import { runModelTest } from "./ai-model-test.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -26,6 +26,11 @@ export async function latestModelRun(db: Db, actor: string, businessId: string |
   let q = db.from("ai_model_test_runs").select(columns).eq("created_by", actor);
   q = businessId ? q.eq("business_id", businessId) : q.is("business_id", null);
   const j = check(await q.order("created_at", { ascending: false }).limit(1).maybeSingle()) as RunRow | null;
+  if (j && modelRunReservationExpired(j.status, j.updated_at)) {
+    const paused = check(await db.from("ai_model_test_runs").update({ status: "paused", lease: null, safe_error: "The reserved request stopped reporting progress. Its outcome is unknown; check provider history before authorizing a new test.", updated_at: new Date().toISOString() }).eq("id", j.id).eq("created_by", actor).eq("status", "running").eq("updated_at", j.updated_at).select(columns).maybeSingle()) as RunRow | null;
+    if (paused) return progress(paused);
+    return progress(await load(db, actor, businessId, j.id));
+  }
   return j ? progress(j) : null;
 }
 async function eligible(db: Db, businessId: string | null, providerId: string | null) {

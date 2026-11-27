@@ -150,28 +150,18 @@ export const addMyAiKey = createServerFn({ method: "POST" }).middleware([require
     const p = await testableProvider(db, data.businessId, data.providerId);
     if (!p.business_owned && !providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
     const s = secret();
-    const { providerModels } = await import("./ai-providers.server");
-    let discovered: string[] = [];
-    let discoveryUnsupported = false;
-    let discoveryError = "";
-    try { discovered = await providerModels(p, data.key); } catch (e) {
-      const message = short(e);
-      if (!/discovery unsupported/i.test(message)) throw new Error(`The key didn't work: ${message}`);
-      discoveryUnsupported = true;
-      discoveryError = "This endpoint doesn't list models. Add a model ID in the Model Library, then test it.";
-    }
-    const { saveDiscoveredModels } = await import("./ai-discovery.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (!discoveryUnsupported) await saveDiscoveredModels(supabaseAdmin, p.id, discovered);
+    const { discoverSavedKey } = await import("./ai-discovery.server");
+    const { saveKeyThenDiscover } = await import("./ai-key-save.server");
     const { encryptImportedAiKey } = await import("./ai-key-import.server");
     const e = await encryptImportedAiKey(data.key, s);
-    const testedAt = new Date().toISOString();
-    const ins = await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, role: data.role, weight: data.weight, key_group: data.keyGroup, branch_ids: data.branchIds, scope: "business", business_id: data.businessId, active: !discoveryUnsupported, last_test_ok: discoveryUnsupported ? null : true, last_test_at: discoveryUnsupported ? null : testedAt, last_success_at: discoveryUnsupported ? null : testedAt, discovery_status: discoveryUnsupported ? "unsupported" : "ok", discovery_error: discoveryUnsupported ? discoveryError : null, last_discovered_at: testedAt, discovered_model_count: discovered.length, ...e }).select("id").maybeSingle();
-    if (ins.error) throw new Error(/duplicate key|fingerprint/i.test(ins.error.message) ? "This exact key is already saved for this provider." : /branch/i.test(ins.error.message) ? "Choose branches that belong to this business." : "The key couldn't be saved.");
-    if (p.business_owned && !discoveryUnsupported) check(await db.from("ai_providers").update({ active: true, verification: "verified", last_verified_at: testedAt }).eq("id", p.id).eq("business_id", data.businessId));
+    const result = await saveKeyThenDiscover(async () => {
+      const ins = await db.from("ai_provider_keys").insert({ provider_id: data.providerId, label: data.label, priority: data.priority, role: data.role, weight: data.weight, key_group: data.keyGroup, branch_ids: data.branchIds, scope: "business", business_id: data.businessId, active: false, last_test_ok: null, discovery_status: "pending", ...e }).select("id").single();
+      if (ins.error || !ins.data) throw new Error(/duplicate key|fingerprint/i.test(ins.error?.message ?? "") ? "This exact key is already saved for this provider." : /branch/i.test(ins.error?.message ?? "") ? "Choose branches that belong to this business." : "The key couldn't be saved.");
+      return ins.data as { id: string };
+    }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, data.businessId));
     await audit(db, context, data.businessId, "ai_key.business_add", { provider: p.name, last4: e.last4 });
-    const verifiedModel = discoveryUnsupported ? null : await checkOwnModel(db, data.businessId, (ins.data as { id?: string } | null)?.id, data.providerId);
-    return { ok: true, discoveryUnsupported, discoveryError, verifiedModel, autoModel: discoveryUnsupported ? null : await syncOwnDefaultModel(db, context, data.businessId) };
+    return { ok: true, discoveryUnsupported: !result.discovery.ok, discoveryError: result.discovery.ok ? "" : `Key saved inactive. ${result.discovery.error}`, verifiedModel: null, autoModel: null };
   });
 
 /** After a key connects, run one real model check on it so AI features can use it straight away. Never throws. */
@@ -249,27 +239,19 @@ export const rotateMyAiKey = createServerFn({ method: "POST" }).middleware([requ
     if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const k = check(await db.from("ai_provider_keys").select("provider_id").eq("id", data.keyId).eq("business_id", data.businessId).single()) as { provider_id: string };
     const p = await testableProvider(db, data.businessId, k.provider_id);
-    const { providerModels } = await import("./ai-providers.server");
-    let discovered: string[] = [];
-    let discoveryUnsupported = false;
-    let discoveryError = "";
-    try { discovered = await providerModels(p, data.key); } catch (e) {
-      const message = short(e);
-      if (!/discovery unsupported/i.test(message)) throw new Error(`The new key didn't work: ${message}`);
-      discoveryUnsupported = true;
-      discoveryError = "This endpoint doesn't list models. Add a model ID in the Model Library, then test it.";
-    }
-    const { saveDiscoveredModels } = await import("./ai-discovery.server");
+    if (!providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This provider isn't allowed for your business.");
+    const { discoverSavedKey } = await import("./ai-discovery.server");
+    const { saveKeyThenDiscover } = await import("./ai-key-save.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (!discoveryUnsupported) await saveDiscoveredModels(supabaseAdmin, p.id, discovered);
     const { encryptImportedAiKey } = await import("./ai-key-import.server");
     const e = await encryptImportedAiKey(data.key, secret());
     const now = new Date().toISOString();
-    check(await db.from("ai_provider_keys").update({ ...e, rotated_at: now, last_test_ok: discoveryUnsupported ? null : true, last_test_at: discoveryUnsupported ? null : now, last_success_at: discoveryUnsupported ? null : now, last_error: "", active: !discoveryUnsupported, discovery_status: discoveryUnsupported ? "unsupported" : "ok", discovery_error: discoveryUnsupported ? discoveryError : null, last_discovered_at: now, discovered_model_count: discovered.length }).eq("id", data.keyId).eq("business_id", data.businessId));
-    if (p.business_owned && !discoveryUnsupported) check(await db.from("ai_providers").update({ active: true, verification: "verified", last_verified_at: now }).eq("id", p.id).eq("business_id", data.businessId));
+    const result = await saveKeyThenDiscover(async () => {
+      check(await db.from("ai_provider_keys").update({ ...e, rotated_at: now, last_test_ok: null, last_test_at: null, last_success_at: null, last_error: "", active: false, discovery_status: "pending", discovery_error: null, last_discovered_at: null, discovered_model_count: 0 }).eq("id", data.keyId).eq("business_id", data.businessId).eq("scope", "business").select("id").single());
+      return { id: data.keyId };
+    }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, data.businessId));
     await audit(db, context, data.businessId, "ai_key.business_rotate", { last4: e.last4 });
-    const verifiedModel = discoveryUnsupported ? null : await checkOwnModel(db, data.businessId, data.keyId, p.id);
-    return { ok: true, discoveryUnsupported, discoveryError, verifiedModel, autoModel: discoveryUnsupported ? null : await syncOwnDefaultModel(db, context, data.businessId) };
+    return { ok: true, discoveryUnsupported: !result.discovery.ok, discoveryError: result.discovery.ok ? "" : `Key replaced and inactive. ${result.discovery.error}`, verifiedModel: null, autoModel: await syncOwnDefaultModel(db, context, data.businessId) };
   });
 
 export const removeMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -476,9 +458,11 @@ export const testMyModel = createServerFn({ method: "POST" }).middleware([requir
   .inputValidator((d: unknown) => z.object({ businessId: bid, modelId: z.string().uuid(), keyId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
-    const { data: m } = await db.from("ai_models").select("status, model_type").eq("id", data.modelId).maybeSingle();
+    const current = await access(db, data.businessId);
+    if (!canManageBusinessAiKeys(current)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    const { data: m } = await db.from("ai_models").select("status, model_type, provider_id, model_id").eq("id", data.modelId).maybeSingle();
     if (!m || m.status === "rejected" || m.status === "disabled" || !isTextGenerationModelType(m.model_type)) throw new Error("Choose an enabled text-generation model.");
+    if (!providerAllowedForBusiness(current, m.provider_id) || !modelAllowedForBusiness(current, m.model_id)) throw new Error("This provider or model isn't allowed for your business.");
     const { runModelTest } = await import("./ai-model-test.server");
     const r = await runModelTest(db, data.modelId, data.keyId, { businessId: data.businessId, scope: "business" });
     await audit(db, context, data.businessId, "ai.model_tested", { model: r.model, ok: r.ok });

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { assignTestedModels, modelRunItems, modelRunMustPause } from "@/lib/ai-model-runs";
+import { assignTestedModels, modelRunItems, modelRunMustPause, modelRunReservationExpired } from "@/lib/ai-model-runs";
 import { DEFAULT_ACCESS } from "@/lib/ai-hub-rules";
 import { planTargets, type FeatureRoute } from "@/lib/ai-features";
 
 const key = { id: "key", provider_id: "provider", active: true, priority: 0, allowed_models: [] as string[] };
 describe("complete scoped model testing", () => {
+  it("pauses only expired running reservations without replaying pending work", () => {
+    const updated = "2026-11-27T05:00:00Z";
+    expect(modelRunReservationExpired("running", updated, Date.parse("2026-11-27T05:09:59Z"))).toBe(false);
+    expect(modelRunReservationExpired("running", updated, Date.parse("2026-11-27T05:10:00Z"))).toBe(true);
+    expect(modelRunReservationExpired("pending", updated, Date.parse("2026-11-27T06:00:00Z"))).toBe(false);
+  });
   it("includes all 65 models exactly once, including previously enabled models", () => {
     const models = Array.from({ length: 65 }, (_, i) => ({ id: String(i), provider_id: "provider", model_id: `model-${i}`, status: "enabled", model_type: "text" }));
     const first = models[0];

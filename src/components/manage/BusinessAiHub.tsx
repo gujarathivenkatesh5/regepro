@@ -83,7 +83,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   const tabs = [
     ...(can("usage") ? ["overview"] : []),
     ...(can("providers") ? ["providers"] : []),
-    ...(can("models") && can("keys") ? ["models"] : []),
+    ...(can("models") && can("keys") ? ["models", "playground"] : []),
     ...(can("keys") || can("tasks") || can("routes") || can("limits") ? ["keys"] : []),
     ...(can("logs") ? ["logs"] : []),
     "workspace", "permissions",

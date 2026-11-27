@@ -3,6 +3,8 @@
 import { classifyAiError, isTransientAiFailure, redactErrorText } from "./ai-hub-rules";
 import { modelTestResponseValid, modelTestStatus, testMayEnable } from "./ai-features";
 import { isTestableTextModel } from "./ai-model-runs";
+import { modelTestStages } from "./ai-test-stages";
+import { redactDiagnosticText } from "./ai-diagnostic-redaction";
 
 type Db = { from: (t: string) => any };
 export type ModelTestStageStatus = "ok" | "failed" | "untested";
@@ -22,7 +24,7 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   if (!secret) throw new Error("AI keys can't be used right now (encryption secret missing).");
   const { data: m } = await db.from("ai_models").select("id, provider_id, model_id, status, model_type").eq("id", modelRowId).maybeSingle();
   if (!m) throw new Error("Model not found");
-  let kq = db.from("ai_provider_keys").select("id, provider_id, ciphertext, iv, scope, business_id, rotated_at").eq("id", keyId).eq("provider_id", m.provider_id);
+  let kq = db.from("ai_provider_keys").select("id, provider_id, ciphertext, iv, scope, business_id, rotated_at, discovery_status").eq("id", keyId).eq("provider_id", m.provider_id);
   kq = kq.eq("scope", opts.scope);
   kq = opts.scope === "business" ? kq.eq("business_id", opts.businessId) : kq.is("business_id", null);
   const { data: k } = await kq.maybeSingle();
@@ -66,11 +68,6 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id));
   checked(await db.from("ai_call_logs").insert({ task: "model_test", feature: "test", provider: p.name, provider_id: p.id, key_id: k.id, model: m.model_id, business_id: opts.businessId, scope: opts.scope,
     ok, ms, error: error || null, error_kind: kind, is_test: true, input_tokens: inTok, output_tokens: outTok, source: opts.scope === "business" ? "byok" : "platform" }));
-  const stages = {
-    auth: (ok || (kind !== "auth" && kind !== "blocked")) ? "ok" : "failed",
-    discovery: "ok",
-    modelAccess: (ok || (kind !== "model" && kind !== "auth" && kind !== "blocked")) ? "ok" : "failed",
-    generation: ok ? "ok" : "failed",
-  } as const;
+  const stages = modelTestStages(ok, kind, k.discovery_status);
   return { ok, status, provider: String(p.name), model: String(m.model_id), actualModel, ms, httpStatus, inputTokens: inTok, outputTokens: outTok, testedAt: now, error, errorKind: kind, sample, enabled: enable, stages };
 }

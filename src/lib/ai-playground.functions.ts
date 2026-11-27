@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { aiHubPermissionAllowed, classifyAiError, DEFAULT_ACCESS, estimateCost, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, type BusinessAiAccess } from "./ai-hub-rules";
+import { redactDiagnosticText, redactDiagnosticValue } from "./ai-diagnostic-redaction";
 
 const playgroundInput = z.object({
   scope: z.enum(["platform", "business"]),
@@ -107,12 +108,12 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       });
       return {
         ok: true, provider: String(p.name), requestedModel: data.modelId, actualModel: r.actualModel ?? data.modelId,
-        httpStatus: r.httpStatus ?? 200, ms, text: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens,
-        estimatedCostUsd, error: "", errorKind: null, redactedRequest, rawResponseJson: r.rawResponse != null ? JSON.stringify(r.rawResponse, null, 2).slice(0, 12_000) : null,
+        httpStatus: r.httpStatus ?? 200, ms, text: redactDiagnosticText(r.text, apiKey, p.extra_headers ?? {}), inputTokens: r.inputTokens, outputTokens: r.outputTokens,
+        estimatedCostUsd, error: "", errorKind: null, redactedRequest, rawResponseJson: r.rawResponse != null ? JSON.stringify(redactDiagnosticValue(r.rawResponse, apiKey, p.extra_headers ?? {}), null, 2).slice(0, 12_000) : null,
       };
     } catch (e) {
       const ms = Date.now() - t0;
-      const error = redactProviderCredential(redactErrorText(e instanceof Error ? e.message : String(e)), apiKey);
+      const error = redactDiagnosticText(e instanceof Error ? e.message : String(e), apiKey, p.extra_headers ?? {});
       const errorKind = classifyAiError(error);
       const statusMatch = error.match(/error (\d{3})/i)?.[1];
       const httpStatus = statusMatch ? Number(statusMatch) : null;

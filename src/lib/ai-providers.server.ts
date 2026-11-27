@@ -2,6 +2,9 @@
 // against private networks before the call and redirects are refused.
 import { ipIsPrivate, redactProviderCredential, safeEndpoint } from "./ai-hub-rules";
 import type { AiGenerationOverrides } from "./ai-task-settings";
+import { parseModelPage, responseText } from "./ai-provider-response";
+import { redactDiagnosticText } from "./ai-diagnostic-redaction";
+import { endpointProblem } from "./ai/provider-registry";
 
 /** Looks up every public address before the request; Workerd does not expose arbitrary DNS pinning for fetch. */
 export async function assertPublicHost(host: string, signal?: AbortSignal): Promise<void> {
@@ -58,9 +61,11 @@ function responseFailure(status: number, body: string, headers: HeadersInit, cre
 }
 
 function headersFor(p: ProviderRow, key: string): Record<string, string> {
+  const mismatch = endpointProblem(p.protocol, p.base_url);
+  if (mismatch) throw new Error(mismatch);
   const extra = Object.fromEntries(Object.entries(p.extra_headers ?? {}).filter(([k]) => /^[A-Za-z0-9-]{1,60}$/.test(k) && !/^(host|content-length|authorization|cookie)$/i.test(k)).map(([k, v]) => [k, String(v).slice(0, 500)]));
-  if (p.protocol === "anthropic") return { "content-type": "application/json", "x-api-key": key, "anthropic-version": p.api_version?.trim() || "2023-06-01", ...extra };
-  if (p.protocol === "gemini") return { "content-type": "application/json", "x-goog-api-key": key, ...extra };
+  if (p.protocol === "anthropic") return { ...extra, "content-type": "application/json", "x-api-key": key, "anthropic-version": p.api_version?.trim() || "2023-06-01" };
+  if (p.protocol === "gemini") return { ...extra, "content-type": "application/json", "x-goog-api-key": key };
   const h: Record<string, string> = { "content-type": "application/json", ...extra };
   if (p.auth_header === "x-api-key") h["x-api-key"] = key;
   else if (p.auth_header === "api-key") h["api-key"] = key;
@@ -124,7 +129,7 @@ export async function providerGenerateFull(p: ProviderRow, key: string, model: s
     const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     rawResponse = j; if (j.model) actualModel = j.model;
     if (j.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
-    text = j.choices?.[0]?.message?.content ?? "";
+    text = responseText(j.choices?.[0]?.message?.content);
     inTok = j.usage?.prompt_tokens ?? null; outTok = j.usage?.completion_tokens ?? null;
   }
   text = text.trim();
@@ -145,18 +150,20 @@ export async function providerModels(p: ProviderRow, key: string): Promise<strin
     const sep = modelsPath.includes("?") ? "&" : "?";
     const cursorParam = p.protocol === "gemini" ? "pageToken" : p.protocol === "anthropic" ? "after_id" : "after";
     const path = cursor ? `${modelsPath}${sep}${cursorParam}=${encodeURIComponent(cursor)}` : modelsPath;
-    let j: { data?: { id?: string }[]; models?: { name?: string }[]; nextPageToken?: string; next_page_token?: string; has_more?: boolean; last_id?: string };
+    let raw: unknown;
     try {
-      j = (await req(p, path, { method: "GET", headers: headersFor(p, key) }, key)) as typeof j;
+      raw = await req(p, path, { method: "GET", headers: headersFor(p, key) }, key);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (page === 0 && /Provider error (404|405)\b/.test(msg)) throw new Error("Discovery unsupported by this provider endpoint");
       throw e;
     }
-    const ids = j.data?.map((m) => m.id ?? "") ?? j.models?.map((m) => (m.name ?? "").replace(/^models\//, "")) ?? [];
+    const { ids, nextCursor } = parseModelPage(raw);
     for (const id of ids) if (id) seen.add(id);
-    const nextCursor = j.nextPageToken ?? j.next_page_token ?? (j.has_more && j.last_id ? j.last_id : null);
-    if (!nextCursor) return [...seen];
+    if (!nextCursor) {
+      if (!seen.size) throw new Error("Provider returned no available models; the connection was not verified.");
+      return [...seen];
+    }
     if (cursors.has(nextCursor)) throw new Error("The provider repeated its model-list cursor. The incomplete list was not saved.");
     cursors.add(nextCursor);
     cursor = nextCursor;
@@ -225,12 +232,12 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   } catch (e) {
     if (ctl.signal?.aborted) throw new Error("Stopped by the user");
     const message = timedOut ? "Provider request timed out" : e instanceof Error ? e.message : String(e);
-    throw new Error(redactProviderCredential(message, key));
+    throw new Error(redactDiagnosticText(message, key, h));
   } finally {
     clearTimeout(timer);
     ctl.signal?.removeEventListener("abort", onAbort);
   }
-  if (streamError) throw new Error(redactProviderCredential(`Provider stream error: ${streamError}`, key));
+  if (streamError) throw new Error(redactDiagnosticText(`Provider stream error: ${streamError}`, key, h));
   const outcomeError = providerStreamOutcomeError({ completed, truncated, text });
   if (outcomeError) throw new Error(outcomeError);
   return { text: text.trim(), inputTokens: inTok, outputTokens: outTok, streamed: true };

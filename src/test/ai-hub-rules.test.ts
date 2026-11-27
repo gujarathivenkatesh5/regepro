@@ -56,6 +56,7 @@ describe("AI errors and keys", () => {
     expect(keyUsable(k, "m", "2026-11-24")).toBe(false);
     expect(keyUsable(k, "m", "2026-11-25")).toBe(true);
     expect(keyUsable({ ...k, used_today: 0, allowed_models: ["a"] }, "b", "2026-11-24")).toBe(false);
+    expect(keyUsable({ ...k, used_today: 0, last_test_ok: null }, "m", "2026-11-24")).toBe(false);
   });
   it("enforces both daily and monthly provider-key limits before a generation", () => {
     const key = { daily_limit: 2, used_day: "2026-11-26", used_today: 2, monthly_limit: 5, used_month: "2026-11", used_count: 5 };

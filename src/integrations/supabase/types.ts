@@ -1398,6 +1398,96 @@ export type Database = {
           },
         ]
       }
+      ai_request_history: {
+        Row: {
+          business_id: string | null
+          completed_at: string | null
+          created_at: string
+          duration_ms: number | null
+          error_code: string | null
+          error_summary: string | null
+          feature: string
+          http_status: number | null
+          id: string
+          idempotency_key: string | null
+          model: string | null
+          operation: string
+          provider: string | null
+          provider_id: string | null
+          provider_request_id: string | null
+          request_id: string
+          response_metadata: Json
+          status: string
+          status_checked_at: string | null
+          submitted_at: string | null
+          updated_at: string
+          user_id: string | null
+        }
+        Insert: {
+          business_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          error_summary?: string | null
+          feature: string
+          http_status?: number | null
+          id?: string
+          idempotency_key?: string | null
+          model?: string | null
+          operation?: string
+          provider?: string | null
+          provider_id?: string | null
+          provider_request_id?: string | null
+          request_id: string
+          response_metadata?: Json
+          status?: string
+          status_checked_at?: string | null
+          submitted_at?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          business_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          error_summary?: string | null
+          feature?: string
+          http_status?: number | null
+          id?: string
+          idempotency_key?: string | null
+          model?: string | null
+          operation?: string
+          provider?: string | null
+          provider_id?: string | null
+          provider_request_id?: string | null
+          request_id?: string
+          response_metadata?: Json
+          status?: string
+          status_checked_at?: string | null
+          submitted_at?: string | null
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_request_history_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_request_history_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "ai_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_requests: {
         Row: {
           business_id: string
@@ -13595,6 +13685,22 @@ export type Database = {
       admin_reject_business: {
         Args: { _business_id: string; _reason?: string }
         Returns: undefined
+      }
+      advance_ai_request_history: {
+        Args: {
+          _duration_ms?: number
+          _error_code?: string
+          _error_summary?: string
+          _http_status?: number
+          _model?: string
+          _provider?: string
+          _provider_id?: string
+          _provider_request_id?: string
+          _request_id: string
+          _response_metadata?: Json
+          _status: string
+        }
+        Returns: boolean
       }
       advance_workflow_item: {
         Args: { _id: string; _note?: string; _to: number }

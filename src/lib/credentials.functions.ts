@@ -99,9 +99,12 @@ export const saveCredential = createServerFn({ method: "POST" })
       const { admin, row } = await loadRow(data.id);
       await assertScope(ctx, row);
       if (row.revoked_at) throw new Error("This credential was revoked; add a new one instead");
-      const current = data.rotate ? {} : await openSecrets(row.secrets_ciphertext, row.secrets_iv);
+      const typedAny = Object.values(data.secrets).some((v) => typeof v === "string" && v.trim() !== "");
+      const targetChanged = (row.endpoint ?? "") !== data.endpoint || row.provider !== data.provider;
+      if (targetChanged && !typedAny) throw new Error("Enter the secret again when you change the provider or address");
+      const current = data.rotate || targetChanged ? {} : await openSecrets(row.secrets_ciphertext, row.secrets_iv);
       const typed = Object.fromEntries(Object.entries(data.secrets).filter(([, v]) => typeof v === "string" && v.trim() !== ""));
-      const changedSecrets = Object.keys(typed).length > 0 || data.rotate;
+      const changedSecrets = Object.keys(typed).length > 0 || data.rotate || targetChanged;
       const sealed = await sealSecrets({ ...current, ...typed });
       const patch = {
         ...base,

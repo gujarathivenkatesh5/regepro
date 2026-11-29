@@ -108,7 +108,7 @@ export function PlansAdminPanel() {
     </table></div>
   );
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <SectionCard title="Subscription plans" description="Prices, trials, limits and features for each plan. Checkout and limits read from here. Changing a plan never deletes a business's data or staff."
         actions={<Button size="sm" variant="hero" onClick={() => setEdit({ plan: blank(), isNew: true })}><Plus /> New plan</Button>}>
         <Table rows={standard} />

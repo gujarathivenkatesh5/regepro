@@ -820,6 +820,13 @@
       "when": 1795920824655,
       "tag": "0116_batch_lifecycle_loginfree_qr_and_central_cta",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1795922454739,
+      "tag": "0117_smart_batch_edit_pause_resume",
+      "breakpoints": true
     }
   ]
 }

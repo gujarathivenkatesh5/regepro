@@ -11427,6 +11427,9 @@ export type Database = {
           id: string
           name: string
           notes: string
+          paused_at: string | null
+          paused_by: string | null
+          paused_code_ids: string[]
           product_type: string
           quantity: number
         }
@@ -11440,6 +11443,9 @@ export type Database = {
           id?: string
           name: string
           notes?: string
+          paused_at?: string | null
+          paused_by?: string | null
+          paused_code_ids?: string[]
           product_type?: string
           quantity: number
         }
@@ -11453,6 +11459,9 @@ export type Database = {
           id?: string
           name?: string
           notes?: string
+          paused_at?: string | null
+          paused_by?: string | null
+          paused_code_ids?: string[]
           product_type?: string
           quantity?: number
         }
@@ -15312,6 +15321,10 @@ export type Database = {
       slot_capacity_for: {
         Args: { _business_id: string; _starts: string }
         Returns: number
+      }
+      smart_batch_edit: {
+        Args: { _batch: string; _name: string; _notes: string }
+        Returns: Json
       }
       smart_batch_manage: {
         Args: { _action: string; _batch: string }

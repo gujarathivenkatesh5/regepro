@@ -5,6 +5,8 @@
 - [x] Smart AI step shows real trial/paid features and limits; no paid feature switches on without a plan purchase or admin grant; no automatic charge.
 - [x] Smart Connect batches: delete batch only, delete with unclaimed codes (blocked for live/assigned codes), archive/restore; deleted batches leave every list and count.
 - [x] One platform support CTA on customer pages, driven by one central admin setting; old footer wording removed.
+- [x] Master Admin audit (file-15): all 26 admin sections, their sub-tabs and 7 Smart Connect tabs opened as main admin at desktop and phone size; no crashes or failed requests. Fixed: Bulk QR section hidden from the menu, main admin missing newer permissions, 5 sections overflowing on phones. Added batch edit, pause/resume, activity history.
+- [ ] Not done from the admin brief: batch-level add/move codes and campaign assignment; per-button click-through of every create/edit form in every module.
 - [ ] Optional OTP for sensitive actions and delivering management links by SMS/email: needs an SMS or email sending service.
 Verified: logged-out mobile activation, edit, link replace/switch-off, claimed-QR replay; batch delete/refresh/archive/restore/protection; CTA count and number on 7 public pages at phone and desktop sizes; admin CTA validation. Not run end to end: Smart AI trial (trial days are 0) and direct-Google activation.
 

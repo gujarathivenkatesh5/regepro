@@ -39,6 +39,7 @@ describe("platform admin roles", () => {
   });
   it("parses the database answer", () => {
     expect(parseAccess({ master: false, role: "Auditor", role_key: "auditor", permissions: ["activity.view", 3] })).toEqual({ master: false, role: "Auditor", roleKey: "auditor", permissions: ["activity.view"] });
+    expect(parseAccess({ master: true, role: "Main admin", permissions: ["ai.manage"] }).permissions).toEqual(expect.arrayContaining(["promotions.manage", "promotions.export", "smart_connect.manage", "ai.manage"]));
   });
 });
 

@@ -28,7 +28,7 @@ export function PaymentsMonitorPanel() {
   if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
   const c = data.connection;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <SectionCard title="Razorpay" description="Connected only after a real read from your Razorpay account succeeds." actions={<Button size="sm" variant="glass" onClick={() => void refetch()} disabled={isFetching}><RefreshCw className={isFetching ? "animate-spin" : ""} /> Check again</Button>}>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <StatusBadge value={c.verified ? "active" : "failed"} label={c.verified ? "Connected" : c.configured ? "Connection failed" : "Not connected"} />

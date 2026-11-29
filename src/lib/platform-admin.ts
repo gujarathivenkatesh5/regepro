@@ -95,9 +95,12 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
 
 export function parseAccess(raw: unknown): PlatformAccess {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const perms = Array.isArray(o["permissions"]) ? (o["permissions"] as unknown[]).filter((p): p is string => typeof p === "string") : [];
+  const listed = Array.isArray(o["permissions"]) ? (o["permissions"] as unknown[]).filter((p): p is string => typeof p === "string") : [];
+  const master = o["master"] === true;
+  // The main admin holds every permission, including ones added after the database list was written.
+  const perms = master ? [...new Set([...listed, ...PLATFORM_PERMISSIONS.map((p) => p.key)])] : listed;
   return {
-    master: o["master"] === true,
+    master,
     role: typeof o["role"] === "string" ? (o["role"] as string) : null,
     roleKey: typeof o["role_key"] === "string" ? (o["role_key"] as string) : null,
     permissions: perms,

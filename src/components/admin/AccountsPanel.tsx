@@ -77,7 +77,7 @@ export function AccountsPanel({ access }: { access: PlatformAccess }) {
 
   const total = data?.total ?? 0;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {overview.data && <GlobalOverview o={overview.data} />}
       <div className="glass rounded-2xl p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -184,7 +184,7 @@ function GlobalOverview({ o }: { o: Record<string, unknown> }) {
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
         {cards.map(([l, v]) => <div key={l} className="rounded-xl border border-border p-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-lg font-semibold">{v}</div></div>)}
       </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4 text-sm">
+      <div className="mt-4 grid grid-cols-1 gap-4 text-sm md:grid-cols-2 xl:grid-cols-4 [&_li]:gap-2 [&_li>span:first-child]:min-w-0 [&_li>span:first-child]:break-words">
         <div><h3 className="font-medium">Feature use (businesses using it)</h3><ul className="mt-1 space-y-0.5">{Object.entries(util).map(([k, v]) => <li key={k} className="flex justify-between"><span>{utilLabels[k] ?? k}</span><span>{v}</span></li>)}</ul></div>
         <div><h3 className="font-medium">Revenue by account</h3><ul className="mt-1 space-y-0.5">{top.length === 0 && <li className="text-muted-foreground">No paid plans yet.</li>}{top.map((t) => <li key={t.business_id} className="flex justify-between gap-2"><span className="truncate">{t.name}</span><span>{formatInr(Number(t.paise))}</span></li>)}</ul></div>
         <div><h3 className="font-medium">Recent registrations</h3><ul className="mt-1 space-y-0.5">{recent.map((r, i) => <li key={i} className="flex justify-between gap-2"><span className="truncate">{r.name || "—"} <span className="text-xs text-muted-foreground">({accountTypeLabel(r.kind === "person" ? "individual" : r.kind)})</span></span><span className="shrink-0 text-xs text-muted-foreground">{new Date(r.at).toLocaleDateString()}</span></li>)}</ul></div>

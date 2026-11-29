@@ -182,3 +182,11 @@ describe("batch deletion", () => {
     expect(batchResultMessage({ result: "archived" })).toBe("Batch archived successfully.");
   });
 });
+
+describe("batch pause and resume messages", () => {
+  it("reports how many codes a pause switched off and a resume switched back on", () => {
+    expect(batchResultMessage({ result: "paused", codesChanged: 3 })).toBe("Batch paused. 3 live QR codes were switched off.");
+    expect(batchResultMessage({ result: "resumed", codesChanged: 1 })).toBe("Batch resumed. 1 QR code was switched back on.");
+    expect(batchResultMessage({ result: "edited" })).toBe("Batch updated successfully.");
+  });
+});

@@ -40,7 +40,7 @@ export function DataManagementPanel() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <SectionCard title="Permanent deletion" description="Use Force delete now on any row above, or from Businesses → Remove. The recovery window is a default, not a lock — only an active legal hold stops a force delete.">
         <p className="flex gap-2 text-sm text-muted-foreground"><ShieldCheck className="size-4 shrink-0" /> Always kept after deletion: {ALWAYS_KEPT.join(", ").toLowerCase()}. These are needed for tax, refunds and security evidence.</p>
       </SectionCard>

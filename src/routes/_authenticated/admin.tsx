@@ -70,8 +70,6 @@ export const Route = createFileRoute("/_authenticated/admin")({
   component: AdminPage,
 });
 
-/** Admin tabs that have a screen in this build. */
-const RENDERED_TABS = new Set<AdminTab>(["accounts", "access", "requests", "growth", "commercial", "promotions", "orgs", "svg", "overview", "businesses", "directory", "deleted", "finance", "plans", "billing", "viewas", "activity", "team", "health", "ai", "templates", "brand", "marketplace", "smart", "categories"]);
 
 type Row = {
   id: string;
@@ -203,7 +201,7 @@ function AdminPage() {
     );
   }
 
-  const tabs: AdminTab[] = visibleAdminTabs(access).filter((t) => RENDERED_TABS.has(t));
+  const tabs: AdminTab[] = visibleAdminTabs(access);
   const activeTab: AdminTab = tab && tabs.includes(tab as AdminTab) ? (tab as AdminTab) : tabs[0] ?? "overview";
   const groupedTabs = (() => {
     const visible = ADMIN_TABS.filter((t) => tabs.includes(t.id));
@@ -251,7 +249,7 @@ function AdminPage() {
           )}
         </div>
 
-        <Tabs value={activeTab} onValueChange={(v) => { setTab(v); setAccessTarget(undefined); }} className="mt-6 grid gap-6 lg:grid-cols-[240px_1fr] lg:items-start">
+        <Tabs value={activeTab} onValueChange={(v) => { setTab(v); setAccessTarget(undefined); }} className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
           <aside aria-label="Admin sections" className="glass rounded-2xl p-3 lg:sticky lg:top-20">
             <div className="lg:hidden">
               <Label htmlFor="admin-mobile-nav" className="sr-only">Admin section</Label>
@@ -299,9 +297,9 @@ function AdminPage() {
             )}
           <TabsContent value="overview"><MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} /></TabsContent>
           <TabsContent value="directory"><DirectoryPanel access={access} /></TabsContent>
-          <TabsContent value="deleted"><div className="grid gap-4"><DeletedItemsPanel /><DataManagementPanel /></div></TabsContent>
+          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletedItemsPanel /><DataManagementPanel /></div></TabsContent>
           <TabsContent value="svg"><SvgRegistryPanel /></TabsContent>
-          <TabsContent value="finance"><div className="grid gap-4"><PaymentsMonitorPanel /><FinancePanel /></div></TabsContent>
+          <TabsContent value="finance"><div className="grid grid-cols-1 gap-4"><PaymentsMonitorPanel /><FinancePanel /></div></TabsContent>
           <TabsContent value="viewas">{user && <ViewAsSessionsPanel access={access} userId={user.id} />}</TabsContent>
           <TabsContent value="team"><AdminTeamPanel /></TabsContent>
           <TabsContent value="templates"><TemplatesPanel /></TabsContent>
@@ -313,7 +311,7 @@ function AdminPage() {
           <TabsContent value="ai"><AdminAiHub canManage={access.permissions.includes("ai.manage")} onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
           <TabsContent value="categories"><IndustryCategoriesPanel /></TabsContent>
           <TabsContent value="accounts"><AccountsPanel access={access} /></TabsContent>
-          <TabsContent value="access"><div className="grid gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
+          <TabsContent value="access"><div className="grid grid-cols-1 gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
           <TabsContent value="requests"><PermissionRequestsPanel /></TabsContent>
           <TabsContent value="growth"><GrowthRevenuePanel /></TabsContent>
           <TabsContent value="commercial"><CommercialHubPanel /></TabsContent>
@@ -636,7 +634,7 @@ function EditStatusDialog({ row, onClose }: { row: Row; onClose: () => void }) {
           <DialogTitle>{row.name || `Business #${row.id}`}</DialogTitle>
           <DialogDescription>Subscription, setup state and owner login.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
             Setup completed <Switch checked={setup} onCheckedChange={setSetup} />
           </label>

@@ -3,7 +3,8 @@ import { ReadState, readsReady } from "./ReadState";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Download, Loader2, Plus, Printer, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Download, History, Loader2, Pause, Pencil, Play, Plus, Printer, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,8 @@ export function BatchesPanel() {
   const [batchAction, setBatchAction] = useState<{ ids: string[]; action: LifecycleAction } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; name: string; notes: string } | null>(null);
+  const [activityFor, setActivityFor] = useState<{ id: string; name: string } | null>(null);
 
   const statsQuery = useQuery({
     queryKey: ["sc", "batch-stats"],
@@ -56,7 +59,7 @@ export function BatchesPanel() {
   const batchesQuery = useQuery({
     queryKey: ["sc", "batches"],
     queryFn: async () => {
-      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at, archived_at").is("deleted_at", null).order("created_at", { ascending: false }).order("id").range(from, to));
+      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at, archived_at, paused_at").is("deleted_at", null).order("created_at", { ascending: false }).order("id").range(from, to));
     },
   });
 
@@ -71,6 +74,37 @@ export function BatchesPanel() {
     },
     onSuccess: (r) => { toast.success(batchResultMessage(r)); setDeleting(null); void qc.invalidateQueries({ queryKey: ["sc"] }); },
     onError: (e) => { toast.error(errText(e)); void qc.invalidateQueries({ queryKey: ["sc"] }); },
+  });
+  const edit = useMutation({
+    mutationFn: async (v: { id: string; name: string; notes: string }) => {
+      const { data, error } = await supabase.rpc("smart_batch_edit", { _batch: v.id, _name: v.name.trim(), _notes: v.notes });
+      if (error) throw error;
+      return data as unknown as BatchResult;
+    },
+    onSuccess: (r) => { toast.success(batchResultMessage(r)); setEditing(null); void qc.invalidateQueries({ queryKey: ["sc"] }); },
+    onError: (e) => toast.error(errText(e)),
+  });
+  /** Exact count of codes a "delete with codes" would hit that are live or assigned — the same rule the server enforces. */
+  const protectedQuery = useQuery({
+    queryKey: ["sc", "batch-protected", deleting?.id],
+    enabled: !!deleting,
+    queryFn: async () => {
+      const { count, error } = await supabase.from("smart_codes").select("id", { count: "exact", head: true })
+        .eq("batch_id", deleting!.id).is("deleted_at", null).is("removed_at", null).is("retired_at", null)
+        .or("business_id.not.is.null,status.eq.active");
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+  const activityQuery = useQuery({
+    queryKey: ["sc", "batch-activity", activityFor?.id],
+    enabled: !!activityFor,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("audit_logs").select("id, action, details, created_at")
+        .like("action", "smart_batch.%").eq("details->>batch", activityFor!.id).order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return data;
+    },
   });
   const isLoading = batchesQuery.isLoading;
   const generate = useMutation({
@@ -140,23 +174,26 @@ export function BatchesPanel() {
         </div>
         {!base && <p className="mt-2 text-sm text-destructive">Set the website address in Configuration before printing — it becomes part of every printed code.</p>}
         {isLoading ? <p className="mt-3 text-muted-foreground">Loading…</p> : batches.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No batches yet.</p> : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead><tr className="text-left text-muted-foreground"><th className="py-2">Batch</th><th>Type</th><th>Codes</th><th>Status of codes</th><th>Created</th><th /></tr></thead>
+          <div className="mt-3 md:overflow-x-auto">
+            <table className="w-full text-sm md:min-w-[640px]">
+              <thead className="hidden md:table-header-group"><tr className="text-left text-muted-foreground"><th className="py-2">Batch</th><th>Type</th><th>Codes</th><th>Status of codes</th><th>Created</th><th /></tr></thead>
               <tbody>{batches.map((b) => (
-                <tr key={b.id} className="border-t border-border/50">
-                  <td className="py-2"><p className="font-medium">{b.name}{b.archived_at && <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">Archived</span>}</p>{b.notes && <p className="text-xs text-muted-foreground">{b.notes}</p>}</td>
-                  <td>{PRODUCT_FORMATS.find((f) => f.key === b.product_type)?.label ?? b.product_type}</td>
-                  <td>{statsFor(b.id)?.total ?? "…"}</td>
-                  <td className="text-xs text-muted-foreground">{(() => { const st = statsFor(b.id); return st ? `${st.active} active · ${st.assigned} assigned · ${st.printed} printed · ${st.archived} archived · ${st.deleted} deleted · ${st.retired} retired${st.purged ? ` · ${st.purged} removed` : ""}` : "…"; })()}</td>
-                  <td>{new Date(b.created_at).toLocaleDateString()}</td>
-                  <td className="whitespace-nowrap text-right">
+                <tr key={b.id} className="block border-t border-border/50 py-2 md:table-row md:py-0">
+                  <td className="block py-1 md:table-cell md:py-2"><p className="font-medium">{b.name}{b.archived_at && <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">Archived</span>}{b.paused_at && <span className="ml-2 rounded-full border border-warning/50 px-2 py-0.5 text-xs text-warning">Paused</span>}</p>{b.notes && <p className="text-xs text-muted-foreground">{b.notes}</p>}</td>
+                  <td className="inline md:table-cell"><span className="sr-only md:hidden">Type: </span>{PRODUCT_FORMATS.find((f) => f.key === b.product_type)?.label ?? b.product_type}</td>
+                  <td className="inline md:table-cell"><span className="md:hidden"> · </span>{statsFor(b.id)?.total ?? "…"}<span className="md:hidden"> codes</span></td>
+                  <td className="block text-xs text-muted-foreground md:table-cell">{(() => { const st = statsFor(b.id); return st ? `${st.active} active · ${st.assigned} assigned · ${st.printed} printed · ${st.archived} archived · ${st.deleted} deleted · ${st.retired} retired${st.purged ? ` · ${st.purged} removed` : ""}` : "…"; })()}</td>
+                  <td className="block text-xs text-muted-foreground md:table-cell md:text-sm md:text-foreground"><span className="md:hidden">Created </span>{new Date(b.created_at).toLocaleDateString()}</td>
+                  <td className="flex flex-wrap gap-1.5 pt-2 md:table-cell md:whitespace-nowrap md:pt-0 md:text-right">
+                    <Button size="sm" variant="glass" aria-label={`Edit batch ${b.name}`} onClick={() => setEditing({ id: b.id, name: b.name, notes: b.notes ?? "" })}><Pencil /> Edit</Button>{" "}
                     <Button size="sm" variant="glass" onClick={() => print(b.id, b.name)}><Printer /> Print</Button>{" "}
                     <Button size="sm" variant="glass" onClick={() => csv(b.id, b.name)}><Download /> CSV</Button>{" "}
                     <Select value="" onValueChange={(v) => { void openBatchAction(b.id, v as LifecycleAction).catch((e: unknown) => toast.error(errText(e))); }}>
                       <SelectTrigger className="inline-flex h-8 w-36 align-middle" aria-label={`QR code actions for ${b.name}`}><SelectValue placeholder="QR code actions" /></SelectTrigger>
                       <SelectContent>{(["mark_printed", "archive", "soft_delete", "restore", "retire", "purge"] as LifecycleAction[]).map((a) => <SelectItem key={a} value={a} disabled={a === "purge"}>{LIFECYCLE_LABELS[a].label}</SelectItem>)}</SelectContent>
                     </Select>{" "}
+                    <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.paused_at ? "Resume" : "Pause"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.paused_at ? "resume" : "pause" })}>{b.paused_at ? <Play /> : <Pause />} {b.paused_at ? "Resume" : "Pause"}</Button>{" "}
+                    <Button size="sm" variant="glass" aria-label={`Activity for batch ${b.name}`} onClick={() => setActivityFor({ id: b.id, name: b.name })}><History /> Activity</Button>{" "}
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.archived_at ? "Restore" : "Archive"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.archived_at ? "unarchive" : "archive" })}>{b.archived_at ? <ArchiveRestore /> : <Archive />} {b.archived_at ? "Restore" : "Archive"}</Button>{" "}
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`Delete batch ${b.name}`} onClick={() => setDeleting({ id: b.id, name: b.name })}><Trash2 /> Delete batch</Button>
                   </td>
@@ -169,8 +206,8 @@ export function BatchesPanel() {
       {deleting && (() => {
         const st = statsFor(deleting.id);
         const live = Number(st?.total ?? 0);
-        const prot = Math.max(Number(st?.active ?? 0), Number(st?.assigned ?? 0));
-        const opts = batchDeleteOptions(live, prot);
+        const prot = protectedQuery.data ?? null;
+        const opts = batchDeleteOptions(live, prot ?? live);
         return (
           <AlertDialog open onOpenChange={(o) => { if (!o && !manage.isPending) setDeleting(null); }}>
             <AlertDialogContent>
@@ -187,7 +224,7 @@ export function BatchesPanel() {
                 {live > 0 && (
                   <div className="rounded-xl border border-border p-3">
                     <p className="font-medium">Delete batch and its unclaimed QR codes</p>
-                    {opts.withUnclaimed ? <p className="text-muted-foreground">Moves all {live} unclaimed codes to Deleted QR Codes (history kept, IDs never reused), then removes the batch.</p> : <p className="text-destructive">{opts.blockedReason} Use "Delete batch only", or unassign those codes first.</p>}
+                    {prot === null ? <p className="text-muted-foreground">Checking which codes are live or assigned…</p> : opts.withUnclaimed ? <p className="text-muted-foreground">Moves all {live} unclaimed codes to Deleted QR Codes (history kept, IDs never reused), then removes the batch.</p> : <p className="text-destructive">{opts.blockedReason} Use "Delete batch only", or unassign those codes first.</p>}
                     <Button className="mt-2" size="sm" variant="destructive" disabled={manage.isPending || !opts.withUnclaimed} onClick={() => manage.mutate({ id: deleting.id, action: "delete_unclaimed" })}><Trash2 /> Delete batch and {live} code{live === 1 ? "" : "s"}</Button>
                   </div>
                 )}
@@ -202,6 +239,34 @@ export function BatchesPanel() {
           </AlertDialog>
         );
       })()}
+      {editing && (
+        <Dialog open onOpenChange={(o) => { if (!o && !edit.isPending) setEditing(null); }}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Edit batch</DialogTitle><DialogDescription>Change the name and notes. QR codes, links and owners stay exactly as they are.</DialogDescription></DialogHeader>
+            <div className="grid gap-3">
+              <div className="grid gap-1.5"><Label htmlFor="sb-edit-name">Batch name</Label><Input id="sb-edit-name" maxLength={120} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="sb-edit-notes">Notes</Label><Textarea id="sb-edit-notes" rows={3} maxLength={1000} value={editing.notes} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" disabled={edit.isPending} onClick={() => setEditing(null)}>Cancel</Button>
+              <Button variant="hero" disabled={edit.isPending || !editing.name.trim()} onClick={() => edit.mutate(editing)}>{edit.isPending && <Loader2 className="animate-spin" />} Save batch</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+      {activityFor && (
+        <Dialog open onOpenChange={(o) => { if (!o) setActivityFor(null); }}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto">
+            <DialogHeader><DialogTitle>Activity — {activityFor.name}</DialogTitle><DialogDescription>Every batch-level change, newest first.</DialogDescription></DialogHeader>
+            {activityQuery.isLoading ? <p className="text-sm text-muted-foreground"><Loader2 className="inline animate-spin" /> Loading activity</p>
+              : activityQuery.error ? <p className="text-sm text-destructive">Could not load activity: {errText(activityQuery.error)}</p>
+              : !activityQuery.data?.length ? <p className="text-sm text-muted-foreground">No batch-level changes recorded yet.</p>
+              : <ul className="grid gap-2 text-sm">{activityQuery.data.map((a) => (
+                  <li key={a.id} className="rounded-lg border border-border p-2"><p className="font-medium">{a.action.replace("smart_batch.", "").replace("_", " ")}</p><p className="text-xs text-muted-foreground">{new Date(a.created_at).toLocaleString()}</p></li>
+                ))}</ul>}
+          </DialogContent>
+        </Dialog>
+      )}
       {batchAction && <BulkLifecycleDialog ids={batchAction.ids} action={batchAction.action} onClose={() => setBatchAction(null)} />}
     </div>
   );

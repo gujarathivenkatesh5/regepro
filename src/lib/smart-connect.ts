@@ -296,8 +296,8 @@ export function scanSummary(rows: ScanRow[]) {
 }
 
 // ---------- Batch lifecycle (the batch record itself, separate from its QR codes) ----------
-export type BatchAction = "delete" | "delete_unclaimed" | "archive" | "unarchive";
-export type BatchResult = { result: "deleted" | "archived" | "restored"; codesKept?: number; codesDeleted?: number; recordRemoved?: boolean };
+export type BatchAction = "delete" | "delete_unclaimed" | "archive" | "unarchive" | "pause" | "resume";
+export type BatchResult = { result: "deleted" | "archived" | "restored" | "paused" | "resumed" | "edited"; codesKept?: number; codesDeleted?: number; codesChanged?: number; recordRemoved?: boolean };
 
 /** Which delete choices to offer for a batch, given its live codes and how many are live/assigned (protected). */
 export function batchDeleteOptions(live: number, protectedCodes: number): { batchOnly: true; withUnclaimed: boolean; blockedReason: string } {
@@ -310,6 +310,9 @@ export function batchDeleteOptions(live: number, protectedCodes: number): { batc
 export function batchResultMessage(r: BatchResult): string {
   if (r.result === "archived") return "Batch archived successfully.";
   if (r.result === "restored") return "Batch restored successfully.";
+  if (r.result === "edited") return "Batch updated successfully.";
+  if (r.result === "paused") return `Batch paused. ${r.codesChanged ?? 0} live QR code${r.codesChanged === 1 ? " was" : "s were"} switched off.`;
+  if (r.result === "resumed") return `Batch resumed. ${r.codesChanged ?? 0} QR code${r.codesChanged === 1 ? " was" : "s were"} switched back on.`;
   if (r.codesDeleted) return `Batch deleted successfully. ${r.codesDeleted} unclaimed QR code${r.codesDeleted === 1 ? "" : "s"} moved to Deleted QR Codes.`;
   if (r.codesKept) return `Batch deleted successfully. ${r.codesKept} QR code${r.codesKept === 1 ? " was" : "s were"} kept with their IDs, destinations and owners.`;
   return "Batch deleted successfully.";

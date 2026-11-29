@@ -13,10 +13,7 @@ export const Route = createFileRoute("/api/public/review-stream")({
 
         const { generateReviewDraft } = await import("@/lib/public-review.server");
         const encoder = new TextEncoder();
-        const stop = new AbortController();
-        const onAbort = () => stop.abort();
-        if (request.signal.aborted) stop.abort();
-        else request.signal.addEventListener("abort", onAbort, { once: true });
+        // Losing the browser stream must not cancel an already claimed provider request.
         let open = true;
 
         const stream = new ReadableStream<Uint8Array>({
@@ -24,14 +21,13 @@ export const Route = createFileRoute("/api/public/review-stream")({
             const send = (event: Parameters<typeof encodeLiveEvent>[0]) => {
               if (!open) return;
               try { controller.enqueue(encoder.encode(encodeLiveEvent(event))); }
-              catch { open = false; stop.abort(); }
+              catch { open = false; }
             };
             send({ type: "status", status: "connecting" });
             let first = true;
             void (async () => {
               try {
                 const result = await generateReviewDraft(parsed.data, {
-                  signal: stop.signal,
                   onDelta: (text) => {
                     if (first) {
                       first = false;
@@ -45,16 +41,15 @@ export const Route = createFileRoute("/api/public/review-stream")({
                     first = true;
                   },
                 });
-                if (!stop.signal.aborted) {
+                if (open) {
                   send({ type: "done", text: result.review, draftId: result.draftId, token: result.token });
                 }
               } catch (error) {
-                if (!stop.signal.aborted) {
+                if (open) {
                   const message = error instanceof Error ? error.message.slice(0, 300) : "Couldn't write the review. Please try again.";
                   send({ type: "error", message });
                 }
               } finally {
-                request.signal.removeEventListener("abort", onAbort);
                 if (open) {
                   open = false;
                   try { controller.close(); } catch { /* already closed */ }
@@ -64,8 +59,7 @@ export const Route = createFileRoute("/api/public/review-stream")({
           },
           cancel() {
             open = false;
-            stop.abort();
-            request.signal.removeEventListener("abort", onAbort);
+
           },
         });
 

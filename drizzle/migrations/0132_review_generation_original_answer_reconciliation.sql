@@ -1,0 +1,1 @@
+ALTER TABLE public.review_generation_jobs ADD COLUMN ai_request_key text;

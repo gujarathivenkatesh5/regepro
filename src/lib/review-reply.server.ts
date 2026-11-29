@@ -72,5 +72,5 @@ export async function saveGeneratedReplies(sb: Sb, review: { id: string; busines
     review_id: review.id, business_id: review.business_id, kind: "generated", response_text: r,
     tone: data.tone, length: data.length, language: data.language, created_by: userId,
   })));
-  if (error) console.error("Saving reply history failed", error.message);
+  if (error) throw new Error("The reply was written but could not be saved to history. Do not generate it again.");
 }

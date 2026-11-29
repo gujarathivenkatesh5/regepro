@@ -1,3 +1,4 @@
+import { readAllPages } from "@/lib/complete-read";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,16 +21,8 @@ function topCounts(values: string[], n = 5) {
 export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab: string, template?: string) => void }) {
   const { data, isLoading } = useQuery({
     queryKey: ["overview", business.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("review_drafts")
-        .select("created_at, services, checklist, language, approved, google_opened")
-        .eq("business_id", business.id)
-        .order("created_at", { ascending: false })
-        .limit(2000);
-      if (error) throw error;
-      return data;
-    },
+    refetchInterval: 5000,
+    queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("created_at, services, checklist, language, approved, google_opened").eq("business_id", business.id).order("created_at", { ascending: false }).order("id").range(from, to)),
   });
   const rows = data ?? [];
   const now = new Date();

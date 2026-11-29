@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { supabase } from "@/integrations/supabase/client";
 import { AnswersList } from "@/components/manage/AnswersList";
 import type { Tables } from "@/integrations/supabase/types";
+import { readAllPages } from "@/lib/complete-read";
 import { cn } from "@/lib/utils";
 
 type Draft = Tables<"review_drafts">;
@@ -24,16 +25,8 @@ export function DraftsTab({ businessId }: { businessId: string }) {
   const key = ["drafts", businessId];
   const { data = [], isFetching, refetch } = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("review_drafts")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (error) throw error;
-      return data;
-    },
+    refetchInterval: 5000,
+    queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).order("id").range(from, to)),
   });
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<Draft | null>(null);

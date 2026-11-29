@@ -20,7 +20,7 @@ export const reviewGenerationInputSchema = z.object({
   length: z.enum(lengthIds),
   source: z.string().max(60).optional(),
   answers: z.record(z.string().max(40), z.string().max(500)).default({}),
-  requestKey: z.string().max(80).optional(),
+  requestKey: z.string().uuid(),
 });
 
 export type ReviewGenerationInput = z.infer<typeof reviewGenerationInputSchema>;

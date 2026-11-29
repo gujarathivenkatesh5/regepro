@@ -1,14 +1,14 @@
 import { createPublicClient } from "./public-client.server";
 import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
-import { generateText, type AiStreamHooks } from "./ai.server";
+import { generateText, hashIdempotencyKey, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
 import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
 import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
 import { cleanStaffCode, teamQrStaff, verifyQrStaff, type StaffLookup } from "./staff-review-link";
-import { isTooSimilar, pickDiversity, shingleSimilarity } from "./review-diversity";
+import { pickDiversity } from "./review-diversity";
 import {
   aiGatePassed,
   businessAvailability,
@@ -27,6 +27,8 @@ import {
   type StaffMember,
   type SubscriptionStatus,
 } from "./review-rules";
+import { claimReviewJob } from "./review-job.server";
+import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
 
 const PUBLIC_BUSINESS_COLUMNS =
@@ -111,6 +113,18 @@ export async function resolveScannedStaff(businessId: string, staffCode: unknown
 export type ReviewGenerationStream = AiStreamHooks & { onReset?: () => void };
 
 export async function generateReviewDraft(data: ReviewGenerationInput, stream?: ReviewGenerationStream) {
+  const claim = await claimReviewJob(data);
+  if (!claim.claimed) {
+    if (claim.job.status === "succeeded") return savedReviewSchema.parse(claim.job.result);
+    if (claim.job.status === "generated") {
+      const saved = await claim.db.rpc("finish_review_generation", { _request_id: claim.requestId });
+      if (saved.error) throw new Error("Your review was written but could not be saved. Check its status without generating again.");
+      return savedReviewSchema.parse(saved.data);
+    }
+    throw new Error("This request is already running or needs recovery. Do not generate it again.");
+  }
+  let inferenceStarted = false;
+  let provider = "";
   const startedAt = Date.now();
   let firstTokenMs: number | null = null;
   let preparationMs = 0;
@@ -202,74 +216,48 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
       stream?.onDelta(text);
     };
-    const streamHooks: AiStreamHooks | undefined = stream
-      ? {
-          onDelta,
-          ...(stream.signal ? { signal: stream.signal } : {}),
-          ...(stream.onRoute ? { onRoute: stream.onRoute } : {}),
-        }
-      : undefined;
-    const runGeneration = (prompt: string, requestKey?: string) => generateText(prompt, "low", "review", {
-      businessId: business.id,
-      feature: "review",
-      ...(requestKey ? { requestKey } : {}),
-      ...(streamHooks ? { stream: streamHooks } : {}),
-    });
-
-    let generationStarted = Date.now();
+    const streamHooks: AiStreamHooks = {
+      onDelta,
+      ...(stream?.signal ? { signal: stream.signal } : {}),
+      onRoute: (info) => { provider = info.provider; stream?.onRoute?.(info); },
+    };
     const plan = pickDiversity();
-    let review = cleanReviewText(await runGeneration(buildReviewPrompt({ ...input, diversity: plan }), data.requestKey));
-    generationMs += Date.now() - generationStarted;
-    if (stream?.signal?.aborted) throw new Error("Stopped.");
-
-    let similarityStarted = Date.now();
-    let similarity = await similarityOf(sb, business.id, review);
-    similarityMs += Date.now() - similarityStarted;
-    if (isTooSimilar(similarity)) {
-      stream?.onReset?.();
-      generationStarted = Date.now();
-      const retry = cleanReviewText(await runGeneration(
-        buildReviewPrompt({ ...input, diversity: pickDiversity(Math.random, plan), avoidDraft: review }),
-      ));
-      generationMs += Date.now() - generationStarted;
-      if (stream?.signal?.aborted) throw new Error("Stopped.");
-      similarityStarted = Date.now();
-      const retrySimilarity = await similarityOf(sb, business.id, retry);
-      similarityMs += Date.now() - similarityStarted;
-      if (retrySimilarity.textSim + retrySimilarity.openingSim < similarity.textSim + similarity.openingSim && shingleSimilarity(retry, review) < 0.8) {
-        review = retry;
-        similarity = retrySimilarity;
-      }
-    }
-    if (stream?.signal?.aborted) throw new Error("Stopped.");
-
-    if (!review || !reviewDraftTextFits(review)) throw new Error("The review draft is too long to save. Try a shorter review.");
-
+    const prompt = buildReviewPrompt({ ...input, diversity: plan });
+    const aiRequestKey = await hashIdempotencyKey(`${business.id}\u0000-\u0000review\u0000review\u0000low\u0000${data.requestKey}\u0000${prompt}`);
     const draftId = crypto.randomUUID();
     const token = crypto.randomUUID();
+    const payload = {
+      id: draftId, client_token: token, business_id: business.id, rating: data.rating,
+      services: picked.map(service => service.name), sub_services: subServices,
+      staff_name: staff?.name ?? "", language: choice.language, tone: choice.tone,
+      length: choice.length, experience: data.experience, checklist: ticked,
+      similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
+    };
+    const prepared = await claim.db.from("review_generation_jobs").update({ ai_request_key: aiRequestKey, draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
+    if (prepared.error) throw new Error("Couldn't safely prepare this review. No AI request was started.");
+    const generationStarted = Date.now();
+    const review = cleanReviewText(await generateText(prompt, "low", "review", {
+      businessId: business.id, feature: "review", requestKey: data.requestKey,
+      singleAttempt: true, onProviderStart: () => { inferenceStarted = true; }, stream: streamHooks,
+    }));
+    generationMs = Date.now() - generationStarted;
+    if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
+    const similarityStarted = Date.now();
+    const similarity = await similarityOf(sb, business.id, review);
+    similarityMs = Date.now() - similarityStarted;
+    payload.draft = review;
+    payload.similarity = Math.round(similarity.textSim * 1000) / 1000;
     const persistenceStarted = Date.now();
-    const { error } = await sb.from("review_drafts").insert({
-      id: draftId,
-      client_token: token,
-      business_id: business.id,
-      rating: data.rating,
-      services: picked.map((service) => service.name),
-      sub_services: subServices,
-      staff_name: staff?.name ?? "",
-      language: choice.language,
-      tone: choice.tone,
-      length: choice.length,
-      experience: data.experience,
-      checklist: ticked,
-      similarity: Math.round(similarity.textSim * 1000) / 1000,
-      draft: review,
-      source: cleanSource(data.source),
-      answers: checked.answers,
-    });
+    const staged = await claim.db.from("review_generation_jobs").update({ status: "generated", provider, draft_payload: payload, updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+    if (staged.error) throw new Error("Your review was written but its recovery record could not be saved. Do not generate again.");
+    const saved = await claim.db.rpc("finish_review_generation", { _request_id: claim.requestId });
     persistenceMs = Date.now() - persistenceStarted;
-    if (error) console.error("Saving review draft failed", error.message);
+    if (saved.error) throw new Error("Your review was written but could not be saved. Check its status to save it without generating again.");
     outcome = "ok";
-    return { review, draftId: error ? null : draftId, token: error ? null : token };
+    return savedReviewSchema.parse(saved.data);
+  } catch (error) {
+    await claim.db.from("review_generation_jobs").update({ status: inferenceStarted ? "unknown" : "failed", error: inferenceStarted ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+    throw error;
   } finally {
     console.info("review_generation_performance", JSON.stringify({
       outcome,

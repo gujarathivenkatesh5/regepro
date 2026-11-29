@@ -89,3 +89,10 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Protection is a warning for the Master Admin: unlink, reassign, restore, permanent delete for Bulk QR, Smart Connect, review QR and whole batches; per-record results; audit log; history kept.
 - [x] Recovery Center can force-delete Smart Connect and review QR codes.
 - [ ] Owner-side review QR list still uses the owner's own delete rules (unchanged by design).
+
+## Review Writer production repair (file-24)
+- [x] Persist request claims and saved-result recovery; reject concurrent/replayed generation and keep unknown outcomes locked.
+- [x] Remove similarity-triggered second inference; share one generation implementation across public entry points.
+- [x] Fix StrictMode stream lifecycle, immediate saved-result display, prior-result preservation and history updates.
+- [x] Verify explicit-click, duplicate-click, interrupted-browser recovery, persistence and mobile/desktop customer flows.
+- [ ] Full provider/production termination certification: requires callable configured providers and production timeout testing; reply-specific durable recovery and authorized owner browser checks remain unverified (details in docs/audits/review-writer-file-24.md).

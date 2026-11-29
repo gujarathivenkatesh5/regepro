@@ -10787,6 +10787,7 @@ export type Database = {
           draft: string
           experience: string
           final_text: string
+          generation_request_id: string | null
           google_opened: boolean
           id: string
           language: string
@@ -10810,6 +10811,7 @@ export type Database = {
           draft?: string
           experience?: string
           final_text?: string
+          generation_request_id?: string | null
           google_opened?: boolean
           id?: string
           language?: string
@@ -10833,6 +10835,7 @@ export type Database = {
           draft?: string
           experience?: string
           final_text?: string
+          generation_request_id?: string | null
           google_opened?: boolean
           id?: string
           language?: string
@@ -10849,6 +10852,62 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "review_drafts_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      review_generation_jobs: {
+        Row: {
+          ai_request_key: string | null
+          business_id: string
+          created_at: string
+          draft_payload: Json | null
+          error: string | null
+          input_hash: string
+          provider: string
+          request_id: string
+          result: Json | null
+          status: string
+          updated_at: string
+          user_id: string | null
+          visitor_hash: string
+        }
+        Insert: {
+          ai_request_key?: string | null
+          business_id: string
+          created_at?: string
+          draft_payload?: Json | null
+          error?: string | null
+          input_hash: string
+          provider?: string
+          request_id: string
+          result?: Json | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+          visitor_hash: string
+        }
+        Update: {
+          ai_request_key?: string | null
+          business_id?: string
+          created_at?: string
+          draft_payload?: Json | null
+          error?: string | null
+          input_hash?: string
+          provider?: string
+          request_id?: string
+          result?: Json | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+          visitor_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "review_generation_jobs_business_id_fkey"
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
@@ -15078,6 +15137,15 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_review_generation: {
+        Args: {
+          _business_id: string
+          _input_hash: string
+          _request_id: string
+          _visitor_hash: string
+        }
+        Returns: boolean
+      }
       clear_ai_logs: {
         Args: {
           _business_id?: string
@@ -15231,6 +15299,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      finish_review_generation: { Args: { _request_id: string }; Returns: Json }
       fire_automation_event: {
         Args: {
           _business_id: string

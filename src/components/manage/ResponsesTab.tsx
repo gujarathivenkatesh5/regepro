@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -318,13 +318,17 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   const [showLive, setShowLive] = useState(false);
   const [lastAction, setLastAction] = useState<ResponseAction | null>(null);
 
+  const generatingRef = useRef(false);
   async function run(action: ResponseAction) {
+    if (generatingRef.current) return;
+    generatingRef.current = true;
     setBusy(action);
     // Live writing streams single replies; three alternatives come back together.
     if (liveOn && action !== "alternatives") {
       setShowLive(true); setAlts([]); setLastAction(action);
       const r = await live.start({ reviewId: review.id, tone, length, language, action, currentText: text });
       if (r) { setText(r.text); setShowLive(false); void history.refetch(); onChanged(); }
+      generatingRef.current = false;
       setBusy(null);
       return;
     }
@@ -337,6 +341,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't write a reply");
     } finally {
+      generatingRef.current = false;
       setBusy(null);
     }
   }

@@ -18,6 +18,9 @@ import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
+import { mayStartNewReview } from "@/lib/review-job";
+import { getReviewGeneration } from "@/lib/review-job.functions";
+import { useQueryClient } from "@tanstack/react-query";
 import { approveReviewDraft, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
@@ -104,6 +107,8 @@ function ReviewPage() {
   if (!b) throw new Error("Business not found");
   const business = b;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const checkJob = useServerFn(getReviewGeneration);
   const approveDraft = useServerFn(approveReviewDraft);
   const sendFeedback = useServerFn(submitPrivateFeedback);
   const refine = useServerFn(refineReviewDraft);
@@ -139,6 +144,42 @@ function ReviewPage() {
   const lastCall = useRef(0);
   const inFlight = useRef(false);
   const activeStreamId = useRef<string | null>(null);
+  const [history, setHistory] = useState<GeneratedReview[]>([]);
+  const historyKey = `review-history:${business.id}`;
+  const pendingKey = `review-pending:${business.id}`;
+  async function recoverOriginal(requestId: string) {
+    setDialogOpen(true); setLoading(true);
+    try {
+      let job = await checkJob({ data: { businessId: business.id, requestId } });
+      for (let attempt = 0; attempt < 90 && job.status === "running"; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        job = await checkJob({ data: { businessId: business.id, requestId } });
+      }
+      if (job.result) {
+        activeStreamId.current = requestId;
+        finishStream(requestId, { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }, null);
+      } else if (mayStartNewReview(job.status)) {
+        inFlight.current = false; activeStreamId.current = null;
+        sessionStorage.removeItem(pendingKey);
+        setError(job.error ?? "This request did not start. You may try again.");
+      } else {
+        inFlight.current = true; activeStreamId.current = requestId;
+        setError("Your original request is still pending recovery. Check it again without generating another.");
+      }
+    } catch { setError("Couldn't check the original request. Please check again when connected."); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+    if (Array.isArray(stored)) {
+      void Promise.all(stored.filter((id): id is string => typeof id === "string").slice(0, 20).map(requestId => checkJob({ data: { businessId: business.id, requestId } }))).then(jobs => {
+        setHistory(jobs.flatMap(job => job.result ? [{ review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }] : []));
+      }).catch(() => setError("Couldn't load your review history. Please check your connection."));
+    }
+    const pending = sessionStorage.getItem(pendingKey);
+    if (pending) { inFlight.current = true; activeStreamId.current = pending; void recoverOriginal(pending); }
+  }, [business.id]); // Recovery reads only: page opening never starts generation.
+
 
   const visibleServices = useMemo(
     () => filterServicesForGender(filterServicesForDepartment(services, scanned?.departmentId), gender, business.is_gender_specific),
@@ -167,12 +208,12 @@ function ReviewPage() {
     inFlight.current = true;
     lastCall.current = Date.now();
     lastInput.current = input;
-    const requestKey = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${lastCall.current}`;
+    const requestKey = crypto.randomUUID();
+    sessionStorage.setItem(pendingKey, requestKey);
     activeStreamId.current = requestKey;
     setDialogOpen(true);
     setLoading(true);
     setError(null);
-    setReview(null);
     setStreamRequest({
       id: requestKey,
       input: { businessId: business.id, rating, gender, ...input, ...opts, source, answers, staffCode: scanned?.code || null, requestKey },
@@ -181,19 +222,28 @@ function ReviewPage() {
 
   function finishStream(requestId: string, result: GeneratedReview | null, streamError: string | null) {
     if (activeStreamId.current !== requestId) return;
-    activeStreamId.current = null;
-    inFlight.current = false;
+    const resolved = !!result?.draftId || result?.canRetry === true;
+    activeStreamId.current = resolved ? null : requestId;
+    inFlight.current = !resolved;
+    if (resolved) sessionStorage.removeItem(pendingKey);
     setLoading(false);
     setStreamRequest(null);
     if (result?.review.trim()) {
-      setReview(result);
+      if (result.draftId) {
+        setReview(result);
+        setHistory(previous => [result, ...previous.filter(row => row.draftId !== result.draftId)]);
+        const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+        const ids = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+        sessionStorage.setItem(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
+        void queryClient.invalidateQueries({ queryKey: ["drafts", business.id] });
+        void queryClient.invalidateQueries({ queryKey: ["overview", business.id] });
+      } else if (!review) setReview(result);
       setError(streamError ?? (result.cancelled
         ? "Generation stopped. You can edit or copy the text received so far."
         : result.partial
           ? "The connection ended early. You can edit or copy the text received so far."
           : null));
     } else {
-      setReview(null);
       setError(streamError ?? "Couldn't write the review. Please try again.");
     }
   }
@@ -376,6 +426,12 @@ function ReviewPage() {
         <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {team.length + (business.owner_name ? 1 : 0)}
       </p>
 
+      {history.length > 0 && (
+        <section className="mt-6 grid gap-3" aria-label="Review history">
+          <h2 className="text-lg font-semibold">Review history</h2>
+          {history.map(item => <Button key={item.draftId} variant="outline" className="h-auto justify-start whitespace-normal text-left" onClick={() => { setReview(item); setDialogOpen(true); }}>{item.review}</Button>)}
+        </section>
+      )}
       <ReviewDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -387,7 +443,7 @@ function ReviewPage() {
         rating={rating}
         options={options}
         onOptionsChange={setOptions}
-        onRegenerate={() => lastInput.current && write(lastInput.current)}
+        onRegenerate={() => activeStreamId.current ? void recoverOriginal(activeStreamId.current) : lastInput.current && write(lastInput.current)}
         destination={destination}
         onApprove={approve}
         settings={settings}

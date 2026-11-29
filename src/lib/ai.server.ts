@@ -14,7 +14,7 @@ export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
 /** Live-writing hooks: when onDelta is set, text is streamed piece by piece from the provider. */
 export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: { provider: string; model: string; streaming: boolean }) => void; signal?: AbortSignal | undefined };
-export type AiCallOptions = { businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
+export type AiCallOptions = { businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
 type Db = { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
 type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
@@ -62,7 +62,7 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
 
 type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_only?: boolean; max_retries?: number; circuit_open_until?: string | null; consecutive_failures?: number | null };
 
-async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; stream?: AiStreamHooks | undefined }): Promise<string | null> {
+async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
   const { data: provider } = await db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as { data: ProviderFull | null };
@@ -166,6 +166,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
           ? "Google requires paid billing for this project before Gemini can generate text. Enable billing in Google AI Studio, then test your model again."
           : kind === "quota" ? "The provider requires billing or credits before this request can run. Check your provider account."
           : "The provider denied access to this model. Check provider permissions in AI settings before trying again.");
+        if (ctx.singleAttempt) throw new AiStop("The original provider request ended without a saved answer. Check its status; no second call was made.");
         const next = afterError(kind, attempt, maxRetries);
         if (next === "stop") throw new AiStop(kind === "rate" ? "The provider is rate-limited. Please wait before trying again." : "The provider did not confirm the result. Check request history before starting a new request.");
         if (next === "retry") { await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt))); continue; }
@@ -282,7 +283,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     for (const t of plan.targets) {
       // Own keys are primary unless Hybrid is set to try admin-managed models first.
       const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
-      const text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart,
+      const text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, singleAttempt: opts.singleAttempt ?? false,
         onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
       if (text) return text;
       if (t.scope === "business" && !ownTried) { ownTried = true; reason = reason ?? "key_failed"; }
@@ -297,7 +298,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
 
 /** Runs one text generation and returns the plain output text. Pass businessId so business limits and keys apply.
  * Pass requestKey (a per-action id) so a repeated click reuses the finished answer instead of paying twice. */
-async function hashIdempotencyKey(value: string): Promise<string> {
+export async function hashIdempotencyKey(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return `ai_${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
@@ -332,7 +333,10 @@ export async function generateText(input: string, effort: "low" | "medium" = "lo
   let providerStarted = false;
   let text: string;
   try {
-    text = await generateUncached(input, effort, task, opts, requestId, () => { providerStarted = true; });
+    text = await generateUncached(input, effort, task, opts, requestId, () => {
+      if (opts.singleAttempt && providerStarted) throw new AiStop("This review already started. No duplicate provider call was made.");
+      providerStarted = true; opts.onProviderStart?.();
+    });
   } catch (error) {
     if (idemKey && canReleaseAiRequestClaim(providerStarted)) {
       try {

@@ -11,10 +11,12 @@ import { useLiveStream } from "@/hooks/use-live-stream";
 import { AiThinking } from "@/components/ai/AiThinking";
 import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
+import { useServerFn } from "@tanstack/react-start";
+import { getReviewGeneration } from "@/lib/review-job.functions";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
 
-export type GeneratedReview = { review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
-export type ReviewStreamRequest = { id: string; input: unknown };
+export type GeneratedReview = { canRetry?: boolean; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
+export type ReviewStreamRequest = { id: string; input: { businessId: string; requestKey: string } & Record<string, unknown> };
 
 const MAX_REVIEW_CHARS = 4000;
 
@@ -57,6 +59,8 @@ export function ReviewDialog({
   const [typingTarget, setTypingTarget] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
   const live = useLiveStream("/api/public/review-stream", { authenticated: false, keepPartial: true });
+  const checkJob = useServerFn(getReviewGeneration);
+  const starts = useRef(new Map<string, Promise<GeneratedReview | null>>());
   const streamFinishRef = useRef(onStreamFinish);
   const previewRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
@@ -67,23 +71,33 @@ export function ReviewDialog({
     const request = streamRequest;
     if (!request) return;
     let active = true;
-    void live.start(request.input).then((result) => {
+    let promise = starts.current.get(request.id);
+    if (!promise) {
+      promise = (async () => {
+        const streamed = await live.start(request.input);
+        // Even a successful stream must read back the committed record, never bless partial text.
+        for (let attempt = 0; attempt < 90; attempt++) {
+          try {
+            const job = await checkJob({ data: { businessId: request.input.businessId, requestId: request.id } });
+            if (job.result) return { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
+            if (job.status === "failed") return { review: "", draftId: null, token: null, canRetry: true };
+            if (job.status === "unknown") break;
+          } catch { /* Status reads may be retried; inference is never replayed. */ }
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+        return { review: streamed?.text ?? "", draftId: null, token: null, partial: true, canRetry: false };
+      })();
+      starts.current.set(request.id, promise);
+    }
+    void promise.then(result => {
       if (!active) return;
-      if (!result) {
-        streamFinishRef.current(request.id, null, "Couldn't finish writing the review. Please try again.");
-        return;
-      }
-      const generated: GeneratedReview = {
-        review: result.text,
-        draftId: result.draftId ?? null,
-        token: result.token ?? null,
-        ...(result.partial ? { partial: true } : {}),
-        ...(result.cancelled ? { cancelled: true } : {}),
-      };
-      streamFinishRef.current(request.id, generated, result.error ?? null);
+      streamFinishRef.current(request.id, result, result?.draftId ? null : result?.canRetry
+        ? "The original request failed before writing started. You may try again."
+        : "Checking the original request is required before writing another review.");
     });
-    return () => { active = false; live.stop(); };
-  }, [streamRequest, live.start, live.stop]);
+    // StrictMode re-subscribes to the same promise; it must not abort/restart inference.
+    return () => { active = false; };
+  }, [streamRequest, live.start, checkJob]);
 
   // A rewritten draft arrives in one piece, so it is shown at once: no simulated typing or artificial delay.
   const startTyping = (full: string) => {
@@ -138,8 +152,6 @@ export function ReviewDialog({
       setShown(data.review.length);
       setTypingTarget(null);
       userScrolledUp.current = false;
-    } else {
-      startTyping("");
     }
   }, [data]);
 
@@ -150,7 +162,7 @@ export function ReviewDialog({
 
   async function copyOnly() {
     if (!text.trim()) return;
-    const ok = await copyText(text.trim());
+    const ok = await copyText(text);
     if (!ok) {
       toast.error("Couldn't copy automatically. Press and hold the text to copy it.");
       return;
@@ -162,7 +174,7 @@ export function ReviewDialog({
 
   async function copyAndGo() {
     if (!text.trim()) return;
-    const ok = await copyText(text.trim());
+    const ok = await copyText(text);
     if (!ok) {
       toast.error("Couldn't copy automatically. Press and hold the text to copy it, then post on Google.");
       return;
@@ -173,7 +185,7 @@ export function ReviewDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && loading) live.stop(); onOpenChange(next); }}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass max-h-[92vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{loading ? "Writing your draft…" : "Your review draft"}</DialogTitle>
@@ -220,11 +232,11 @@ export function ReviewDialog({
           <div className="grid gap-2 rounded-lg bg-destructive/15 p-3 text-sm text-destructive">
             <p>{error}</p>
             <Button variant="glass" size="sm" className="justify-self-start" onClick={onRegenerate}>
-              <RefreshCw /> Try again
+              <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Try again"}
             </Button>
           </div>
         )}
-        {data && !loading && (
+        {data && (
           <div className="grid gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -330,7 +342,7 @@ export function ReviewDialog({
             <Copy /> Copy only
           </Button>
           <Button variant="glass" disabled={loading} onClick={onRegenerate}>
-            <RefreshCw /> Write another
+            <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Write another"}
           </Button>
         </div>
         {destination.kind === "maps_search" && (

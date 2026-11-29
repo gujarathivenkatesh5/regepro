@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 
 export function PublicShell({ title, subtitle, children, wide }: { title: string; subtitle?: string; children: ReactNode; wide?: boolean }) {
   return (
@@ -10,7 +10,7 @@ export function PublicShell({ title, subtitle, children, wide }: { title: string
           {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
         </header>
         {children}
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </main>
     </div>
   );

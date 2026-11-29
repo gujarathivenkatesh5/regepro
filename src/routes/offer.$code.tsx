@@ -11,15 +11,16 @@ import { formatDiscountLabel, promotionIsExhausted, type DiscountType } from "@/
 import { useServerFn } from "@tanstack/react-start";
 import { recordPromotionView } from "@/lib/promotion-sharing.functions";
 import { z } from "zod";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 
 export const Route = createFileRoute("/offer/$code")({
   staticData: { sitemap: false },
   validateSearch: z.object({ src: z.string().max(40).optional() }),
   head: ({ params }) => ({
     meta: [
-      { title: `Claim Offer ${params.code} | ReviewGeniePro` },
+      { title: `Claim Offer ${params.code} | Business Growth OS` },
       { name: "description", content: `View and claim promotional voucher or coupon ${params.code}.` },
-      { property: "og:title", content: `Claim Offer ${params.code} | ReviewGeniePro` },
+      { property: "og:title", content: `Claim Offer ${params.code} | Business Growth OS` },
       { property: "og:description", content: `View and claim promotional voucher or coupon ${params.code}.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -106,6 +107,7 @@ function PublicOfferPage() {
           )}
         </CardContent>
       </Card>
+      <PlatformSupportCta />
     </main>
   );
 }

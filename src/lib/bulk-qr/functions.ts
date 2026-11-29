@@ -24,12 +24,24 @@ export const getBulkBrand = createServerFn({ method: "GET" }).handler(async () =
   const { createPublicClient } = await import("../public-client.server");
   const r = await createPublicClient().rpc("bulk_qr_brand"); if (r.error) throw new Error("Branding unavailable"); return r.data as unknown as BulkBrand;
 });
-export const getBulkReviewBrand=createServerFn({method:"GET"}).inputValidator((d:unknown)=>z.object({businessId:z.string().max(20)}).parse(d)).handler(async({data})=>{const {createPublicClient}=await import("../public-client.server");const r=await createPublicClient().rpc("bulk_qr_review_brand",{_business:data.businessId});if(r.error)throw new Error("New QR branding unavailable");return r.data as unknown as BulkBrand|null;});
 export const getBulkProfile = createServerFn({ method: "GET" }).inputValidator((d: unknown) => z.object({ qrId: invitationInput.shape.qrId }).parse(d)).handler(async ({ data }) => {
   const { createPublicClient } = await import("../public-client.server");
   const r = await createPublicClient().rpc("bulk_qr_profile", { _qr: data.qrId }); if (r.error) throw new Error("Business page unavailable"); return r.data as unknown as BulkProfile | null;
 });
-export const bulkFeatureCatalog = createServerFn({ method: "GET" }).handler(() => CATALOG.filter((c) => c.status === "live").map((c) => ({ name: c.name, category: c.category, features: c.features })));
+/** What a visitor sees before choosing Smart AI: live catalogue tools plus the real trial/paid plan features and limits. */
+export const bulkFeatureCatalog = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const [plans, settings] = await Promise.all([
+    supabaseAdmin.from("plans").select("id,name,monthly_price,features,max_ai_drafts_month,max_ai_requests_month,max_staff,max_branches").in("id", ["trial", "starter", "growth", "pro"]).eq("status", "active").order("position"),
+    supabaseAdmin.from("bulk_qr_settings").select("trial_days").eq("id", 1).single(),
+  ]);
+  if (plans.error || settings.error) throw new Error("Plan details unavailable");
+  return {
+    catalog: CATALOG.filter((c) => c.status === "live").map((c) => ({ name: c.name, category: c.category, features: c.features })),
+    trialDays: settings.data.trial_days,
+    plans: plans.data.map((p) => ({ id: p.id, name: p.name, monthly: p.monthly_price === null ? null : Number(p.monthly_price), features: p.features, aiDrafts: p.max_ai_drafts_month, aiRequests: p.max_ai_requests_month, staff: p.max_staff, branches: p.max_branches })),
+  };
+});
 
 export const startBulkBatch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ campaign: z.string().trim().min(2).max(100), batch: z.string().trim().min(2).max(100), quantity: z.number().int().min(1).max(5000), source: z.string().max(100).default(""), notes: z.string().max(500).default(""), expiresAt: z.string().datetime().nullable().default(null) }).parse(d)).handler(async ({ data, context }) => {
   const db = await adminDb(context);
@@ -59,7 +71,11 @@ export const getBulkAdmin = createServerFn({ method: "GET" }).middleware([requir
     readAllPages((a,b) => db.from("bulk_qr_requests").select("*").order("created_at", { ascending: false }).order("id").range(a,b)),
     db.from("bulk_qr_settings").select("*").eq("id",1).single(),
   ]); if (settings.error) throw settings.error;
-  return { inventory,campaigns,batches,recipients,events,requests,settings: settings.data };
+  const [brand, links] = await Promise.all([
+    db.rpc("bulk_qr_brand"),
+    readAllPages((a,b) => db.from("bulk_qr_manage_links").select("inventory_id,origin,created_at,expires_at,revoked_at,last_used_at").order("created_at",{ascending:false}).order("id").range(a,b)),
+  ]); if (brand.error) throw brand.error;
+  return { inventory,campaigns,batches,recipients,events,requests,settings: settings.data, brand: brand.data as unknown as BulkBrand, manageLinks: links };
 });
 export const getBulkShareLinks = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d)).handler(async ({ data, context }) => {
   const db = await adminDb(context); const r = await db.from("bulk_qr_inventory").select("id,qr_id,token_ciphertext,token_iv").in("id",data.ids).is("deleted_at",null); if (r.error) throw r.error;
@@ -70,13 +86,13 @@ export const bulkAdminUpdate = createServerFn({ method: "POST" }).middleware([re
   z.object({ kind:z.literal("campaign"),id:z.string().uuid(),status:z.enum(["active","paused","revoked"]) }),
   z.object({ kind:z.literal("inventory"),ids:z.array(z.string().uuid()).min(1).max(500),status:z.enum(["suspended","revoked","deleted","activated"]) }),
   z.object({ kind:z.literal("request"),id:z.string().uuid(),status:z.enum(["requested","contacted","quoted","fulfilled","cancelled"]) }),
-  z.object({ kind:z.literal("settings"),brandName:z.string().min(2).max(100),logo:z.string().max(700000),phone:z.string().regex(/^[6-9]\d{9}$/),cta:z.string().min(5).max(200),attribution:z.string().min(5).max(100),trialDays:z.number().int().min(0).max(90),resumeDays:z.number().int().min(1).max(30) }),
+  z.object({ kind:z.literal("settings"),logo:z.string().max(700000).refine(v=>!v||/^https:\/\//.test(v)||/^data:image\/(png|jpeg|webp);base64,/.test(v),"Use an https logo link"),trialDays:z.number().int().min(0).max(90),manageDays:z.number().int().min(7).max(730) }),
 ]).parse(d)).handler(async ({ data,context }) => {
   const db=await adminDb(context); let r;
   if(data.kind==="campaign") r=await db.from("bulk_qr_campaigns").update({status:data.status}).eq("id",data.id);
   else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status,...(data.status==="deleted"?{deleted_at:new Date().toISOString()}: {})}).in("id",data.ids);if(data.status==="activated")q=q.not("business_id","is",null).is("deleted_at",null); r=await q; }
   else if(data.kind==="request") r=await db.from("bulk_qr_requests").update({status:data.status}).eq("id",data.id);
-  else { const old=await db.from("bulk_qr_settings").select("version").eq("id",1).single();if(old.error)throw old.error;r=await db.from("bulk_qr_settings").update({brand_name:data.brandName,logo_url:data.logo,phone:data.phone,cta:data.cta,attribution:data.attribution,trial_days:data.trialDays,resume_days:data.resumeDays,version:old.data.version+1,updated_at:new Date().toISOString()}).eq("id",1); }
+  else { const old=await db.from("bulk_qr_settings").select("version").eq("id",1).single();if(old.error)throw old.error;r=await db.from("bulk_qr_settings").update({logo_url:data.logo,trial_days:data.trialDays,manage_days:data.manageDays,version:old.data.version+1,updated_at:new Date().toISOString()}).eq("id",1); }
   if(r.error)throw r.error;const audit=await db.from("audit_logs").insert({actor_id:context.userId,action:`bulk_qr.${data.kind}.changed`,details:data});if(audit.error)throw audit.error;return {ok:true};
 });
 export const recordBulkHandoff = createServerFn({ method:"POST" }).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),channel:z.enum(["whatsapp","sms","email","copy","qr_download","social"]),name:z.string().max(100).default(""),contact:z.string().max(255).default("")}).parse(d)).handler(async({data,context})=>{
@@ -86,22 +102,11 @@ export const recordBulkHandoff = createServerFn({ method:"POST" }).middleware([r
   const updated=await db.from("bulk_qr_inventory").update({status:"shared"}).eq("id",data.id).eq("status","available");if(updated.error)throw updated.error;return {ok:true};
 });
 export const assignBulkContacts=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({rows:z.array(z.object({id:z.string().uuid(),name:z.string().max(100),contact:z.string().min(5).max(255)})).min(1).max(500),channel:z.enum(["whatsapp","sms","email","social"])}).parse(d)).handler(async({data,context})=>{const db=await adminDb(context);const r=await db.rpc("bulk_qr_assign_contacts",{_actor:context.userId,_rows:data.rows,_channel:data.channel});if(r.error)throw new Error(r.error.message);return {assigned:r.data};});
-export const activateBulkQr=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>invitationInput.extend({registration:registrationSchema}).parse(d)).handler(async({data,context})=>{
-  const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
-  const r=await supabaseAdmin.rpc("bulk_qr_activate",{_actor:context.userId,_qr:data.qrId,_hash:await hash(data.token),_data:data.registration});if(r.error)throw new Error(r.error.message);
-  return r.data as {qrId:string;businessBid:string;businessId:string};
-});
 export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:unknown)=>invitationInput.parse(d)).handler(async({data})=>{
   const {createPublicClient}=await import("../public-client.server"); const tokenHash=await hash(data.token);
   const page=await createPublicClient().rpc("bulk_qr_page",{_qr:data.qrId,_hash:tokenHash});if(page.error||!(page.data as unknown as Invitation)?.available)return {recorded:false};
   const {visitorHash}=await import("../visitor.server");const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
   const r=await supabaseAdmin.rpc("bulk_qr_visit",{_qr:data.qrId,_hash:tokenHash,_visitor:await visitorHash(`bulk:${data.qrId}`)});if(r.error)throw r.error;return {recorded:r.data};
-});
-export const saveBulkDraft=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>invitationInput.extend({registration:registrationSchema}).parse(d)).handler(async({data,context})=>{
-  const {supabaseAdmin}=await import("@/integrations/supabase/client.server");const r=await supabaseAdmin.rpc("bulk_qr_save_draft",{_actor:context.userId,_qr:data.qrId,_hash:await hash(data.token),_draft:data.registration});if(r.error)throw new Error(r.error.message);return {saved:true};
-});
-export const getBulkDraft=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>invitationInput.parse(d)).handler(async({data,context})=>{
-  const {supabaseAdmin}=await import("@/integrations/supabase/client.server");const r=await supabaseAdmin.from("bulk_qr_inventory").select("draft").eq("qr_id",data.qrId).eq("token_hash",await hash(data.token)).eq("draft_owner",context.userId).gt("draft_until",new Date().toISOString()).maybeSingle();if(r.error)throw r.error;return r.data?.draft??null;
 });
 export const getMyBulkQrs=createServerFn({method:"GET"}).middleware([requireSupabaseAuth]).handler(async({context})=>{
   const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");
@@ -118,3 +123,65 @@ export const saveBulkBusiness=createServerFn({method:"POST"}).middleware([requir
   const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");const own=await db.from("bulk_qr_inventory").select("business_id").eq("id",data.id).eq("owner_id",context.userId).single();if(own.error||!own.data.business_id)throw new Error("Owned QR unavailable");
   const r=await context.supabase.from("businesses").update({name:data.name,description:data.description,phone:data.phone,address:data.address,website:data.website,whatsapp:data.whatsapp}).eq("id",own.data.business_id).select("id");if(r.error)throw r.error;if(r.data.length!==1)throw new Error("Business could not be updated");return {ok:true};
 });
+
+// ---------- Login-free activation and private management links ----------
+// The public QR ID + invitation token only allow a single claim; managing a business afterwards needs a separate, secret,
+// expiring management key (only its SHA-256 is stored). Possession of a QR ID never grants management.
+const manageKey = z.string().regex(/^[a-f0-9]{64}$/);
+async function allow(action: string, limit: number, minutes: number) {
+  const { visitorHash } = await import("../visitor.server");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: await visitorHash(`bulk-qr:${action}`), _action: action, _limit: limit, _minutes: minutes });
+  if (r.error) throw new Error("Please try again in a moment");
+  if (!r.data) throw new Error("Too many attempts. Please wait a few minutes and try again.");
+}
+export type PublicActivation = { qrId: string; businessBid: string; product: "basic" | "smart"; destination: "webpage" | "google"; googleUrl: string; trial: boolean; trialEnds: string | null; manageExpires: string; manageKey: string };
+export const activateBulkQrPublic = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.extend({ registration: registrationSchema }).parse(d)).handler(async ({ data }) => {
+  await allow("activate", 10, 60);
+  const key = randomHex(32);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_activate_public", { _qr: data.qrId, _hash: await hash(data.token), _data: data.registration, _manage_hash: await hash(key) });
+  if (r.error) throw new Error(r.error.message);
+  return { ...(r.data as unknown as Omit<PublicActivation, "manageKey">), manageKey: key };
+});
+export type ManagedQr = { expiresAt: string; qrId: string; status: string; product: "basic" | "smart"; destination: "webpage" | "google"; googleUrl: string; trialStarted: string | null; activatedAt: string;
+  business: { bid: string; name: string; description: string; phone: string; whatsapp: string; address: string; website: string; logo: string; accountStatus: string; subscription: string; trialEnds: string | null } };
+export const getManagedQr = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey }).parse(d)).handler(async ({ data }) => {
+  await allow("manage-read", 60, 10);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_manage_get", { _hash: await hash(data.key) });
+  if (r.error) throw new Error("Management page unavailable");
+  return (r.data as unknown as ManagedQr | null) ?? null;
+});
+export const saveManagedBusiness = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey, name: z.string().trim().min(2).max(200), description: z.string().max(1000), phone: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), address: z.string().trim().min(5).max(300), website: z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an https:// website link"), whatsapp: z.string().max(15) }).parse(d)).handler(async ({ data }) => {
+  await allow("manage-write", 20, 60);
+  const { key, ...business } = data;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_manage_save", { _hash: await hash(key), _data: business });
+  if (r.error) throw new Error(r.error.message);
+  return { ok: true };
+});
+export const rotateManageLink = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey }).parse(d)).handler(async ({ data }) => {
+  await allow("manage-write", 20, 60);
+  const next = randomHex(32);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_manage_rotate", { _hash: await hash(data.key), _new_hash: await hash(next) });
+  if (r.error) throw new Error(r.error.message);
+  return { key: next, expiresAt: (r.data as { expiresAt: string }).expiresAt };
+});
+export const revokeManageLink = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey }).parse(d)).handler(async ({ data }) => {
+  await allow("manage-write", 20, 60);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_manage_revoke", { _hash: await hash(data.key) });
+  if (r.error) throw new Error("Could not switch off this link");
+  return { revoked: !!r.data };
+});
+/** Master Admin recovery: replaces every active management link of an activated QR (or only switches them off). */
+export const adminManageLink = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ id: z.string().uuid(), issue: z.boolean() }).parse(d)).handler(async ({ data, context }) => {
+  const db = await adminDb(context);
+  const next = data.issue ? randomHex(32) : null;
+  const r = await db.rpc("bulk_qr_admin_manage_link", { _inventory: data.id, _new_hash: (next ? await hash(next) : null) as unknown as string, _actor: context.userId });
+  if (r.error) throw new Error(r.error.message);
+  return { key: next, ...(r.data as { expiresAt: string | null; revoked: number }) };
+});
+

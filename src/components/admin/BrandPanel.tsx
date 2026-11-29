@@ -45,12 +45,16 @@ export function BrandPanel() {
       if (!primary) throw new Error("Primary number must be a valid 10-digit Indian mobile number");
       if (v.secondary_phone.trim() && !secondary) throw new Error("Secondary number is not a valid mobile number");
       if (v.website_url.trim() && !/^https:\/\//.test(v.website_url.trim())) throw new Error("Website link must start with https://");
+      if (!v.cta_text.includes(primary)) throw new Error(`The support message must include the support number ${primary}`);
+      if (v.cta_attribution.trim().length < 5) throw new Error("Footer attribution is too short");
       const { error } = await supabase.from("brand_settings").update({
         brand_name: v.brand_name.trim() || "Business Growth OS", primary_phone: primary, primary_enabled: v.primary_enabled,
         secondary_phone: secondary, secondary_enabled: v.secondary_enabled && !!secondary, call_target: v.call_target, whatsapp_target: v.whatsapp_target,
         whatsapp_enabled: v.whatsapp_enabled, whatsapp_message: v.whatsapp_message, brand_email: v.brand_email.trim(), tagline: v.tagline,
         announcement: v.announcement, announcement_enabled: v.announcement_enabled, show_on_customer_pages: v.show_on_customer_pages,
-        qr_branding_enabled: v.qr_branding_enabled, footer_headline: v.footer_headline.trim(), footer_text: v.footer_text.trim(), website_url: v.website_url.trim(),
+        qr_branding_enabled: v.qr_branding_enabled, website_url: v.website_url.trim(),
+        cta_text: v.cta_text.trim(), cta_attribution: v.cta_attribution.trim(), cta_style: v.cta_style, cta_placement: v.cta_placement,
+        cta_show_mobile: v.cta_show_mobile, cta_show_desktop: v.cta_show_desktop,
       }).eq("id", 1);
       if (error) throw error;
     },
@@ -144,20 +148,24 @@ export function BrandPanel() {
             <div className="flex items-center gap-3"><Input id="b-ann" maxLength={140} value={f.announcement} onChange={(e) => setF({ ...f, announcement: e.target.value })} /><Switch aria-label="Banner on" checked={f.announcement_enabled} onCheckedChange={(v) => setF({ ...f, announcement_enabled: v })} /></div>
           </div>
           <div className="grid gap-3 rounded-xl border border-border p-4 md:col-span-2">
-            <p className="font-medium">On every business QR page and QR print</p>
-            <p className="text-xs text-muted-foreground">Shown in addition to each business's own phone, WhatsApp and Google link — never instead of them. Changes apply to existing QR codes straight away; nobody needs to reprint.</p>
+            <p className="font-medium">Platform support message on customer pages and QR prints</p>
+            <p className="text-xs text-muted-foreground">One support message for every customer-facing page (review, QR, card, landing, booking, offer and activation pages). Shown below the business's own phone, WhatsApp and Google link — never instead of them. Not shown on admin screens or sign-in pages. Version {s.cta_version}.</p>
             <label className="flex items-start gap-3 text-sm">
-              <Switch checked={f.show_on_customer_pages} onCheckedChange={(v) => setF({ ...f, show_on_customer_pages: v })} aria-label="Show marketing section on business QR pages" />
-              <span>Show the "Powered by" marketing section with our number on review, thank-you, digital card and landing pages</span>
+              <Switch checked={f.show_on_customer_pages} onCheckedChange={(v) => setF({ ...f, show_on_customer_pages: v })} aria-label="Show support message on customer pages" />
+              <span>Show the support message on customer pages (uses the primary number)</span>
             </label>
             <label className="flex items-start gap-3 text-sm">
               <Switch checked={f.qr_branding_enabled} onCheckedChange={(v) => setF({ ...f, qr_branding_enabled: v })} aria-label="Print Powered by line on business QR images" />
-              <span>Print "Powered by {f.brand_name} · our number" under business QR codes and posters (outside the code, so scanning is unchanged)</span>
+              <span>Print "{f.cta_attribution} · Call {normaliseIndianMobile(f.primary_phone) || "number"}" under business QR codes and posters (outside the code, so scanning is unchanged)</span>
             </label>
             <div className="grid gap-3 md:grid-cols-2">
-              <div className="grid gap-1.5"><Label htmlFor="b-fh">Section headline</Label><Input id="b-fh" maxLength={100} value={f.footer_headline} onChange={(e) => setF({ ...f, footer_headline: e.target.value })} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="b-web">"Explore Our Services" link (optional, https://)</Label><Input id="b-web" maxLength={200} placeholder="Leave empty to use our About page" value={f.website_url} onChange={(e) => setF({ ...f, website_url: e.target.value })} /></div>
-              <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="b-ft">Short promotion text</Label><Input id="b-ft" maxLength={200} value={f.footer_text} onChange={(e) => setF({ ...f, footer_text: e.target.value })} /></div>
+              <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="b-cta">Support message (must include the primary number)</Label><Input id="b-cta" maxLength={200} value={f.cta_text} onChange={(e) => setF({ ...f, cta_text: e.target.value })} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="b-attr">Footer attribution</Label><Input id="b-attr" maxLength={100} value={f.cta_attribution} onChange={(e) => setF({ ...f, cta_attribution: e.target.value })} /></div>
+              <div className="grid gap-1.5"><Label htmlFor="b-web">Company website (optional, https://)</Label><Input id="b-web" maxLength={200} value={f.website_url} onChange={(e) => setF({ ...f, website_url: e.target.value })} /></div>
+              <div className="grid gap-1.5"><Label>Display style</Label><Select value={f.cta_style} onValueChange={(v) => setF({ ...f, cta_style: v })}><SelectTrigger aria-label="Display style"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="compact">Compact line</SelectItem><SelectItem value="card">Small card</SelectItem></SelectContent></Select></div>
+              <div className="grid gap-1.5"><Label>Placement</Label><Select value={f.cta_placement} onValueChange={(v) => setF({ ...f, cta_placement: v })}><SelectTrigger aria-label="Placement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="footer">Page footer (with divider)</SelectItem><SelectItem value="after_content">Directly after page content</SelectItem></SelectContent></Select></div>
+              <label className="flex items-center gap-3 text-sm"><Switch checked={f.cta_show_mobile} onCheckedChange={(v) => setF({ ...f, cta_show_mobile: v })} aria-label="Show on mobile" /> Show on phones</label>
+              <label className="flex items-center gap-3 text-sm"><Switch checked={f.cta_show_desktop} onCheckedChange={(v) => setF({ ...f, cta_show_desktop: v })} aria-label="Show on desktop" /> Show on larger screens</label>
             </div>
           </div>
         </div>

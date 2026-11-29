@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StarPicker } from "@/components/review/StarPicker";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import {
   getAppreciationPage, polishAppreciation, recordAppreciationScan, submitAppreciation, type AppreciationStaff,
 } from "@/lib/appreciation-public.functions";
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/appreciate/$code")({
       <div>
         <h1 className="text-2xl font-bold">Appreciation page not found</h1>
         <p className="mt-2 text-muted-foreground">This QR code may have been replaced or switched off. Please ask the team.</p>
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </div>
     </div>
   ),
@@ -172,7 +172,7 @@ function AppreciatePage() {
               <a href={page.reviewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /> Review {page.business_name} on Google</a>
             </Button>
           </div>
-          <PlatformPromoFooter />
+          <PlatformSupportCta />
         </div>
       </div>
     );
@@ -284,7 +284,7 @@ function AppreciatePage() {
             <p className="text-center text-xs text-muted-foreground">Your message goes to the business only. It is never posted online for you.</p>
           </>
         )}
-        <PlatformPromoFooter className="mt-4" />
+        <PlatformSupportCta className="mt-4" />
       </form>
     </div>
   );

@@ -813,6 +813,13 @@
       "when": 1795919980324,
       "tag": "0115_bulk_qr_owner_link_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795920824655,
+      "tag": "0116_batch_lifecycle_loginfree_qr_and_central_cta",
+      "breakpoints": true
     }
   ]
 }

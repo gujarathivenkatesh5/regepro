@@ -20,6 +20,7 @@ import { Route as HelpRouteImport } from './routes/help'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as QrManageRouteImport } from './routes/qr-manage'
 import { Route as RefundPolicyRouteImport } from './routes/refund-policy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitemapMainDotxmlRouteImport } from './routes/sitemap-main[.]xml'
@@ -155,6 +156,11 @@ const PricingRoute = PricingRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QrManageRoute = QrManageRouteImport.update({
+  id: '/qr-manage',
+  path: '/qr-manage',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RefundPolicyRoute = RefundPolicyRouteImport.update({
@@ -602,6 +608,7 @@ export interface FileRoutesByFullPath {
   '/llms.txt': typeof LlmsDottxtRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
@@ -696,6 +703,7 @@ export interface FileRoutesByTo {
   '/llms.txt': typeof LlmsDottxtRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
@@ -792,6 +800,7 @@ export interface FileRoutesById {
   '/llms.txt': typeof LlmsDottxtRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
@@ -888,6 +897,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/pricing'
     | '/privacy'
+    | '/qr-manage'
     | '/refund-policy'
     | '/reset-password'
     | '/sitemap-main.xml'
@@ -982,6 +992,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/pricing'
     | '/privacy'
+    | '/qr-manage'
     | '/refund-policy'
     | '/reset-password'
     | '/sitemap-main.xml'
@@ -1077,6 +1088,7 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/pricing'
     | '/privacy'
+    | '/qr-manage'
     | '/refund-policy'
     | '/reset-password'
     | '/sitemap-main.xml'
@@ -1173,6 +1185,7 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
+  QrManageRoute: typeof QrManageRoute
   RefundPolicyRoute: typeof RefundPolicyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitemapMainDotxmlRoute: typeof SitemapMainDotxmlRoute
@@ -1315,6 +1328,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/qr-manage': {
+      id: '/qr-manage'
+      path: '/qr-manage'
+      fullPath: '/qr-manage'
+      preLoaderRoute: typeof QrManageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/refund-policy': {
@@ -1956,6 +1976,7 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
+  QrManageRoute: QrManageRoute,
   RefundPolicyRoute: RefundPolicyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SitemapMainDotxmlRoute: SitemapMainDotxmlRoute,

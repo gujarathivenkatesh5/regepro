@@ -1,5 +1,13 @@
 # Roadmap
 
+## Login-free QR activation, Smart Connect batch deletion, platform CTA (file-14)
+- [x] Login-free registration and Free Basic activation; private expiring management links (edit, replace, switch off, admin reissue); abuse limits.
+- [x] Smart AI step shows real trial/paid features and limits; no paid feature switches on without a plan purchase or admin grant; no automatic charge.
+- [x] Smart Connect batches: delete batch only, delete with unclaimed codes (blocked for live/assigned codes), archive/restore; deleted batches leave every list and count.
+- [x] One platform support CTA on customer pages, driven by one central admin setting; old footer wording removed.
+- [ ] Optional OTP for sensitive actions and delivering management links by SMS/email: needs an SMS or email sending service.
+Verified: logged-out mobile activation, edit, link replace/switch-off, claimed-QR replay; batch delete/refresh/archive/restore/protection; CTA count and number on 7 public pages at phone and desktop sizes; admin CTA validation. Not run end to end: Smart AI trial (trial days are 0) and direct-Google activation.
+
 ## Independent bulk QR distribution and self-activation (file-13)
 - [x] Audit registration, plans, public pages, branding and permissions; preserve all existing QR records.
 - [x] Add isolated inventory, campaigns, recipients, events, claim security and atomic registration/activation.

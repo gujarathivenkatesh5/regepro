@@ -6,7 +6,7 @@ import { Brand } from "@/components/Brand";
 import { trackBrand, useBrand } from "@/hooks/use-brand";
 import { useSession } from "@/hooks/use-auth";
 import { COMPANY } from "@/lib/company";
-import { BRAND_CTAS, displayPhone, isMarketingPage, showPlatformPromo, telHref, waHref } from "@/lib/brand-contact";
+import { BRAND_CTAS, displayPhone, isMarketingPage, supportCta, telHref, waHref } from "@/lib/brand-contact";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 export function CallLink({ className, children, label }: { className?: string; children?: ReactNode; label?: string }) {
@@ -167,43 +167,26 @@ export function BrandFloatingContact() {
   );
 }
 
-/** Company marketing section on every business QR landing page (review, thanks, card, landing pages).
- *  Added below the business's own content — never replaces the business's contacts. Admin can switch it off. */
-export function PlatformPromoFooter({ className = "" }: { className?: string }) {
-  const { settings, numbers } = useBrand();
-  if (!showPlatformPromo(settings)) return null;
-  const site = settings.website_url || "/about";
+/** The single platform support CTA for customer-facing pages (review, QR, card, landing, booking, offer pages…).
+ *  Driven only by the central brand_settings row; sits below the business's own content and never replaces its contacts. */
+export function PlatformSupportCta({ className = "" }: { className?: string }) {
+  const { settings } = useBrand();
+  const cta = supportCta(settings);
+  if (!cta) return null;
+  const visibility = cta.mobile && cta.desktop ? "" : cta.mobile ? "md:hidden" : "max-md:hidden";
+  const spacing = cta.placement === "footer" ? "mt-10 border-t border-border pt-5" : "mt-4";
+  const frame = cta.style === "card" ? "rounded-2xl border border-border bg-card/60 p-4" : "";
   return (
-    <aside aria-label={`Powered by ${settings.brand_name}`} className={`mx-auto mt-10 w-full max-w-xl rounded-2xl border border-border bg-card/60 p-4 text-left ${className}`}>
-      <div className="flex items-center gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-primary-foreground"><Sparkles className="size-4" /></span>
-        <div className="min-w-0">
-          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Powered by {settings.brand_name}</p>
-          <p className="text-sm font-semibold">{settings.footer_headline}</p>
-        </div>
-      </div>
-      {settings.footer_text && <p className="mt-2 text-xs text-muted-foreground">{settings.footer_text}</p>}
-      <div className="mt-3 flex flex-wrap gap-2 text-xs">
-        {numbers.call && (
-          <a href={telHref(numbers.call)} onClick={() => trackBrand("call_click", "qr-footer")} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 font-semibold text-primary-foreground">
-            <Phone className="size-3.5" /> Contact Our Team: {displayPhone(numbers.call)}
-          </a>
-        )}
-        {numbers.whatsapp && (
-          <a href={waHref(numbers.whatsapp, settings.whatsapp_message)} target="_blank" rel="noopener noreferrer" onClick={() => trackBrand("whatsapp_click", "qr-footer")} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-medium">
-            <MessageCircle className="size-3.5" /> WhatsApp Our Team
-          </a>
-        )}
-        <a href={site} target={site.startsWith("https://") ? "_blank" : undefined} rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-medium">
-          Explore Our Services
+    <aside aria-label={cta.attribution} data-platform-cta={settings.cta_version} className={`mx-auto w-full max-w-xl text-center text-sm ${spacing} ${visibility} ${className}`}>
+      <div className={frame}>
+        <p className="text-xs font-medium text-muted-foreground">{cta.attribution}</p>
+        <a href={cta.href} onClick={() => trackBrand("call_click", "support-cta")} className="mt-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 font-semibold text-primary underline-offset-4 hover:underline">
+          <Phone className="size-4 shrink-0" /> {cta.text}
         </a>
       </div>
     </aside>
   );
 }
-
-/** @deprecated kept for compatibility — the full marketing section replaced the one-line note. */
-export function PlatformSupportNote() { return null; }
 
 export function NeedHelpLine({ className = "" }: { className?: string }) {
   const { numbers } = useBrand();

@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { isValidBid, normaliseBid } from "@/lib/bid";
 
 // Canonical business link: /business/BIZ-XXXXXXXX → the business's digital card.
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/business/$bid")({
       <div>
         <h1 className="text-2xl font-bold">Business not found</h1>
         <p className="mt-2 text-muted-foreground">Please check the link and try again.</p>
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </div>
     </div>
   ),

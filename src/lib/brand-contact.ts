@@ -17,9 +17,14 @@ export type BrandSettings = {
   announcement_enabled: boolean;
   show_on_customer_pages: boolean;
   qr_branding_enabled: boolean;
-  footer_headline: string;
-  footer_text: string;
   website_url: string;
+  cta_text: string;
+  cta_attribution: string;
+  cta_style: "compact" | "card" | string;
+  cta_placement: "footer" | "after_content" | string;
+  cta_show_mobile: boolean;
+  cta_show_desktop: boolean;
+  cta_version: number;
 };
 
 export const BRAND_DEFAULTS: BrandSettings = {
@@ -38,9 +43,14 @@ export const BRAND_DEFAULTS: BrandSettings = {
   announcement_enabled: true,
   show_on_customer_pages: true,
   qr_branding_enabled: true,
-  footer_headline: "Need a similar solution for your business?",
-  footer_text: "Get more Google reviews, leads and repeat customers with one simple app.",
   website_url: "",
+  cta_text: "Need business growth support? Call 8885288817",
+  cta_attribution: "Powered by Business Growth OS",
+  cta_style: "compact",
+  cta_placement: "footer",
+  cta_show_mobile: true,
+  cta_show_desktop: true,
+  cta_version: 1,
 };
 
 export const BRAND_CTAS = [
@@ -130,13 +140,29 @@ export function cleanCampaignCode(v: string): string {
   return v.toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
 
+/** The one platform support CTA shown on customer-facing pages. Uses the support (primary) number only — never a business's
+ *  own contact — and falls back to the official wording when the saved text does not contain that number. null when off. */
+export function supportCta(s: BrandSettings): { attribution: string; text: string; phone: string; href: string; style: "compact" | "card"; placement: "footer" | "after_content"; mobile: boolean; desktop: boolean } | null {
+  const phone = normaliseIndianMobile(s.primary_phone);
+  if (!s.show_on_customer_pages || !phone || (!s.cta_show_mobile && !s.cta_show_desktop)) return null;
+  const saved = (s.cta_text ?? "").trim();
+  return {
+    attribution: (s.cta_attribution ?? "").trim() || `Powered by ${s.brand_name}`,
+    text: saved && saved.includes(phone) ? saved : `Need business growth support? Call ${phone}`,
+    phone, href: telHref(phone),
+    style: s.cta_style === "card" ? "card" : "compact",
+    placement: s.cta_placement === "after_content" ? "after_content" : "footer",
+    mobile: s.cta_show_mobile, desktop: s.cta_show_desktop,
+  };
+}
 /** Small attribution printed under business QR codes/posters; never replaces the business's own details. "" when switched off. */
 export function platformQrLine(s: BrandSettings): string {
   if (!s.qr_branding_enabled) return "";
-  const { call } = brandNumbers(s);
-  return call ? `Powered by ${s.brand_name} · ${displayPhone(call)}` : `Powered by ${s.brand_name}`;
+  const phone = normaliseIndianMobile(s.primary_phone);
+  const attribution = (s.cta_attribution ?? "").trim() || `Powered by ${s.brand_name}`;
+  return phone ? `${attribution} · Call ${phone}` : attribution;
 }
-/** Show the marketing section on business QR landing pages? */
+/** Show the platform support CTA on customer-facing pages? */
 export function showPlatformPromo(s: BrandSettings): boolean {
-  return s.show_on_customer_pages && (!!brandNumbers(s).call || !!brandNumbers(s).whatsapp);
+  return supportCta(s) !== null;
 }

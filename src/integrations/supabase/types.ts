@@ -2635,6 +2635,13 @@ export type Database = {
           brand_email: string
           brand_name: string
           call_target: string
+          cta_attribution: string
+          cta_placement: string
+          cta_show_desktop: boolean
+          cta_show_mobile: boolean
+          cta_style: string
+          cta_text: string
+          cta_version: number
           footer_headline: string
           footer_text: string
           id: number
@@ -2657,6 +2664,13 @@ export type Database = {
           brand_email?: string
           brand_name?: string
           call_target?: string
+          cta_attribution?: string
+          cta_placement?: string
+          cta_show_desktop?: boolean
+          cta_show_mobile?: boolean
+          cta_style?: string
+          cta_text?: string
+          cta_version?: number
           footer_headline?: string
           footer_text?: string
           id?: number
@@ -2679,6 +2693,13 @@ export type Database = {
           brand_email?: string
           brand_name?: string
           call_target?: string
+          cta_attribution?: string
+          cta_placement?: string
+          cta_show_desktop?: boolean
+          cta_show_mobile?: boolean
+          cta_style?: string
+          cta_text?: string
+          cta_version?: number
           footer_headline?: string
           footer_text?: string
           id?: number
@@ -2747,6 +2768,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      bulk_qr_attempts: {
+        Row: {
+          action: string
+          at: string
+          id: number
+          visitor: string
+        }
+        Insert: {
+          action: string
+          at?: string
+          id?: number
+          visitor: string
+        }
+        Update: {
+          action?: string
+          at?: string
+          id?: number
+          visitor?: string
+        }
+        Relationships: []
       }
       bulk_qr_batches: {
         Row: {
@@ -2941,6 +2983,50 @@ export type Database = {
           },
         ]
       }
+      bulk_qr_manage_links: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          expires_at: string
+          id: string
+          inventory_id: string
+          last_used_at: string | null
+          origin: string
+          revoked_at: string | null
+          token_hash: string
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          expires_at: string
+          id?: string
+          inventory_id: string
+          last_used_at?: string | null
+          origin: string
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          inventory_id?: string
+          last_used_at?: string | null
+          origin?: string
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_manage_links_inventory_id_fkey"
+            columns: ["inventory_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bulk_qr_recipients: {
         Row: {
           channel: string
@@ -3034,6 +3120,7 @@ export type Database = {
           cta: string
           id: number
           logo_url: string
+          manage_days: number
           phone: string
           resume_days: number
           trial_days: number
@@ -3046,6 +3133,7 @@ export type Database = {
           cta?: string
           id?: number
           logo_url?: string
+          manage_days?: number
           phone?: string
           resume_days?: number
           trial_days?: number
@@ -3058,6 +3146,7 @@ export type Database = {
           cta?: string
           id?: number
           logo_url?: string
+          manage_days?: number
           phone?: string
           resume_days?: number
           trial_days?: number
@@ -11329,8 +11418,12 @@ export type Database = {
       }
       smart_batches: {
         Row: {
+          archived_at: string | null
+          archived_by: string | null
           created_at: string
           created_by: string | null
+          deleted_at: string | null
+          deleted_by: string | null
           id: string
           name: string
           notes: string
@@ -11338,8 +11431,12 @@ export type Database = {
           quantity: number
         }
         Insert: {
+          archived_at?: string | null
+          archived_by?: string | null
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
           id?: string
           name: string
           notes?: string
@@ -11347,8 +11444,12 @@ export type Database = {
           quantity: number
         }
         Update: {
+          archived_at?: string | null
+          archived_by?: string | null
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
           id?: string
           name?: string
           notes?: string
@@ -14247,12 +14348,39 @@ export type Database = {
         Args: { _actor: string; _data: Json; _hash: string; _qr: string }
         Returns: Json
       }
+      bulk_qr_activate_public: {
+        Args: { _data: Json; _hash: string; _manage_hash: string; _qr: string }
+        Returns: Json
+      }
+      bulk_qr_admin_manage_link: {
+        Args: { _actor: string; _inventory: string; _new_hash: string }
+        Returns: Json
+      }
+      bulk_qr_allow: {
+        Args: {
+          _action: string
+          _limit: number
+          _minutes: number
+          _visitor: string
+        }
+        Returns: boolean
+      }
       bulk_qr_append: { Args: { _batch: string; _rows: Json }; Returns: number }
       bulk_qr_assign_contacts: {
         Args: { _actor: string; _channel: string; _rows: Json }
         Returns: number
       }
       bulk_qr_brand: { Args: never; Returns: Json }
+      bulk_qr_manage_get: { Args: { _hash: string }; Returns: Json }
+      bulk_qr_manage_revoke: { Args: { _hash: string }; Returns: boolean }
+      bulk_qr_manage_rotate: {
+        Args: { _hash: string; _new_hash: string }
+        Returns: Json
+      }
+      bulk_qr_manage_save: {
+        Args: { _data: Json; _hash: string }
+        Returns: boolean
+      }
       bulk_qr_page: { Args: { _hash: string; _qr: string }; Returns: Json }
       bulk_qr_profile: { Args: { _qr: string }; Returns: Json }
       bulk_qr_review_brand: { Args: { _business: string }; Returns: Json }
@@ -15184,6 +15312,10 @@ export type Database = {
       slot_capacity_for: {
         Args: { _business_id: string; _starts: string }
         Returns: number
+      }
+      smart_batch_manage: {
+        Args: { _action: string; _batch: string }
+        Returns: Json
       }
       smart_batch_stats: {
         Args: never

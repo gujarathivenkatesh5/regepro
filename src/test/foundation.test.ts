@@ -17,7 +17,7 @@ describe("business ID (BID)", () => {
     expect(normaliseBid(" biz-a82m5q9t")).toBe("BIZ-A82M5Q9T");
     expect(reviewLink("https://x.app/", "BIZ-A82M5Q9T")).toBe("https://x.app/review/BIZ-A82M5Q9T");
     expect(reviewLink("https://x.app", "BIZ-A82M5Q9T", "qr")).toBe("https://x.app/review/BIZ-A82M5Q9T?src=qr");
-    expect(businessLink("https://x.app", "BIZ-A82M5Q9T")).toBe("https://x.app/b/BIZ-A82M5Q9T");
+    expect(businessLink("https://x.app", "BIZ-A82M5Q9T")).toBe("https://x.app/business/BIZ-A82M5Q9T");
   });
 });
 

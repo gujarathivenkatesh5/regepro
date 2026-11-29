@@ -1,6 +1,6 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useEffect } from "react";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -55,7 +55,7 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
       <div>
         <h1 className="text-2xl font-bold">Page not found</h1>
         <p className="mt-2 text-muted-foreground">This page may have been unpublished. Please check the link.</p>
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </div>
     </div>
   ),

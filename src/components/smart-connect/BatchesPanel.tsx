@@ -3,14 +3,15 @@ import { ReadState, readsReady } from "./ReadState";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, Loader2, Plus, Printer } from "lucide-react";
+import { Archive, ArchiveRestore, Download, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { LIFECYCLE_LABELS, PRODUCT_FORMATS, SMART_STATUS_LABELS, smartLink, validQuantity, type LifecycleAction, type SmartStatus } from "@/lib/smart-connect";
+import { LIFECYCLE_LABELS, PRODUCT_FORMATS, SMART_STATUS_LABELS, batchDeleteOptions, batchResultMessage, smartLink, validQuantity, type BatchAction, type BatchResult, type LifecycleAction, type SmartStatus } from "@/lib/smart-connect";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
 import { downloadCsv, openPrintSheet, reservePrintWindow, SHEET_LAYOUTS, type SheetLayout } from "./print";
 import { errText, useScSettings } from "./data";
@@ -27,6 +28,8 @@ export function BatchesPanel() {
   const [notes, setNotes] = useState("");
   const [layout, setLayout] = useState<SheetLayout>("sticker");
   const [batchAction, setBatchAction] = useState<{ ids: string[]; action: LifecycleAction } | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
 
   const statsQuery = useQuery({
     queryKey: ["sc", "batch-stats"],
@@ -46,18 +49,29 @@ export function BatchesPanel() {
     if (action === "restore") query = query.is("deleted_at", null).eq("removed_mode", "archived");
     else query = query.is("deleted_at", null).is("removed_at", null);
     const data = await readAllPages((from, to) => query.order("id").range(from, to));
-    if (!data.length) { toast.info("No codes in this batch for that action"); return; }
+    if (!data.length) { toast.info(`No QR codes in this batch can be changed with "${LIFECYCLE_LABELS[action].label}".`); return; }
     setBatchAction({ ids: data.map((c) => c.id), action });
   }
 
   const batchesQuery = useQuery({
     queryKey: ["sc", "batches"],
     queryFn: async () => {
-      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at").order("created_at", { ascending: false }).order("id").range(from, to));
+      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at, archived_at").is("deleted_at", null).order("created_at", { ascending: false }).order("id").range(from, to));
     },
   });
 
-  const batches = batchesQuery.data ?? [];
+  const allBatches = batchesQuery.data ?? [];
+  const batches = allBatches.filter((b) => showArchived || !b.archived_at);
+  const archivedCount = allBatches.filter((b) => b.archived_at).length;
+  const manage = useMutation({
+    mutationFn: async (v: { id: string; action: BatchAction }) => {
+      const { data, error } = await supabase.rpc("smart_batch_manage", { _batch: v.id, _action: v.action });
+      if (error) throw error;
+      return data as unknown as BatchResult;
+    },
+    onSuccess: (r) => { toast.success(batchResultMessage(r)); setDeleting(null); void qc.invalidateQueries({ queryKey: ["sc"] }); },
+    onError: (e) => { toast.error(errText(e)); void qc.invalidateQueries({ queryKey: ["sc"] }); },
+  });
   const isLoading = batchesQuery.isLoading;
   const generate = useMutation({
     mutationFn: async () => {
@@ -117,7 +131,7 @@ export function BatchesPanel() {
 
       <div className="glass rounded-2xl p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><p className="font-medium">Batches</p><p className="text-sm text-muted-foreground">Print sheets and labels, or export codes and links for a print shop.</p></div>
+          <div><p className="font-medium">Batches</p><p className="text-sm text-muted-foreground">Print sheets and labels, or export codes and links for a print shop.</p>{archivedCount > 0 && <Button size="sm" variant="ghost" className="mt-1 px-0" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived batches" : `Show archived batches (${archivedCount})`}</Button>}</div>
           <div className="w-64"><Label>Print layout</Label>
             <Select value={layout} onValueChange={(v) => setLayout(v as SheetLayout)}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{SHEET_LAYOUTS.map((l) => <SelectItem key={l.key} value={l.key}>{l.label}</SelectItem>)}</SelectContent>
@@ -131,7 +145,7 @@ export function BatchesPanel() {
               <thead><tr className="text-left text-muted-foreground"><th className="py-2">Batch</th><th>Type</th><th>Codes</th><th>Status of codes</th><th>Created</th><th /></tr></thead>
               <tbody>{batches.map((b) => (
                 <tr key={b.id} className="border-t border-border/50">
-                  <td className="py-2"><p className="font-medium">{b.name}</p>{b.notes && <p className="text-xs text-muted-foreground">{b.notes}</p>}</td>
+                  <td className="py-2"><p className="font-medium">{b.name}{b.archived_at && <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">Archived</span>}</p>{b.notes && <p className="text-xs text-muted-foreground">{b.notes}</p>}</td>
                   <td>{PRODUCT_FORMATS.find((f) => f.key === b.product_type)?.label ?? b.product_type}</td>
                   <td>{statsFor(b.id)?.total ?? "…"}</td>
                   <td className="text-xs text-muted-foreground">{(() => { const st = statsFor(b.id); return st ? `${st.active} active · ${st.assigned} assigned · ${st.printed} printed · ${st.archived} archived · ${st.deleted} deleted · ${st.retired} retired${st.purged ? ` · ${st.purged} removed` : ""}` : "…"; })()}</td>
@@ -140,9 +154,11 @@ export function BatchesPanel() {
                     <Button size="sm" variant="glass" onClick={() => print(b.id, b.name)}><Printer /> Print</Button>{" "}
                     <Button size="sm" variant="glass" onClick={() => csv(b.id, b.name)}><Download /> CSV</Button>{" "}
                     <Select value="" onValueChange={(v) => { void openBatchAction(b.id, v as LifecycleAction).catch((e: unknown) => toast.error(errText(e))); }}>
-                      <SelectTrigger className="inline-flex h-8 w-36 align-middle" aria-label={`Batch actions for ${b.name}`}><SelectValue placeholder="Batch actions" /></SelectTrigger>
+                      <SelectTrigger className="inline-flex h-8 w-36 align-middle" aria-label={`QR code actions for ${b.name}`}><SelectValue placeholder="QR code actions" /></SelectTrigger>
                       <SelectContent>{(["mark_printed", "archive", "soft_delete", "restore", "retire", "purge"] as LifecycleAction[]).map((a) => <SelectItem key={a} value={a} disabled={a === "purge"}>{LIFECYCLE_LABELS[a].label}</SelectItem>)}</SelectContent>
-                    </Select>
+                    </Select>{" "}
+                    <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.archived_at ? "Restore" : "Archive"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.archived_at ? "unarchive" : "archive" })}>{b.archived_at ? <ArchiveRestore /> : <Archive />} {b.archived_at ? "Restore" : "Archive"}</Button>{" "}
+                    <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`Delete batch ${b.name}`} onClick={() => setDeleting({ id: b.id, name: b.name })}><Trash2 /> Delete batch</Button>
                   </td>
                 </tr>
               ))}</tbody>
@@ -150,6 +166,42 @@ export function BatchesPanel() {
           </div>
         )}
       </div>
+      {deleting && (() => {
+        const st = statsFor(deleting.id);
+        const live = Number(st?.total ?? 0);
+        const prot = Math.max(Number(st?.active ?? 0), Number(st?.assigned ?? 0));
+        const opts = batchDeleteOptions(live, prot);
+        return (
+          <AlertDialog open onOpenChange={(o) => { if (!o && !manage.isPending) setDeleting(null); }}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete batch "{deleting.name}"?</AlertDialogTitle>
+                <AlertDialogDescription>{live === 0 ? "This batch has no QR codes in active inventory. Deleting it removes it from every batch list." : `This batch has ${live} QR code${live === 1 ? "" : "s"} in active inventory.`}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <div className="space-y-3 text-sm">
+                <div className="rounded-xl border border-border p-3">
+                  <p className="font-medium">Delete batch only</p>
+                  <p className="text-muted-foreground">{live === 0 ? "Removes the batch." : "Removes the batch. Every QR code keeps its permanent ID, destination, owner and status."}</p>
+                  <Button className="mt-2" size="sm" variant="destructive" disabled={manage.isPending} onClick={() => manage.mutate({ id: deleting.id, action: "delete" })}>{manage.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete batch only</Button>
+                </div>
+                {live > 0 && (
+                  <div className="rounded-xl border border-border p-3">
+                    <p className="font-medium">Delete batch and its unclaimed QR codes</p>
+                    {opts.withUnclaimed ? <p className="text-muted-foreground">Moves all {live} unclaimed codes to Deleted QR Codes (history kept, IDs never reused), then removes the batch.</p> : <p className="text-destructive">{opts.blockedReason} Use "Delete batch only", or unassign those codes first.</p>}
+                    <Button className="mt-2" size="sm" variant="destructive" disabled={manage.isPending || !opts.withUnclaimed} onClick={() => manage.mutate({ id: deleting.id, action: "delete_unclaimed" })}><Trash2 /> Delete batch and {live} code{live === 1 ? "" : "s"}</Button>
+                  </div>
+                )}
+                <div className="rounded-xl border border-border p-3">
+                  <p className="font-medium">Archive instead</p>
+                  <p className="text-muted-foreground">Keeps the batch and its history, hidden from the main list. You can restore it later.</p>
+                  <Button className="mt-2" size="sm" variant="outline" disabled={manage.isPending} onClick={() => manage.mutate({ id: deleting.id, action: "archive" })}><Archive /> Archive batch</Button>
+                </div>
+              </div>
+              <AlertDialogFooter><AlertDialogCancel disabled={manage.isPending}>Cancel</AlertDialogCancel></AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        );
+      })()}
       {batchAction && <BulkLifecycleDialog ids={batchAction.ids} action={batchAction.action} onClose={() => setBatchAction(null)} />}
     </div>
   );

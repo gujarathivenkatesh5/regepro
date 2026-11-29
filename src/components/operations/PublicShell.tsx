@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { Brand } from "@/components/Brand";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 
 /** Simple branded frame for the customer-facing order, booking, stay and gallery pages. */
 export function PublicShell({ business, title, children }: { business: { name: string; logo_url: string; location: string } | null; title: string; children: React.ReactNode }) {
@@ -14,7 +14,7 @@ export function PublicShell({ business, title, children }: { business: { name: s
           </div>
         </header>
         <div className="mt-6">{children}</div>
-        <footer className="mt-10 flex justify-center opacity-70"><Brand small /></footer>
+        <PlatformSupportCta />
       </main>
     </div>
   );

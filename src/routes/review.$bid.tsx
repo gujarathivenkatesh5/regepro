@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { z } from "zod";
 import { isValidBid, normaliseBid } from "@/lib/bid";
 import { cleanSource } from "@/lib/growth-rules";
@@ -32,7 +32,7 @@ export const Route = createFileRoute("/review/$bid")({
       <div>
         <h1 className="text-2xl font-bold">Review page not found</h1>
         <p className="mt-2 text-muted-foreground">Please check the QR code or link and try again.</p>
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </div>
     </div>
   ),

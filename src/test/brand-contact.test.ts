@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { platformQrLine, showPlatformPromo, BRAND_DEFAULTS, brandNumbers, brandVcard, cleanCampaignCode, displayPhone, isCustomerPage, isMarketingPage, normaliseIndianMobile, resolveBrandDestination, telHref, waHref } from "@/lib/brand-contact";
+import { supportCta, platformQrLine, showPlatformPromo, BRAND_DEFAULTS, brandNumbers, brandVcard, cleanCampaignCode, displayPhone, isCustomerPage, isMarketingPage, normaliseIndianMobile, resolveBrandDestination, telHref, waHref } from "@/lib/brand-contact";
 
 describe("brand contact", () => {
   it("default official number is 8885288817 with the agreed links", () => {
@@ -40,11 +40,22 @@ describe("brand contact", () => {
     expect(cleanCampaignCode(" Diwali Offer 2026! ")).toBe("diwali-offer-2026");
   });
   it("business QR prints carry our number as an extra line, switchable off", () => {
-    expect(platformQrLine(BRAND_DEFAULTS)).toBe("Powered by Business Growth OS · +91 88852 88817");
+    expect(platformQrLine(BRAND_DEFAULTS)).toBe("Powered by Business Growth OS · Call 8885288817");
     expect(platformQrLine({ ...BRAND_DEFAULTS, qr_branding_enabled: false })).toBe("");
   });
   it("marketing section shows on business QR pages by default and can be switched off", () => {
     expect(showPlatformPromo(BRAND_DEFAULTS)).toBe(true);
     expect(showPlatformPromo({ ...BRAND_DEFAULTS, show_on_customer_pages: false })).toBe(false);
+  });
+  it("support CTA uses the official wording and number, separate from business contacts", () => {
+    const c = supportCta(BRAND_DEFAULTS)!;
+    expect(c.text).toBe("Need business growth support? Call 8885288817");
+    expect(c.href).toBe("tel:+918885288817");
+    expect(c.attribution).toBe("Powered by Business Growth OS");
+  });
+  it("support CTA never shows wording without the support number", () => {
+    expect(supportCta({ ...BRAND_DEFAULTS, cta_text: "Contact Our Team" })!.text).toBe("Need business growth support? Call 8885288817");
+    expect(supportCta({ ...BRAND_DEFAULTS, show_on_customer_pages: false })).toBeNull();
+    expect(supportCta({ ...BRAND_DEFAULTS, cta_show_mobile: false, cta_show_desktop: false })).toBeNull();
   });
 });

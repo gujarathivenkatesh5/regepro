@@ -1,6 +1,6 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useEffect, useState, type FormEvent } from "react";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -46,7 +46,7 @@ export const Route = createFileRoute("/card/$businessId")({
   },
   notFoundComponent: () => (
     <div className="grid min-h-screen place-items-center px-4 text-center">
-      <div><p>Card not found</p><PlatformPromoFooter /></div>
+      <div><p>Card not found</p><PlatformSupportCta /></div>
     </div>
   ),
   component: CardPage,
@@ -241,7 +241,7 @@ function CardPage() {
         <div>
           <BusinessContact b={{ ...b, phone: "" }} />
         </div>
-        <PlatformPromoFooter className="mt-8" />
+        <PlatformSupportCta className="mt-8" />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -54,6 +55,7 @@ function ApprovePage() {
           )}
         </div>
       )}
+      <PlatformSupportCta />
     </main>
   );
 }

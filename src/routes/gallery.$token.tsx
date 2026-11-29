@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { getGallery } from "@/lib/operations-public.functions";
 import { SHOOT_LABELS, type ShootStatus } from "@/lib/operations";
 import { NotAvailable } from "@/components/operations/PublicShell";
-import { Brand } from "@/components/Brand";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 
 // Private client gallery link shared by a studio. Only works while the studio keeps sharing switched on.
 export const Route = createFileRoute("/gallery/$token")({
@@ -38,7 +38,7 @@ function GalleryPage() {
         <h1 className="font-display text-2xl font-bold">{g.title}</h1>
         <p className="text-sm text-muted-foreground">{[g.shoot_date ? new Date(`${g.shoot_date}T00:00:00Z`).toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "UTC" }) : "", SHOOT_LABELS[g.status as ShootStatus] ?? g.status].filter(Boolean).join(" · ")}</p>
         <Button asChild variant="hero"><a href={g.gallery_url} target="_blank" rel="noreferrer noopener"><ExternalLink /> Open your gallery</a></Button>
-        <div className="flex justify-center pt-4 opacity-70"><Brand small /></div>
+        <PlatformSupportCta />
       </div>
     </main>
   );

@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { QrCode } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { resolveSmartLink } from "@/lib/smart-connect.functions";
 import { RESOLVE_MESSAGES, type ResolveState } from "@/lib/smart-connect";
 
@@ -39,6 +40,7 @@ function SmartLinkPage() {
         <QrCode className="mx-auto size-10 text-primary" aria-hidden />
         <h1 className="mt-3 font-display text-2xl font-bold">{msg.title}</h1>
         <p className="mt-2 text-muted-foreground">{msg.text}</p>
+        <PlatformSupportCta />
       </div>
     </main>
   );

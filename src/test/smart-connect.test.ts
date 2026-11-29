@@ -161,3 +161,24 @@ describe("Smart Connect input limits", () => {
     expect(validMoney("100000000")).toBe(false);
   });
 });
+
+import { batchDeleteOptions, batchResultMessage } from "@/lib/smart-connect";
+describe("batch deletion", () => {
+  it("an empty batch can always be deleted on its own", () => {
+    expect(batchDeleteOptions(0, 0)).toEqual({ batchOnly: true, withUnclaimed: false, blockedReason: "" });
+    expect(batchResultMessage({ result: "deleted", codesKept: 0, recordRemoved: true })).toBe("Batch deleted successfully.");
+  });
+  it("live or assigned codes block deleting the codes with the batch, but not deleting the batch only", () => {
+    const o = batchDeleteOptions(5, 2);
+    expect(o.batchOnly).toBe(true);
+    expect(o.withUnclaimed).toBe(false);
+    expect(o.blockedReason).toContain("2 QR codes are active or assigned");
+  });
+  it("unclaimed codes may be deleted together with the batch", () => {
+    expect(batchDeleteOptions(4, 0).withUnclaimed).toBe(true);
+    expect(batchResultMessage({ result: "deleted", codesDeleted: 4 })).toContain("4 unclaimed QR codes moved to Deleted QR Codes");
+  });
+  it("archive messages are batch-level", () => {
+    expect(batchResultMessage({ result: "archived" })).toBe("Batch archived successfully.");
+  });
+});

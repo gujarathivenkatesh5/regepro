@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { getPublicReviewDestinations, getPublicReviewQrDestination, resolveBid } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { cleanSource } from "@/lib/growth-rules";
@@ -146,7 +146,7 @@ function ReviewDestinationsPage() {
           </section>
         )}
       </main>
-      <PlatformPromoFooter />
+      <PlatformSupportCta />
     </div>
   );
 }

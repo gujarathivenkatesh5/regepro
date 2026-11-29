@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { CheckCircle2, Facebook, Instagram, Linkedin, Mail, MapPin, MessageCircle, Phone, Send, Twitter, Youtube } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -219,7 +219,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
           </section>
         )}
       </main>
-      {!preview && <div className="px-4 pb-8"><PlatformPromoFooter /></div>}
+      {!preview && <div className="px-4 pb-8"><PlatformSupportCta /></div>}
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
         © {new Date().getFullYear()} {business.name} · Page by <a href="/" className="text-primary hover:underline">Business Growth OS</a>
       </footer>

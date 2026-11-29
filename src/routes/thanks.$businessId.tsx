@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, HeartHandshake, Link2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -84,7 +84,7 @@ function ThanksPage() {
           </Button>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">Posting publicly is always your choice.</p>
-        <PlatformPromoFooter />
+        <PlatformSupportCta />
       </div>
     </div>
   );

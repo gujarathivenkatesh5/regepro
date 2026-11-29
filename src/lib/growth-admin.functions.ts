@@ -32,16 +32,21 @@ export const growthAdminData = createServerFn({ method: "POST" })
       db.from("growth_settings").select("*").eq("id", 1).maybeSingle(),
       db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).limit(200),
       db.from("coupons").select("*").order("created_at", { ascending: false }).limit(500),
-      db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, referral_codes!inner(code, business_id, group_id, affiliate_id)").order("created_at", { ascending: false }).limit(300),
+      db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, code_id").order("created_at", { ascending: false }).limit(300),
       db.from("affiliates").select("*").order("created_at", { ascending: false }).limit(300),
       db.from("affiliate_commissions").select("id, affiliate_id, amount_paise, status, note, created_at, payment_id").order("created_at", { ascending: false }).limit(500),
       db.from("payout_records").select("*").order("created_at", { ascending: false }).limit(200),
       db.from("fraud_events").select("*").order("created_at", { ascending: false }).limit(200),
     ]);
     fail(overview.error);
+    // platform_referrals has no foreign key to referral_codes, so join the codes here.
+    const codeIds = [...new Set((referrals.data ?? []).map((r) => r.code_id).filter(Boolean))];
+    const codes = codeIds.length ? (await db.from("referral_codes").select("id, code, business_id, group_id, affiliate_id").in("id", codeIds)).data ?? [] : [];
+    const codeById = new Map(codes.map((c) => [c.id, c]));
+    const referralRows = (referrals.data ?? []).map(({ code_id, ...r }) => ({ ...r, referral_codes: codeById.get(code_id)! })).filter((r) => r.referral_codes);
     return {
       overview: (overview.data ?? {}) as unknown as GrowthOverview, settings: settings.data, campaigns: campaigns.data ?? [], coupons: coupons.data ?? [],
-      referrals: referrals.data ?? [], affiliates: affiliates.data ?? [], commissions: commissions.data ?? [], payouts: payouts.data ?? [], fraud: fraud.data ?? [],
+      referrals: referralRows, affiliates: affiliates.data ?? [], commissions: commissions.data ?? [], payouts: payouts.data ?? [], fraud: fraud.data ?? [],
     };
   });
 

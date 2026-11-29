@@ -66,12 +66,19 @@ export function NfcPanel() {
           return q.order("created_at", { ascending: false }).order("id").range(from, to);
         }),
         readAllPages((from, to) => {
-          let q = supabase.from("nfc_chips").select("*,smart_codes!inner(id)").is("smart_codes.deleted_at", null).is("smart_codes.removed_at", null).is("smart_codes.retired_at", null);
+          let q = supabase.from("nfc_chips").select("*").not("smart_code_id", "is", null);
           if (status !== "all") q = q.eq("status", status);
           return q.order("created_at", { ascending: false }).order("id").range(from, to);
         }),
       ]);
-      return [...fixed, ...linked].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
+      // nfc_chips has no foreign key to smart_codes, so keep only chips whose code is still active here.
+      const activeIds = new Set<string>();
+      for (const part of chunk([...new Set(linked.map((c) => c.smart_code_id as string))], 100)) {
+        const rows = await readAllPages((from, to) => supabase.from("smart_codes").select("id").in("id", part).is("deleted_at", null).is("removed_at", null).is("retired_at", null).order("id").range(from, to));
+        rows.forEach((r) => activeIds.add(r.id));
+      }
+      const liveLinked = linked.filter((c) => c.smart_code_id && activeIds.has(c.smart_code_id));
+      return [...fixed, ...liveLinked].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
     },
   });
   const chips = chipsQuery.data ?? [];

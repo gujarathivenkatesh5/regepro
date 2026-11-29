@@ -3564,6 +3564,13 @@ export type Database = {
             referencedRelation: "bulk_qr_campaigns"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "bulk_qr_recipients_qr_id_fkey"
+            columns: ["qr_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
         ]
       }
       bulk_qr_requests: {

@@ -42,6 +42,13 @@ export function smartLifecyclePerm(action: SmartLifecycle): PlatformPermission {
   return "smart.qr.delete";
 }
 
+/** Recall, revoke and delete of a QR linked to an activated business also need the override permission (and a reason). */
+export const OVERRIDABLE_ACTIONS = ["recall", "revoke", "delete", "delete_qr"] as const;
+export function overridePerms(action: DistActionName, activated: boolean): PlatformPermission[] {
+  const base = action === "delete_qr" ? ["bulk.delete", "revoked.delete"] as PlatformPermission[] : [distActionPerm(action)];
+  return activated && (OVERRIDABLE_ACTIONS as readonly string[]).includes(action) ? [...base, "bulk.activated.override"] : base;
+}
+
 /** Actions that change a revocation, so they always need a written reason. */
 export const MIN_REASON = 3;
 export function reasonOk(reason: string): boolean {

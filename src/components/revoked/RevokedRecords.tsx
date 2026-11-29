@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ConfirmDialog, NativeSelect, useConfirm } from "@/components/bulk-qr/dist/shared";
+import { ConfirmDialog, NativeSelect, useConfirm } from "@/components/bulk-qr/distribution/shared";
 import { csvDownload } from "@/lib/bulk-qr/downloads";
 import { deleteRevoked, exportRevoked, getRevocationHistory, getRevokedRecords, restoreRevoked, type RevocationEvent, type RevokedData } from "@/lib/revoked.functions";
 

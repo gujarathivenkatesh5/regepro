@@ -14,7 +14,7 @@ import { downloadQrSet,csvDownload } from "@/lib/bulk-qr/downloads";
 import { publicOrigin } from "@/lib/public-origin";
 import { BulkIdentity } from "./Branding";
 import { ContactImport } from "./ContactImport";
-import { DistributionHub, type HubFocus } from "./dist/DistributionHub";
+import { DistributionHub, type HubFocus } from "./distribution/DistributionHub";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 
 export function BulkQrAdmin({focus}:{focus?:HubFocus}={}){

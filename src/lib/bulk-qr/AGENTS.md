@@ -12,3 +12,5 @@
 - Lead activity and QR events are append-only (trigger), so audit history cannot be edited.
 - Revoked records (Smart `removed_mode='revoked'`, bulk `status='revoked'`, revoked batches/campaigns) are filtered out in the database query of every normal loader and appear only via `src/lib/revoked.functions.ts` / `RevokedRecords`; restore goes through `bulk_qr_restore_revoked` (fresh token, blocks business-linked/expired/revoked parents) — keeps revoked data out of active totals while history stays.
 - Admin actions map to granular permissions in `permissions.ts` (tests `src/test/revoked-permissions.test.ts`), checked server-side by `requirePerm` (`src/lib/admin-perms.server.ts`) and again in SQL; every sensitive result goes to append-only `admin_action_audit` — default-deny, UI hiding is cosmetic only.
+
+- The bulk QR distribution screens live in `src/components/bulk-qr/distribution/` (never a folder named `dist`, which `.gitignore` excludes and breaks the published build).

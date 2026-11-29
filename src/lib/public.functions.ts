@@ -127,6 +127,8 @@ async function lookupQrStaff(businessId: string, rawCode: unknown): Promise<Staf
  * "Staff QR & invitations" (`?src=<code>`), resolved by the database for this business only.
  */
 async function resolveScannedStaff(businessId: string, staffCode: unknown, src: unknown): Promise<StaffLookup> {
+  const { assertPublicQrAvailable } = await import("./qr-lifecycle.server");
+  await assertPublicQrAvailable(businessId, src);
   if (staffCode) return lookupQrStaff(businessId, staffCode);
   const s = typeof src === "string" ? src.trim().toLowerCase() : "";
   if (!/^[a-z0-9-]{2,40}$/.test(s)) return { state: "none" };

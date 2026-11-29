@@ -437,7 +437,7 @@ export const restoreRecoveryEntity = createServerFn({ method: "POST" })
       const { data: parent } = await supabaseAdmin.from("businesses").select("deleted_at, account_status").eq("id", qr.business_id).maybeSingle();
       const guard = checkParentBeforeRestore("review_qr", parent);
       if (!guard.allowed) throw new Error(guard.reason ?? "Parent business must be restored first.");
-      must(await supabaseAdmin.from("review_qr_codes").update({ active: true, archived_at: null, deleted_at: null, deleted_by: null, deletion_reason: null, recovery_until: null }).eq("id", qr.id));
+      must(await context.supabase.rpc("review_qr_lifecycle", { _ids: [qr.id], _action: "restore", _reason: "Restored from Recovery Center" }));
       must(await supabaseAdmin.from("deletion_audit_logs").insert({
         reference_id: refId, entity_type: "review_qr", entity_id: qr.id, entity_public_id: qr.code, entity_name: qr.label,
         action: "restore", reason: "Restored from Archive & Recycle Center", actor_id: context.userId, actor_email: actorEmail,
@@ -448,7 +448,9 @@ export const restoreRecoveryEntity = createServerFn({ method: "POST" })
     if (data.entityType === "smart_code") {
       const { data: sc } = await supabaseAdmin.from("smart_codes").select("id, code, label, status_before_remove").eq("id", data.entityId).maybeSingle();
       if (!sc) throw new Error("Smart code not found.");
-      must(await supabaseAdmin.from("smart_codes").update({ status: sc.status_before_remove || "active", removed_at: null, removed_mode: null, removed_by: null, remove_reason: "", retired_at: null }).eq("id", sc.id));
+      const restored = await context.supabase.rpc("smart_codes_bulk", { _ids: [sc.id], _action: "restore", _reason: "Restored from Recovery Center" });
+      must(restored);
+      if ((restored.data as { done?: number } | null)?.done !== 1) throw new Error("This code could not be restored. Check its current assignment and status.");
       must(await supabaseAdmin.from("deletion_audit_logs").insert({
         reference_id: refId, entity_type: "smart_code", entity_id: sc.id, entity_public_id: sc.code, entity_name: sc.label || sc.code,
         action: "restore", reason: "Restored from Archive & Recycle Center", actor_id: context.userId, actor_email: actorEmail,

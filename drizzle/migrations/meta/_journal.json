@@ -750,6 +750,34 @@
       "when": 1795917474345,
       "tag": "0106_qr_deleted_separation_and_safe_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1795917641482,
+      "tag": "0107_qr_owner_history_and_restore_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1795917776280,
+      "tag": "0108_promotion_distribution_history_and_credit_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1795917888240,
+      "tag": "0109_promotion_safe_settings_and_wallet_balance",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795918249496,
+      "tag": "0110_marketing_plan_issuance_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -59,11 +59,19 @@ export function NfcPanel() {
   const chipsQuery = useQuery({
     queryKey: ["sc", "chips", status],
     queryFn: async () => {
-      return readAllPages((from, to) => {
-        let q = supabase.from("nfc_chips").select("*").order("created_at", { ascending: false }).order("id");
-        if (status !== "all") q = q.eq("status", status);
-        return q.range(from, to);
-      });
+      const [fixed, linked] = await Promise.all([
+        readAllPages((from, to) => {
+          let q = supabase.from("nfc_chips").select("*").is("smart_code_id", null);
+          if (status !== "all") q = q.eq("status", status);
+          return q.order("created_at", { ascending: false }).order("id").range(from, to);
+        }),
+        readAllPages((from, to) => {
+          let q = supabase.from("nfc_chips").select("*,smart_codes!inner(id)").is("smart_codes.deleted_at", null).is("smart_codes.removed_at", null).is("smart_codes.retired_at", null);
+          if (status !== "all") q = q.eq("status", status);
+          return q.order("created_at", { ascending: false }).order("id").range(from, to);
+        }),
+      ]);
+      return [...fixed, ...linked].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
     },
   });
   const chips = chipsQuery.data ?? [];
@@ -75,7 +83,7 @@ export function NfcPanel() {
       const ids = chips.map((c) => c.smart_code_id).filter((x): x is string => !!x);
       const rows = [];
       for (const part of chunk([...new Set(ids)], 100)) {
-        const data = await readAllPages((from, to) => supabase.from("smart_codes").select("id, code, status, destination_kind, removed_mode, retired_at").in("id", part).order("id").range(from, to));
+        const data = await readAllPages((from, to) => supabase.from("smart_codes").select("id, code, status, destination_kind, removed_mode, retired_at").in("id", part).is("deleted_at", null).is("removed_at", null).is("retired_at", null).order("id").range(from, to));
         rows.push(...data);
       }
       return Object.fromEntries(rows.map((row) => [row.id, row]));

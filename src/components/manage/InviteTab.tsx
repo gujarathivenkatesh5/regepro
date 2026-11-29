@@ -21,6 +21,10 @@ import { SectionCard, SimpleSelect } from "./shared";
 import { publicOrigin } from "@/lib/public-origin";
 import { getDefaultDepartments } from "@/lib/business-types";
 import { buildWhatsAppShareUrl, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
+import { DeletedQrCodes } from "./DeletedQrCodes";
+import { AssignedSmartQrCodes } from "./AssignedSmartQrCodes";
+import { readAllPages } from "@/lib/complete-read";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type Named = { name: string };
 type TeamMember = { id?: string; name: string };
@@ -31,6 +35,8 @@ export function InviteTab({ business, team, services }: { business: Tables<"busi
   return (
     <div className="grid gap-4">
       <QrCodes businessId={business.id} businessBid={business.bid} businessName={business.name} businessType={business.business_type} origin={origin} team={team} services={services} />
+      <DeletedQrCodes businessId={business.id} />
+      <AssignedSmartQrCodes businessId={business.id} />
       <Invitations business={business} origin={origin} />
     </div>
   );
@@ -40,24 +46,26 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
   const { settings: brandSettings } = useBrand();
   const qc = useQueryClient();
   const key = ["qr-codes", businessId];
-  const { data } = useQuery({
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busyQr, setBusyQr] = useState(false);
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [codes, scans, depts] = await Promise.all([
-        supabase.from("review_qr_codes").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("created_at"),
-        supabase.from("growth_events").select("source, event").eq("business_id", businessId).eq("event", "qr_scan").limit(5000),
-        supabase.from("departments").select("name").eq("business_id", businessId).eq("is_active", true).order("position"),
+        readAllPages((from, to) => supabase.from("review_qr_codes").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("created_at").order("id").range(from, to)),
+        readAllPages((from, to) => supabase.from("growth_events").select("source, event").eq("business_id", businessId).eq("event", "qr_scan").order("id").range(from, to)),
+        readAllPages((from, to) => supabase.from("departments").select("name").eq("business_id", businessId).eq("is_active", true).order("position").order("id").range(from, to)),
       ]);
       const [drafts, fb] = await Promise.all([
-        supabase.from("review_drafts").select("source").eq("business_id", businessId).neq("source", "").limit(5000),
-        supabase.from("feedback").select("source").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).neq("source", "").limit(5000),
+        readAllPages((from, to) => supabase.from("review_drafts").select("source").eq("business_id", businessId).neq("source", "").order("id").range(from, to)),
+        readAllPages((from, to) => supabase.from("feedback").select("source").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).neq("source", "").order("id").range(from, to)),
       ]);
       const count = (list: { source: string }[] | null) => {
         const m = new Map<string, number>();
         for (const r of list ?? []) m.set(r.source, (m.get(r.source) ?? 0) + 1);
         return m;
       };
-      return { codes: codes.data ?? [], departments: (depts.data ?? []).map((d) => d.name), scans: count(scans.data), drafts: count(drafts.data), feedback: count(fb.data) };
+      return { codes, departments: depts.map((d) => d.name), scans: count(scans), drafts: count(drafts), feedback: count(fb) };
     },
   });
   const [kind, setKind] = useState("staff");
@@ -98,6 +106,23 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
     void qc.invalidateQueries({ queryKey: key });
   }
 
+  async function deleteCodes(ids: string[]) {
+    if (!ids.length || !window.confirm(`Delete ${ids.length} QR code(s)? Printed links will be disabled and history will be kept.`)) return;
+    setBusyQr(true);
+    try {
+      let done = 0;
+      for (let i = 0; i < ids.length; i += 500) {
+        const { data: result, error: failure } = await supabase.rpc("review_qr_lifecycle", { _ids: ids.slice(i, i + 500), _action: "soft_delete", _reason: "Removed from QR management" });
+        if (failure) throw new Error(`${done} deleted. ${failure.message}`);
+        done += (result as { done?: number } | null)?.done ?? 0;
+      }
+      toast.success(`${done} QR codes moved to Deleted QR Codes`);
+      setSelected(new Set());
+      setPreviewItem(null);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete QR codes"); }
+    finally { setBusyQr(false); await qc.invalidateQueries({ queryKey: key }); await qc.invalidateQueries({ queryKey: ["deleted-review-qr"] }); }
+  }
+
   const platformLine = platformQrLine(brandSettings);
 
   useEffect(() => {
@@ -124,6 +149,9 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
     a.click();
   }
 
+  if (error) return <div role="alert"><p className="text-destructive">QR codes could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
+  if (isLoading) return <p className="text-muted-foreground">Loading QR codes…</p>;
+  const rows = (data?.codes ?? []).filter((c) => !c.deleted_at && !c.archived_at);
   return (
     <SectionCard title="Review QR codes for staff, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; the customer can still change it.">
       <div className="mb-4 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
@@ -132,6 +160,7 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
         <datalist id="qr-suggest">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
         <Button variant="hero" onClick={add}><Plus /> Create QR</Button>
       </div>
+      {selected.size > 0 && <Button variant="destructive" disabled={busyQr} onClick={() => void deleteCodes([...selected])}><Trash2 /> Delete selected ({selected.size})</Button>}
       {previewItem && (
         <div className="mb-4 flex flex-col items-center gap-4 rounded-2xl border border-border bg-secondary/25 p-4 sm:flex-row sm:items-start">
           <div className="rounded-xl bg-white p-3 shadow-sm">
@@ -166,29 +195,30 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
-              <tr><th className="py-2">Name</th><th>Type</th><th>Scans</th><th>Drafts</th><th>Feedback</th><th>Active</th><th /></tr>
+              <tr><th><Checkbox aria-label="Select all review QR codes" checked={rows.length > 0 && rows.every((r) => selected.has(r.id))} onCheckedChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th><th className="py-2">Name</th><th>Type</th><th>Scans</th><th>Drafts</th><th>Feedback</th><th>Active</th><th /></tr>
             </thead>
             <tbody>
-              {data!.codes.map((c: Tables<"review_qr_codes">) => {
+              {rows.map((c: Tables<"review_qr_codes">) => {
                 const link = c.kind === "review_destination" && businessBid
                   ? `${origin}/review-destinations/${encodeURIComponent(businessBid)}?src=${encodeURIComponent(c.code)}`
                   : `${origin}/r/${businessId}?src=${c.code}`;
                 return (
                   <tr key={c.id} className="border-t border-border">
+                    <td><Checkbox aria-label={`Select QR ${c.code}`} checked={selected.has(c.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(c.id); else next.delete(c.id); return next; })} /></td>
                     <td className="py-2 font-medium">{c.label}<div className="font-mono text-[11px] text-muted-foreground">{c.code}</div></td>
                     <td className="capitalize">
                       {c.kind === "review_destination" ? "Review destination" : c.kind}
                       {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
                     </td>
-                    <td>{data!.scans.get(c.code) ?? 0}</td>
-                    <td>{data!.drafts.get(c.code) ?? 0}</td>
-                    <td>{data!.feedback.get(c.code) ?? 0}</td>
-                    <td><Switch checked={c.active} aria-label="Active" onCheckedChange={async (v) => { await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); void qc.invalidateQueries({ queryKey: key }); }} /></td>
+                    <td>{data?.scans.get(c.code) ?? 0}</td>
+                    <td>{data?.drafts.get(c.code) ?? 0}</td>
+                    <td>{data?.feedback.get(c.code) ?? 0}</td>
+                    <td><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) toast.error(failure.message); void qc.invalidateQueries({ queryKey: key }); }} /></td>
                     <td className="whitespace-nowrap text-right">
                       <Button variant="ghost" size="icon" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye /></Button>
                       <Button variant="ghost" size="icon" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy /></Button>
                       <Button variant="ghost" size="icon" aria-label="Download QR" onClick={() => download(c.label, link)}><Download /></Button>
-                      <Button variant="ghost" size="icon" aria-label="Delete QR" onClick={async () => { if (!window.confirm("Move this QR to the Archive & Recycle Center? Printed copies will still open the review page.")) return; await supabase.from("review_qr_codes").update({ active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Invites" }).eq("id", c.id); void qc.invalidateQueries({ queryKey: key }); }}><Trash2 /></Button>
+                      <Button variant="destructive" size="icon" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => void deleteCodes([c.id])}><Trash2 /></Button>
                     </td>
                   </tr>
                 );
@@ -204,7 +234,7 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
 function findTeamMember(team: TeamMember[], name: string): TeamMember | null {
   const n = name.trim().toLowerCase();
   const hits = team.filter((t) => t.name.trim().toLowerCase() === n);
-  return hits.length === 1 ? hits[0]! : null;
+  return hits.length === 1 ? hits[0] ?? null : null;
 }
 
 /** Which team member a staff QR chooses on the review page; unlinked codes can be linked here. */

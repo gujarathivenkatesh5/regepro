@@ -41,10 +41,10 @@ export function BatchesPanel() {
 
   /** Only the codes in this batch that the action applies to — never the whole batch by default. */
   async function openBatchAction(batchId: string, action: LifecycleAction) {
+    if (action === "purge") throw new Error("Permanent QR deletion is paused until retention requirements are configured.");
     let query = supabase.from("smart_codes").select("id").eq("batch_id", batchId).is("retired_at", null);
-    if (action === "purge") query = query.eq("removed_mode", "deleted");
-    else if (action === "restore") query = query.not("removed_at", "is", null);
-    else if (action !== "retire") query = query.is("removed_at", null);
+    if (action === "restore") query = query.is("deleted_at", null).eq("removed_mode", "archived");
+    else query = query.is("deleted_at", null).is("removed_at", null);
     const data = await readAllPages((from, to) => query.order("id").range(from, to));
     if (!data.length) { toast.info("No codes in this batch for that action"); return; }
     setBatchAction({ ids: data.map((c) => c.id), action });
@@ -133,7 +133,7 @@ export function BatchesPanel() {
                 <tr key={b.id} className="border-t border-border/50">
                   <td className="py-2"><p className="font-medium">{b.name}</p>{b.notes && <p className="text-xs text-muted-foreground">{b.notes}</p>}</td>
                   <td>{PRODUCT_FORMATS.find((f) => f.key === b.product_type)?.label ?? b.product_type}</td>
-                  <td>{b.quantity}</td>
+                  <td>{statsFor(b.id)?.total ?? "…"}</td>
                   <td className="text-xs text-muted-foreground">{(() => { const st = statsFor(b.id); return st ? `${st.active} active · ${st.assigned} assigned · ${st.printed} printed · ${st.archived} archived · ${st.deleted} deleted · ${st.retired} retired${st.purged ? ` · ${st.purged} removed` : ""}` : "…"; })()}</td>
                   <td>{new Date(b.created_at).toLocaleDateString()}</td>
                   <td className="whitespace-nowrap text-right">
@@ -141,7 +141,7 @@ export function BatchesPanel() {
                     <Button size="sm" variant="glass" onClick={() => csv(b.id, b.name)}><Download /> CSV</Button>{" "}
                     <Select value="" onValueChange={(v) => { void openBatchAction(b.id, v as LifecycleAction).catch((e: unknown) => toast.error(errText(e))); }}>
                       <SelectTrigger className="inline-flex h-8 w-36 align-middle" aria-label={`Batch actions for ${b.name}`}><SelectValue placeholder="Batch actions" /></SelectTrigger>
-                      <SelectContent>{(["mark_printed", "archive", "soft_delete", "restore", "retire", "purge"] as LifecycleAction[]).map((a) => <SelectItem key={a} value={a}>{LIFECYCLE_LABELS[a].label}</SelectItem>)}</SelectContent>
+                      <SelectContent>{(["mark_printed", "archive", "soft_delete", "restore", "retire", "purge"] as LifecycleAction[]).map((a) => <SelectItem key={a} value={a} disabled={a === "purge"}>{LIFECYCLE_LABELS[a].label}</SelectItem>)}</SelectContent>
                     </Select>
                   </td>
                 </tr>

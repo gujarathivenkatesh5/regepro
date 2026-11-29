@@ -1,4 +1,5 @@
 import { createPublicClient } from "./public-client.server";
+import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
 import { generateText, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
@@ -95,6 +96,7 @@ async function lookupQrStaff(businessId: string, rawCode: unknown): Promise<Staf
 }
 
 export async function resolveScannedStaff(businessId: string, staffCode: unknown, src: unknown): Promise<StaffLookup> {
+  await assertPublicQrAvailable(businessId, src);
   if (staffCode) return lookupQrStaff(businessId, staffCode);
   const source = typeof src === "string" ? src.trim().toLowerCase() : "";
   if (!/^[a-z0-9-]{2,40}$/.test(source)) return { state: "none" };

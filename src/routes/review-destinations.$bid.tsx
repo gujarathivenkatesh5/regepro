@@ -5,7 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
 import { getPublicReviewDestinations, getPublicReviewQrDestination, resolveBid } from "@/lib/public.functions";
-import { getPublicReviewBusiness } from "@/lib/public-review.functions";
+import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { cleanSource } from "@/lib/growth-rules";
 import { reviewDestination, businessAvailability, type AccountStatus, type SubscriptionStatus } from "@/lib/review-rules";
 import { trackEvent } from "@/lib/growth-public.functions";
@@ -29,6 +29,7 @@ export const Route = createFileRoute("/review-destinations/$bid")({
     const bid = params.bid.trim().toUpperCase();
     const resolved = await resolveBid({ data: { bid } });
     if (!resolved.id) throw notFound();
+    if (!(await getPublicQrAvailable({ data: { businessId: resolved.id, source: cleanSource(deps.src) } }))) throw notFound();
     const publicData = await getPublicReviewBusiness({ data: { id: resolved.id } });
     const business = publicData.business;
     if (!business) throw notFound();

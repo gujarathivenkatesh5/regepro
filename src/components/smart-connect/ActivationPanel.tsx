@@ -33,6 +33,8 @@ import {
 import { errText, NONE, useScBusinessRefs, useScBusinesses, useScSettings } from "./data";
 import { openPrintSheet } from "./print";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
+import { operationalQr } from "@/lib/qr-lifecycle";
+import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
 
 type Code = Database["public"]["Tables"]["smart_codes"]["Row"];
 
@@ -62,9 +64,10 @@ export function ActivationPanel() {
   /** The same filters for the visible list and for "select all matching". */
   function filtered() {
     let query = supabase.from("smart_codes").select("*");
-    if (view === "active") query = query.is("removed_at", null).is("retired_at", null);
-    else if (view === "retired") query = query.not("retired_at", "is", null);
-    else query = query.eq("removed_mode", view).is("retired_at", null);
+    if (view === "active") query = query.is("deleted_at", null).is("removed_at", null).is("retired_at", null);
+    else if (view === "deleted") query = query.not("deleted_at", "is", null);
+    else if (view === "retired") query = query.is("deleted_at", null).not("retired_at", "is", null);
+    else query = query.is("deleted_at", null).eq("removed_mode", view).is("retired_at", null);
     if (view === "active" && status !== "all") query = query.eq("status", status as SmartStatus);
     if (kind !== "all") query = query.eq("kind", kind);
     if (biz === "unassigned") query = query.is("business_id", null);
@@ -81,7 +84,7 @@ export function ActivationPanel() {
 
   const codes = codesQuery.data ?? [];
   const isLoading = codesQuery.isLoading;
-  const shown = matchingCodes(codes, q);
+  const shown = matchingCodes(view === "active" ? codes.filter(operationalQr) : codes, q);
   async function selectAllMatching() { setSelected(new Set(shown.map((code) => code.id))); }
   const bizName = (id: string | null) => (id ? businesses.find((b) => b.id === id)?.name ?? `#${id}` : "—");
 
@@ -151,7 +154,7 @@ export function ActivationPanel() {
             <Button size="sm" variant="glass" onClick={printSelected}><Printer /> Print</Button>
           </>}
           {actionsForView(view).map((a) => (
-            <Button key={a} size="sm" variant={a === "purge" || a === "soft_delete" || a === "retire" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
+            <Button key={a} size="sm" disabled={a === "purge"} title={a === "purge" ? "Permanent deletion is paused until retention requirements are configured" : undefined} variant={a === "purge" || a === "soft_delete" || a === "retire" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
               {a === "restore" ? <RotateCcw /> : a === "archive" ? <Archive /> : a === "mark_printed" ? <Printer /> : <Trash2 />} {LIFECYCLE_LABELS[a].label}
             </Button>
           ))}
@@ -164,7 +167,7 @@ export function ActivationPanel() {
           <table className="w-full min-w-[900px] text-sm">
             <thead><tr className="text-left text-muted-foreground">
               <th className="p-3"><Checkbox aria-label="Select all" checked={shown.length > 0 && shown.every((c) => selected.has(c.id))} onCheckedChange={(v) => setSelected(v ? new Set(shown.map((c) => c.id)) : new Set())} /></th>
-              <th>Code</th><th>Status</th><th>Business</th><th>Destination</th><th>Campaign</th><th>Expires</th><th />
+              <th>Code</th><th>Status</th><th>Business</th><th>Destination</th><th>Campaign</th><th>{view === "deleted" ? "Deletion details" : "Expires"}</th><th />
             </tr></thead>
             <tbody>{shown.map((c) => {
               const live = liveState(c.status as SmartStatus, c.activate_at, c.expires_at);
@@ -176,10 +179,12 @@ export function ActivationPanel() {
                   <td>{bizName(c.business_id)}</td>
                   <td>{DESTINATION_LABELS[c.destination_kind as DestinationKind]}{c.landing_slug ? ` · ${c.landing_slug}` : ""}</td>
                   <td>{c.campaign || "—"}</td>
-                  <td>{c.expires_at ? new Date(c.expires_at).toLocaleDateString() : "—"}</td>
+                  <td>{view === "deleted" ? <div className="max-w-48 space-y-1 text-xs"><p>{c.deleted_at ? new Date(c.deleted_at).toLocaleString() : "—"}</p><p className="break-all text-muted-foreground">By {c.deleted_by ?? "Unknown"}</p><p>Previous status: {c.status_before_remove ? SMART_STATUS_LABELS[c.status_before_remove as SmartStatus] : "Inactive"}</p></div> : c.expires_at ? new Date(c.expires_at).toLocaleDateString() : "—"}</td>
                   <td className="whitespace-nowrap pr-3 text-right">
                     <Button size="sm" variant="ghost" aria-label="History" onClick={() => setHistoryFor(c)}><History /></Button>
                     {!c.retired_at && !c.removed_at && <Button size="sm" variant="glass" onClick={() => setEdit(c)}><Pencil /> Manage</Button>}
+                    {!c.retired_at && !c.deleted_at && <Button size="sm" variant="destructive" aria-label={`Delete QR ${c.code}`} onClick={() => { setSelected(new Set([c.id])); setLifecycle("soft_delete"); }}><Trash2 /> Delete</Button>}
+                    {c.deleted_at && <Button size="sm" variant="outline" aria-label={`Restore QR ${c.code}`} onClick={() => { setSelected(new Set([c.id])); setLifecycle("restore"); }}><RotateCcw /> Restore</Button>}
                   </td>
                 </tr>
               );
@@ -189,6 +194,7 @@ export function ActivationPanel() {
       </div>
 
 
+      {view === "deleted" && <DeletedQrCodes />}
       {edit && <CodeDialog code={edit} onClose={() => setEdit(null)} />}
       {bulkOpen && <CodeDialog bulkIds={[...selected]} onClose={() => { setBulkOpen(false); setSelected(new Set()); }} />}
       {lifecycle && <BulkLifecycleDialog ids={[...selected]} action={lifecycle} onClose={() => { setLifecycle(null); setSelected(new Set()); }} />}
@@ -227,7 +233,7 @@ function CodeDialog({ code, bulkIds, onClose }: { code?: Code; bulkIds?: string[
       const nextStatus = forceStatus ?? status;
       let replaced_by: string | null | undefined = undefined;
       if (nextStatus === "replaced" && replacement.trim()) {
-        const { data, error } = await supabase.from("smart_codes").select("id").eq("code", replacement.trim().toUpperCase()).maybeSingle();
+        const { data, error } = await supabase.from("smart_codes").select("id").eq("code", replacement.trim().toUpperCase()).is("deleted_at", null).is("removed_at", null).is("retired_at", null).maybeSingle();
         if (error) throw error;
         if (!data) throw new Error("Replacement code not found");
         replaced_by = data.id;

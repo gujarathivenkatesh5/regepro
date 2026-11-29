@@ -8,9 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { claimPublicOffer, getPublicOffer } from "@/lib/promotion.functions";
 import { formatDiscountLabel, promotionIsExhausted, type DiscountType } from "@/lib/promotion-engine";
+import { useServerFn } from "@tanstack/react-start";
+import { recordPromotionView } from "@/lib/promotion-sharing.functions";
+import { z } from "zod";
 
 export const Route = createFileRoute("/offer/$code")({
   staticData: { sitemap: false },
+  validateSearch: z.object({ src: z.string().max(40).optional() }),
   head: ({ params }) => ({
     meta: [
       { title: `Claim Offer ${params.code} | ReviewGeniePro` },
@@ -26,6 +30,9 @@ export const Route = createFileRoute("/offer/$code")({
 
 function PublicOfferPage() {
   const { code } = Route.useParams();
+  const { src } = Route.useSearch();
+  const recordView = useServerFn(recordPromotionView);
+  useEffect(() => { void recordView({ data: { code, source: src ?? "" } }).catch(() => undefined); }, [code, src, recordView]);
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [claimedCode, setClaimedCode] = useState<string | null>(null);

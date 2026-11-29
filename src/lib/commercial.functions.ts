@@ -6,6 +6,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { marketingLimitsSchema } from "./marketing-limits";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { evaluateVoucher } from "./commercial-rules";
 
@@ -194,6 +195,7 @@ export const saveMarketingPlan = createServerFn({ method: "POST" })
     annualPrice: z.number().min(0).max(100_000_000).nullable().default(null),
     features: z.array(z.string().max(60)).max(30).default([]),
     isPublic: z.boolean().default(true),
+    limits: marketingLimitsSchema.optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireAdmin(context);
@@ -207,6 +209,7 @@ export const saveMarketingPlan = createServerFn({ method: "POST" })
       features: data.features,
       is_public: data.isPublic,
       status: "active",
+      ...(data.limits ? { voucher_limit: data.limits.voucher, coupon_limit: data.limits.coupon, campaign_limit: data.limits.campaign, qr_limit: data.limits.qr, reach_limit: data.limits.reach } : {}),
       updated_at: new Date().toISOString(),
     }, { onConflict: "id" }));
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "marketing_plan.saved", details: { id: data.id, name: data.name } });

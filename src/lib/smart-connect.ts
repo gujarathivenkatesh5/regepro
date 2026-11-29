@@ -163,14 +163,14 @@ export type LifecycleAction = "mark_printed" | "archive" | "soft_delete" | "rest
 export const INVENTORY_VIEW_LABELS: Record<InventoryView, string> = {
   active: "Active inventory",
   archived: "Archived",
-  deleted: "Deleted items",
+  deleted: "Deleted QR Codes",
   retired: "Retired",
 };
 
 export const LIFECYCLE_LABELS: Record<LifecycleAction, { label: string; done: string; explain: string }> = {
   mark_printed: { label: "Mark as printed", done: "marked as printed", explain: "Records that these codes exist on paper, so later removals warn you." },
   archive: { label: "Archive", done: "archived", explain: "Hidden from active inventory and switched off. History is kept and you can restore them any time." },
-  soft_delete: { label: "Move to Deleted items", done: "moved to Deleted items", explain: "Switched off and moved to Deleted items. You can restore them, or remove them forever later." },
+  soft_delete: { label: "Delete QR codes", done: "moved to Deleted QR Codes", explain: "Switched off and moved to Deleted QR Codes. History and previous settings are kept for restoration." },
   restore: { label: "Restore", done: "restored", explain: "Back in active inventory with the same ID, business, destination and previous status." },
   retire: { label: "Retire", done: "retired", explain: "Permanently out of use. Scans show a \"retired\" page. They can never be reassigned or switched on again." },
   purge: { label: "Remove forever", done: "removed forever", explain: "Deletes the codes and their history. Their IDs stay reserved so they are never reused, and scans show a \"retired\" page." },

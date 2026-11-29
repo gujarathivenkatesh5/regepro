@@ -19,7 +19,7 @@ import { BusinessContact } from "@/components/review/BusinessContact";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { approveReviewDraft, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
-import { getPublicReviewBusiness } from "@/lib/public-review.functions";
+import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
 import { refineReviewDraft, trackEvent } from "@/lib/growth-public.functions";
@@ -57,6 +57,7 @@ export const Route = createFileRoute("/r/$businessId")({
     const key = await routeBusinessKey(params.businessId);
     if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
+    if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
     const [data, qrStaff] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src

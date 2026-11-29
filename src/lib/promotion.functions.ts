@@ -76,8 +76,13 @@ const createOfferSchema = z.object({
   maxUses: z.number().int().min(1).nullable().default(null),
   perCustomerLimit: z.number().int().min(1).default(1),
   terms: z.string().trim().max(500).default(""),
+  assignedCustomer: z.string().trim().max(160).default(""),
+  assignedStaffId: z.string().uuid().nullable().default(null),
+  startsAt: z.string().datetime({ offset: true }).nullable().default(null),
   expiresAt: z.string().datetime({ offset: true }).nullable().default(null),
-}).refine((offer) => offer.discountType !== "percent" || offer.discountValue <= 100, { message: "Percent cannot exceed 100.", path: ["discountValue"] });
+}).refine((offer) => offer.discountType !== "percent" || offer.discountValue <= 100, { message: "Percent cannot exceed 100.", path: ["discountValue"] })
+  .refine((offer) => !offer.startsAt || !offer.expiresAt || Date.parse(offer.expiresAt) > Date.parse(offer.startsAt), "Expiry must follow the start date.")
+  .refine((offer) => offer.visibility !== "invite_only" || !!offer.assignedCustomer, "Invite-only vouchers require a customer.");
 
 export const createPromotionOffer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -90,6 +95,11 @@ export const createPromotionOffer = createServerFn({ method: "POST" })
       requirePromotionWrite((await businessPromotionAccess(context.supabase, data.businessId)).canCreate);
     }
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    if (data.assignedStaffId) {
+      if (!data.businessId) throw new Error("Staff-specific offers require a business.");
+      const staff = await db.from("staff_members").select("id").eq("id", data.assignedStaffId).eq("business_id", data.businessId).eq("status", "active").is("deleted_at", null).maybeSingle();
+      if (staff.error || !staff.data) throw new Error("Choose active staff from this business.");
+    }
     if (data.scope === "business" && data.businessId) {
       const { data: biz, error } = await db.from("businesses").select("vouchers_enabled,deleted_at,archived_at,account_status").eq("id", data.businessId).maybeSingle();
       if (error) throw new Error(error.message);
@@ -121,7 +131,10 @@ export const createPromotionOffer = createServerFn({ method: "POST" })
       max_uses: data.maxUses,
       per_customer_limit: data.perCustomerLimit,
       terms: data.terms,
-      status: "active" as const,
+      assigned_customer: data.assignedCustomer,
+      assigned_staff_id: data.assignedStaffId,
+      starts_at: data.startsAt,
+      status: "active",
       expires_at: data.expiresAt || null,
       created_by: context.userId,
     }));
@@ -151,8 +164,9 @@ export const updatePromotionStatus = createServerFn({ method: "POST" })
     if (data.status) patch.status = data.status;
     if (data.softDelete) patch.deleted_at = new Date().toISOString();
     const q = db.from("promotion_offers").update(patch).eq("id", data.offerId);
-    const { error } = data.businessId ? await q.eq("business_id", data.businessId) : await q;
+    const { data: saved, error } = data.businessId ? await q.eq("business_id", data.businessId).select("id") : await q.select("id");
     if (error) throw new Error(error.message);
+    if (saved.length !== 1) throw new Error("Offer not found or no longer available.");
     return { ok: true };
   });
 

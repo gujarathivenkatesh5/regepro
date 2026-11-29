@@ -1,0 +1,9 @@
+import { describe, expect, it } from "vitest";
+import { promotionSettingsSchema } from "@/lib/promotion-configuration";
+const settings = { title: "Festival voucher", description: "", campaignName: "Festival", discountType: "percent", discountValue: 15, minPurchasePaise: 10000, maxDiscountPaise: 5000, maxUses: 10, perCustomerLimit: 1, visibility: "public", assignedCustomer: "", terms: "", startsAt: "2026-11-29T00:00:00Z", expiresAt: "2026-12-01T00:00:00Z" };
+describe("promotion settings", () => {
+  it("validates dates on the backend, rejecting expiry before start", () => { expect(promotionSettingsSchema.safeParse({ ...settings, expiresAt: "2026-11-28T00:00:00Z" }).success).toBe(false); expect(promotionSettingsSchema.safeParse(settings).success).toBe(true); });
+  it("requires a customer for customer-specific vouchers", () => { expect(promotionSettingsSchema.safeParse({ ...settings, visibility: "invite_only" }).success).toBe(false); expect(promotionSettingsSchema.safeParse({ ...settings, visibility: "invite_only", assignedCustomer: "customer@example.com" }).success).toBe(true); });
+  it("limits percentage discounts to 100", () => { expect(promotionSettingsSchema.safeParse({ ...settings, discountValue: 101 }).success).toBe(false); expect(promotionSettingsSchema.safeParse({ ...settings, discountValue: 100 }).success).toBe(true); });
+  it("requires positive quantities and per-customer limits", () => { expect(promotionSettingsSchema.safeParse({ ...settings, maxUses: 0 }).success).toBe(false); expect(promotionSettingsSchema.safeParse({ ...settings, perCustomerLimit: 0 }).success).toBe(false); });
+});

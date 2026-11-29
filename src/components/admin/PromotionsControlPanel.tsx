@@ -24,11 +24,21 @@ import {
   type StackingPolicy,
 } from "@/lib/promotion-engine";
 import { publicOrigin } from "@/lib/public-origin";
+import { PromotionShareActions } from "@/components/shared/PromotionShareActions";
+import { PromotionDetailsDialog } from "@/components/shared/PromotionDetailsDialog";
+import type { Tables } from "@/integrations/supabase/types";
+import { useServerFn } from "@tanstack/react-start";
 
 const rupee = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export function PromotionsControlPanel() {
   const qc = useQueryClient();
+  const createOffer = useServerFn(createPromotionOffer);
+  const [details, setDetails] = useState<Tables<"promotion_offers"> | null>(null);
+  const [businessId, setBusinessId] = useState("platform");
+  const [visibility, setVisibility] = useState<"public" | "private" | "invite_only">("public");
+  const [customer, setCustomer] = useState("");
+  const [expires, setExpires] = useState("");
   const [search, setSearch] = useState("");
   const [visibleOffers, setVisibleOffers] = useState(100);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -55,10 +65,10 @@ export function PromotionsControlPanel() {
 
   const createMut = useMutation({
     mutationFn: () =>
-      createPromotionOffer({
+      createOffer({
         data: {
-          scope: "platform",
-          businessId: null,
+          scope: businessId === "platform" ? "platform" : "business",
+          businessId: businessId === "platform" ? null : businessId,
           kind,
           codePrefix,
           codeMode,
@@ -71,7 +81,9 @@ export function PromotionsControlPanel() {
           maxUses: maxUses ? Number(maxUses) : null,
           applicableModules: modules,
           stackingPolicy,
-          visibility: "public",
+          visibility,
+          assignedCustomer: customer.trim(),
+          expiresAt: expires ? new Date(expires).toISOString() : null,
         },
       }),
     onSuccess: (res) => {
@@ -130,11 +142,13 @@ export function PromotionsControlPanel() {
 
   return (
     <div className="space-y-6">
+      <h2 className="text-xl font-semibold">Vouchers, Discounts &amp; Marketing</h2>
+      {details && <PromotionDetailsDialog offer={details} canEdit={data.canWrite} onClose={() => setDetails(null)} />}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Total Offers</div><div className="text-2xl font-bold">{s?.totalOffers ?? 0}</div><div className="text-xs text-muted-foreground">{s?.totalVouchers ?? 0} vouchers · {s?.totalCoupons ?? 0} coupons</div></CardContent></Card>
         <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Active / Paused</div><div className="text-2xl font-bold">{s?.activeOffers ?? 0} / {s?.pausedOffers ?? 0}</div><div className="text-xs text-muted-foreground">{s?.totalClaims ?? 0} customer claims</div></CardContent></Card>
         <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Redemptions</div><div className="text-2xl font-bold">{s?.totalRedemptions ?? 0}</div><div className="text-xs text-muted-foreground">{s?.reversedRedemptions ?? 0} reversed</div></CardContent></Card>
-        <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Discount Redeemed</div><div className="text-2xl font-bold">{rupee(s?.totalDiscountRedeemedPaise ?? 0)}</div><div className="text-xs text-muted-foreground">After: {rupee(s?.totalRevenueAfterPaise ?? 0)}</div></CardContent></Card>
+        <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Discount Redeemed</div><div className="text-2xl font-bold">{rupee(s?.totalDiscountRedeemedPaise ?? 0)}</div><div className="text-xs text-muted-foreground">Recorded sale totals: {rupee(s?.totalRevenueAfterPaise ?? 0)}</div></CardContent></Card>
       </div>
 
       {data?.canWrite && (
@@ -142,6 +156,10 @@ export function PromotionsControlPanel() {
           <CardHeader><CardTitle className="text-base">Generate Voucher or Coupon (Single or Bulk up to 1,000)</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div><Label>Business</Label><Select value={businessId} onValueChange={setBusinessId}><SelectTrigger aria-label="Offer business"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="platform">Platform-wide</SelectItem>{data.businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select></div>
+              <div><Label>Visibility</Label><Select value={visibility} onValueChange={(v) => setVisibility(v as typeof visibility)}><SelectTrigger aria-label="Offer visibility"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="public">Public</SelectItem><SelectItem value="private">Private</SelectItem><SelectItem value="invite_only">Customer-specific</SelectItem></SelectContent></Select></div>
+              <div><Label>Assigned customer</Label><Input aria-label="Assigned customer" value={customer} maxLength={160} onChange={(e) => setCustomer(e.target.value)} /></div>
+              <div><Label>Expiry</Label><Input aria-label="Offer expiry" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
               <div><Label>Type</Label><Select value={kind} onValueChange={(v) => setKind(v as PromotionKind)}><SelectTrigger aria-label="Promotion type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="voucher">Voucher</SelectItem><SelectItem value="coupon">Coupon</SelectItem></SelectContent></Select></div>
               <div><Label>Code Mode</Label><Select value={codeMode} onValueChange={(v) => setCodeMode(v as "single" | "random" | "sequential")}><SelectTrigger aria-label="Code mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="single">Single custom code</SelectItem><SelectItem value="random">Bulk random codes</SelectItem><SelectItem value="sequential">Bulk sequential codes</SelectItem></SelectContent></Select></div>
               <div><Label>{codeMode === "single" ? "Code" : "Code Prefix"}</Label><Input aria-label="Code or prefix" value={codePrefix} onChange={(e) => setCodePrefix(e.target.value)} placeholder="SAVE20" /></div>
@@ -191,7 +209,9 @@ export function PromotionsControlPanel() {
                       <td className="py-2 pr-3">{o.used_count}{o.max_uses ? ` / ${o.max_uses}` : ""} ({o.claimed_count} claimed)</td>
                       <td className="py-2 pr-3 capitalize">{o.status}</td>
                       <td className="py-2 flex flex-wrap gap-1">
-                        <Button size="sm" variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(`${publicOrigin()}/offer/${o.code}`); toast.success("Offer link copied"); } catch { toast.error("Could not copy offer link."); } }}>QR Link</Button>
+                        <PromotionShareActions offer={o} />
+                        <Button size="sm" variant="outline" onClick={() => setDetails(o)}>Details &amp; history</Button>
+                        {data.canWrite && <Button size="sm" variant="outline" onClick={() => { setCodePrefix(`${o.code.slice(0, 15)}-COPY`); setTitle(`${o.title} copy`.slice(0, 120)); setDiscountType(o.discount_type as DiscountType); setDiscountValue(String(o.discount_type === "percent" ? o.discount_value : o.discount_value / 100)); setMinPurchase(String(o.min_purchase_paise / 100)); setMaxUses(o.max_uses ? String(o.max_uses) : ""); setCampaignName(o.campaign_name); setBusinessId(o.business_id ?? "platform"); setCodeMode("single"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Duplicate</Button>}
                         {data?.canWrite && o.status === "active" && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button>}
                         {(data.canWrite || data.canApprove) && (o.status === "paused" || o.status === "scheduled" || o.status === "draft") && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button>}
                         {data?.canWrite && o.status !== "revoked" && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "revoked" })}>Revoke</Button>}

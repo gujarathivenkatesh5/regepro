@@ -4,6 +4,13 @@ import { z } from "zod";
 
 const businessId = z.string().regex(BUSINESS_ID_RE, "Invalid business ID");
 
+export const getPublicQrAvailable = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => z.object({ businessId, source: z.string().max(60) }).parse(data))
+  .handler(async ({ data }) => {
+    const { publicQrAvailable } = await import("./qr-lifecycle.server");
+    return publicQrAvailable(data.businessId, data.source);
+  });
+
 /** Review pages fetch only review context and public business details. */
 export const getPublicReviewBusiness = createServerFn({ method: "GET" })
   .inputValidator((data: { id: string }) => ({ id: businessId.parse(data.id) }))

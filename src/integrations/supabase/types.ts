@@ -6734,6 +6734,8 @@ export type Database = {
       marketing_plans: {
         Row: {
           annual_price: number | null
+          campaign_limit: number | null
+          coupon_limit: number | null
           created_at: string
           description: string
           features: string[]
@@ -6741,12 +6743,17 @@ export type Database = {
           is_public: boolean
           monthly_price: number
           name: string
+          qr_limit: number | null
+          reach_limit: number | null
           status: string
           tier: string
           updated_at: string
+          voucher_limit: number | null
         }
         Insert: {
           annual_price?: number | null
+          campaign_limit?: number | null
+          coupon_limit?: number | null
           created_at?: string
           description?: string
           features?: string[]
@@ -6754,12 +6761,17 @@ export type Database = {
           is_public?: boolean
           monthly_price?: number
           name: string
+          qr_limit?: number | null
+          reach_limit?: number | null
           status?: string
           tier?: string
           updated_at?: string
+          voucher_limit?: number | null
         }
         Update: {
           annual_price?: number | null
+          campaign_limit?: number | null
+          coupon_limit?: number | null
           created_at?: string
           description?: string
           features?: string[]
@@ -6767,9 +6779,12 @@ export type Database = {
           is_public?: boolean
           monthly_price?: number
           name?: string
+          qr_limit?: number | null
+          reach_limit?: number | null
           status?: string
           tier?: string
           updated_at?: string
+          voucher_limit?: number | null
         }
         Relationships: []
       }
@@ -8814,6 +8829,50 @@ export type Database = {
           },
           {
             foreignKeyName: "promotion_claims_offer_id_fkey"
+            columns: ["offer_id"]
+            isOneToOne: false
+            referencedRelation: "promotion_offers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      promotion_events: {
+        Row: {
+          actor_id: string | null
+          business_id: string | null
+          created_at: string
+          dedupe_key: string | null
+          event: string
+          id: string
+          offer_id: string
+          source: string
+          visitor_hash: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          business_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          event: string
+          id?: string
+          offer_id: string
+          source?: string
+          visitor_hash?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          business_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          event?: string
+          id?: string
+          offer_id?: string
+          source?: string
+          visitor_hash?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promotion_events_offer_id_fkey"
             columns: ["offer_id"]
             isOneToOne: false
             referencedRelation: "promotion_offers"
@@ -14371,6 +14430,10 @@ export type Database = {
         Returns: undefined
       }
       org_role: { Args: { _group_id: string }; Returns: string }
+      owner_smart_qr_lifecycle: {
+        Args: { _action: string; _ids: string[]; _reason?: string }
+        Returns: Json
+      }
       owns_business_directly: {
         Args: { _business_id: string }
         Returns: boolean
@@ -14698,6 +14761,7 @@ export type Database = {
           matched: boolean
         }[]
       }
+      review_qr_history: { Args: { _id: string }; Returns: Json }
       review_qr_lifecycle: {
         Args: { _action: string; _ids: string[]; _reason?: string }
         Returns: Json
@@ -14987,6 +15051,10 @@ export type Database = {
           _page_id?: string
           _source?: string
         }
+        Returns: boolean
+      }
+      track_promotion_view: {
+        Args: { _code: string; _source?: string; _visitor_hash: string }
         Returns: boolean
       }
       transfer_stock: {

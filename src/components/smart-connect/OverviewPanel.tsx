@@ -13,7 +13,7 @@ export function OverviewPanel() {
     queryFn: async () => {
       const result = await supabase.rpc("smart_connect_overview", { _since: since });
       if (result.error) throw result.error;
-      return z.object({ byStatus: z.record(z.string(), z.number()), qrCodes: z.number(), removed: z.number(), retired: z.number(), chips: z.number(), encoded: z.number(), failures: z.number(), sum: z.object({ qrVisits: z.number(), nfcVisits: z.number(), unresolved: z.number() }), openOrders: z.number(), sales: z.number(), top: z.array(z.object({ c: z.object({ id: z.string(), code: z.string(), business_id: z.string().nullable() }), n: z.number() })), perBusiness: z.array(z.object({ business_id: z.string(), count: z.number() })) }).parse(result.data);
+      return z.object({ byStatus: z.record(z.string(), z.number()), qrCodes: z.number(), removed: z.number(), archived: z.number(), deleted: z.number(), retired: z.number(), chips: z.number(), encoded: z.number(), failures: z.number(), sum: z.object({ qrVisits: z.number(), nfcVisits: z.number(), unresolved: z.number() }), openOrders: z.number(), sales: z.number(), top: z.array(z.object({ c: z.object({ id: z.string(), code: z.string(), business_id: z.string().nullable() }), n: z.number() })), perBusiness: z.array(z.object({ business_id: z.string(), count: z.number() })) }).parse(result.data);
     },
   });
   const productQuery = useScProducts();
@@ -28,11 +28,12 @@ export function OverviewPanel() {
   const perBusiness = data.perBusiness;
 
   const stats = [
-    { label: "QR codes generated", value: data.qrCodes },
+    { label: "QR codes in operation", value: data.qrCodes },
     { label: "Inactive codes", value: byStatus("inactive") },
     { label: "Active codes", value: byStatus("active") },
     { label: "Disabled / lost / damaged", value: byStatus("disabled") + byStatus("lost") + byStatus("damaged") + byStatus("replaced") },
-    { label: "Archived / deleted", value: data.removed },
+    { label: "Archived QR codes", value: data.archived },
+    { label: "Deleted QR codes", value: data.deleted },
     { label: "Retired", value: data.retired },
     { label: "NFC chips", value: data.chips },
     { label: "Encoded chips", value: data.encoded },

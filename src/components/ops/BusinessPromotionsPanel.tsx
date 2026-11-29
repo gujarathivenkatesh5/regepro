@@ -10,6 +10,10 @@ import { createPromotionOffer, listBusinessPromotions, redeemPromotion, reverseP
 import { formatDiscountLabel, MODULE_PROMOTION_REGISTRY, promotionsToCsv, type DiscountType, type PromotionKind } from "@/lib/promotion-engine";
 import type { ModuleProps } from "./common";
 import { publicOrigin } from "@/lib/public-origin";
+import { PromotionShareActions } from "@/components/shared/PromotionShareActions";
+import { PromotionDetailsDialog } from "@/components/shared/PromotionDetailsDialog";
+import type { Tables } from "@/integrations/supabase/types";
+import { useServerFn } from "@tanstack/react-start";
 
 export function PromotionsScreen({ businessId }: ModuleProps) {
   return <BusinessPromotionsPanel businessId={businessId} />;
@@ -17,6 +21,15 @@ export function PromotionsScreen({ businessId }: ModuleProps) {
 
 export function BusinessPromotionsPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const createOffer = useServerFn(createPromotionOffer);
+  const [details, setDetails] = useState<Tables<"promotion_offers"> | null>(null);
+  const [mode, setMode] = useState<"single" | "random" | "sequential">("single");
+  const [quantity, setQuantity] = useState("1");
+  const [minPurchase, setMinPurchase] = useState("0");
+  const [perCustomer, setPerCustomer] = useState("1");
+  const [expires, setExpires] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [visibility, setVisibility] = useState<"public" | "private" | "invite_only">("public");
   const [kind, setKind] = useState<PromotionKind>("voucher");
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
@@ -58,20 +71,24 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   const createMut = useMutation({
     mutationFn: () =>
-      createPromotionOffer({
+      createOffer({
         data: {
           scope: "business",
           businessId,
           kind,
           codePrefix: code.trim() || "OFFER10",
-          codeMode: "single",
-          count: 1,
+          codeMode: mode,
+          count: mode === "single" ? 1 : Number(quantity),
           title: title.trim() || "Special Offer",
           discountType,
           discountValue: discountType === "percent" ? Number(discountValue) || 0 : Math.round((Number(discountValue) || 0) * 100),
           maxUses: maxUses ? Number(maxUses) : null,
           applicableModules: ["shop", "bookings", "invoices", "services", "loyalty"],
-          visibility: "public",
+          visibility,
+          assignedCustomer: customer.trim(),
+          minPurchasePaise: Math.round(Number(minPurchase) * 100),
+          perCustomerLimit: Number(perCustomer),
+          expiresAt: expires ? new Date(expires).toISOString() : null,
         },
       }),
     onSuccess: (r) => { toast.success(`Created ${r.firstCode}`); setCode(""); setTitle(""); refresh(); },
@@ -101,6 +118,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   return (
     <div className="space-y-4">
+      {details && <PromotionDetailsDialog offer={details} canEdit={data.canManage} onClose={() => setDetails(null)} />}
       {data && !data.vouchersEnabled && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           Voucher & coupon creation is currently paused for this business by the platform administrator.
@@ -110,6 +128,13 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
         <Card>
           <CardHeader><CardTitle className="text-base">Create Business Voucher or Coupon</CardTitle></CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><Label>Code mode</Label><Select value={mode} onValueChange={(v) => setMode(v as typeof mode)}><SelectTrigger aria-label="Business code mode"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="single">Single</SelectItem><SelectItem value="random">Bulk random</SelectItem><SelectItem value="sequential">Bulk sequential</SelectItem></SelectContent></Select></div>
+            {mode !== "single" && <div><Label>Quantity</Label><Input aria-label="Voucher quantity" type="number" min={1} max={1000} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></div>}
+            <div><Label>Visibility</Label><Select value={visibility} onValueChange={(v) => setVisibility(v as typeof visibility)}><SelectTrigger aria-label="Business voucher visibility"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="public">Public</SelectItem><SelectItem value="private">Private</SelectItem><SelectItem value="invite_only">Customer-specific</SelectItem></SelectContent></Select></div>
+            <div><Label>Assigned customer</Label><Input aria-label="Business assigned customer" value={customer} onChange={(e) => setCustomer(e.target.value)} maxLength={160} /></div>
+            <div><Label>Minimum purchase (₹)</Label><Input aria-label="Business minimum purchase" type="number" min={0} value={minPurchase} onChange={(e) => setMinPurchase(e.target.value)} /></div>
+            <div><Label>Per-customer limit</Label><Input aria-label="Business per-customer limit" type="number" min={1} value={perCustomer} onChange={(e) => setPerCustomer(e.target.value)} /></div>
+            <div><Label>Expiry</Label><Input aria-label="Business offer expiry" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} /></div>
             <div><Label htmlFor="biz-promo-type">Type</Label><Select value={kind} onValueChange={(v) => setKind(v as PromotionKind)}><SelectTrigger id="biz-promo-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="voucher">Voucher</SelectItem><SelectItem value="coupon">Coupon</SelectItem></SelectContent></Select></div>
             <div><Label htmlFor="biz-promo-code">Code</Label><Input id="biz-promo-code" maxLength={24} value={code} onChange={(e) => setCode(e.target.value)} placeholder="SAVE15" /></div>
             <div><Label htmlFor="biz-promo-title">Title</Label><Input id="biz-promo-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Weekend 15% Off" /></div>
@@ -135,7 +160,8 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
                     <div className="text-xs text-muted-foreground">{o.used_count}{o.max_uses ? `/${o.max_uses}` : ""} redeemed · {o.claimed_count} claimed · {o.status}</div>
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    <Button size="sm" variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(`${publicOrigin()}/offer/${o.code}`); toast.success("QR offer link copied"); } catch { toast.error("Could not copy offer link."); } }}>Copy QR Link</Button>
+                    <PromotionShareActions offer={o} />
+                    <Button size="sm" variant="outline" onClick={() => setDetails(o)}>Details &amp; history</Button>
                     {data.canManage && (o.status === "active" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button> : o.status === "paused" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button> : null)}
                   </div>
                 </div>

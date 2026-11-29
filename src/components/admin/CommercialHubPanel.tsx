@@ -23,9 +23,10 @@ import {
 } from "@/lib/commercial.functions";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
+import { MARKETING_LIMITS } from "@/lib/marketing-limits";
 
 /** Centralized Master Admin panel for Vouchers, Unified Stacking Discounts, Marketing Plans, Custom Deals, and Plan Price History. */
-export function CommercialHubPanel() {
+export function CommercialHubPanel({ section }: { section?: "vouchers" | "discounts" | "marketing" | "deals" } = {}) {
   const qc = useQueryClient();
   const fetchHub = useServerFn(listCommercialHub);
   const runCreateVouchers = useServerFn(createVouchers);
@@ -53,6 +54,7 @@ export function CommercialHubPanel() {
   const [mpName, setMpName] = useState("");
   const [mpTier, setMpTier] = useState<"starter" | "growth" | "professional" | "premium" | "enterprise" | "custom">("growth");
   const [mpPrice, setMpPrice] = useState("2999");
+  const [mpLimits, setMpLimits] = useState({ voucher: "", coupon: "", campaign: "", qr: "", reach: "" });
   const [assignBiz, setAssignBiz] = useState("");
   const [assignPlanId, setAssignPlanId] = useState("");
 
@@ -134,12 +136,14 @@ export function CommercialHubPanel() {
           annualPrice: null,
           features: ["campaigns", "landing_pages", "qr_promotions", "lead_capture"],
           isPublic: true,
+          limits: { voucher: mpLimits.voucher ? Number(mpLimits.voucher) : null, coupon: mpLimits.coupon ? Number(mpLimits.coupon) : null, campaign: mpLimits.campaign ? Number(mpLimits.campaign) : null, qr: mpLimits.qr ? Number(mpLimits.qr) : null, reach: mpLimits.reach ? Number(mpLimits.reach) : null },
         },
       }),
     onSuccess: () => {
       toast.success("Marketing plan saved");
       setMpId("");
       setMpName("");
+      setMpLimits({ voucher: "", coupon: "", campaign: "", qr: "", reach: "" });
       invalidate();
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -203,8 +207,8 @@ export function CommercialHubPanel() {
         <Card><CardHeader className="pb-2"><CardDescription>Custom Deals</CardDescription><CardTitle className="text-2xl">{deals.filter((d) => d.status === "active").length}</CardTitle></CardHeader></Card>
       </div>
 
-      <Tabs defaultValue="vouchers">
-        <TabsList className="flex-wrap h-auto">
+      <Tabs defaultValue={section ?? "vouchers"}>
+        <TabsList className={section ? "hidden" : "flex-wrap h-auto"}>
           <TabsTrigger value="vouchers"><Gift className="h-3.5 w-3.5 mr-1.5" />Vouchers & Credits</TabsTrigger>
           <TabsTrigger value="discounts"><Percent className="h-3.5 w-3.5 mr-1.5" />Unified Discounts</TabsTrigger>
           <TabsTrigger value="marketing"><Megaphone className="h-3.5 w-3.5 mr-1.5" />Marketing Plans</TabsTrigger>
@@ -299,7 +303,7 @@ export function CommercialHubPanel() {
         <TabsContent value="marketing" className="space-y-4 mt-4">
           <div className="grid md:grid-cols-2 gap-4">
             <Card>
-              <CardHeader><CardTitle className="text-base">Create Marketing Plan</CardTitle><CardDescription>Separate from software subscription plans.</CardDescription></CardHeader>
+              <CardHeader><CardTitle className="text-base">Marketing Plan</CardTitle><CardDescription>Separate from software subscription plans.</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div><Label>Plan ID</Label><Input value={mpId} onChange={(e) => setMpId(e.target.value)} placeholder="growth_mkt" /></div>
@@ -319,6 +323,7 @@ export function CommercialHubPanel() {
                   </div>
                   <div><Label>Monthly Price (₹)</Label><Input type="number" value={mpPrice} onChange={(e) => setMpPrice(e.target.value)} /></div>
                 </div>
+                <div className="grid grid-cols-2 gap-2">{MARKETING_LIMITS.map((key) => <div key={key}><Label htmlFor={`mp-${key}`} className="capitalize">{key} limit</Label><Input id={`mp-${key}`} type="number" min="0" placeholder="Uncapped" value={mpLimits[key]} onChange={(e) => setMpLimits({ ...mpLimits, [key]: e.target.value })} /></div>)}</div>
                 <Button disabled={!mpId.trim() || !mpName.trim() || saveMpMut.isPending} onClick={() => saveMpMut.mutate()}>
                   <Sparkles className="h-4 w-4 mr-1.5" />Save Marketing Plan
                 </Button>
@@ -343,6 +348,7 @@ export function CommercialHubPanel() {
             </Card>
           </div>
 
+          <div className="divide-y divide-border border border-border rounded-md">{marketingPlans.map((m) => <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><div><strong>{m.name}</strong><p className="text-muted-foreground">Vouchers {m.voucher_limit ?? "Uncapped"} · Coupons {m.coupon_limit ?? "Uncapped"} · Campaigns {m.campaign_limit ?? "Uncapped"} · QR {m.qr_limit ?? "Uncapped"}</p></div><Button variant="outline" size="sm" onClick={() => { setMpId(m.id); setMpName(m.name); setMpTier(m.tier as typeof mpTier); setMpPrice(String(m.monthly_price)); setMpLimits({ voucher: m.voucher_limit === null ? "" : String(m.voucher_limit), coupon: m.coupon_limit === null ? "" : String(m.coupon_limit), campaign: m.campaign_limit === null ? "" : String(m.campaign_limit), qr: m.qr_limit === null ? "" : String(m.qr_limit), reach: m.reach_limit === null ? "" : String(m.reach_limit) }); }}>Edit</Button></div>)}</div>
           <div className="rounded-xl border border-border divide-y divide-border bg-card">
             {assignments.length === 0 ? (
               <p className="p-6 text-sm text-muted-foreground text-center">No businesses assigned to a marketing plan yet.</p>

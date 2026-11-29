@@ -28,7 +28,7 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
-export function GrowthRevenuePanel() {
+export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
   const [range, setRange] = useState({ from: "", to: "" });
@@ -38,8 +38,8 @@ export function GrowthRevenuePanel() {
   if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
   const o = data.overview;
   return (
-    <Tabs defaultValue="overview" className="grid gap-4">
-      <div className="overflow-x-auto"><TabsList>
+    <Tabs defaultValue={section ?? "overview"} className="grid gap-4">
+      <div className={section ? "hidden" : "overflow-x-auto"}><TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons & vouchers</TabsTrigger>
         <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger>
         <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>

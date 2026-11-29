@@ -62,7 +62,7 @@ export async function invalidateProviderVerification(db: Db, providerId: string,
 
 /** The caller authorizes the saved key's scope before invoking this privileged helper. */
 export async function discoverSavedKey(db: Db, keyId: string, businessId: string | null) {
-  let query = db.from("ai_provider_keys").select("id,provider_id,ciphertext,iv,business_id,scope,rotated_at").eq("id", keyId).eq("scope", businessId ? "business" : "platform");
+  let query = db.from("ai_provider_keys").select("id,provider_id,ciphertext,iv,business_id,scope,rotated_at,last_test_ok").eq("id", keyId).eq("scope", businessId ? "business" : "platform");
   query = businessId ? query.eq("business_id", businessId) : query.is("business_id", null);
   const key = await query.single();
   if (key.error || !key.data) throw new Error("The saved key is not available in this scope.");
@@ -84,6 +84,19 @@ export async function discoverSavedKey(db: Db, keyId: string, businessId: string
     update = key.data.rotated_at ? update.eq("rotated_at", key.data.rotated_at) : update.is("rotated_at", null);
     const result = await update;
     if (result.error) throw new Error("Discovery status could not be saved.");
+    // Automatic background test: a successful authenticated model listing is the same check as the manual
+    // "Test" button, so a never-tested key switches on by itself. Keys that failed or were tested before keep their state.
+    if (key.data.last_test_ok === null) {
+      const now = new Date().toISOString();
+      let activate = db.from("ai_provider_keys").update({ last_test_ok: true, last_test_at: now, last_error: "", active: true }).eq("id", keyId).is("last_test_ok", null);
+      activate = key.data.rotated_at ? activate.eq("rotated_at", key.data.rotated_at) : activate.is("rotated_at", null);
+      const activated = await activate;
+      if (!activated.error && (!businessId || provider.data.business_owned)) {
+        let prov = db.from("ai_providers").update({ active: true, verification: "verified", last_verified_at: now }).eq("id", provider.data.id);
+        prov = businessId ? prov.eq("business_id", businessId) : prov;
+        await prov;
+      }
+    }
     return { ok: true, models: count, unavailable, error: "" };
   } catch (error) {
     const message = redactErrorText(error instanceof Error ? error.message : "Discovery failed").slice(0, 500);

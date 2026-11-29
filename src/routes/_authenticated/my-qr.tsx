@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { CustomerQrDashboard } from "@/components/bulk-qr/CustomerDashboard";
+export const Route=createFileRoute("/_authenticated/my-qr")({staticData:{sitemap:false},head:()=>({meta:[{title:"My business QR — Business Growth OS"},{name:"description",content:"Manage your activated business QR, webpage, subscription and optional NFC requests."},{property:"og:title",content:"My business QR — Business Growth OS"},{property:"og:description",content:"Your activated QR, business details and growth options."},{property:"og:type",content:"website"},{name:"twitter:card",content:"summary"}]}),component:CustomerQrDashboard});

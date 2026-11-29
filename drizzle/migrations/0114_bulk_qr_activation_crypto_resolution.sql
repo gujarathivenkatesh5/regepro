@@ -1,0 +1,1 @@
+ALTER FUNCTION public.bulk_qr_activate(uuid,text,text,jsonb) SET search_path=public,extensions;

@@ -18,6 +18,7 @@ import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
 import { GrowthRevenuePanel } from "@/components/admin/GrowthRevenuePanel";
 import { CommercialHubPanel } from "@/components/admin/CommercialHubPanel";
 import { PromotionSuitePanel } from "@/components/admin/PromotionSuitePanel";
+import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
 import { OrganizationsAdminPanel } from "@/components/admin/OrganizationsAdminPanel";
 import { OwnerAccountDialog, PasswordOnce, type OwnerAccountRow } from "@/components/admin/OwnerAccountDialog";
 import { TemplatesPanel } from "@/components/admin/TemplatesPanel";
@@ -317,6 +318,7 @@ function AdminPage() {
           <TabsContent value="growth"><GrowthRevenuePanel /></TabsContent>
           <TabsContent value="commercial"><CommercialHubPanel /></TabsContent>
           <TabsContent value="promotions"><PromotionSuitePanel permissions={access.permissions} /></TabsContent>
+          <TabsContent value="bulk"><BulkQrAdmin /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
           <TabsContent value="health"><PlatformHealthPanel /></TabsContent>
           <TabsContent value="smart"><div className="glass rounded-2xl p-5"><h2 className="text-lg font-semibold">Smart Connect</h2><p className="mt-1 text-sm text-muted-foreground">QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID and can be pointed to a new page any time.</p><Button className="mt-3" variant="hero" asChild><Link to="/admin/smart-connect">Open Smart Connect</Link></Button></div></TabsContent>

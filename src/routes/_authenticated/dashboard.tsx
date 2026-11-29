@@ -70,6 +70,7 @@ function Dashboard() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button asChild variant="ghost"><Link to="/my-qr">My activated QR</Link></Button>
             <Button asChild variant="ghost"><Link to="/organizations">Agencies & enterprises</Link></Button>
             <Button asChild variant="ghost"><Link to="/affiliate">Affiliate programme</Link></Button>
             {isAdmin && <Button asChild variant="glass"><Link to="/admin">Admin: create for a client</Link></Button>}

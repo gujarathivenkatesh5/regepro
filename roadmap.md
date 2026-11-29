@@ -1,5 +1,14 @@
 # Roadmap
 
+## Independent bulk QR distribution and self-activation (file-13)
+- [x] Audit registration, plans, public pages, branding and permissions; preserve all existing QR records.
+- [x] Add isolated inventory, campaigns, recipients, events, claim security and atomic registration/activation.
+- [x] Build branded administrator generation/distribution/print/export controls and central new-experience branding settings.
+- [x] Build two-product activation wizard, Basic webpage/direct-Google output and customer management.
+- [ ] Integrate Smart AI plan/trial consent and actual feature availability; optional NFC requests.
+- [ ] Verify bulk downloads, registration/claims, tenant isolation, branding and legacy-record preservation end-to-end.
+Verified this stage: 61 regression tests; clean preview; real 100-code generation with 100 unique IDs and tokens; ZIP and PDF downloads; ordinary-owner Basic webpage activation and dashboard readback on mobile. Two existing registration incompatibilities were repaired. Direct-Google and Smart-trial end-to-end checks did not complete because the browser's captured invitation links did not advance to a fresh registration. Test batch revoked, test business suspended, temporary admin removed and trial setting restored; histories retained. Remaining master-brief work includes full cross-tenant and replay checks, draft recovery, accurate plan eligibility presentation, recipient handoff verification, larger-batch testing and paid upgrade/NFC fulfillment integration.
+
 ## Vouchers, discounts, marketing and Smart QR management
 Current request: audit and repair the uploaded master brief using existing records, with strict deleted-QR separation and no destructive customer-data changes.
 - [x] Inspect existing modules, live table structure, permissions and QR lifecycle functions; run existing QR/promotion tests.

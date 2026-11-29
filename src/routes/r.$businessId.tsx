@@ -1,6 +1,8 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PlatformPromoFooter } from "@/components/brand/BrandContact";
+import { BulkSupport } from "@/components/bulk-qr/Branding";
+import { getBulkReviewBrand } from "@/lib/bulk-qr/functions";
 import { z } from "zod";
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -65,7 +67,8 @@ export const Route = createFileRoute("/r/$businessId")({
         : Promise.resolve<StaffLookup>({ state: "none" }),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff };
+    const bulkBrand = await getBulkReviewBrand({ data: { businessId: key } });
+    return { ...data, qrStaff, bulkBrand };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -501,6 +504,7 @@ function Shell({
   children: ReactNode;
 }) {
   const t = getBusinessType(business.business_type);
+  const { bulkBrand } = Route.useLoaderData();
   return (
     <div className="min-h-screen px-4 py-8">
       <div className="mx-auto max-w-xl">
@@ -519,13 +523,13 @@ function Shell({
           {business.description && <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{business.description}</p>}
         </header>
         {children}
-        <footer className="mt-10 text-center text-xs text-muted-foreground">
+        {!bulkBrand && <footer className="mt-10 text-center text-xs text-muted-foreground">
           Powered by{" "}
           <Link to="/" className="text-primary hover:underline">
             Business Growth OS
           </Link>
-        </footer>
-        <PlatformPromoFooter />
+        </footer>}
+        {bulkBrand ? <BulkSupport brand={bulkBrand} /> : <PlatformPromoFooter />}
       </div>
     </div>
   );

@@ -30,7 +30,9 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAffiliateRouteImport } from './routes/_authenticated/affiliate'
 import { Route as AuthenticatedApiCenterRouteImport } from './routes/_authenticated/api-center'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedMyQrRouteImport } from './routes/_authenticated/my-qr'
 import { Route as AuthenticatedOrganizationsRouteImport } from './routes/_authenticated/organizations'
+import { Route as ActivateQrIdRouteImport } from './routes/activate.$qrId'
 import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
 import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
 import { Route as BBidRouteImport } from './routes/b.$bid'
@@ -52,6 +54,7 @@ import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
 import { Route as ProductsIndexRouteImport } from './routes/products.index'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
 import { Route as QTokenRouteImport } from './routes/q.$token'
+import { Route as QrBusinessQrIdRouteImport } from './routes/qr-business.$qrId'
 import { Route as QueueBusinessIdRouteImport } from './routes/queue.$businessId'
 import { Route as RBusinessIdRouteImport } from './routes/r.$businessId'
 import { Route as ReviewDestinationsBidRouteImport } from './routes/review-destinations.$bid'
@@ -66,6 +69,7 @@ import { Route as LangIndiaIndexRouteImport } from './routes/$lang.india.index'
 import { Route as LangIndiaStateRouteImport } from './routes/$lang.india.$state'
 import { Route as LangProductsIndexRouteImport } from './routes/$lang.products.index'
 import { Route as LangProductsSlugRouteImport } from './routes/$lang.products.$slug'
+import { Route as AuthenticatedAdminBulkQrRouteImport } from './routes/_authenticated/admin_.bulk-qr'
 import { Route as AuthenticatedAdminSmartConnectRouteImport } from './routes/_authenticated/admin_.smart-connect'
 import { Route as AuthenticatedInvoiceInvoiceIdRouteImport } from './routes/_authenticated/invoice.$invoiceId'
 import { Route as AuthenticatedManageBusinessIdRouteImport } from './routes/_authenticated/manage.$businessId'
@@ -203,12 +207,22 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMyQrRoute = AuthenticatedMyQrRouteImport.update({
+  id: '/my-qr',
+  path: '/my-qr',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedOrganizationsRoute =
   AuthenticatedOrganizationsRouteImport.update({
     id: '/organizations',
     path: '/organizations',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ActivateQrIdRoute = ActivateQrIdRouteImport.update({
+  id: '/activate/$qrId',
+  path: '/activate/$qrId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppreciateCodeRoute = AppreciateCodeRouteImport.update({
   id: '/appreciate/$code',
   path: '/appreciate/$code',
@@ -314,6 +328,11 @@ const QTokenRoute = QTokenRouteImport.update({
   path: '/q/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QrBusinessQrIdRoute = QrBusinessQrIdRouteImport.update({
+  id: '/qr-business/$qrId',
+  path: '/qr-business/$qrId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const QueueBusinessIdRoute = QueueBusinessIdRouteImport.update({
   id: '/queue/$businessId',
   path: '/queue/$businessId',
@@ -384,6 +403,12 @@ const LangProductsSlugRoute = LangProductsSlugRouteImport.update({
   path: '/$lang/products/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminBulkQrRoute =
+  AuthenticatedAdminBulkQrRouteImport.update({
+    id: '/admin_/bulk-qr',
+    path: '/admin/bulk-qr',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminSmartConnectRoute =
   AuthenticatedAdminSmartConnectRouteImport.update({
     id: '/admin_/smart-connect',
@@ -587,7 +612,9 @@ export interface FileRoutesByFullPath {
   '/affiliate': typeof AuthenticatedAffiliateRoute
   '/api-center': typeof AuthenticatedApiCenterRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/my-qr': typeof AuthenticatedMyQrRoute
   '/organizations': typeof AuthenticatedOrganizationsRoute
+  '/activate/$qrId': typeof ActivateQrIdRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -605,6 +632,7 @@ export interface FileRoutesByFullPath {
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
+  '/qr-business/$qrId': typeof QrBusinessQrIdRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -621,6 +649,7 @@ export interface FileRoutesByFullPath {
   '/products/': typeof ProductsIndexRoute
   '/$lang/india/$state': typeof LangIndiaStateRoute
   '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/admin/bulk-qr': typeof AuthenticatedAdminBulkQrRoute
   '/admin/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
   '/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
   '/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
@@ -677,7 +706,9 @@ export interface FileRoutesByTo {
   '/affiliate': typeof AuthenticatedAffiliateRoute
   '/api-center': typeof AuthenticatedApiCenterRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/my-qr': typeof AuthenticatedMyQrRoute
   '/organizations': typeof AuthenticatedOrganizationsRoute
+  '/activate/$qrId': typeof ActivateQrIdRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -695,6 +726,7 @@ export interface FileRoutesByTo {
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
+  '/qr-business/$qrId': typeof QrBusinessQrIdRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -711,6 +743,7 @@ export interface FileRoutesByTo {
   '/products': typeof ProductsIndexRoute
   '/$lang/india/$state': typeof LangIndiaStateRoute
   '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/admin/bulk-qr': typeof AuthenticatedAdminBulkQrRoute
   '/admin/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
   '/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
   '/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
@@ -769,7 +802,9 @@ export interface FileRoutesById {
   '/_authenticated/affiliate': typeof AuthenticatedAffiliateRoute
   '/_authenticated/api-center': typeof AuthenticatedApiCenterRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/my-qr': typeof AuthenticatedMyQrRoute
   '/_authenticated/organizations': typeof AuthenticatedOrganizationsRoute
+  '/activate/$qrId': typeof ActivateQrIdRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -787,6 +822,7 @@ export interface FileRoutesById {
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
+  '/qr-business/$qrId': typeof QrBusinessQrIdRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -803,6 +839,7 @@ export interface FileRoutesById {
   '/products/': typeof ProductsIndexRoute
   '/$lang/india/$state': typeof LangIndiaStateRoute
   '/$lang/products/$slug': typeof LangProductsSlugRoute
+  '/_authenticated/admin_/bulk-qr': typeof AuthenticatedAdminBulkQrRoute
   '/_authenticated/admin_/smart-connect': typeof AuthenticatedAdminSmartConnectRoute
   '/_authenticated/invoice/$invoiceId': typeof AuthenticatedInvoiceInvoiceIdRoute
   '/_authenticated/manage/$businessId': typeof AuthenticatedManageBusinessIdRoute
@@ -861,7 +898,9 @@ export interface FileRouteTypes {
     | '/affiliate'
     | '/api-center'
     | '/dashboard'
+    | '/my-qr'
     | '/organizations'
+    | '/activate/$qrId'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -879,6 +918,7 @@ export interface FileRouteTypes {
     | '/order/$businessId'
     | '/products/$slug'
     | '/q/$token'
+    | '/qr-business/$qrId'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -895,6 +935,7 @@ export interface FileRouteTypes {
     | '/products/'
     | '/$lang/india/$state'
     | '/$lang/products/$slug'
+    | '/admin/bulk-qr'
     | '/admin/smart-connect'
     | '/invoice/$invoiceId'
     | '/manage/$businessId'
@@ -951,7 +992,9 @@ export interface FileRouteTypes {
     | '/affiliate'
     | '/api-center'
     | '/dashboard'
+    | '/my-qr'
     | '/organizations'
+    | '/activate/$qrId'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -969,6 +1012,7 @@ export interface FileRouteTypes {
     | '/order/$businessId'
     | '/products/$slug'
     | '/q/$token'
+    | '/qr-business/$qrId'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -985,6 +1029,7 @@ export interface FileRouteTypes {
     | '/products'
     | '/$lang/india/$state'
     | '/$lang/products/$slug'
+    | '/admin/bulk-qr'
     | '/admin/smart-connect'
     | '/invoice/$invoiceId'
     | '/manage/$businessId'
@@ -1042,7 +1087,9 @@ export interface FileRouteTypes {
     | '/_authenticated/affiliate'
     | '/_authenticated/api-center'
     | '/_authenticated/dashboard'
+    | '/_authenticated/my-qr'
     | '/_authenticated/organizations'
+    | '/activate/$qrId'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -1060,6 +1107,7 @@ export interface FileRouteTypes {
     | '/order/$businessId'
     | '/products/$slug'
     | '/q/$token'
+    | '/qr-business/$qrId'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -1076,6 +1124,7 @@ export interface FileRouteTypes {
     | '/products/'
     | '/$lang/india/$state'
     | '/$lang/products/$slug'
+    | '/_authenticated/admin_/bulk-qr'
     | '/_authenticated/admin_/smart-connect'
     | '/_authenticated/invoice/$invoiceId'
     | '/_authenticated/manage/$businessId'
@@ -1129,6 +1178,7 @@ export interface RootRouteChildren {
   SitemapMainDotxmlRoute: typeof SitemapMainDotxmlRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
+  ActivateQrIdRoute: typeof ActivateQrIdRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
   ApproveTokenRoute: typeof ApproveTokenRoute
   BBidRoute: typeof BBidRoute
@@ -1146,6 +1196,7 @@ export interface RootRouteChildren {
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
   QTokenRoute: typeof QTokenRoute
+  QrBusinessQrIdRoute: typeof QrBusinessQrIdRoute
   QueueBusinessIdRoute: typeof QueueBusinessIdRoute
   RBusinessIdRoute: typeof RBusinessIdRoute
   ReviewDestinationsBidRoute: typeof ReviewDestinationsBidRoute
@@ -1336,12 +1387,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/my-qr': {
+      id: '/_authenticated/my-qr'
+      path: '/my-qr'
+      fullPath: '/my-qr'
+      preLoaderRoute: typeof AuthenticatedMyQrRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/organizations': {
       id: '/_authenticated/organizations'
       path: '/organizations'
       fullPath: '/organizations'
       preLoaderRoute: typeof AuthenticatedOrganizationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/activate/$qrId': {
+      id: '/activate/$qrId'
+      path: '/activate/$qrId'
+      fullPath: '/activate/$qrId'
+      preLoaderRoute: typeof ActivateQrIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/appreciate/$code': {
       id: '/appreciate/$code'
@@ -1490,6 +1555,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/qr-business/$qrId': {
+      id: '/qr-business/$qrId'
+      path: '/qr-business/$qrId'
+      fullPath: '/qr-business/$qrId'
+      preLoaderRoute: typeof QrBusinessQrIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/queue/$businessId': {
       id: '/queue/$businessId'
       path: '/queue/$businessId'
@@ -1587,6 +1659,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/$lang/products/$slug'
       preLoaderRoute: typeof LangProductsSlugRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin_/bulk-qr': {
+      id: '/_authenticated/admin_/bulk-qr'
+      path: '/admin/bulk-qr'
+      fullPath: '/admin/bulk-qr'
+      preLoaderRoute: typeof AuthenticatedAdminBulkQrRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/admin_/smart-connect': {
       id: '/_authenticated/admin_/smart-connect'
@@ -1821,7 +1900,9 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAffiliateRoute: typeof AuthenticatedAffiliateRoute
   AuthenticatedApiCenterRoute: typeof AuthenticatedApiCenterRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedMyQrRoute: typeof AuthenticatedMyQrRoute
   AuthenticatedOrganizationsRoute: typeof AuthenticatedOrganizationsRoute
+  AuthenticatedAdminBulkQrRoute: typeof AuthenticatedAdminBulkQrRoute
   AuthenticatedAdminSmartConnectRoute: typeof AuthenticatedAdminSmartConnectRoute
   AuthenticatedInvoiceInvoiceIdRoute: typeof AuthenticatedInvoiceInvoiceIdRoute
   AuthenticatedManageBusinessIdRoute: typeof AuthenticatedManageBusinessIdRoute
@@ -1841,7 +1922,9 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAffiliateRoute: AuthenticatedAffiliateRoute,
   AuthenticatedApiCenterRoute: AuthenticatedApiCenterRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedMyQrRoute: AuthenticatedMyQrRoute,
   AuthenticatedOrganizationsRoute: AuthenticatedOrganizationsRoute,
+  AuthenticatedAdminBulkQrRoute: AuthenticatedAdminBulkQrRoute,
   AuthenticatedAdminSmartConnectRoute: AuthenticatedAdminSmartConnectRoute,
   AuthenticatedInvoiceInvoiceIdRoute: AuthenticatedInvoiceInvoiceIdRoute,
   AuthenticatedManageBusinessIdRoute: AuthenticatedManageBusinessIdRoute,
@@ -1878,6 +1961,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapMainDotxmlRoute: SitemapMainDotxmlRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
+  ActivateQrIdRoute: ActivateQrIdRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,
   ApproveTokenRoute: ApproveTokenRoute,
   BBidRoute: BBidRoute,
@@ -1895,6 +1979,7 @@ const rootRouteChildren: RootRouteChildren = {
   OrderBusinessIdRoute: OrderBusinessIdRoute,
   ProductsSlugRoute: ProductsSlugRoute,
   QTokenRoute: QTokenRoute,
+  QrBusinessQrIdRoute: QrBusinessQrIdRoute,
   QueueBusinessIdRoute: QueueBusinessIdRoute,
   RBusinessIdRoute: RBusinessIdRoute,
   ReviewDestinationsBidRoute: ReviewDestinationsBidRoute,

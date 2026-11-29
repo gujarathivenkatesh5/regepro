@@ -2748,6 +2748,324 @@ export type Database = {
           },
         ]
       }
+      bulk_qr_batches: {
+        Row: {
+          campaign_id: string
+          created_at: string
+          created_by: string
+          id: string
+          name: string
+          quantity: number
+        }
+        Insert: {
+          campaign_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          name: string
+          quantity: number
+        }
+        Update: {
+          campaign_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          name?: string
+          quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_batches_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_campaigns: {
+        Row: {
+          created_at: string
+          created_by: string
+          expires_at: string | null
+          id: string
+          name: string
+          notes: string
+          source: string
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          expires_at?: string | null
+          id?: string
+          name: string
+          notes?: string
+          source?: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expires_at?: string | null
+          id?: string
+          name?: string
+          notes?: string
+          source?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      bulk_qr_events: {
+        Row: {
+          actor_id: string | null
+          channel: string
+          created_at: string
+          details: Json
+          event: string
+          id: number
+          qr_id: string
+          visitor_hash: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          channel?: string
+          created_at?: string
+          details?: Json
+          event: string
+          id?: never
+          qr_id: string
+          visitor_hash?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          channel?: string
+          created_at?: string
+          details?: Json
+          event?: string
+          id?: never
+          qr_id?: string
+          visitor_hash?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_events_qr_id_fkey"
+            columns: ["qr_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_inventory: {
+        Row: {
+          activated_at: string | null
+          batch_id: string
+          business_id: string | null
+          claimed_at: string | null
+          created_at: string
+          deleted_at: string | null
+          destination: string
+          draft: Json
+          draft_owner: string | null
+          draft_until: string | null
+          google_url: string
+          id: string
+          owner_id: string | null
+          product: string | null
+          qr_id: string
+          status: string
+          token_ciphertext: string
+          token_hash: string
+          token_iv: string
+          trial_started_at: string | null
+        }
+        Insert: {
+          activated_at?: string | null
+          batch_id: string
+          business_id?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          destination?: string
+          draft?: Json
+          draft_owner?: string | null
+          draft_until?: string | null
+          google_url?: string
+          id?: string
+          owner_id?: string | null
+          product?: string | null
+          qr_id: string
+          status?: string
+          token_ciphertext: string
+          token_hash: string
+          token_iv: string
+          trial_started_at?: string | null
+        }
+        Update: {
+          activated_at?: string | null
+          batch_id?: string
+          business_id?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          destination?: string
+          draft?: Json
+          draft_owner?: string | null
+          draft_until?: string | null
+          google_url?: string
+          id?: string
+          owner_id?: string | null
+          product?: string | null
+          qr_id?: string
+          status?: string
+          token_ciphertext?: string
+          token_hash?: string
+          token_iv?: string
+          trial_started_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_inventory_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_qr_inventory_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: true
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_recipients: {
+        Row: {
+          channel: string
+          contact: string
+          created_at: string
+          id: string
+          name: string
+          qr_id: string
+        }
+        Insert: {
+          channel: string
+          contact: string
+          created_at?: string
+          id?: string
+          name?: string
+          qr_id: string
+        }
+        Update: {
+          channel?: string
+          contact?: string
+          created_at?: string
+          id?: string
+          name?: string
+          qr_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_recipients_qr_id_fkey"
+            columns: ["qr_id"]
+            isOneToOne: true
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_requests: {
+        Row: {
+          business_id: string
+          created_at: string
+          created_by: string
+          id: string
+          inventory_id: string
+          kind: string
+          note: string
+          quantity: number
+          status: string
+        }
+        Insert: {
+          business_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          inventory_id: string
+          kind: string
+          note?: string
+          quantity?: number
+          status?: string
+        }
+        Update: {
+          business_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          inventory_id?: string
+          kind?: string
+          note?: string
+          quantity?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_requests_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_qr_requests_inventory_id_fkey"
+            columns: ["inventory_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_settings: {
+        Row: {
+          attribution: string
+          brand_name: string
+          cta: string
+          id: number
+          logo_url: string
+          phone: string
+          resume_days: number
+          trial_days: number
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          attribution?: string
+          brand_name?: string
+          cta?: string
+          id?: number
+          logo_url?: string
+          phone?: string
+          resume_days?: number
+          trial_days?: number
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          attribution?: string
+          brand_name?: string
+          cta?: string
+          id?: number
+          logo_url?: string
+          phone?: string
+          resume_days?: number
+          trial_days?: number
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
       business_addons: {
         Row: {
           active: boolean
@@ -13925,6 +14243,27 @@ export type Database = {
       }
       booking_lookup: { Args: { _token: string }; Returns: Json }
       booking_page: { Args: { _business_id: string }; Returns: Json }
+      bulk_qr_activate: {
+        Args: { _actor: string; _data: Json; _hash: string; _qr: string }
+        Returns: Json
+      }
+      bulk_qr_append: { Args: { _batch: string; _rows: Json }; Returns: number }
+      bulk_qr_assign_contacts: {
+        Args: { _actor: string; _channel: string; _rows: Json }
+        Returns: number
+      }
+      bulk_qr_brand: { Args: never; Returns: Json }
+      bulk_qr_page: { Args: { _hash: string; _qr: string }; Returns: Json }
+      bulk_qr_profile: { Args: { _qr: string }; Returns: Json }
+      bulk_qr_review_brand: { Args: { _business: string }; Returns: Json }
+      bulk_qr_save_draft: {
+        Args: { _actor: string; _draft: Json; _hash: string; _qr: string }
+        Returns: Json
+      }
+      bulk_qr_visit: {
+        Args: { _hash: string; _qr: string; _visitor: string }
+        Returns: boolean
+      }
       business_ai_hub_allowed: {
         Args: { _business_id: string; _permission: string }
         Returns: boolean

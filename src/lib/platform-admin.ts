@@ -33,7 +33,7 @@ export type PlatformAccess = { master: boolean; role: string | null; roleKey: st
 
 export type AdminTab =
   | "overview" | "businesses" | "directory" | "finance" | "viewas" | "activity" | "templates"
-  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories";
+  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories";
 
 /** "master" = only the main admin; a list = any one of these permissions. */
 const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
@@ -52,6 +52,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   plans: ["businesses.view"],
   ai: ["ai.manage", "ai_logs.view", "ai_logs.delete"],
   smart: ["smart_connect.manage"],
+  bulk: "master",
   health: ["security.manage"],
   access: ["access.manage"],
   requests: ["access.manage"],
@@ -85,6 +86,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "ai", label: "AI Provider Hub", section: "Platform & AI" },
   { id: "categories", label: "Business Categories", section: "Platform & AI" },
   { id: "smart", label: "Smart Connect (QR & NFC)", section: "Platform & AI" },
+  { id: "bulk", label: "Bulk QR Distribution", section: "Platform & AI" },
   { id: "svg", label: "SVG & Integrations", section: "Platform & AI" },
   { id: "templates", label: "Checklist Templates", section: "Platform & AI" },
   { id: "brand", label: "Brand Contact & Marketing", section: "Platform & AI" },

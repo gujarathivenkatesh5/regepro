@@ -778,6 +778,41 @@
       "when": 1795918249496,
       "tag": "0110_marketing_plan_issuance_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1795919093596,
+      "tag": "0111_isolated_bulk_qr_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1795919277315,
+      "tag": "0112_bulk_qr_atomic_generation_and_resume",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1795919644524,
+      "tag": "0113_bulk_qr_distribution_and_new_review_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1795919930420,
+      "tag": "0114_bulk_qr_activation_crypto_resolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795919980324,
+      "tag": "0115_bulk_qr_owner_link_idempotency",
+      "breakpoints": true
     }
   ]
 }

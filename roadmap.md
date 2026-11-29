@@ -4,7 +4,7 @@
 - [x] Measured health per model+key: median time to first words, median full reply, success rate (last 20), last success/failure, automatic short pause after repeated failures or rate limits, recovery on next success.
 - [x] Automatic modes: Preferred (manual), Fastest tested, Balanced (speed + reliability + price); admin minimum success rate; untested models never ranked ahead of proven ones.
 - [x] Real customer requests and tests feed the same health numbers; paused keys are skipped and the backup is used.
-- [x] Live writing: thinking stage with context messages and elapsed time until the first real text, live writing, completed state with time and Copy; six writing styles; backlog skip; review "polish" results no longer fake-typed.
+- [x] Live writing: thinking stage with context messages until the first real text, live writing, completed state with Copy (no times or model names on customer screens, file-23); six writing styles; backlog skip; review "polish" results no longer fake-typed.
 - [ ] Only review writing and review replies stream live; Content writer and other AI tools still return the full answer at once (each needs its own streaming endpoint).
 - [ ] "Best quality" and "Smart routing" modes need a quality measure per model; not built to avoid inventing rankings.
 - [ ] Business owners choosing their own selection mode and writing styles per business; per-feature model assignment UI already exists under Connected providers.
@@ -78,3 +78,9 @@ Open (waiting on user testing with a real key / go-ahead):
 - Agency/enterprise-paid billing and parent-managed keys (needs a decision on how agencies are billed).
 - Plan-based AI entitlements screen (requests/tokens/spend per plan) and per-user AI permissions inside a business.
 - Provider-specific response adapters review (from the AI pipeline file).
+
+## Platform connection audit (file-23)
+- [x] Business permanent delete no longer fails on Bulk QR, review QR, promotion, referral, wallet or room-booking links; QR history kept and retired (dry run over all businesses passed).
+- [x] Customer AI writing: no timers, durations, model or provider names; Stop and Try again.
+- [ ] Remaining audit areas (CRM/forms, dashboards, imports/exports, integration health page, every button end-to-end) — not yet audited module by module.
+- [ ] Business with an approved payroll still can't be permanently deleted until the payroll is reopened (intentional money-record guard) — confirm with the user.

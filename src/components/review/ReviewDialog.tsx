@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ReviewOptions, type WriterOptions } from "@/components/review/ReviewOptions";
 import { useLiveStream } from "@/hooks/use-live-stream";
-import { AiThinking, useElapsed } from "@/components/ai/AiThinking";
+import { AiThinking } from "@/components/ai/AiThinking";
 import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
@@ -57,8 +57,6 @@ export function ReviewDialog({
   const [typingTarget, setTypingTarget] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
   const live = useLiveStream("/api/public/review-stream", { authenticated: false, keepPartial: true });
-  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
-  const elapsed = useElapsed(streamStartedAt, live.running || live.status === "idle");
   const streamFinishRef = useRef(onStreamFinish);
   const previewRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
@@ -69,7 +67,6 @@ export function ReviewDialog({
     const request = streamRequest;
     if (!request) return;
     let active = true;
-    setStreamStartedAt(Date.now());
     void live.start(request.input).then((result) => {
       if (!active) return;
       if (!result) {
@@ -182,7 +179,7 @@ export function ReviewDialog({
           <DialogTitle>{loading ? "Writing your draft…" : "Your review draft"}</DialogTitle>
           <DialogDescription>
             {loading
-              ? "This takes a few seconds."
+              ? "Your draft appears here as it is written."
               : "This is your review: read it, change anything that isn't right, then copy it and post it yourself. Nothing is posted for you."}
           </DialogDescription>
         </DialogHeader>
@@ -201,7 +198,6 @@ export function ReviewDialog({
                   <p className="flex items-center gap-2 text-sm font-medium text-primary">
                     <Sparkles className="size-4" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
                   </p>
-                  <span className="text-xs tabular-nums text-muted-foreground">{(elapsed / 1000).toFixed(1)} s</span>
                   <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
                     <X className="size-3.5" /> Stop
                   </Button>
@@ -212,7 +208,7 @@ export function ReviewDialog({
               </>
             ) : (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} elapsedMs={elapsed} />
+                <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} />
                 <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
                   <X className="size-3.5" /> Stop
                 </Button>

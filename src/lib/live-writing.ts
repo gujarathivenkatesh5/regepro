@@ -53,13 +53,12 @@ export function highlightsFresh(style: LiveStyle, prefs: LiveWritingPrefs): bool
 export type ThinkingContext = "general" | "review" | "reply" | "content";
 /** Shown only while no text has arrived yet; none of them claims a specific processing step happened. */
 export const THINKING_MESSAGES: Record<ThinkingContext, readonly string[]> = {
-  general: ["Preparing your content…", "Getting your response ready…", "Waiting for the first words…"],
-  review: ["Finding the right tone…", "Preparing natural-sounding feedback…", "Waiting for the first words…"],
-  reply: ["Preparing a suitable response…", "Refining the wording…", "Waiting for the first words…"],
-  content: ["Organizing your content…", "Preparing engaging content…", "Waiting for the first words…"],
+  general: ["Preparing your content…", "Understanding your request…", "Creating your response…"],
+  review: ["Understanding your experience…", "Writing your personalized review…", "Creating your response…"],
+  reply: ["Understanding the review…", "Creating your response…", "Polishing your response…"],
+  content: ["Understanding your request…", "Writing your personalized content…", "Polishing your content…"],
 };
-/** After this long with no text, the screen says so plainly (the request is still open). */
-export const SLOW_WAIT_MS = 20_000;
+/** Customer-facing AI screens never show times, countdowns, durations, model or provider names (admin diagnostics keep them). */
 
 /** Which of the three stages to show. Thinking ends the moment the first real text arrives. */
 export function liveStage(status: LiveStatus, hasText: boolean): "idle" | "thinking" | "writing" | "completed" | "stopped" | "error" {
@@ -72,8 +71,8 @@ export function liveStage(status: LiveStatus, hasText: boolean): "idle" | "think
 
 export const LIVE_STATUS_LABEL = {
   idle: "",
-  connecting: "Connecting to the selected AI model…",
-  waiting: "Waiting for the AI…",
+  connecting: "Preparing your content…",
+  waiting: "Understanding your request…",
   generating: "Writing…",
   done: "Done",
   stopped: "Stopped",

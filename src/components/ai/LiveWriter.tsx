@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Copy, Loader2, Settings2, Square } from "lucide-react";
+import { CheckCircle2, Copy, Loader2, RefreshCw, Settings2, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getLiveWriting, saveLiveWriting } from "@/lib/live-writing.functions";
 import { DEFAULT_LIVE_PREFS, effectiveStyle, highlightsFresh, liveStage, LIVE_STATUS_LABEL, LIVE_STYLES, revealStep, type LiveStatus, type LiveWritingPrefs, type ThinkingContext } from "@/lib/live-writing";
-import { AiThinking, useElapsed } from "@/components/ai/AiThinking";
+import { AiThinking } from "@/components/ai/AiThinking";
 import type { LiveRoute } from "@/hooks/use-live-stream";
 
 export function useLivePrefs() {
@@ -30,8 +30,11 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** Shows genuinely streamed AI text in three stages (thinking → writing live → completed) with the user's chosen reveal style. */
-export function LiveWriter({ text, status, route, error, onStop, prefs, context = "general" }: { text: string; status: LiveStatus; route: LiveRoute | null; error: string; onStop: () => void; prefs: LiveWritingPrefs; context?: ThinkingContext }) {
+/**
+ * Shows genuinely streamed AI text in three stages (thinking → writing live → completed) with the user's chosen reveal style.
+ * Customer-facing: never shows times, durations, model or provider names — those stay in the admin AI dashboard.
+ */
+export function LiveWriter({ text, status, error, onStop, onRetry, prefs, context = "general" }: { text: string; status: LiveStatus; route?: LiveRoute | null; error: string; onStop: () => void; onRetry?: () => void; prefs: LiveWritingPrefs; context?: ThinkingContext }) {
   const reduced = useReducedMotion();
   const style = effectiveStyle(prefs, reduced);
   const [shown, setShown] = useState(0);
@@ -39,16 +42,6 @@ export function LiveWriter({ text, status, route, error, onStop, prefs, context 
   const userScrolledUp = useRef(false);
   const running = status === "connecting" || status === "waiting" || status === "generating";
   const stage = liveStage(status, text.length > 0);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [firstTextMs, setFirstTextMs] = useState<number | null>(null);
-  const [totalMs, setTotalMs] = useState<number | null>(null);
-  const elapsed = useElapsed(startedAt, running);
-
-  useEffect(() => {
-    if (status === "connecting") { setStartedAt(Date.now()); setFirstTextMs(null); setTotalMs(null); }
-    else if (!running && startedAt !== null && totalMs === null && status !== "idle") setTotalMs(Date.now() - startedAt);
-  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (text && firstTextMs === null && startedAt !== null) setFirstTextMs(Date.now() - startedAt); }, [text, firstTextMs, startedAt]);
   useEffect(() => { if (!text) { setShown(0); userScrolledUp.current = false; } }, [text]);
   useEffect(() => {
     if (shown >= text.length) return;
@@ -77,14 +70,13 @@ export function LiveWriter({ text, status, route, error, onStop, prefs, context 
         {stage === "writing" && <Loader2 className="size-3.5 animate-spin text-primary" />}
         {stage === "completed" && <CheckCircle2 className="size-3.5 text-primary" />}
         {stage !== "thinking" && <span className="font-medium text-foreground">{stage === "writing" ? "Writing live…" : LIVE_STATUS_LABEL[status]}</span>}
-        {prefs.showDetails && route && stage !== "thinking" && <span>· {route.provider} · {route.model}{route.streaming ? "" : " (sent in one piece)"}</span>}
-        {stage === "completed" && totalMs !== null && <span>· {(totalMs / 1000).toFixed(1)} s{prefs.showDetails && firstTextMs !== null ? ` (first words after ${(firstTextMs / 1000).toFixed(1)} s)` : ""}</span>}
         <span className="ml-auto tabular-nums">{text.length ? `${text.length} characters` : ""}</span>
         {stage === "completed" && text && <Button size="sm" variant="ghost" onClick={copy}><Copy className="size-3" /> Copy</Button>}
         {running && <Button size="sm" variant="glass" onClick={onStop}><Square className="size-3" /> Stop</Button>}
+        {!running && onRetry && (stage === "error" || stage === "stopped") && <Button size="sm" variant="glass" onClick={onRetry}><RefreshCw className="size-3" /> Try again</Button>}
       </div>
       {stage === "thinking" ? (
-        <AiThinking context={context} connecting={status === "connecting"} elapsedMs={elapsed} />
+        <AiThinking context={context} connecting={status === "connecting"} />
       ) : (
         <div
           ref={boxRef}
@@ -118,7 +110,7 @@ export function LiveWritingSettings({ prefs }: { prefs: LiveWritingPrefs }) {
     try { await save({ data: { prefs: next } }); await qc.invalidateQueries({ queryKey: ["live-writing-prefs"] }); toast.success(next ? "Live writing saved" : "Back to the default style"); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   }
-  const toggle = (k: "cursor" | "highlight" | "autoScroll" | "showDetails", label: string) => (
+  const toggle = (k: "cursor" | "highlight" | "autoScroll", label: string) => (
     <label className="flex items-center justify-between gap-3 text-sm">{label}<Switch checked={draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v })} /></label>
   );
   return (
@@ -139,7 +131,6 @@ export function LiveWritingSettings({ prefs }: { prefs: LiveWritingPrefs }) {
         {toggle("cursor", "Blinking cursor")}
         {toggle("highlight", "Highlight new text")}
         {toggle("autoScroll", "Follow the text")}
-        {toggle("showDetails", "Show model and timing")}
         <p className="text-xs text-muted-foreground">Animations only reveal text the AI has really sent. With reduced motion on, text appears without animation.</p>
         <div className="flex gap-2">
           <Button size="sm" variant="hero" onClick={() => persist(draft)}>Save</Button>

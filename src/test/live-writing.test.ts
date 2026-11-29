@@ -43,3 +43,11 @@ describe("live writing preferences", () => {
     expect(liveStage("done", true)).toBe("completed");
   });
 });
+
+describe("customer-facing AI status text", () => {
+  it("never mentions time, seconds, waiting estimates or the AI model", async () => {
+    const { THINKING_MESSAGES, LIVE_STATUS_LABEL } = await import("@/lib/live-writing");
+    const all = [...Object.values(THINKING_MESSAGES).flat(), ...Object.values(LIVE_STATUS_LABEL)];
+    for (const msg of all) expect(msg).not.toMatch(/\d|second|minute|wait|model|provider|longer/i);
+  });
+});

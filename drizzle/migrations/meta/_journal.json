@@ -883,6 +883,27 @@
       "when": 1795931747202,
       "tag": "0125_ai_model_health_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1795933744937,
+      "tag": "0126_business_purge_keeps_bulk_qr_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1795933914707,
+      "tag": "0127_business_purge_keeps_promotion_referral_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1795934121933,
+      "tag": "0128_business_purge_keeps_review_qr_and_wallet_history",
+      "breakpoints": true
     }
   ]
 }

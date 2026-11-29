@@ -3282,13 +3282,6 @@ export type Database = {
             referencedRelation: "bulk_qr_batches"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "bulk_qr_inventory_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: true
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
         ]
       }
       bulk_qr_lead_activity: {
@@ -3638,13 +3631,6 @@ export type Database = {
           status?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "bulk_qr_requests_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: false
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "bulk_qr_requests_inventory_id_fkey"
             columns: ["inventory_id"]
@@ -9287,13 +9273,6 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "platform_referrals_code_id_fkey"
-            columns: ["code_id"]
-            isOneToOne: false
-            referencedRelation: "referral_codes"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "platform_referrals_qualifying_payment_id_fkey"
             columns: ["qualifying_payment_id"]
             isOneToOne: false
@@ -9723,15 +9702,7 @@ export type Database = {
           source?: string
           source_ref?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "promo_wallet_ledger_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: false
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       promotion_claims: {
         Row: {
@@ -9818,15 +9789,7 @@ export type Database = {
           source?: string
           visitor_hash?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "promotion_events_offer_id_fkey"
-            columns: ["offer_id"]
-            isOneToOne: false
-            referencedRelation: "promotion_offers"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       promotion_offers: {
         Row: {
@@ -9996,13 +9959,6 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "promotion_redemptions_offer_id_fkey"
-            columns: ["offer_id"]
-            isOneToOne: false
-            referencedRelation: "promotion_offers"
             referencedColumns: ["id"]
           },
         ]
@@ -11216,13 +11172,6 @@ export type Database = {
           team_member_id?: string | null
         }
         Relationships: [
-          {
-            foreignKeyName: "review_qr_codes_business_id_fkey"
-            columns: ["business_id"]
-            isOneToOne: false
-            referencedRelation: "businesses"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "review_qr_codes_destination_id_fkey"
             columns: ["destination_id"]
@@ -15022,6 +14971,10 @@ export type Database = {
         }
         Returns: Json
       }
+      bulk_qr_retire_for_business: {
+        Args: { _business_id: string; _reason: string }
+        Returns: number
+      }
       bulk_qr_review_brand: { Args: { _business: string }; Returns: Json }
       bulk_qr_save_draft: {
         Args: { _actor: string; _draft: Json; _hash: string; _qr: string }
@@ -15898,6 +15851,10 @@ export type Database = {
       review_qr_lifecycle: {
         Args: { _action: string; _ids: string[]; _reason?: string }
         Returns: Json
+      }
+      review_qr_retire_for_business: {
+        Args: { _business_id: string; _reason: string }
+        Returns: number
       }
       review_qr_team_staff: {
         Args: { _business_id: string; _src: string }

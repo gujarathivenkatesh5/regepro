@@ -316,12 +316,13 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   const { prefs: livePrefs } = useLivePrefs();
   const [liveOn, setLiveOn] = useState(true);
   const [showLive, setShowLive] = useState(false);
+  const [lastAction, setLastAction] = useState<ResponseAction | null>(null);
 
   async function run(action: ResponseAction) {
     setBusy(action);
     // Live writing streams single replies; three alternatives come back together.
     if (liveOn && action !== "alternatives") {
-      setShowLive(true); setAlts([]);
+      setShowLive(true); setAlts([]); setLastAction(action);
       const r = await live.start({ reviewId: review.id, tone, length, language, action, currentText: text });
       if (r) { setText(r.text); setShowLive(false); void history.refetch(); onChanged(); }
       setBusy(null);
@@ -426,7 +427,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
 
         {showLive && (
           <div className="grid gap-2">
-            <LiveWriter text={live.text} status={live.status} route={live.route} error={live.error} onStop={live.stop} prefs={livePrefs} context="reply" />
+            <LiveWriter text={live.text} status={live.status} error={live.error} onStop={live.stop} {...(lastAction && !busy ? { onRetry: () => void run(lastAction) } : {})} prefs={livePrefs} context="reply" />
             {!live.running && live.text && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="glass" onClick={() => { setText(live.text); setShowLive(false); }}>Use the text received so far</Button>

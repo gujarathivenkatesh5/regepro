@@ -1,5 +1,15 @@
 # Roadmap
 
+## AI speed, health and live writing (file-22)
+- [x] Measured health per model+key: median time to first words, median full reply, success rate (last 20), last success/failure, automatic short pause after repeated failures or rate limits, recovery on next success.
+- [x] Automatic modes: Preferred (manual), Fastest tested, Balanced (speed + reliability + price); admin minimum success rate; untested models never ranked ahead of proven ones.
+- [x] Real customer requests and tests feed the same health numbers; paused keys are skipped and the backup is used.
+- [x] Live writing: thinking stage with context messages and elapsed time until the first real text, live writing, completed state with time and Copy; six writing styles; backlog skip; review "polish" results no longer fake-typed.
+- [ ] Only review writing and review replies stream live; Content writer and other AI tools still return the full answer at once (each needs its own streaming endpoint).
+- [ ] "Best quality" and "Smart routing" modes need a quality measure per model; not built to avoid inventing rankings.
+- [ ] Business owners choosing their own selection mode and writing styles per business; per-feature model assignment UI already exists under Connected providers.
+- [ ] Real speed numbers need working AI keys: no tested key currently answers, so rankings show "Not measured".
+
 ## Revoked-record isolation, granular admin permissions, Lovable badge (file-17)
 - [x] Revoked QR codes, invitations, batches and campaigns leave every active list, selector, count and analytics; separate "Revoked & Retired Records" (Smart Connect) and "Revoked & Recalled" (Bulk QR) areas with search/date/reason/admin filters, details, history, reports, restore, move-to-Deleted and export.
 - [x] Revoke always needs a reason; restore re-checks business link, batch, campaign (revoked/deleted/expired) and issues a brand-new activation link; activated QR codes are never returned to stock.

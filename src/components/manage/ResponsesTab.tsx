@@ -426,7 +426,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
 
         {showLive && (
           <div className="grid gap-2">
-            <LiveWriter text={live.text} status={live.status} route={live.route} error={live.error} onStop={live.stop} prefs={livePrefs} />
+            <LiveWriter text={live.text} status={live.status} route={live.route} error={live.error} onStop={live.stop} prefs={livePrefs} context="reply" />
             {!live.running && live.text && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="glass" onClick={() => { setText(live.text); setShowLive(false); }}>Use the text received so far</Button>

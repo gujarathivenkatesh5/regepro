@@ -1,30 +1,37 @@
 // "Fastest model" selection: ranks each scope's working models by measured response time, and runs the
 // periodic speed check. Business rankings only use that business's own tested keys (no cross-tenant reads).
-import { fastestPool, nextLatency, type ModelPoolEntry, type SpeedRow } from "./ai-features";
+import { nextLatency, type ModelPoolEntry } from "./ai-features";
+import { rankModels, type RankRow } from "./ai-health";
 import { isTextGenerationModelType, modelAllowedForBusiness, providerAllowedForBusiness, type BusinessAiAccess } from "./ai-hub-rules";
 
 type Db = { from: (t: string) => any };
 type TestRow = { key_id: string; model_id: string; business_id: string | null; avg_latency_ms: number | null; speed_checked_at: string | null;
-  ai_models: { provider_id: string; model_id: string; status: string; model_type: string } | null;
+  test_status: string; recent_latencies: number[] | null; recent_ttfts: number[] | null; recent_outcomes: boolean[] | null; consecutive_failures: number | null; last_failure_kind: string | null; excluded_until: string | null;
+  ai_models: { provider_id: string; model_id: string; status: string; model_type: string; price_in_per_m: number | null; price_out_per_m: number | null } | null;
   ai_provider_keys: { active: boolean; last_test_ok: boolean | null } | null };
 
-const SELECT = "key_id, model_id, business_id, avg_latency_ms, speed_checked_at, ai_models!inner(provider_id, model_id, status, model_type), ai_provider_keys!inner(active, last_test_ok)";
+const SELECT = "key_id, model_id, business_id, avg_latency_ms, speed_checked_at, test_status, recent_latencies, recent_ttfts, recent_outcomes, consecutive_failures, last_failure_kind, excluded_until, ai_models!inner(provider_id, model_id, status, model_type, price_in_per_m, price_out_per_m), ai_provider_keys!inner(active, last_test_ok)";
 
 function usable(r: TestRow): boolean {
   return !!r.ai_models && !!r.ai_provider_keys?.active && r.ai_provider_keys.last_test_ok === true
     && r.ai_models.status === "enabled" && isTextGenerationModelType(r.ai_models.model_type);
 }
 
+/** Automatic routing pool: healthy, measured models ranked by real recent latency (see rankModels). */
 export async function fastestModelPool(db: Db, scope: "platform" | "business", businessId: string | null,
-  access?: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null): Promise<ModelPoolEntry[]> {
+  access?: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null,
+  rank: { selection: "fastest" | "balanced"; minSuccessRate: number } = { selection: "fastest", minSuccessRate: 80 }): Promise<ModelPoolEntry[]> {
   let q = db.from("ai_model_key_tests").select(SELECT).eq("scope", scope).eq("test_status", "ok").limit(500);
   q = scope === "business" ? q.eq("business_id", businessId) : q.is("business_id", null);
   const { data, error } = await q;
   if (error) return [];
-  const rows: SpeedRow[] = ((data ?? []) as TestRow[]).filter(usable)
+  const rows: RankRow[] = ((data ?? []) as TestRow[]).filter(usable)
     .filter((r) => scope === "platform" || (providerAllowedForBusiness(access ?? null, r.ai_models!.provider_id) && modelAllowedForBusiness(access ?? null, r.ai_models!.model_id)))
-    .map((r) => ({ provider_id: r.ai_models!.provider_id, model_id: r.ai_models!.model_id, avg_latency_ms: r.avg_latency_ms }));
-  return fastestPool(rows);
+    .map((r) => {
+      const pin = r.ai_models!.price_in_per_m; const pout = r.ai_models!.price_out_per_m;
+      return { ...r, provider_id: r.ai_models!.provider_id, model_id: r.ai_models!.model_id, cost_per_1k: pin != null || pout != null ? ((pin ?? 0) + (pout ?? 0)) / 1000 : null };
+    });
+  return rankModels(rows, rank.selection, rank.minSuccessRate);
 }
 
 export type SpeedCheckSummary = { checked: number; ok: number; failed: number };

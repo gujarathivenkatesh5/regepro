@@ -1016,12 +1016,23 @@ export type Database = {
         Row: {
           avg_latency_ms: number | null
           business_id: string | null
+          consecutive_failures: number
+          excluded_until: string | null
+          failure_count: number
           key_id: string
           key_version: string | null
+          last_failure_at: string | null
+          last_failure_kind: string | null
           last_latency_ms: number | null
+          last_success_at: string | null
+          last_ttft_ms: number | null
           model_id: string
+          recent_latencies: number[]
+          recent_outcomes: boolean[]
+          recent_ttfts: number[]
           scope: string
           speed_checked_at: string | null
+          success_count: number
           test_error: string | null
           test_status: string
           tested_at: string | null
@@ -1029,12 +1040,23 @@ export type Database = {
         Insert: {
           avg_latency_ms?: number | null
           business_id?: string | null
+          consecutive_failures?: number
+          excluded_until?: string | null
+          failure_count?: number
           key_id: string
           key_version?: string | null
+          last_failure_at?: string | null
+          last_failure_kind?: string | null
           last_latency_ms?: number | null
+          last_success_at?: string | null
+          last_ttft_ms?: number | null
           model_id: string
+          recent_latencies?: number[]
+          recent_outcomes?: boolean[]
+          recent_ttfts?: number[]
           scope: string
           speed_checked_at?: string | null
+          success_count?: number
           test_error?: string | null
           test_status?: string
           tested_at?: string | null
@@ -1042,12 +1064,23 @@ export type Database = {
         Update: {
           avg_latency_ms?: number | null
           business_id?: string | null
+          consecutive_failures?: number
+          excluded_until?: string | null
+          failure_count?: number
           key_id?: string
           key_version?: string | null
+          last_failure_at?: string | null
+          last_failure_kind?: string | null
           last_latency_ms?: number | null
+          last_success_at?: string | null
+          last_ttft_ms?: number | null
           model_id?: string
+          recent_latencies?: number[]
+          recent_outcomes?: boolean[]
+          recent_ttfts?: number[]
           scope?: string
           speed_checked_at?: string | null
+          success_count?: number
           test_error?: string | null
           test_status?: string
           tested_at?: string | null
@@ -1269,6 +1302,7 @@ export type Database = {
           last_sync_at: string | null
           live_writing_default: Json | null
           log_retention_days: number
+          min_success_rate: number
           model_selection: string
           new_business_byok: boolean
           onboarding_ai_step: string
@@ -1288,6 +1322,7 @@ export type Database = {
           last_sync_at?: string | null
           live_writing_default?: Json | null
           log_retention_days?: number
+          min_success_rate?: number
           model_selection?: string
           new_business_byok?: boolean
           onboarding_ai_step?: string
@@ -1307,6 +1342,7 @@ export type Database = {
           last_sync_at?: string | null
           live_writing_default?: Json | null
           log_retention_days?: number
+          min_success_rate?: number
           model_selection?: string
           new_business_byok?: boolean
           onboarding_ai_step?: string
@@ -15743,6 +15779,17 @@ export type Database = {
           _reference: string
         }
         Returns: string
+      }
+      record_ai_model_outcome: {
+        Args: {
+          _key: string
+          _kind: string
+          _model: string
+          _ms: number
+          _ok: boolean
+          _ttft: number
+        }
+        Returns: undefined
       }
       record_appreciation_scan: { Args: { _code: string }; Returns: undefined }
       record_nfc_encoding: {

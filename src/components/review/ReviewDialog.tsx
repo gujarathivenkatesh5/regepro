@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ReviewOptions, type WriterOptions } from "@/components/review/ReviewOptions";
 import { useLiveStream } from "@/hooks/use-live-stream";
+import { AiThinking, useElapsed } from "@/components/ai/AiThinking";
 import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
@@ -56,6 +57,8 @@ export function ReviewDialog({
   const [typingTarget, setTypingTarget] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
   const live = useLiveStream("/api/public/review-stream", { authenticated: false, keepPartial: true });
+  const [streamStartedAt, setStreamStartedAt] = useState<number | null>(null);
+  const elapsed = useElapsed(streamStartedAt, live.running || live.status === "idle");
   const streamFinishRef = useRef(onStreamFinish);
   const previewRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
@@ -66,6 +69,7 @@ export function ReviewDialog({
     const request = streamRequest;
     if (!request) return;
     let active = true;
+    setStreamStartedAt(Date.now());
     void live.start(request.input).then((result) => {
       if (!active) return;
       if (!result) {
@@ -84,17 +88,12 @@ export function ReviewDialog({
     return () => { active = false; live.stop(); };
   }, [streamRequest, live.start, live.stop]);
 
+  // A rewritten draft arrives in one piece, so it is shown at once: no simulated typing or artificial delay.
   const startTyping = (full: string) => {
-    const reduced = typeof window !== "undefined" && (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset["motion"] === "reduce");
     setText(full);
     userScrolledUp.current = false;
-    if (!full || reduced) {
-      setTypingTarget(null);
-      setShown(full.length);
-    } else {
-      setTypingTarget(full);
-      setShown(0);
-    }
+    setTypingTarget(null);
+    setShown(full.length);
   };
 
   const isTyping = typingTarget !== null && shown < typingTarget.length;
@@ -196,27 +195,28 @@ export function ReviewDialog({
 
         {loading && (
           <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5" aria-live="polite">
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-2 text-sm font-medium text-primary">
-                <Sparkles className="size-4 animate-pulse" /> {live.status === "connecting" || live.status === "idle" ? "Connecting to the AI…" : live.status === "waiting" ? "Waiting for the AI…" : live.status === "generating" ? "Writing your review…" : "Finishing your draft…"}
-              </p>
-              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
-                <X className="size-3.5" /> Stop
-              </Button>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-              <div className="h-full w-2/3 animate-pulse rounded-full bg-primary/70" />
-            </div>
             {live.text ? (
-              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-secondary/30 px-3 py-2 text-sm leading-relaxed" aria-live="polite">
-                {live.text}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
-              </div>
-            ) : (
               <>
-                <div className="h-3 w-full animate-pulse rounded bg-muted" />
-                <div className="h-3 w-11/12 animate-pulse rounded bg-muted" />
-                <div className="h-3 w-4/5 animate-pulse rounded bg-muted" />
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-sm font-medium text-primary">
+                    <Sparkles className="size-4" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
+                  </p>
+                  <span className="text-xs tabular-nums text-muted-foreground">{(elapsed / 1000).toFixed(1)} s</span>
+                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
+                    <X className="size-3.5" /> Stop
+                  </Button>
+                </div>
+                <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-secondary/30 px-3 py-2 text-sm leading-relaxed" aria-live="polite">
+                  {live.text}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
+                </div>
               </>
+            ) : (
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} elapsedMs={elapsed} />
+                <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
+                  <X className="size-3.5" /> Stop
+                </Button>
+              </div>
             )}
           </div>
         )}

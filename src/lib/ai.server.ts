@@ -1,4 +1,5 @@
 import { generateResponse, streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
+import { recordModelOutcome } from "./ai-health.server";
 import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { resolveOwnKeyRoute } from "./ai-own-route.server";
 import { platformAiApproved } from "./ai-discovery-rules";
@@ -79,16 +80,20 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
   const { data: keyRows, error: keyError } = await q;
   if (keyError) throw new AiStop("AI key status could not be checked. Please try again later.");
-  let testsQuery = db.from("ai_model_key_tests").select("key_id,test_status").eq("model_id", m.id).eq("scope", t.scope);
+  let testsQuery = db.from("ai_model_key_tests").select("key_id,test_status,excluded_until").eq("model_id", m.id).eq("scope", t.scope);
   testsQuery = t.scope === "business" ? testsQuery.eq("business_id", ctx.businessId) : testsQuery.is("business_id", null);
   const tests = await testsQuery;
   if (tests.error) throw new AiStop("AI model verification could not be checked. Please try again later.");
-  const verified = new Set(((tests.data ?? []) as { key_id: string; test_status: string }[]).filter((r) => r.test_status === "ok").map((r) => r.key_id));
+  // A key+model that keeps failing (or is rate-limited) is paused briefly; the pause ends on its own or on the next success.
+  const testRows = (tests.data ?? []) as { key_id: string; test_status: string; excluded_until: string | null }[];
+  const verified = new Set(testRows.filter((r) => r.test_status === "ok").map((r) => r.key_id));
+  const paused = new Set(testRows.filter((r) => r.excluded_until && new Date(r.excluded_until).getTime() > Date.now()).map((r) => r.key_id));
   const scopedKeys = ((keyRows ?? []) as KeyRow[]).filter((k) => k.active && k.last_test_ok !== false && keyMatchesScope(k, t.scope === "business" ? ctx.businessId : null, ctx.branchId, t.scope === "business" ? ctx.keyGroup : "") && (!k.allowed_models.length || k.allowed_models.includes(t.model)));
   const quotaBlocked = scopedKeys.some((k) => keyQuotaExceeded(k, day, month) !== null);
   const eligibleKeys = scopedKeys.filter((k) => keyUsable(k, t.model, day));
-  const keys = orderKeys(eligibleKeys.filter((k) => verified.has(k.id)), ctx.strategy, day);
-  if (!keys.length) { ctx.onError(eligibleKeys.length ? "unverified" : quotaBlocked ? "quota" : "no_key"); return null; }
+  const verifiedKeys = eligibleKeys.filter((k) => verified.has(k.id));
+  const keys = orderKeys(verifiedKeys.filter((k) => !paused.has(k.id)), ctx.strategy, day);
+  if (!keys.length) { ctx.onError(verifiedKeys.length ? "paused" : eligibleKeys.length ? "unverified" : quotaBlocked ? "quota" : "no_key"); return null; }
   const maxRetries = Math.min(3, Math.max(0, provider.max_retries ?? 1));
   for (const k of keys) {
     const plain = await decryptSecret(k.ciphertext, k.iv, secret);
@@ -109,12 +114,15 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         fallback: ctx.fallback, fallback_reason: ctx.fallback ? ctx.fallbackReason : null, source: t.scope === "business" ? "byok" : "platform", request_id: ctx.requestId, ...billingOwner(t.scope, ctx.businessId) };
       let r: Awaited<ReturnType<typeof providerGenerateFull>>;
       let emitted = false;
+      let ttft: number | null = null;
       try {
         if (ctx.stream) {
           const hooks = ctx.stream;
           hooks.onRoute?.({ provider: provider.name, model: t.model, streaming: true });
           ctx.onProviderStart();
-          r = await providerStreamFull(provider, plain, t.model, input, ctx.generation, { onDelta: (d) => { emitted = true; hooks.onDelta(d); }, signal: hooks.signal });
+          const sr = await providerStreamFull(provider, plain, t.model, input, ctx.generation, { onDelta: (d) => { if (ttft === null && d.trim()) ttft = Date.now() - t0; emitted = true; hooks.onDelta(d); }, signal: hooks.signal });
+          if (!sr.streamed) ttft = null;
+          r = sr;
         } else {
           ctx.onProviderStart();
           r = await providerGenerateFull(provider, plain, t.model, input, ctx.generation);
@@ -128,6 +136,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
           throw new AiStop("Stopped.");
         }
         if (emitted) {
+          await recordModelOutcome(k.id, m.id, { ok: false, kind: "streaming" });
           await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: classifyAiError(msg) }).then(() => {}, () => {});
           throw new AiStop(/truncated at its output-token limit/i.test(msg)
             ? "The answer reached its output limit. The partial text is kept; try asking for a shorter answer."
@@ -138,6 +147,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
           throw new AiStop("The provider did not confirm a complete answer. Check request history before trying again.");
         }
         const kind = classifyAiError(msg);
+        await recordModelOutcome(k.id, m.id, { ok: false, kind });
         if (!isTransientAiFailure(kind)) {
           await db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
         }
@@ -171,6 +181,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         if ((provider.consecutive_failures ?? 0) > 0 || provider.circuit_open_until) {
           await db.from("ai_providers").update({ consecutive_failures: 0, circuit_open_until: null }).eq("id", t.providerId);
         }
+        await recordModelOutcome(k.id, m.id, { ok: true, ms: Date.now() - t0, ttftMs: ttft });
         const keySuccess = await db.from("ai_provider_keys").update({ last_success_at: new Date().toISOString() }).eq("id", k.id);
         if (keySuccess.error) throw new Error(keySuccess.error.message);
         const cost = estimateCost(r.inputTokens, r.outputTokens, m.price_in_per_m ?? null, m.price_out_per_m ?? null);
@@ -220,7 +231,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const [fr, legacy, st, bk] = await Promise.all([
     db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
     db.from("ai_routes").select("*").in("task", [task, "default"]),
-    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order, model_selection").eq("id", 1).maybeSingle(),
+    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order, model_selection, min_success_rate").eq("id", 1).maybeSingle(),
     businessId ? db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business") : Promise.resolve({ data: [] }),
   ]);
   const rows = (fr.data ?? []) as FRow[];
@@ -230,7 +241,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const r = list.find((x) => x.task === task && x.active) ?? list.find((x) => x.task === "default" && x.active);
     if (r?.provider_id && r.model) platformRoute = { provider_id: r.provider_id, model: r.model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: r.fallback_to_builtin };
   }
-  const settings = (st.data ?? {}) as { model_selection?: string; strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null; hybrid_order?: string | null };
+  const settings = (st.data ?? {}) as { model_selection?: string; min_success_rate?: number; strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null; hybrid_order?: string | null };
   // Admin's chosen platform backup model fills the gap when a feature has no platform route.
   if (!platformRoute && settings.fallback_provider_id && settings.fallback_model) {
     platformRoute = { provider_id: settings.fallback_provider_id, model: settings.fallback_model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true };
@@ -248,11 +259,12 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
   }
   // "Fastest" selection: replace the hand-picked models with the working models ranked by measured speed.
-  if (settings.model_selection === "fastest") {
+  if (settings.model_selection === "fastest" || settings.model_selection === "balanced") {
     const { fastestModelPool } = await import("./ai-speed.server");
+    const rank = { selection: settings.model_selection, minSuccessRate: settings.min_success_rate ?? 80 } as const;
     const [platPool, ownPool] = await Promise.all([
-      fastestModelPool(db, "platform", null),
-      businessId && access?.allow_byok ? fastestModelPool(db, "business", businessId, access) : Promise.resolve([]),
+      fastestModelPool(db, "platform", null, null, rank),
+      businessId && access?.allow_byok ? fastestModelPool(db, "business", businessId, access, rank) : Promise.resolve([]),
     ]);
     if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: platPool, ordered: true };
     if (ownPool.length) businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: ownPool, ordered: true };

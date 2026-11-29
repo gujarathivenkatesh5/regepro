@@ -10,7 +10,7 @@ type Db = { from: (t: string) => any };
 export type ModelTestStageStatus = "ok" | "failed" | "untested";
 export type ModelTestResult = {
   ok: boolean; status: "ok" | "failed" | "unsupported"; provider: string; model: string; actualModel: string;
-  ms: number; httpStatus: number | null; inputTokens: number | null; outputTokens: number | null;
+  ms: number; ttftMs: number | null; httpStatus: number | null; inputTokens: number | null; outputTokens: number | null;
   testedAt: string; error: string; errorKind: string | null; sample: string; enabled: boolean;
   stages: { auth: ModelTestStageStatus; discovery: ModelTestStageStatus; modelAccess: ModelTestStageStatus; generation: ModelTestStageStatus };
 };
@@ -32,7 +32,7 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   const { data: p } = await db.from("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
   if (!p || p.deleted_at || p.catalogue_only || (p.business_owned && p.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
   const { decryptSecret } = await import("./ai-crypto");
-  const { providerGenerateFull } = await import("./ai-providers.server");
+  const { providerStreamFull } = await import("./ai-providers.server");
   if (!isTestableTextModel(m)) throw new Error("Choose an approved or pending text-generation model.");
   const shared = opts.scope === "platform" || p.business_owned;
   const previousResult = await db.from("ai_model_key_tests").select("test_status, tested_at, key_version").eq("key_id", k.id).eq("model_id", m.id).maybeSingle();
@@ -46,8 +46,12 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   const t0 = Date.now();
   let ok = false; let error = ""; let sample = ""; let actualModel = String(m.model_id); let httpStatus: number | null = null;
   let kind: ReturnType<typeof classifyAiError> | null = null; let inTok: number | null = null; let outTok: number | null = null;
+  let ttft: number | null = null;
   try {
-    const r = await providerGenerateFull(p, await decryptSecret(k.ciphertext, k.iv, secret), m.model_id, "Reply with exactly: AI CONNECTION SUCCESSFUL");
+    // Streamed so the time until the first words arrive (TTFT) is measured, not only the total time.
+    const r = await providerStreamFull(p, await decryptSecret(k.ciphertext, k.iv, secret), m.model_id, "Reply with exactly: AI CONNECTION SUCCESSFUL", {},
+      { onDelta: (d) => { if (ttft === null && d.trim()) ttft = Date.now() - t0; } });
+    if (!r.streamed) ttft = null;
     ok = modelTestResponseValid(r.text); sample = r.text.trim().slice(0, 500); inTok = r.inputTokens; outTok = r.outputTokens;
     actualModel = r.actualModel ?? String(m.model_id); httpStatus = r.httpStatus ?? 200;
     if (!ok) error = "The model didn't return the requested test response.";
@@ -64,10 +68,12 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   const now = new Date().toISOString();
   checked(await db.from("ai_model_key_tests").upsert({ key_id: k.id, model_id: m.id, scope: opts.scope, business_id: opts.businessId, key_version: k.rotated_at, test_status: savedStatus, test_error: preserveVerified ? null : error || null, tested_at: preserveVerified ? previous?.tested_at ?? now : now }, { onConflict: "key_id,model_id" }));
   if (shared && !preserveVerified) checked(await db.from("ai_models").update({ test_status: status, test_ok: ok, test_error: error || null, last_tested_at: now, tested_key_id: k.id, ...(enable ? { status: "enabled" } : !ok && m.status === "enabled" ? { status: "pending" } : {}) }).eq("id", m.id));
+  const { recordModelOutcome } = await import("./ai-health.server");
+  await recordModelOutcome(k.id, m.id, { ok, ms, ttftMs: ttft, kind: ok ? null : kind ?? "invalid_answer" });
   if (ok) checked(await db.from("ai_provider_keys").update({ last_test_ok: true, last_test_at: now, last_success_at: now, last_error: "" }).eq("id", k.id));
   else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id));
   checked(await db.from("ai_call_logs").insert({ task: "model_test", feature: "test", provider: p.name, provider_id: p.id, key_id: k.id, model: m.model_id, business_id: opts.businessId, scope: opts.scope,
     ok, ms, error: error || null, error_kind: kind, is_test: true, input_tokens: inTok, output_tokens: outTok, source: opts.scope === "business" ? "byok" : "platform" }));
   const stages = modelTestStages(ok, kind, k.discovery_status);
-  return { ok, status, provider: String(p.name), model: String(m.model_id), actualModel, ms, httpStatus, inputTokens: inTok, outputTokens: outTok, testedAt: now, error, errorKind: kind, sample, enabled: enable, stages };
+  return { ok, status, provider: String(p.name), model: String(m.model_id), actualModel, ms, ttftMs: ttft, httpStatus, inputTokens: inTok, outputTokens: outTok, testedAt: now, error, errorKind: kind, sample, enabled: enable, stages };
 }

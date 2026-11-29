@@ -9,6 +9,7 @@ const prefsSchema = z.object({
   style: z.enum(LIVE_STYLES.map((s) => s.id) as [LiveStyle, ...LiveStyle[]]),
   cursor: z.boolean(), highlight: z.boolean(), autoScroll: z.boolean(),
   speed: z.number().int().min(1).max(3),
+  showDetails: z.boolean().default(true),
 });
 
 export const getLiveWriting = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Settings2, Square } from "lucide-react";
+import { CheckCircle2, Copy, Loader2, Settings2, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getLiveWriting, saveLiveWriting } from "@/lib/live-writing.functions";
-import { DEFAULT_LIVE_PREFS, effectiveStyle, LIVE_STATUS_LABEL, LIVE_STYLES, revealStep, type LiveStatus, type LiveWritingPrefs } from "@/lib/live-writing";
+import { DEFAULT_LIVE_PREFS, effectiveStyle, highlightsFresh, liveStage, LIVE_STATUS_LABEL, LIVE_STYLES, revealStep, type LiveStatus, type LiveWritingPrefs, type ThinkingContext } from "@/lib/live-writing";
+import { AiThinking, useElapsed } from "@/components/ai/AiThinking";
 import type { LiveRoute } from "@/hooks/use-live-stream";
 
 export function useLivePrefs() {
@@ -29,55 +30,79 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** Shows genuinely streamed AI text with the user's chosen reveal animation. */
-export function LiveWriter({ text, status, route, error, onStop, prefs }: { text: string; status: LiveStatus; route: LiveRoute | null; error: string; onStop: () => void; prefs: LiveWritingPrefs }) {
+/** Shows genuinely streamed AI text in three stages (thinking → writing live → completed) with the user's chosen reveal style. */
+export function LiveWriter({ text, status, route, error, onStop, prefs, context = "general" }: { text: string; status: LiveStatus; route: LiveRoute | null; error: string; onStop: () => void; prefs: LiveWritingPrefs; context?: ThinkingContext }) {
   const reduced = useReducedMotion();
   const style = effectiveStyle(prefs, reduced);
   const [shown, setShown] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
   const running = status === "connecting" || status === "waiting" || status === "generating";
+  const stage = liveStage(status, text.length > 0);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [firstTextMs, setFirstTextMs] = useState<number | null>(null);
+  const [totalMs, setTotalMs] = useState<number | null>(null);
+  const elapsed = useElapsed(startedAt, running);
 
+  useEffect(() => {
+    if (status === "connecting") { setStartedAt(Date.now()); setFirstTextMs(null); setTotalMs(null); }
+    else if (!running && startedAt !== null && totalMs === null && status !== "idle") setTotalMs(Date.now() - startedAt);
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (text && firstTextMs === null && startedAt !== null) setFirstTextMs(Date.now() - startedAt); }, [text, firstTextMs, startedAt]);
   useEffect(() => { if (!text) { setShown(0); userScrolledUp.current = false; } }, [text]);
   useEffect(() => {
     if (shown >= text.length) return;
-    if (reduced || style === "instant") { setShown(text.length); return; }
+    // Completed or stopped: show everything at once — never keep animating finished text.
+    if (reduced || !running) { setShown(text.length); return; }
     const id = requestAnimationFrame(() => setShown((s) => revealStep(s, text.length, prefs.speed, style)));
     return () => cancelAnimationFrame(id);
-  }, [shown, text, reduced, prefs.speed, style]);
+  }, [shown, text, reduced, prefs.speed, style, running]);
   useEffect(() => {
     if (prefs.autoScroll && boxRef.current && !userScrolledUp.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   }, [shown, prefs.autoScroll]);
 
   const visible = text.slice(0, shown);
-  const words = useMemo(() => (style === "words" ? visible.split(/(\s+)/) : []), [style, visible]);
+  const words = useMemo(() => (style === "words" && running ? visible.split(/(\s+)/) : []), [style, visible, running]);
   const freshFrom = Math.max(0, visible.length - 24);
+  const fresh = running && !reduced && highlightsFresh(style, prefs);
+  const showCursor = running && stage === "writing" && (prefs.cursor || style === "minimal");
+
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); toast.success("Copied"); } catch { toast.error("Couldn't copy. Select the text and copy it yourself."); }
+  }
 
   return (
-    <div className="grid gap-2 rounded-xl border border-primary/40 bg-secondary/30 p-3" aria-live="polite" aria-busy={running}>
+    <div className="grid gap-2 rounded-xl border border-primary/40 bg-secondary/30 p-3" aria-busy={running}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {running && <Loader2 className="size-3.5 animate-spin text-primary" />}
-        <span className="font-medium text-foreground">{LIVE_STATUS_LABEL[status]}</span>
-        {route && <span>· {route.provider} · {route.model}{route.streaming ? "" : " (sent in one piece)"}</span>}
-        <span className="ml-auto tabular-nums">{text.length} characters</span>
+        {stage === "writing" && <Loader2 className="size-3.5 animate-spin text-primary" />}
+        {stage === "completed" && <CheckCircle2 className="size-3.5 text-primary" />}
+        {stage !== "thinking" && <span className="font-medium text-foreground">{stage === "writing" ? "Writing live…" : LIVE_STATUS_LABEL[status]}</span>}
+        {prefs.showDetails && route && stage !== "thinking" && <span>· {route.provider} · {route.model}{route.streaming ? "" : " (sent in one piece)"}</span>}
+        {stage === "completed" && totalMs !== null && <span>· {(totalMs / 1000).toFixed(1)} s{prefs.showDetails && firstTextMs !== null ? ` (first words after ${(firstTextMs / 1000).toFixed(1)} s)` : ""}</span>}
+        <span className="ml-auto tabular-nums">{text.length ? `${text.length} characters` : ""}</span>
+        {stage === "completed" && text && <Button size="sm" variant="ghost" onClick={copy}><Copy className="size-3" /> Copy</Button>}
         {running && <Button size="sm" variant="glass" onClick={onStop}><Square className="size-3" /> Stop</Button>}
       </div>
-      <div
-        ref={boxRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          userScrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
-        }}
-        className="max-h-60 min-h-16 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed"
-      >
-        {style === "words"
-          ? words.map((w, i) => <span key={i} className={running && prefs.highlight ? "animate-live-word" : undefined}>{w}</span>)
-          : prefs.highlight && running && !reduced
-            ? <>{visible.slice(0, freshFrom)}<span key={freshFrom} className="animate-live-fresh rounded-sm">{visible.slice(freshFrom)}</span></>
-            : visible}
-        {running && prefs.cursor && <span className={`ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary ${reduced ? "" : "animate-live-caret"}`} aria-hidden />}
-        {!text && running && <span className="text-muted-foreground">{status === "connecting" ? "Connecting to the AI…" : "The AI is thinking…"}</span>}
-      </div>
+      {stage === "thinking" ? (
+        <AiThinking context={context} connecting={status === "connecting"} elapsedMs={elapsed} />
+      ) : (
+        <div
+          ref={boxRef}
+          aria-live="polite"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            userScrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
+          }}
+          className="max-h-60 min-h-16 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed"
+        >
+          {style === "words" && running
+            ? words.map((w, i) => <span key={i} className={prefs.highlight && !reduced ? "animate-live-word" : undefined}>{w}</span>)
+            : fresh
+              ? <>{visible.slice(0, freshFrom)}<span key={freshFrom} className="animate-live-fresh rounded-sm">{visible.slice(freshFrom)}</span></>
+              : visible}
+          {showCursor && <span className={`ml-0.5 inline-block h-4 translate-y-0.5 ${style === "minimal" ? "w-px bg-muted-foreground" : "w-0.5 bg-primary"} ${reduced ? "" : "animate-live-caret"}`} aria-hidden />}
+        </div>
+      )}
       {error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">{error}</p>}
     </div>
   );
@@ -93,13 +118,13 @@ export function LiveWritingSettings({ prefs }: { prefs: LiveWritingPrefs }) {
     try { await save({ data: { prefs: next } }); await qc.invalidateQueries({ queryKey: ["live-writing-prefs"] }); toast.success(next ? "Live writing saved" : "Back to the default style"); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   }
-  const toggle = (k: "cursor" | "highlight" | "autoScroll", label: string) => (
+  const toggle = (k: "cursor" | "highlight" | "autoScroll" | "showDetails", label: string) => (
     <label className="flex items-center justify-between gap-3 text-sm">{label}<Switch checked={draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v })} /></label>
   );
   return (
     <Popover>
       <PopoverTrigger asChild><Button size="sm" variant="ghost" aria-label="Live writing settings"><Settings2 /> Writing style</Button></PopoverTrigger>
-      <PopoverContent className="grid w-72 gap-3">
+      <PopoverContent className="grid max-h-[80vh] w-72 gap-3 overflow-y-auto">
         <p className="text-sm font-medium">How live writing looks</p>
         <div className="grid gap-1.5">
           {LIVE_STYLES.map((s) => (
@@ -114,6 +139,7 @@ export function LiveWritingSettings({ prefs }: { prefs: LiveWritingPrefs }) {
         {toggle("cursor", "Blinking cursor")}
         {toggle("highlight", "Highlight new text")}
         {toggle("autoScroll", "Follow the text")}
+        {toggle("showDetails", "Show model and timing")}
         <p className="text-xs text-muted-foreground">Animations only reveal text the AI has really sent. With reduced motion on, text appears without animation.</p>
         <div className="flex gap-2">
           <Button size="sm" variant="hero" onClick={() => persist(draft)}>Save</Button>

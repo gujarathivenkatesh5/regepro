@@ -4,7 +4,7 @@ import { BUSINESS_TYPES, type BusinessTypeInfo } from "@/lib/business-types";
 import { BRAND_DEFAULTS, brandNumbers } from "@/lib/brand-contact";
 import { COMPANY } from "@/lib/company";
 
-export const SITE_URL = "https://new-good.lovable.app";
+export const SITE_URL = "https://reviewgeniepro.in";
 export const SITE_NAME = "Business Growth OS";
 
 export function canonical(path: string) {

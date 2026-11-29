@@ -3,8 +3,8 @@ import { canonical, faqLd, industryBySlug, industryList, industrySlug, jsonLdScr
 
 describe("seo helpers", () => {
   it("canonical uses the public origin without trailing slash", () => {
-    expect(canonical("/features/").href).toBe("https://new-good.lovable.app/features");
-    expect(canonical("/").href).toBe("https://new-good.lovable.app/");
+    expect(canonical("/features/").href).toBe("https://reviewgeniepro.in/features");
+    expect(canonical("/").href).toBe("https://reviewgeniepro.in/");
   });
   it("industry slugs round-trip and exclude the catch-all type", () => {
     expect(industrySlug("food_beverage")).toBe("food-beverage");

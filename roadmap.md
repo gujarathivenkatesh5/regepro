@@ -1,5 +1,9 @@
 # Roadmap
 
+## Database pressure + remove India place data (attachment-2)
+- [ ] Check database pressure (Disk IO alert on Tiny; database currently unreachable).
+- [ ] Remove the India district/mandal/village records from the database and the public pages and sitemaps that read them; old links redirect to the state page.
+
 ## Review generation speed and Write another
 - [x] Clear the existing stuck Gemini-rejection recovery through the saved-request check, without another AI call.
 - [x] Verify live text delivery for the customer's configured Gemini provider (real text observed); rejected requests cannot supply live text.

@@ -5,7 +5,6 @@ import { Crumbs, ProductDetail } from "@/components/marketing/ProductDetail";
 import { EN_SITE, LanguageSwitcher, useSite, type Site } from "@/components/marketing/SiteLang";
 import { INDIA_STATES, locationProducts, type IndiaPage } from "@/lib/india-locations";
 import { breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
-import { districtBySlug, districtPath, districtsOf } from "@/lib/india-places";
 import { alternateLinks, isRtl } from "@/lib/site-i18n";
 
 /** English path of an India page (prefix with site.href for other languages). */
@@ -123,18 +122,6 @@ export function IndiaPageView({ page }: { page: IndiaPage }) {
                 <Chip to={href("/india")}>{t("all_states")}</Chip>
               </div>
             </section>
-            {page.type === "state" && districtsOf(page.state.slug).length > 0 && (
-              <section className="mt-10">
-                <h2 className="text-xl font-semibold">{t("all_districts_in", { state: site.place(page.state.name) })}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{t("open_district")}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {districtsOf(page.state.slug).map((d) => <Chip key={d.slug} to={href(districtPath(page.state.slug, d.slug))}>{site.place(d.name)} <span className="text-xs">({site.number(d.villages)})</span></Chip>)}
-                </div>
-              </section>
-            )}
-            {page.type === "city" && districtBySlug(page.state.slug, page.city.slug) && (
-              <p className="mt-6 text-sm"><a href={href(districtPath(page.state.slug, page.city.slug))} className="text-primary hover:underline">{t("see_district", { city: site.place(page.city.name) })}</a></p>
-            )}
           </>
         )}
       </main>

@@ -95,7 +95,6 @@ import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/lea
 import { Route as ApiPublicV1SummaryRouteImport } from './routes/api/public/v1/summary'
 import { Route as IndiaStateCityProductRouteImport } from './routes/india.$state_.$city_.$product'
 import { Route as IndiaStateDistrictDistrictRouteImport } from './routes/india.$state_.district.$district'
-import { Route as SitemapsIndiaStatePageRouteImport } from './routes/sitemaps.india.$state.$page'
 import { Route as LangIndiaStateCityProductRouteImport } from './routes/$lang.india.$state_.$city_.$product'
 import { Route as LangIndiaStateDistrictDistrictRouteImport } from './routes/$lang.india.$state_.district.$district'
 import { Route as AuthenticatedDashboardCollectionRecordIdSectionRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId_.$section'
@@ -549,11 +548,6 @@ const IndiaStateDistrictDistrictRoute =
     path: '/india/$state/district/$district',
     getParentRoute: () => rootRouteImport,
   } as any)
-const SitemapsIndiaStatePageRoute = SitemapsIndiaStatePageRouteImport.update({
-  id: '/sitemaps/india/$state/$page',
-  path: '/sitemaps/india/$state/$page',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const LangIndiaStateCityProductRoute =
   LangIndiaStateCityProductRouteImport.update({
     id: '/$lang/india/$state_/$city_/$product',
@@ -683,7 +677,6 @@ export interface FileRoutesByFullPath {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
   '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
-  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -778,7 +771,6 @@ export interface FileRoutesByTo {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
   '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
-  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -875,7 +867,6 @@ export interface FileRoutesById {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state_/$city_/$product': typeof IndiaStateCityProductRoute
   '/india/$state_/district/$district': typeof IndiaStateDistrictDistrictRoute
-  '/sitemaps/india/$state/$page': typeof SitemapsIndiaStatePageRoute
   '/$lang/india/$state_/$city_/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state_/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/_authenticated/dashboard_/$collection/$recordId_/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -972,7 +963,6 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
     | '/india/$state/district/$district'
-    | '/sitemaps/india/$state/$page'
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
@@ -1067,7 +1057,6 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
     | '/india/$state/district/$district'
-    | '/sitemaps/india/$state/$page'
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
@@ -1163,7 +1152,6 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state_/$city_/$product'
     | '/india/$state_/district/$district'
-    | '/sitemaps/india/$state/$page'
     | '/$lang/india/$state_/$city_/$product'
     | '/$lang/india/$state_/district/$district'
     | '/_authenticated/dashboard_/$collection/$recordId_/$section'
@@ -1242,7 +1230,6 @@ export interface RootRouteChildren {
   ApiPublicV1SummaryRoute: typeof ApiPublicV1SummaryRoute
   IndiaStateCityProductRoute: typeof IndiaStateCityProductRoute
   IndiaStateDistrictDistrictRoute: typeof IndiaStateDistrictDistrictRoute
-  SitemapsIndiaStatePageRoute: typeof SitemapsIndiaStatePageRoute
   LangIndiaStateCityProductRoute: typeof LangIndiaStateCityProductRoute
   LangIndiaStateDistrictDistrictRoute: typeof LangIndiaStateDistrictDistrictRoute
   IndiaStateDistrictDistrictMandalRoute: typeof IndiaStateDistrictDistrictMandalRoute
@@ -1855,13 +1842,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndiaStateDistrictDistrictRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sitemaps/india/$state/$page': {
-      id: '/sitemaps/india/$state/$page'
-      path: '/sitemaps/india/$state/$page'
-      fullPath: '/sitemaps/india/$state/$page'
-      preLoaderRoute: typeof SitemapsIndiaStatePageRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/$lang/india/$state_/$city_/$product': {
       id: '/$lang/india/$state_/$city_/$product'
       path: '/$lang/india/$state/$city/$product'
@@ -2033,7 +2013,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicV1SummaryRoute: ApiPublicV1SummaryRoute,
   IndiaStateCityProductRoute: IndiaStateCityProductRoute,
   IndiaStateDistrictDistrictRoute: IndiaStateDistrictDistrictRoute,
-  SitemapsIndiaStatePageRoute: SitemapsIndiaStatePageRoute,
   LangIndiaStateCityProductRoute: LangIndiaStateCityProductRoute,
   LangIndiaStateDistrictDistrictRoute: LangIndiaStateDistrictDistrictRoute,
   IndiaStateDistrictDistrictMandalRoute: IndiaStateDistrictDistrictMandalRoute,

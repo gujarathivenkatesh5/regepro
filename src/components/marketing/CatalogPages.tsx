@@ -3,7 +3,6 @@ import { Crumbs, ProductDetail, StatusBadge } from "@/components/marketing/Produ
 import { EN_SITE, LanguageSwitcher, useSite, type Site } from "@/components/marketing/SiteLang";
 import { CATALOG, catalogBySlug, type CatalogItem } from "@/lib/catalog";
 import { INDIA_STATES, locationProducts } from "@/lib/india-locations";
-import { totalDistricts, totalMandals, totalPlaces } from "@/lib/india-places";
 import { breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
 import { alternateLinks, isRtl } from "@/lib/site-i18n";
 
@@ -129,7 +128,6 @@ export function IndiaHubView() {
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">{t("india")}</p>
           <h1 className="mt-2 max-w-3xl text-4xl font-extrabold sm:text-5xl">{t("hub_h1")}</h1>
           <p className="mt-4 max-w-2xl text-lg text-muted-foreground">{t("hub_sub")}</p>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t("hub_cover", { districts: totalDistricts(), mandals: site.number(totalMandals()), localities: site.number(totalPlaces()) })}</p>
         </section>
         <section>
           <h2 className="text-2xl font-bold">{t("products_across_india")}</h2>

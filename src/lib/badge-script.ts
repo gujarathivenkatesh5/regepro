@@ -1,0 +1,2 @@
+/** Removes the "Edit with Lovable" badge if it is ever injected (backup for the publish setting). */
+export const HIDE_BADGE_SCRIPT = `(function(){function h(){var b=document.getElementById('lovable-badge');if(b)b.remove();['lovable-badge-cta','lovable-badge-text','lovable-badge-logo','lovable-badge-divider','lovable-badge-close'].forEach(function(id){var e=document.getElementById(id);if(e)e.remove();});}h();new MutationObserver(h).observe(document.documentElement,{childList:true,subtree:true});})();`;

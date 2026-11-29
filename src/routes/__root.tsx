@@ -8,6 +8,7 @@ import { BrandFloatingContact } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -130,6 +131,7 @@ function RootShell({ children }: { children: ReactNode }) {
       <body>
         {children}
         <Scripts />
+        <script dangerouslySetInnerHTML={{ __html: HIDE_BADGE_SCRIPT }} />
       </body>
     </html>
   );

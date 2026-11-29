@@ -17,7 +17,7 @@ export const AI_FEATURE_IDS = AI_FEATURES.map((f) => f.id) as [AiFeature, ...AiF
 
 export type ByokPolicy = "off" | "optional" | "preferred" | "required";
 export type ModelPoolEntry = { provider_id: string; model_id: string; cost_per_1k?: number | null };
-export type FeatureRoute = { provider_id: string | null; model: string; backup_provider_id: string | null; backup_model: string; byok_policy: ByokPolicy; fallback_to_builtin: boolean; model_pool?: ModelPoolEntry[] };
+export type FeatureRoute = { provider_id: string | null; model: string; backup_provider_id: string | null; backup_model: string; byok_policy: ByokPolicy; fallback_to_builtin: boolean; model_pool?: ModelPoolEntry[]; /** Pool is already ranked (fastest first): keep its order. */ ordered?: boolean };
 export type Target = { providerId: string; model: string; scope: "platform" | "business" };
 export type Plan = { targets: Target[]; builtin: boolean; reason?: string };
 export type PreferredAiMode = "platform" | "byok" | "hybrid";
@@ -72,7 +72,7 @@ export function planTargets(input: {
   const byok = isBusiness && allowByok && policy !== "off";
   const pairs = (r: FeatureRoute | null): [string, string][] => {
     if (!r) return [];
-    const pool = sortPoolFreeFirst(rotateModelPool(r.model_pool ?? [], input.requestId ?? ""));
+    const pool = r.ordered ? [...(r.model_pool ?? [])] : sortPoolFreeFirst(rotateModelPool(r.model_pool ?? [], input.requestId ?? ""));
     if (pool.length) return pool.map((m) => [m.provider_id, m.model_id]);
     const out: [string, string][] = [];
     if (r.provider_id && r.model) out.push([r.provider_id, r.model]);
@@ -350,4 +350,23 @@ export function allotWorkingModelsToFeatures(working: readonly { provider_id: st
       backup_model: backup ? backup.model_id : "",
     };
   });
+}
+
+export type SpeedRow = { provider_id: string; model_id: string; avg_latency_ms: number | null };
+/** "Fastest" selection: working models ranked by measured average response time; unmeasured models go last. */
+export function fastestPool(rows: readonly SpeedRow[], limit = 5): ModelPoolEntry[] {
+  const seen = new Set<string>();
+  return [...rows]
+    .sort((a, b) => (a.avg_latency_ms ?? Infinity) - (b.avg_latency_ms ?? Infinity) || a.model_id.localeCompare(b.model_id))
+    .filter((r) => { const k = `${r.provider_id}|${r.model_id}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, limit)
+    .map((r) => ({ provider_id: r.provider_id, model_id: r.model_id }));
+}
+/** Smoothed response time: 70% previous average, 30% newest sample, so one slow reply doesn't flip the ranking. */
+export function nextLatency(prev: number | null | undefined, sample: number): number {
+  return prev == null ? Math.round(sample) : Math.round(prev * 0.7 + sample * 0.3);
+}
+export function speedCheckDue(last: string | null | undefined, hours: number, now = Date.now()): boolean {
+  if (!last) return true;
+  return now - new Date(last).getTime() >= hours * 3_600_000 - 5 * 60_000;
 }

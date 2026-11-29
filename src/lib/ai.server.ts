@@ -220,7 +220,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const [fr, legacy, st, bk] = await Promise.all([
     db.from("ai_feature_routes").select("*").in("feature", aiRouteFeatureCandidates(feature)),
     db.from("ai_routes").select("*").in("task", [task, "default"]),
-    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order").eq("id", 1).maybeSingle(),
+    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model, hybrid_order, model_selection").eq("id", 1).maybeSingle(),
     businessId ? db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business") : Promise.resolve({ data: [] }),
   ]);
   const rows = (fr.data ?? []) as FRow[];
@@ -230,7 +230,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
     const r = list.find((x) => x.task === task && x.active) ?? list.find((x) => x.task === "default" && x.active);
     if (r?.provider_id && r.model) platformRoute = { provider_id: r.provider_id, model: r.model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: r.fallback_to_builtin };
   }
-  const settings = (st.data ?? {}) as { strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null; hybrid_order?: string | null };
+  const settings = (st.data ?? {}) as { model_selection?: string; strategy?: string; platform_fallback_enabled?: boolean; fallback_provider_id?: string | null; fallback_model?: string | null; hybrid_order?: string | null };
   // Admin's chosen platform backup model fills the gap when a feature has no platform route.
   if (!platformRoute && settings.fallback_provider_id && settings.fallback_model) {
     platformRoute = { provider_id: settings.fallback_provider_id, model: settings.fallback_model, backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true };
@@ -246,6 +246,16 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   if (businessId && access?.allow_byok && verifiedOwn.length && (!businessRoute?.provider_id || !verifiedOwn.includes(businessRoute.provider_id))) {
     const auto = await resolveOwnKeyRoute(db, businessId, access, ownKeys).catch(() => null);
     if (auto) businessRoute = { provider_id: auto.providerId, model: auto.model, backup_provider_id: auto.backupProviderId, backup_model: auto.backupModel, byok_policy: "optional", fallback_to_builtin: true };
+  }
+  // "Fastest" selection: replace the hand-picked models with the working models ranked by measured speed.
+  if (settings.model_selection === "fastest") {
+    const { fastestModelPool } = await import("./ai-speed.server");
+    const [platPool, ownPool] = await Promise.all([
+      fastestModelPool(db, "platform", null),
+      businessId && access?.allow_byok ? fastestModelPool(db, "business", businessId, access) : Promise.resolve([]),
+    ]);
+    if (platPool.length) platformRoute = { ...(platformRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: platPool, ordered: true };
+    if (ownPool.length) businessRoute = { ...(businessRoute ?? { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: true }), model_pool: ownPool, ordered: true };
   }
   const hybridOrder = resolveHybridOrder(access?.hybrid_order, settings.hybrid_order);
   const managedFirst = !!access && hybridOrder === "managed_first" && access.preferred_mode !== "byok" && access.preferred_mode !== "platform";

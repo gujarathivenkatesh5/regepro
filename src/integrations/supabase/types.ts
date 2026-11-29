@@ -850,31 +850,40 @@ export type Database = {
       }
       ai_model_key_tests: {
         Row: {
+          avg_latency_ms: number | null
           business_id: string | null
           key_id: string
           key_version: string | null
+          last_latency_ms: number | null
           model_id: string
           scope: string
+          speed_checked_at: string | null
           test_error: string | null
           test_status: string
           tested_at: string | null
         }
         Insert: {
+          avg_latency_ms?: number | null
           business_id?: string | null
           key_id: string
           key_version?: string | null
+          last_latency_ms?: number | null
           model_id: string
           scope: string
+          speed_checked_at?: string | null
           test_error?: string | null
           test_status?: string
           tested_at?: string | null
         }
         Update: {
+          avg_latency_ms?: number | null
           business_id?: string | null
           key_id?: string
           key_version?: string | null
+          last_latency_ms?: number | null
           model_id?: string
           scope?: string
+          speed_checked_at?: string | null
           test_error?: string | null
           test_status?: string
           tested_at?: string | null
@@ -1092,12 +1101,15 @@ export type Database = {
           fallback_provider_id: string | null
           hybrid_order: string
           id: number
+          last_speed_check_at: string | null
           last_sync_at: string | null
           live_writing_default: Json | null
           log_retention_days: number
+          model_selection: string
           new_business_byok: boolean
           onboarding_ai_step: string
           platform_fallback_enabled: boolean
+          speed_check_hours: number
           strategy: string
           sync_enabled: boolean
           updated_at: string
@@ -1108,12 +1120,15 @@ export type Database = {
           fallback_provider_id?: string | null
           hybrid_order?: string
           id?: number
+          last_speed_check_at?: string | null
           last_sync_at?: string | null
           live_writing_default?: Json | null
           log_retention_days?: number
+          model_selection?: string
           new_business_byok?: boolean
           onboarding_ai_step?: string
           platform_fallback_enabled?: boolean
+          speed_check_hours?: number
           strategy?: string
           sync_enabled?: boolean
           updated_at?: string
@@ -1124,12 +1139,15 @@ export type Database = {
           fallback_provider_id?: string | null
           hybrid_order?: string
           id?: number
+          last_speed_check_at?: string | null
           last_sync_at?: string | null
           live_writing_default?: Json | null
           log_retention_days?: number
+          model_selection?: string
           new_business_byok?: boolean
           onboarding_ai_step?: string
           platform_fallback_enabled?: boolean
+          speed_check_hours?: number
           strategy?: string
           sync_enabled?: boolean
           updated_at?: string

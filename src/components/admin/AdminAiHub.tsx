@@ -9,6 +9,7 @@ import { AiPlayground } from "@/components/ai/AiPlayground";
 import { ProviderDirectory } from "@/components/admin/ai/ProviderDirectory";
 import { AiDiagnostics } from "@/components/admin/ai/AiDiagnostics";
 import { AiAccessManagement } from "@/components/admin/ai/AiAccessManagement";
+import { ModelSpeedSelection } from "@/components/admin/ai/ModelSpeedSelection";
 
 const AREAS = [
   { id: "hub", label: "AI Provider Hub", sections: [
@@ -46,6 +47,7 @@ export function AdminAiHub({ canManage, onOpenAccess }: { canManage: boolean; on
     <div><h2 className="text-lg font-semibold">{meta.label}</h2><p className="text-sm text-muted-foreground">{meta.hint}</p></div>
     {section === "overview" && <div className="grid gap-4"><AiDiagnostics /><AiPlatformOverviewPanel /></div>}
     {section === "directory" && <ProviderDirectory onConnect={() => setSection("connected")} />}
+    {section === "routing" && <ModelSpeedSelection />}
     {(section === "connected" || section === "routing") && <AiProvidersPanel />}
     {section === "saved" && <AiCataloguePanel />}
     {section === "diagnostics" && <AiDiagnostics />}

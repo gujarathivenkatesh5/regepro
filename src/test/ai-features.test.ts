@@ -268,3 +268,26 @@ describe("free-first model routing", () => {
     expect(modelTestResponseValid("Something unrelated")).toBe(false);
   });
 });
+
+import { fastestPool, nextLatency, speedCheckDue, planTargets as planTargetsSpeed } from "@/lib/ai-features";
+describe("fastest model selection", () => {
+  it("ranks measured models by average speed, unmeasured last", () => {
+    const pool = fastestPool([
+      { provider_id: "a", model_id: "slow", avg_latency_ms: 3000 },
+      { provider_id: "b", model_id: "new", avg_latency_ms: null },
+      { provider_id: "c", model_id: "quick", avg_latency_ms: 400 },
+    ]);
+    expect(pool.map((p) => p.model_id)).toEqual(["quick", "slow", "new"]);
+  });
+  it("keeps the ranked order when routing", () => {
+    const r = planTargetsSpeed({ businessRoute: null, platformRoute: { provider_id: null, model: "", backup_provider_id: null, backup_model: "", byok_policy: "optional", fallback_to_builtin: false, ordered: true, model_pool: [{ provider_id: "c", model_id: "quick" }, { provider_id: "a", model_id: "slow:free" }] }, allowByok: false, allowPlatform: true, isBusiness: false, hasBusinessKeys: false, requestId: "xyz" });
+    expect(r.targets.map((t) => t.model)).toEqual(["quick", "slow:free"]);
+  });
+  it("smooths latency and schedules checks", () => {
+    expect(nextLatency(null, 800)).toBe(800);
+    expect(nextLatency(1000, 2000)).toBe(1300);
+    expect(speedCheckDue(null, 1)).toBe(true);
+    expect(speedCheckDue(new Date(Date.now() - 30 * 60_000).toISOString(), 1)).toBe(false);
+    expect(speedCheckDue(new Date(Date.now() - 61 * 60_000).toISOString(), 1)).toBe(true);
+  });
+});

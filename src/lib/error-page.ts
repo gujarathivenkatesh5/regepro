@@ -1,3 +1,5 @@
+import { HIDE_BADGE_SCRIPT } from "./badge-script";
+
 export function renderErrorPage(): string {
   return `<!doctype html>
 <html lang="en">
@@ -25,6 +27,7 @@ export function renderErrorPage(): string {
         <a class="secondary" href="/">Go home</a>
       </div>
     </div>
+    <script>${HIDE_BADGE_SCRIPT}</script>
   </body>
 </html>`;
 }

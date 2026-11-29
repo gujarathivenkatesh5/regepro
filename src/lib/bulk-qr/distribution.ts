@@ -65,9 +65,9 @@ export const DIST_VIEWS = [
 ] as const;
 export type DistViewId = (typeof DIST_VIEWS)[number]["id"];
 
-/** Recall, revoke and delete never touch a QR that a business has activated — unless the admin holds the override permission (reason required). */
-export function isProtected(r: Pick<DistQr, "business_id">, action: string, canOverride = false): boolean {
-  return !canOverride && !!r.business_id && ["recall", "revoke", "delete", "delete_qr"].includes(action);
+/** Recall, revoke and delete never touch a QR that a business has activated. */
+export function isProtected(r: Pick<DistQr, "business_id">, action: string): boolean {
+  return !!r.business_id && ["recall", "revoke", "delete", "delete_qr"].includes(action);
 }
 
 export type BulkOutcome = { processed: number; failed: number; skipped: number; protected: number; results: { id: string; qrId: string | null; outcome: "processed" | "failed" | "skipped" | "protected"; reason: string }[] };

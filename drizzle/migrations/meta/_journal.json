@@ -876,13 +876,6 @@
       "when": 1795927429706,
       "tag": "0124_fix_restore_revoked_draft_reset",
       "breakpoints": true
-    },
-    {
-      "idx": 125,
-      "version": "7",
-      "when": 1795928201971,
-      "tag": "0125_activated_qr_admin_override",
-      "breakpoints": true
     }
   ]
 }

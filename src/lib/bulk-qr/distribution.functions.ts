@@ -78,21 +78,13 @@ export const distAction = auth.inputValidator((d: unknown) => z.object({
     name: z.string().max(100).optional(), contact: z.string().max(255).optional(), email: z.string().max(255).optional(), channel: channel.optional(),
     notes: z.string().max(2000).optional(), message: z.string().max(2000).optional(), reason: z.string().max(300).optional(),
     assignedTo: z.string().uuid().or(z.literal("")).optional(), campaignId: z.string().uuid().or(z.literal("")).optional(),
-    /** Recall/revoke/delete a QR already linked to an activated business: needs `bulk.activated.override` and a reason. */
-    override: z.enum(["true"]).optional(),
   }).default({}),
   /** Create Distribution must never overwrite a QR that already has a recipient. */
   createOnly: z.boolean().default(false),
 }).parse(d)).handler(async ({ data, context }): Promise<BulkOutcome> => {
   if (data.action === "revoke" && (data.payload.reason ?? "").trim().length < 3) throw new Error("Enter a reason for revoking (at least 3 characters)");
   const perms: PlatformPermission[] = data.action === "delete_qr" ? ["bulk.delete", "revoked.delete"] : [distActionPerm(data.action)];
-  const gate = await need(context, perms, data.action);
-  const { db } = gate;
-  if (data.payload.override) {
-    if (!["recall", "revoke", "delete", "delete_qr"].includes(data.action)) throw new Error("Override applies only to recall, revoke and delete");
-    if (!holds(gate, "bulk.activated.override")) await need(context, "bulk.activated.override", `${data.action}.override`);
-    if ((data.payload.reason ?? "").trim().length < 3) throw new Error("Enter a reason for overriding the protection (at least 3 characters)");
-  }
+  const { db } = await need(context, perms, data.action);
   if (data.createOnly) {
     const [taken, qr] = await Promise.all([
       db.from("bulk_qr_recipients").select("qr_id").in("qr_id", data.ids).is("deleted_at", null),

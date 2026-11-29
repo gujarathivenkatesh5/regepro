@@ -49,7 +49,6 @@ export const PLATFORM_PERMISSIONS = [
   { group: "Bulk QR Distribution", key: "bulk.revoke", label: "Revoke invitations", hint: "Invalidate unclaimed activation links, a batch or a campaign (a reason is required)", read: false },
   { group: "Bulk QR Distribution", key: "bulk.archive", label: "Archive or restore records", hint: "Archive distribution records and restore them", read: false },
   { group: "Bulk QR Distribution", key: "bulk.delete", label: "Delete distribution records", hint: "Delete distribution records or unclaimed QR codes; activated codes are protected", read: false },
-  { group: "Bulk QR Distribution", key: "bulk.activated.override", label: "Override activated-business protection", hint: "Recall, revoke, delete or restore QR codes already linked to an activated business (reason required, audited)", read: false },
   { group: "Bulk QR Distribution", key: "bulk.settings.manage", label: "Manage templates & settings", hint: "Message templates, branding, trial days and link validity", read: false },
   { group: "Bulk QR Distribution", key: "bulk.reports.view", label: "View distribution reports", hint: "Analytics, scan, registration and conversion statistics", read: true },
   { group: "Bulk QR Distribution", key: "bulk.export", label: "Export distribution reports", hint: "CSV/Excel exports, ZIP and PDF QR downloads", read: false },

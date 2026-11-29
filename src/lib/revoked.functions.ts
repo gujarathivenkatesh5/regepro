@@ -129,13 +129,9 @@ export const restoreRevoked = auth.inputValidator((d: unknown) => z.object({ kin
 
 /** Move eligible revoked QR codes to Deleted (IDs are never reused; history is kept). Permanent purge stays switched off until a retention period is set. */
 export const deleteRevoked = auth.inputValidator((d: unknown) => z.object({ kind: z.enum(["bulk_qr", "smart_qr"]), ids: z.array(z.string().uuid()).min(1).max(500), reason: z.string().trim().min(3, "Enter a reason (at least 3 characters)").max(300) }).parse(d)).handler(async ({ data, context }): Promise<Outcome[]> => {
-  const gate = await requirePerm(context, "revoked.delete", { module: data.kind === "smart_qr" ? "smart" : "bulk", action: "delete_revoked" });
-  const { db } = gate;
+  const { db } = await requirePerm(context, "revoked.delete", { module: data.kind === "smart_qr" ? "smart" : "bulk", action: "delete_revoked" });
   if (data.kind === "bulk_qr") {
-    // Revoked QR codes still linked to an activated business can be moved to Deleted only by admins holding the override permission.
-    const payload: Record<string, string> = { reason: data.reason };
-    if (gate.access.master || gate.access.permissions.includes("bulk.activated.override")) payload["override"] = "true";
-    const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: "delete_qr", _ids: data.ids, _payload: payload });
+    const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: "delete_qr", _ids: data.ids, _payload: { reason: data.reason } });
     if (r.error) throw new Error(r.error.message);
     return (r.data as unknown as { results: { id: string; qrId: string | null; outcome: Outcome["outcome"]; reason: string }[] }).results.map((x) => ({ id: x.id, label: x.qrId ?? x.id, outcome: x.outcome, reason: x.reason }));
   }

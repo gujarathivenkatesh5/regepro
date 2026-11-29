@@ -3,13 +3,15 @@
 ## Vouchers, discounts, marketing and Smart QR management
 Current request: audit and repair the uploaded master brief using existing records, with strict deleted-QR separation and no destructive customer-data changes.
 - [x] Inspect existing modules, live table structure, permissions and QR lifecycle functions; run existing QR/promotion tests.
-- [ ] Prepare and review the detailed repair plan before database and application implementation.
-- [ ] Repair QR operational filtering, lifecycle permissions, owner controls and the separate Deleted QR Codes section.
+- [x] Prepare the audit and staged repair plan.
+- [x] Repair operational QR filtering and prior-state restoration; add separate owner/admin deleted-review-QR lists and assigned Smart QR owner controls.
 - [ ] Preserve required history and permanently reserved QR identifiers; permanent deletion waits on the user's retention requirements.
-- [ ] Complete voucher issuance, sharing, validation, atomic redemption and audited reversal workflows.
-- [ ] Integrate centralized admin and business-owner discounts, plans, deals, credit ledgers and campaigns without duplicate modules.
+- [x] Add bulk voucher settings, visibility/expiry validation, QR downloads, sharing/view events and history; verify claiming does not redeem.
+- [x] Consolidate existing discounts, plans, deals, credits and campaigns under the admin promotion suite; add marketing issuance limits and lock wallet deductions.
+- [ ] Complete payment-module promotion integration, recipient-specific distribution history and credit transfer/reversal workflows.
 - [ ] Complete QR destinations, assignments, basic registration/upgrades and evidence-based analytics/incentives.
-- [ ] Verify all requested workflows with authorized disposable fixtures and document remaining external-service limitations.
+- [x] Verify Smart QR delete/disabled-link/restore and admin voucher settings/claim/share/download on desktop and mobile; 78 regression tests pass.
+- [ ] Verify owner QR recycling, cross-business isolation and bulk lifecycle end-to-end with authorized business fixtures; the administrator tests do not establish owner coverage.
 
 ## AI platform rebuild
 Current request: complete the uploaded AI-provider and durable request-lifecycle repair without deleting production settings or claiming untested connections.

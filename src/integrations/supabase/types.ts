@@ -9785,6 +9785,24 @@ export type Database = {
         }
         Relationships: []
       }
+      retired_review_qr_sources: {
+        Row: {
+          business_id: string
+          code: string
+          retired_at: string
+        }
+        Insert: {
+          business_id: string
+          code: string
+          retired_at?: string
+        }
+        Update: {
+          business_id?: string
+          code?: string
+          retired_at?: string
+        }
+        Relationships: []
+      }
       retired_smart_codes: {
         Row: {
           batch_id: string | null
@@ -10138,6 +10156,7 @@ export type Database = {
       review_qr_codes: {
         Row: {
           active: boolean
+          active_before_delete: boolean | null
           archived_at: string | null
           business_id: string
           code: string
@@ -10155,6 +10174,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          active_before_delete?: boolean | null
           archived_at?: string | null
           business_id: string
           code: string
@@ -10172,6 +10192,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          active_before_delete?: boolean | null
           archived_at?: string | null
           business_id?: string
           code?: string
@@ -11005,6 +11026,8 @@ export type Database = {
           code: string
           created_at: string
           custom_url: string
+          deleted_at: string | null
+          deleted_by: string | null
           destination_kind: string
           expires_at: string | null
           id: string
@@ -11035,6 +11058,8 @@ export type Database = {
           code: string
           created_at?: string
           custom_url?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           destination_kind?: string
           expires_at?: string | null
           id?: string
@@ -11065,6 +11090,8 @@ export type Database = {
           code?: string
           created_at?: string
           custom_url?: string
+          deleted_at?: string | null
+          deleted_by?: string | null
           destination_kind?: string
           expires_at?: string | null
           id?: string
@@ -14522,6 +14549,10 @@ export type Database = {
           sort_order: number
         }[]
       }
+      public_review_qr_available: {
+        Args: { _business_id: string; _source: string }
+        Returns: boolean
+      }
       public_review_qr_destination: {
         Args: { _business_id: string; _code: string }
         Returns: {
@@ -14666,6 +14697,10 @@ export type Database = {
           consented: boolean
           matched: boolean
         }[]
+      }
+      review_qr_lifecycle: {
+        Args: { _action: string; _ids: string[]; _reason?: string }
+        Returns: Json
       }
       review_qr_team_staff: {
         Args: { _business_id: string; _src: string }

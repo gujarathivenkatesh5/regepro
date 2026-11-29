@@ -743,6 +743,13 @@
       "when": 1795915314736,
       "tag": "0105_ai_fastest_model_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1795917474345,
+      "tag": "0106_qr_deleted_separation_and_safe_lifecycle",
+      "breakpoints": true
     }
   ]
 }

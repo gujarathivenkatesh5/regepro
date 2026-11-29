@@ -1,4 +1,17 @@
-# Roadmap — AI platform rebuild
+# Roadmap
+
+## Vouchers, discounts, marketing and Smart QR management
+Current request: audit and repair the uploaded master brief using existing records, with strict deleted-QR separation and no destructive customer-data changes.
+- [x] Inspect existing modules, live table structure, permissions and QR lifecycle functions; run existing QR/promotion tests.
+- [ ] Prepare and review the detailed repair plan before database and application implementation.
+- [ ] Repair QR operational filtering, lifecycle permissions, owner controls and the separate Deleted QR Codes section.
+- [ ] Preserve required history and permanently reserved QR identifiers; permanent deletion waits on the user's retention requirements.
+- [ ] Complete voucher issuance, sharing, validation, atomic redemption and audited reversal workflows.
+- [ ] Integrate centralized admin and business-owner discounts, plans, deals, credit ledgers and campaigns without duplicate modules.
+- [ ] Complete QR destinations, assignments, basic registration/upgrades and evidence-based analytics/incentives.
+- [ ] Verify all requested workflows with authorized disposable fixtures and document remaining external-service limitations.
+
+## AI platform rebuild
 Current request: complete the uploaded AI-provider and durable request-lifecycle repair without deleting production settings or claiming untested connections.
 - [x] Reproduce and repair AI credential saving and rotation; keep saved keys separate from tested connections.
 - [x] Repair verified authentication, discovery, response validation, diagnostic privacy, model-test permissions and stale-test recovery defects.

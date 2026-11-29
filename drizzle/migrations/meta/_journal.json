@@ -904,6 +904,13 @@
       "when": 1795934121933,
       "tag": "0128_business_purge_keeps_review_qr_and_wallet_history",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1795934831836,
+      "tag": "0129_master_admin_qr_full_control",
+      "breakpoints": true
     }
   ]
 }

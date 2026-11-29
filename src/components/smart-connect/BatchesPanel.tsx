@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { LIFECYCLE_LABELS, PRODUCT_FORMATS, SMART_STATUS_LABELS, batchDeleteOptions, batchResultMessage, smartLink, validQuantity, type BatchAction, type BatchResult, type LifecycleAction, type SmartStatus } from "@/lib/smart-connect";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
+import { MasterQrControl } from "@/components/admin/MasterQrControl";
 import { downloadCsv, openPrintSheet, reservePrintWindow, SHEET_LAYOUTS, type SheetLayout } from "./print";
 import { errText, useScSettings } from "./data";
 
@@ -211,6 +212,7 @@ export function BatchesPanel() {
                     <Button size="sm" variant="glass" aria-label={`Activity for batch ${b.name}`} onClick={() => setActivityFor({ id: b.id, name: b.name })}><History /> Activity</Button>{" "}
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.archived_at ? "Restore" : "Archive"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.archived_at ? "unarchive" : "archive" })}>{b.archived_at ? <ArchiveRestore /> : <Archive />} {b.archived_at ? "Restore" : "Archive"}</Button>{" "}
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`Delete batch ${b.name}`} onClick={() => setDeleting({ id: b.id, name: b.name })}><Trash2 /> Delete batch</Button>{" "}
+                    <MasterQrControl source="smart_batch" ids={[b.id]} linkedCount={1} label="Master control" />{" "}
                     {!!access && smartCan(access, "smart.qr.revoke") && <Button size="sm" variant="destructive" aria-label={`Revoke batch ${b.name}`} onClick={() => { setRevoking({ id: b.id, name: b.name }); setRevokeReason(""); }}><Ban /> Revoke batch</Button>}
                   </td>
                 </tr>

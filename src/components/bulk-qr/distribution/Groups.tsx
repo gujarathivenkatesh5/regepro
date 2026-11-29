@@ -10,6 +10,7 @@ import { groupAction, type DistributionData } from "@/lib/bulk-qr/distribution.f
 import { fillTemplate, type DistRow } from "@/lib/bulk-qr/distribution";
 import { invitationMessage, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { NativeSelect, can, fmt, useConfirm, useRefreshDistribution } from "./shared";
+import { MasterQrControl } from "@/components/admin/MasterQrControl";
 
 type Campaign = DistributionData["campaigns"][number];
 type GroupPayload = { reason?: string; name?: string; description?: string; title?: string; notes?: string; source?: string; expiresAt?: string; assignedTo?: string; templates?: Partial<Record<"whatsapp" | "sms" | "email" | "social", string>> };
@@ -74,6 +75,7 @@ export function BatchManager({ rows, data }: { rows: DistRow[]; data: Distributi
       <div className="min-w-0"><h3 className="truncate font-semibold">{b.name}</h3><p className="text-xs text-muted-foreground">{data.campaigns.find((c) => c.id === b.campaign_id)?.name ?? "—"} · {r.length} live QR codes of {b.quantity} · {claimed} activated (protected) · created {fmt(b.created_at)}</p>{b.notes && <p className="text-sm">{b.notes}</p>}</div>
       <div className="flex flex-wrap gap-1">
         <Button size="sm" variant="outline" hidden={!can(data, "bulk.batches.manage")} onClick={() => setEdit({ id: b.id, name: b.name, notes: b.notes })}>Edit</Button>
+        <MasterQrControl source="bulk_batch" ids={[b.id]} linkedCount={claimed} label="Master control" />
         {can(data, "bulk.revoke") && r.length > claimed && <Button size="sm" variant="destructive" onClick={() => confirm.ask({ title: `Revoke batch: ${b.name}`, description: `Revokes the activation links of ${r.length - claimed} unclaimed QR code(s) in this batch. They leave every active list and appear only under Revoked & Recalled. ${claimed} activated code(s) are protected.`, confirmLabel: "Revoke batch", danger: true, needsReason: true,
           run: async (reason) => { try { const out = await group("batch", b.id, "revoke", { reason }); toast.success(`Batch revoked · ${out.revoked ?? 0} invitation(s) revoked · ${out.protected ?? 0} protected`); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); } } })}>Revoke</Button>}
         {b.archived_at ? <Button size="sm" variant="outline" onClick={() => confirm.ask({ title: `Restore ${b.name}`, description: "Brings the batch back into the active lists.", confirmLabel: "Restore", run: async () => { try { await group("batch", b.id, "restore"); toast.success("Batch restored"); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); } } })}>Restore</Button>

@@ -84,3 +84,8 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Customer AI writing: no timers, durations, model or provider names; Stop and Try again.
 - [ ] Remaining audit areas (CRM/forms, dashboards, imports/exports, integration health page, every button end-to-end) — not yet audited module by module.
 - [ ] Business with an approved payroll still can't be permanently deleted until the payroll is reopened (intentional money-record guard) — confirm with the user.
+
+## Master Admin full control (sajdhks)
+- [x] Protection is a warning for the Master Admin: unlink, reassign, restore, permanent delete for Bulk QR, Smart Connect, review QR and whole batches; per-record results; audit log; history kept.
+- [x] Recovery Center can force-delete Smart Connect and review QR codes.
+- [ ] Owner-side review QR list still uses the owner's own delete rules (unchanged by design).

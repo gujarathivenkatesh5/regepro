@@ -36,6 +36,7 @@ import {
 import { errText, NONE, useScBusinessRefs, useScBusinesses, useScSettings } from "./data";
 import { openPrintSheet } from "./print";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
+import { MasterQrControl } from "@/components/admin/MasterQrControl";
 import { operationalQr } from "@/lib/qr-lifecycle";
 import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
 
@@ -158,11 +159,12 @@ export function ActivationPanel() {
             <Button size="sm" variant="glass" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("disabled")}>Disable</Button>
             <Button size="sm" variant="glass" onClick={printSelected}><Printer /> Print</Button>
           </>}
-          {actionsForView(view).filter((a) => !!access && smartCan(access, smartLifecyclePerm(a))).map((a) => (
-            <Button key={a} size="sm" disabled={a === "purge"} title={a === "purge" ? "Permanent deletion is paused until retention requirements are configured" : undefined} variant={a === "purge" || a === "soft_delete" || a === "retire" || a === "revoke" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
+          {actionsForView(view).filter((a) => a !== "purge" && !!access && smartCan(access, smartLifecyclePerm(a))).map((a) => (
+            <Button key={a} size="sm" variant={a === "purge" || a === "soft_delete" || a === "retire" || a === "revoke" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
               {a === "restore" ? <RotateCcw /> : a === "archive" ? <Archive /> : a === "mark_printed" ? <Printer /> : a === "revoke" ? <Ban /> : <Trash2 />} {LIFECYCLE_LABELS[a].label}
             </Button>
           ))}
+          <MasterQrControl source="smart" ids={[...selected]} linkedCount={codes.filter((c) => selected.has(c.id) && !!c.business_id).length} onDone={() => setSelected(new Set())} />
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
         </div>
       )}

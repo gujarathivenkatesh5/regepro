@@ -550,8 +550,7 @@ export const forceDeleteEntity = createServerFn({ method: "POST" })
       const { data: qr } = await supabaseAdmin.from("review_qr_codes").select("id, label, code").eq("id", data.entityId).maybeSingle();
       if (!qr) throw new Error("QR code not found.");
       if (data.confirmText.trim() !== qr.label && data.confirmText.trim() !== qr.code) throw new Error(`Type ${qr.label} to confirm.`);
-      const { error } = await supabaseAdmin.from("review_qr_codes").delete().eq("id", qr.id);
-      if (error) throw new Error(error.message);
+      await masterDeleteQr(context.supabase as never, "review", qr.id, reason);
       must(await supabaseAdmin.from("deletion_audit_logs").insert({
         reference_id: refId, entity_type: "review_qr", entity_id: qr.id, entity_public_id: qr.code, entity_name: qr.label,
         action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
@@ -572,8 +571,28 @@ export const forceDeleteEntity = createServerFn({ method: "POST" })
       return { ok: true, referenceId: refId };
     }
 
+    if (data.entityType === "smart_code") {
+      const { data: sc } = await supabaseAdmin.from("smart_codes").select("id, code, label").eq("id", data.entityId).maybeSingle();
+      if (!sc) throw new Error("QR code not found.");
+      if (data.confirmText.trim() !== sc.code && data.confirmText.trim() !== (sc.label ?? "")) throw new Error(`Type ${sc.code} to confirm.`);
+      await masterDeleteQr(context.supabase as never, "smart", sc.id, reason);
+      must(await supabaseAdmin.from("deletion_audit_logs").insert({
+        reference_id: refId, entity_type: "smart_code", entity_id: sc.id, entity_public_id: sc.code, entity_name: sc.label || sc.code,
+        action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
+      }));
+      return { ok: true, referenceId: refId };
+    }
+
     throw new Error("Use the business purge flow for permanent business deletion.");
   });
+
+/** Permanent QR delete through the Master Admin database action (keeps history, reserves the ID). Throws on a failed record. */
+async function masterDeleteQr(db: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, source: "review" | "smart", id: string, reason: string) {
+  const { data, error } = await db.rpc("master_qr_action", { _source: source, _ids: [id], _action: "delete", _reason: reason });
+  if (error) throw new Error(error.message);
+  const first = ((data as { results?: { outcome?: string; reason?: string }[] } | null)?.results ?? [])[0];
+  if (!first || first.outcome !== "processed") throw new Error(first?.reason || "The QR code could not be deleted.");
+}
 
 /** Bulk permanent delete for selected Recovery Center items. Main admin only; requires typing DELETE and a reason. */
 export const bulkForceDeleteEntities = createServerFn({ method: "POST" })
@@ -629,8 +648,7 @@ export const bulkForceDeleteEntities = createServerFn({ method: "POST" })
             action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
           }));
         } else if (item.entityType === "review_qr") {
-          const { error } = await supabaseAdmin.from("review_qr_codes").delete().eq("id", item.entityId);
-          if (error) throw new Error(error.message);
+          await masterDeleteQr(context.supabase as never, "review", item.entityId, reason);
           must(await supabaseAdmin.from("deletion_audit_logs").insert({
             reference_id: refId, entity_type: "review_qr", entity_id: item.entityId, entity_public_id: item.publicId, entity_name: item.name,
             action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
@@ -642,8 +660,14 @@ export const bulkForceDeleteEntities = createServerFn({ method: "POST" })
             reference_id: refId, entity_type: "feedback", entity_id: item.entityId, entity_name: item.name,
             action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
           }));
+        } else if (item.entityType === "smart_code") {
+          await masterDeleteQr(context.supabase as never, "smart", item.entityId, reason);
+          must(await supabaseAdmin.from("deletion_audit_logs").insert({
+            reference_id: refId, entity_type: "smart_code", entity_id: item.entityId, entity_public_id: item.publicId, entity_name: item.name,
+            action: "force_delete", reason, actor_id: context.userId, actor_email: actorEmail,
+          }));
         } else {
-          throw new Error("Smart codes are permanently retired and cannot be deleted.");
+          throw new Error("This record type can't be permanently deleted here.");
         }
         succeeded++;
       } catch (e) {

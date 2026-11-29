@@ -317,9 +317,7 @@ export function DeletedItemsPanel() {
                     </td>
                     <td className="whitespace-nowrap p-3 text-right">
                       <Button variant="ghost" size="sm" disabled={restore.isPending} onClick={() => restore.mutate(r)}><RotateCcw /> Restore</Button>
-                      {r.entityType !== "smart_code" && (
-                        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => (r.entityType === "business" ? setPurgingBiz(r) : setForceItem(r))}><Trash2 /> Force delete now</Button>
-                      )}
+                      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => (r.entityType === "business" ? setPurgingBiz(r) : setForceItem(r))}><Trash2 /> Force delete now</Button>
                     </td>
                   </tr>
                 );
@@ -409,7 +407,7 @@ function ForceDeleteDialog({ item, onClose }: { item: RecoveryItem; onClose: () 
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
   const expected =
-    item.entityType === "agency" || item.entityType === "enterprise"
+    item.entityType === "agency" || item.entityType === "enterprise" || item.entityType === "smart_code"
       ? item.publicId
       : item.entityType === "feedback"
         ? item.id.slice(0, 8)

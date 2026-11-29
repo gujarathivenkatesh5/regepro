@@ -3182,15 +3182,7 @@ export type Database = {
           qr_id?: string
           visitor_hash?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "bulk_qr_events_qr_id_fkey"
-            columns: ["qr_id"]
-            isOneToOne: false
-            referencedRelation: "bulk_qr_inventory"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       bulk_qr_inventory: {
         Row: {
@@ -3453,13 +3445,6 @@ export type Database = {
             referencedRelation: "bulk_qr_campaigns"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "bulk_qr_leads_inventory_id_fkey"
-            columns: ["inventory_id"]
-            isOneToOne: false
-            referencedRelation: "bulk_qr_inventory"
-            referencedColumns: ["id"]
-          },
         ]
       }
       bulk_qr_manage_links: {
@@ -3496,15 +3481,7 @@ export type Database = {
           revoked_at?: string | null
           token_hash?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "bulk_qr_manage_links_inventory_id_fkey"
-            columns: ["inventory_id"]
-            isOneToOne: false
-            referencedRelation: "bulk_qr_inventory"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       bulk_qr_recipients: {
         Row: {
@@ -3587,13 +3564,6 @@ export type Database = {
             referencedRelation: "bulk_qr_campaigns"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "bulk_qr_recipients_qr_id_fkey"
-            columns: ["qr_id"]
-            isOneToOne: false
-            referencedRelation: "bulk_qr_inventory"
-            referencedColumns: ["id"]
-          },
         ]
       }
       bulk_qr_requests: {
@@ -3630,15 +3600,7 @@ export type Database = {
           quantity?: number
           status?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "bulk_qr_requests_inventory_id_fkey"
-            columns: ["inventory_id"]
-            isOneToOne: false
-            referencedRelation: "bulk_qr_inventory"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       bulk_qr_settings: {
         Row: {
@@ -7853,13 +7815,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "nfc_chips_smart_code_id_fkey"
-            columns: ["smart_code_id"]
-            isOneToOne: true
-            referencedRelation: "smart_codes"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "nfc_chips_staff_id_fkey"
             columns: ["staff_id"]
             isOneToOne: false
@@ -10718,6 +10673,27 @@ export type Database = {
         }
         Relationships: []
       }
+      retired_bulk_qr_ids: {
+        Row: {
+          qr_id: string
+          reason: string
+          retired_at: string
+          retired_by: string | null
+        }
+        Insert: {
+          qr_id: string
+          reason?: string
+          retired_at?: string
+          retired_by?: string | null
+        }
+        Update: {
+          qr_id?: string
+          reason?: string
+          retired_at?: string
+          retired_by?: string | null
+        }
+        Relationships: []
+      }
       retired_business_ids: {
         Row: {
           id: string
@@ -11991,15 +11967,7 @@ export type Database = {
           details?: Json
           id?: never
         }
-        Relationships: [
-          {
-            foreignKeyName: "smart_code_history_code_id_fkey"
-            columns: ["code_id"]
-            isOneToOne: false
-            referencedRelation: "smart_codes"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       smart_codes: {
         Row: {
@@ -12179,15 +12147,7 @@ export type Database = {
           resolved?: boolean
           via?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "smart_scan_events_code_id_fkey"
-            columns: ["code_id"]
-            isOneToOne: false
-            referencedRelation: "smart_codes"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       staff_advances: {
         Row: {
@@ -15383,6 +15343,27 @@ export type Database = {
           _token: string
         }
         Returns: boolean
+      }
+      master_override_on: { Args: never; Returns: boolean }
+      master_qr_action: {
+        Args: {
+          _action: string
+          _business_id?: string
+          _ids: string[]
+          _reason?: string
+          _source: string
+        }
+        Returns: Json
+      }
+      master_qr_one: {
+        Args: {
+          _action: string
+          _business_id: string
+          _id: string
+          _reason: string
+          _source: string
+        }
+        Returns: Json
       }
       moderate_appreciation: {
         Args: { _id: string; _note: string; _reason: string; _status: string }

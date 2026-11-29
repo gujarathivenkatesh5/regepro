@@ -158,7 +158,7 @@ export const RESOLVE_MESSAGES: Record<Exclude<ResolveState, "active">, { title: 
 
 // ---------- Inventory lifecycle (archive / delete / restore / retire / remove forever) ----------
 export type InventoryView = "active" | "archived" | "deleted" | "retired";
-export type LifecycleAction = "mark_printed" | "archive" | "soft_delete" | "restore" | "retire" | "purge";
+export type LifecycleAction = "mark_printed" | "archive" | "soft_delete" | "restore" | "retire" | "purge" | "revoke" | "restore_revoked";
 
 export const INVENTORY_VIEW_LABELS: Record<InventoryView, string> = {
   active: "Active inventory",
@@ -174,13 +174,20 @@ export const LIFECYCLE_LABELS: Record<LifecycleAction, { label: string; done: st
   restore: { label: "Restore", done: "restored", explain: "Back in active inventory with the same ID, business, destination and previous status." },
   retire: { label: "Retire", done: "retired", explain: "Permanently out of use. Scans show a \"retired\" page. They can never be reassigned or switched on again." },
   purge: { label: "Remove forever", done: "removed forever", explain: "Deletes the codes and their history. Their IDs stay reserved so they are never reused, and scans show a \"retired\" page." },
+  revoke: { label: "Revoke", done: "revoked", explain: "Switched off and moved to Revoked & Retired Records — they disappear from active inventory, batches, selectors and counts. A reason is required. History is kept and an authorised admin can restore them." },
+  restore_revoked: { label: "Restore revoked", done: "restored", explain: "Back in active inventory with the same ID, switched off until you check and activate them again." },
 };
+
+/** Revoking always needs a written reason (at least 3 characters). */
+export function needsReason(action: LifecycleAction): boolean {
+  return action === "revoke";
+}
 
 /** Which bulk lifecycle actions make sense in each inventory view. The database re-checks every code. */
 export function actionsForView(view: InventoryView): LifecycleAction[] {
   switch (view) {
-    case "active": return ["mark_printed", "archive", "soft_delete", "retire"];
-    case "archived": return ["restore", "soft_delete", "retire"];
+    case "active": return ["mark_printed", "archive", "revoke", "soft_delete", "retire"];
+    case "archived": return ["restore", "revoke", "soft_delete", "retire"];
     case "deleted": return ["restore", "retire", "purge"];
     case "retired": return [];
   }
@@ -195,7 +202,7 @@ export type CodePreview = { total: number; printed: number; assigned: number; ac
 
 /** Warnings shown before a removal: printed, active, assigned or scanned codes are never removed silently. */
 export function lifecycleWarnings(action: LifecycleAction, p: CodePreview): string[] {
-  if (action === "mark_printed" || action === "restore") return [];
+  if (action === "mark_printed" || action === "restore" || action === "restore_revoked") return [];
   const w: string[] = [];
   if (p.printed) w.push(`${p.printed} already printed — the printed copies will stop working`);
   if (p.active) w.push(`${p.active} active right now — people scanning them will see a "switched off" page`);

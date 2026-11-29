@@ -59,7 +59,6 @@ export const DIST_VIEWS = [
   { id: "failed", label: "Failed Distributions", test: (r: DistRow) => r.state === "failed" },
   { id: "opened", label: "Opened Invitations", test: (r: DistRow) => r.opens > 0 },
   { id: "recalled", label: "Recalled Invitations", test: (r: DistRow) => r.state === "recalled" },
-  { id: "revoked", label: "Revoked Invitations", test: (r: DistRow) => r.state === "revoked" },
   { id: "expired", label: "Expired Invitations", test: (r: DistRow) => r.state === "expired" },
   { id: "archived", label: "Archived Distributions", test: (r: DistRow) => r.state === "archived" },
   { id: "unassigned", label: "Bulk Distribution (unassigned QR codes)", test: (r: DistRow) => r.state === "unassigned" },

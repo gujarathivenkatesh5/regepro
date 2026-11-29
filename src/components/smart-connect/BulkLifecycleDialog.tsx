@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { chunk, LIFECYCLE_LABELS, lifecycleWarnings, needsTypedConfirm, sumPreviews, type CodePreview, type LifecycleAction } from "@/lib/smart-connect";
+import { chunk, LIFECYCLE_LABELS, lifecycleWarnings, needsReason, needsTypedConfirm, sumPreviews, type CodePreview, type LifecycleAction } from "@/lib/smart-connect";
 import { downloadCsv } from "./print";
 import { errText } from "./data";
 
@@ -43,7 +43,7 @@ export function BulkLifecycleDialog({ ids, action, onClose }: { ids: string[]; a
   });
 
   const confirmWord = String(ids.length);
-  const typedOk = !needsTypedConfirm(action) || typed.trim() === confirmWord;
+  const typedOk = (!needsTypedConfirm(action) || typed.trim() === confirmWord) && (!needsReason(action) || reason.trim().length >= 3);
 
   async function run(list: string[], previous?: Report) {
     const rep: Report = { done: previous?.done ?? 0, skipped: previous?.skipped ?? [], failedIds: [], failedError: "" };
@@ -111,8 +111,8 @@ export function BulkLifecycleDialog({ ids, action, onClose }: { ids: string[]; a
             </ul>
             {p.total < ids.length && <p className="text-xs text-destructive">{ids.length - p.total} selected codes no longer exist — they will be reported as skipped.</p>}
             {warnings.map((w) => <p key={w} className="flex gap-2 text-xs"><AlertTriangle className="size-4 shrink-0 text-destructive" /> {w}</p>)}
-            {action !== "mark_printed" && action !== "restore" && (
-              <div className="space-y-1.5"><Label htmlFor="lc-reason">Reason (kept in each code's history)</Label>
+            {action !== "mark_printed" && action !== "restore" && action !== "restore_revoked" && (
+              <div className="space-y-1.5"><Label htmlFor="lc-reason">Reason{needsReason(action) ? " (required)" : ""} (kept in each code's history)</Label>
                 <Textarea id="lc-reason" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
             )}
             {needsTypedConfirm(action) && (
@@ -134,7 +134,7 @@ export function BulkLifecycleDialog({ ids, action, onClose }: { ids: string[]; a
           ) : (
             <>
               <Button variant="ghost" disabled={running} onClick={onClose}>Cancel</Button>
-              <Button variant={action === "purge" || action === "retire" || action === "soft_delete" ? "destructive" : "hero"} disabled={!p || running || !typedOk} onClick={() => run(ids)}>
+              <Button variant={action === "purge" || action === "retire" || action === "soft_delete" || action === "revoke" ? "destructive" : "hero"} disabled={!p || running || !typedOk} onClick={() => run(ids)}>
                 {running && <Loader2 className="animate-spin" />} {meta.label}
               </Button>
             </>

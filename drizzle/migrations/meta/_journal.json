@@ -855,6 +855,27 @@
       "when": 1795924852912,
       "tag": "0121_bulk_qr_visit_dedupe_opens_only",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1795926435074,
+      "tag": "0122_revoked_isolation_and_granular_admin_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1795927071825,
+      "tag": "0123_restore_revoked_checks_campaign_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1795927429706,
+      "tag": "0124_fix_restore_revoked_draft_reset",
+      "breakpoints": true
     }
   ]
 }

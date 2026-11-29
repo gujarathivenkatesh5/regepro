@@ -3,7 +3,8 @@ import { ArrowLeft } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
-import { hasPerm } from "@/lib/platform-admin";
+import { hasPerm, smartCan, type PlatformAccess } from "@/lib/platform-admin";
+import { RevokedRecords } from "@/components/revoked/RevokedRecords";
 import { OverviewPanel } from "@/components/smart-connect/OverviewPanel";
 import { BatchesPanel } from "@/components/smart-connect/BatchesPanel";
 import { ActivationPanel } from "@/components/smart-connect/ActivationPanel";
@@ -12,8 +13,8 @@ import { ProductsPanel } from "@/components/smart-connect/ProductsPanel";
 import { OrdersPanel } from "@/components/smart-connect/OrdersPanel";
 import { ConfigPanel } from "@/components/smart-connect/ConfigPanel";
 
-// Master-Admin-only "Physical Products & Smart Connect" centre. Access is enforced by database rules (has_role admin);
-// this screen only hides itself for everyone else.
+// "Physical Products & Smart Connect" centre. Access is enforced by database rules (granular admin permissions);
+// this screen only shows the tabs the admin's role allows.
 export const Route = createFileRoute("/_authenticated/admin_/smart-connect")({
   staticData: { sitemap: false },
   head: () => ({
@@ -30,20 +31,23 @@ export const Route = createFileRoute("/_authenticated/admin_/smart-connect")({
   component: SmartConnectPage,
 });
 
+/** Each tab needs its own permission; the database enforces the same rules on every read and change. */
 const TABS = [
-  { key: "overview", label: "Overview & analytics", el: <OverviewPanel /> },
-  { key: "batches", label: "QR batches & print", el: <BatchesPanel /> },
-  { key: "activation", label: "Activation centre", el: <ActivationPanel /> },
-  { key: "nfc", label: "NFC cards & encoding", el: <NfcPanel /> },
-  { key: "products", label: "Products & stock", el: <ProductsPanel /> },
-  { key: "orders", label: "Orders & fulfilment", el: <OrdersPanel /> },
-  { key: "config", label: "Configuration & audit", el: <ConfigPanel /> },
+  { key: "overview", label: "Overview & analytics", el: <OverviewPanel />, can: (a: PlatformAccess) => smartCan(a, "smart.view") },
+  { key: "batches", label: "QR batches & print", el: <BatchesPanel />, can: (a: PlatformAccess) => smartCan(a, "smart.view") },
+  { key: "activation", label: "Activation centre", el: <ActivationPanel />, can: (a: PlatformAccess) => smartCan(a, "smart.view") },
+  { key: "nfc", label: "NFC cards & encoding", el: <NfcPanel />, can: (a: PlatformAccess) => hasPerm(a, "smart_connect.manage") },
+  { key: "products", label: "Products & stock", el: <ProductsPanel />, can: (a: PlatformAccess) => hasPerm(a, "smart_connect.manage") },
+  { key: "orders", label: "Orders & fulfilment", el: <OrdersPanel />, can: (a: PlatformAccess) => hasPerm(a, "smart_connect.manage") },
+  { key: "revoked", label: "Revoked & Retired Records", el: <RevokedRecords scope="smart" />, can: (a: PlatformAccess) => hasPerm(a, "revoked.view") },
+  { key: "config", label: "Configuration & audit", el: <ConfigPanel />, can: (a: PlatformAccess) => hasPerm(a, "smart_connect.manage") },
 ] as const;
 
 function SmartConnectPage() {
   const { user } = useSession();
   const { data: access, isLoading } = usePlatformAccess(user?.id);
-  const isAdmin = !!access && hasPerm(access, "smart_connect.manage");
+  const tabs = access ? TABS.filter((t) => t.can(access)) : [];
+  const isAdmin = tabs.length > 0;
   if (isLoading) return <div className="min-h-screen"><AppHeader /></div>;
   if (!isAdmin) {
     return (
@@ -63,9 +67,9 @@ function SmartConnectPage() {
         <Link to="/admin" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Admin dashboard</Link>
         <h1 className="mt-2 text-3xl font-bold">Physical Products &amp; Smart Connect</h1>
         <p className="text-muted-foreground">Printed QR codes, NFC cards and tags, stock and orders — run by the platform, not by businesses.</p>
-        <Tabs defaultValue="overview" className="mt-6">
-          <div className="overflow-x-auto"><TabsList>{TABS.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label}</TabsTrigger>)}</TabsList></div>
-          {TABS.map((t) => <TabsContent key={t.key} value={t.key} className="mt-4">{t.el}</TabsContent>)}
+        <Tabs defaultValue={tabs[0]?.key ?? "overview"} className="mt-6">
+          <div className="overflow-x-auto"><TabsList>{tabs.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label}</TabsTrigger>)}</TabsList></div>
+          {tabs.map((t) => <TabsContent key={t.key} value={t.key} className="mt-4">{t.el}</TabsContent>)}
         </Tabs>
       </main>
     </div>

@@ -160,6 +160,69 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_action_audit: {
+        Row: {
+          action: string
+          actor_id: string | null
+          actor_role: string
+          batch_id: string | null
+          business_id: string | null
+          campaign_id: string | null
+          created_at: string
+          details: Json
+          id: number
+          module: string
+          new_status: string
+          permission: string
+          prev_status: string
+          reason: string
+          result: string
+          target_id: string
+          target_label: string
+          target_type: string
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          actor_role?: string
+          batch_id?: string | null
+          business_id?: string | null
+          campaign_id?: string | null
+          created_at?: string
+          details?: Json
+          id?: number
+          module: string
+          new_status?: string
+          permission?: string
+          prev_status?: string
+          reason?: string
+          result?: string
+          target_id?: string
+          target_label?: string
+          target_type?: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          actor_role?: string
+          batch_id?: string | null
+          business_id?: string | null
+          campaign_id?: string | null
+          created_at?: string
+          details?: Json
+          id?: number
+          module?: string
+          new_status?: string
+          permission?: string
+          prev_status?: string
+          reason?: string
+          result?: string
+          target_id?: string
+          target_label?: string
+          target_type?: string
+        }
+        Relationships: []
+      }
       admin_bi_settings: {
         Row: {
           alert_rules: Json
@@ -2902,6 +2965,9 @@ export type Database = {
           name: string
           notes: string
           quantity: number
+          revoke_reason: string
+          revoked_at: string | null
+          revoked_by: string | null
         }
         Insert: {
           archived_at?: string | null
@@ -2913,6 +2979,9 @@ export type Database = {
           name: string
           notes?: string
           quantity: number
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
         }
         Update: {
           archived_at?: string | null
@@ -2924,6 +2993,9 @@ export type Database = {
           name?: string
           notes?: string
           quantity?: number
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
         }
         Relationships: [
           {
@@ -2947,6 +3019,9 @@ export type Database = {
           id: string
           name: string
           notes: string
+          revoke_reason: string
+          revoked_at: string | null
+          revoked_by: string | null
           source: string
           status: string
           templates: Json
@@ -2964,6 +3039,9 @@ export type Database = {
           id?: string
           name: string
           notes?: string
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           source?: string
           status?: string
           templates?: Json
@@ -2981,6 +3059,9 @@ export type Database = {
           id?: string
           name?: string
           notes?: string
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           source?: string
           status?: string
           templates?: Json
@@ -3092,10 +3173,15 @@ export type Database = {
           owner_id: string | null
           product: string | null
           qr_id: string
+          revoke_reason: string
+          revoked_at: string | null
+          revoked_by: string | null
           status: string
+          status_before_revoke: string | null
           token_ciphertext: string
           token_hash: string
           token_iv: string
+          token_reissued_at: string | null
           trial_started_at: string | null
         }
         Insert: {
@@ -3114,10 +3200,15 @@ export type Database = {
           owner_id?: string | null
           product?: string | null
           qr_id: string
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           status?: string
+          status_before_revoke?: string | null
           token_ciphertext: string
           token_hash: string
           token_iv: string
+          token_reissued_at?: string | null
           trial_started_at?: string | null
         }
         Update: {
@@ -3136,10 +3227,15 @@ export type Database = {
           owner_id?: string | null
           product?: string | null
           qr_id?: string
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
           status?: string
+          status_before_revoke?: string | null
           token_ciphertext?: string
           token_hash?: string
           token_iv?: string
+          token_reissued_at?: string | null
           trial_started_at?: string | null
         }
         Relationships: [
@@ -11841,6 +11937,9 @@ export type Database = {
           paused_code_ids: string[]
           product_type: string
           quantity: number
+          revoke_reason: string
+          revoked_at: string | null
+          revoked_by: string | null
         }
         Insert: {
           archived_at?: string | null
@@ -11857,6 +11956,9 @@ export type Database = {
           paused_code_ids?: string[]
           product_type?: string
           quantity: number
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
         }
         Update: {
           archived_at?: string | null
@@ -11873,6 +11975,9 @@ export type Database = {
           paused_code_ids?: string[]
           product_type?: string
           quantity?: number
+          revoke_reason?: string
+          revoked_at?: string | null
+          revoked_by?: string | null
         }
         Relationships: []
       }
@@ -14594,6 +14699,26 @@ export type Database = {
         Args: { _access?: string; _business_id: string; _group_id: string }
         Returns: undefined
       }
+      admin_audit: {
+        Args: {
+          _action: string
+          _actor: string
+          _batch: string
+          _business: string
+          _campaign: string
+          _details?: Json
+          _label: string
+          _module: string
+          _new: string
+          _perm: string
+          _prev: string
+          _reason: string
+          _result: string
+          _target_id: string
+          _target_type: string
+        }
+        Returns: undefined
+      }
       admin_backfill_user_ids: { Args: never; Returns: number }
       admin_bulk_access: {
         Args: {
@@ -14851,6 +14976,16 @@ export type Database = {
       }
       bulk_qr_page: { Args: { _hash: string; _qr: string }; Returns: Json }
       bulk_qr_profile: { Args: { _qr: string }; Returns: Json }
+      bulk_qr_restore_revoked: {
+        Args: {
+          _actor: string
+          _cipher: string
+          _hash: string
+          _id: string
+          _iv: string
+        }
+        Returns: Json
+      }
       bulk_qr_review_brand: { Args: { _business: string }; Returns: Json }
       bulk_qr_save_draft: {
         Args: { _actor: string; _draft: Json; _hash: string; _qr: string }
@@ -15468,9 +15603,11 @@ export type Database = {
         }[]
       }
       platform_overview: { Args: never; Returns: Json }
+      platform_permission_catalog: { Args: never; Returns: string[] }
       platform_permission_is_read: { Args: { _perm: string }; Returns: boolean }
       platform_permission_ok: { Args: { _perm: string }; Returns: boolean }
       platform_role_delete: { Args: { _id: string }; Returns: undefined }
+      platform_role_label: { Args: { _uid: string }; Returns: string }
       platform_role_save: {
         Args: {
           _active: boolean
@@ -15803,6 +15940,10 @@ export type Database = {
         Args: { _action: string; _batch: string }
         Returns: Json
       }
+      smart_batch_revoke: {
+        Args: { _action: string; _batch: string; _reason?: string }
+        Returns: Json
+      }
       smart_batch_stats: {
         Args: never
         Returns: {
@@ -15817,6 +15958,7 @@ export type Database = {
           total: number
         }[]
       }
+      smart_can: { Args: { _perm: string }; Returns: boolean }
       smart_codes_bulk: {
         Args: { _action: string; _ids: string[]; _reason?: string }
         Returns: Json

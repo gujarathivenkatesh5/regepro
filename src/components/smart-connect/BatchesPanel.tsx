@@ -3,7 +3,9 @@ import { ReadState, readsReady } from "./ReadState";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Download, History, Loader2, Pause, Pencil, Play, Plus, Printer, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Ban, Download, History, Loader2, Pause, Pencil, Play, Plus, Printer, Trash2 } from "lucide-react";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { smartCan } from "@/lib/platform-admin";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,19 @@ export function BatchesPanel() {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<{ id: string; name: string; notes: string } | null>(null);
   const [activityFor, setActivityFor] = useState<{ id: string; name: string } | null>(null);
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const { user } = useSession();
+  const { data: access } = usePlatformAccess(user?.id);
+  const revokeBatch = useMutation({
+    mutationFn: async (v: { id: string; reason: string }) => {
+      const { data, error } = await supabase.rpc("smart_batch_revoke", { _batch: v.id, _action: "revoke", _reason: v.reason });
+      if (error) throw error;
+      return data as unknown as { codesRevoked: number; protected: number };
+    },
+    onSuccess: (r) => { toast.success(`Batch revoked · ${r.codesRevoked} code(s) revoked · ${r.protected} assigned or live code(s) protected`); setRevoking(null); void qc.invalidateQueries({ queryKey: ["sc"] }); void qc.invalidateQueries({ queryKey: ["revoked-records"] }); },
+    onError: (e) => toast.error(errText(e)),
+  });
 
   const statsQuery = useQuery({
     queryKey: ["sc", "batch-stats"],
@@ -59,7 +74,7 @@ export function BatchesPanel() {
   const batchesQuery = useQuery({
     queryKey: ["sc", "batches"],
     queryFn: async () => {
-      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at, archived_at, paused_at").is("deleted_at", null).order("created_at", { ascending: false }).order("id").range(from, to));
+      return readAllPages((from, to) => supabase.from("smart_batches").select("id, name, product_type, quantity, notes, created_at, archived_at, paused_at").is("deleted_at", null).is("revoked_at", null).order("created_at", { ascending: false }).order("id").range(from, to));
     },
   });
 
@@ -195,7 +210,8 @@ export function BatchesPanel() {
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.paused_at ? "Resume" : "Pause"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.paused_at ? "resume" : "pause" })}>{b.paused_at ? <Play /> : <Pause />} {b.paused_at ? "Resume" : "Pause"}</Button>{" "}
                     <Button size="sm" variant="glass" aria-label={`Activity for batch ${b.name}`} onClick={() => setActivityFor({ id: b.id, name: b.name })}><History /> Activity</Button>{" "}
                     <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`${b.archived_at ? "Restore" : "Archive"} batch ${b.name}`} onClick={() => manage.mutate({ id: b.id, action: b.archived_at ? "unarchive" : "archive" })}>{b.archived_at ? <ArchiveRestore /> : <Archive />} {b.archived_at ? "Restore" : "Archive"}</Button>{" "}
-                    <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`Delete batch ${b.name}`} onClick={() => setDeleting({ id: b.id, name: b.name })}><Trash2 /> Delete batch</Button>
+                    <Button size="sm" variant="glass" disabled={manage.isPending} aria-label={`Delete batch ${b.name}`} onClick={() => setDeleting({ id: b.id, name: b.name })}><Trash2 /> Delete batch</Button>{" "}
+                    {!!access && smartCan(access, "smart.qr.revoke") && <Button size="sm" variant="destructive" aria-label={`Revoke batch ${b.name}`} onClick={() => { setRevoking({ id: b.id, name: b.name }); setRevokeReason(""); }}><Ban /> Revoke batch</Button>}
                   </td>
                 </tr>
               ))}</tbody>
@@ -250,6 +266,21 @@ export function BatchesPanel() {
             <DialogFooter>
               <Button variant="outline" disabled={edit.isPending} onClick={() => setEditing(null)}>Cancel</Button>
               <Button variant="hero" disabled={edit.isPending || !editing.name.trim()} onClick={() => edit.mutate(editing)}>{edit.isPending && <Loader2 className="animate-spin" />} Save batch</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+      {revoking && (
+        <Dialog open onOpenChange={(o) => { if (!o && !revokeBatch.isPending) setRevoking(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Revoke batch {revoking.name}?</DialogTitle>
+              <DialogDescription>Unassigned, switched-off codes in this batch are revoked and the batch moves to Revoked &amp; Retired Records. Codes that are live or assigned to a business are protected and stay as they are. History is kept and an authorised admin can restore it.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5"><Label htmlFor="batch-revoke-reason">Reason (required)</Label><Textarea id="batch-revoke-reason" rows={2} maxLength={300} value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} /></div>
+            <DialogFooter>
+              <Button variant="ghost" disabled={revokeBatch.isPending} onClick={() => setRevoking(null)}>Cancel</Button>
+              <Button variant="destructive" disabled={revokeBatch.isPending || revokeReason.trim().length < 3} onClick={() => revokeBatch.mutate({ id: revoking.id, reason: revokeReason.trim() })}>{revokeBatch.isPending ? <Loader2 className="animate-spin" /> : <Ban />} Revoke batch</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

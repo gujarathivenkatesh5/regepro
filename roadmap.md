@@ -1,5 +1,13 @@
 # Roadmap
 
+## Revoked-record isolation, granular admin permissions, Lovable badge (file-17)
+- [x] Revoked QR codes, invitations, batches and campaigns leave every active list, selector, count and analytics; separate "Revoked & Retired Records" (Smart Connect) and "Revoked & Recalled" (Bulk QR) areas with search/date/reason/admin filters, details, history, reports, restore, move-to-Deleted and export.
+- [x] Revoke always needs a reason; restore re-checks business link, batch, campaign (revoked/deleted/expired) and issues a brand-new activation link; activated QR codes are never returned to stock.
+- [x] Granular permissions for Smart Connect QR/batch actions, every Bulk QR action, leads and revoked records; grouped role editor with read-only presets; append-only admin action audit including denied attempts.
+- [ ] Smart Connect NFC chips, products, stock, orders and configuration still use the single "Smart Connect — full access" permission.
+- [ ] Lovable badge: not in the app's code; hiding it needs an editor on a Pro plan or higher (Publish settings).
+- [ ] Not checked in the browser with a limited (non-main) admin role; server/database denial is covered by tests of the permission mapping only.
+
 ## Bulk QR distribution management, lead capture and admin notifications (file-16)
 - [x] Distribution records with edit, recipient/contact/channel/campaign changes, notes, salesperson, resend, copy link, download/print, activity, pause/resume, recall/reinstate, revoke, archive/restore, delete record, delete unclaimed QR; protected for activated businesses.
 - [x] Bulk actions with selected count, effect explanation and processed/failed/skipped/protected results; campaign and batch edit/pause/archive/safe delete; recipient directory with CSV import/export and duplicate skipping; message templates per channel.

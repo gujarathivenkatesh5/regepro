@@ -3,7 +3,10 @@ import { ReadState, readsReady } from "./ReadState";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, ExternalLink, History, Loader2, Pencil, Printer, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Archive, Ban, ExternalLink, History, Loader2, Pencil, Printer, RotateCcw, Search, Trash2 } from "lucide-react";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { smartCan } from "@/lib/platform-admin";
+import { smartLifecyclePerm } from "@/lib/bulk-qr/permissions";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
@@ -44,6 +47,8 @@ const fromLocal = (v: string) => (v ? new Date(v).toISOString() : null);
 /** Printed QR inventory + activation centre + business/branch assignment. Destinations change without reprinting. */
 export function ActivationPanel() {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const { data: access } = usePlatformAccess(user?.id);
   const businessQuery = useScBusinesses();
   const businesses = businessQuery.data ?? [];
   const settingsQuery = useScSettings();
@@ -153,9 +158,9 @@ export function ActivationPanel() {
             <Button size="sm" variant="glass" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("disabled")}>Disable</Button>
             <Button size="sm" variant="glass" onClick={printSelected}><Printer /> Print</Button>
           </>}
-          {actionsForView(view).map((a) => (
-            <Button key={a} size="sm" disabled={a === "purge"} title={a === "purge" ? "Permanent deletion is paused until retention requirements are configured" : undefined} variant={a === "purge" || a === "soft_delete" || a === "retire" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
-              {a === "restore" ? <RotateCcw /> : a === "archive" ? <Archive /> : a === "mark_printed" ? <Printer /> : <Trash2 />} {LIFECYCLE_LABELS[a].label}
+          {actionsForView(view).filter((a) => !!access && smartCan(access, smartLifecyclePerm(a))).map((a) => (
+            <Button key={a} size="sm" disabled={a === "purge"} title={a === "purge" ? "Permanent deletion is paused until retention requirements are configured" : undefined} variant={a === "purge" || a === "soft_delete" || a === "retire" || a === "revoke" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>
+              {a === "restore" ? <RotateCcw /> : a === "archive" ? <Archive /> : a === "mark_printed" ? <Printer /> : a === "revoke" ? <Ban /> : <Trash2 />} {LIFECYCLE_LABELS[a].label}
             </Button>
           ))}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>

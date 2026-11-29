@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { cleanPermissions, PLATFORM_PERMISSIONS } from "@/lib/platform-admin";
+import { cleanPermissions, PERMISSION_GROUPS, PLATFORM_PERMISSIONS } from "@/lib/platform-admin";
 import { RoleMatrixPanel } from "./RoleMatrixPanel";
 
 type Role = { id: string; name: string; description: string; permissions: string[]; is_system: boolean; read_only: boolean; active: boolean };
@@ -68,6 +68,9 @@ export function AdminTeamPanel() {
   function saveRole() {
     if (!draft) return;
     if (!draft.name.trim()) { toast.error("Give the role a name"); return; }
+    const before = roles.data?.find((r) => r.id === draft.id)?.permissions ?? [];
+    const added = draft.permissions.filter((p) => !before.includes(p)).length, removed = before.filter((p) => !draft.permissions.includes(p)).length;
+    if (draft.id && (added || removed) && !window.confirm(`Save "${draft.name.trim()}"? ${added} permission(s) added and ${removed} removed for every admin with this role, straight away.`)) return;
     run.mutate(() => supabase.rpc("platform_role_save", { _id: draft.id as string, _name: draft.name.trim(), _description: draft.description, _permissions: cleanPermissions(draft.permissions), _active: draft.active }), {
       onSuccess: () => { toast.success("Role saved"); setDraft(null); },
     });
@@ -146,21 +149,36 @@ export function AdminTeamPanel() {
 
       {draft && (
         <Dialog open onOpenChange={(o) => !o && setDraft(null)}>
-          <DialogContent>
+          <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>{draft.id ? "Edit role" : "New role"}</DialogTitle>
-              <DialogDescription>Choose what admins with this role may open. Changes apply to them straight away.</DialogDescription>
+              <DialogDescription>Choose exactly what admins with this role may see and do — anything not ticked is denied. Changes apply straight away and are recorded in the audit history.</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div><Label htmlFor="role-name">Name</Label><Input id="role-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
               <div><Label htmlFor="role-desc">Description</Label><Input id="role-desc" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></div>
               <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
-                {PLATFORM_PERMISSIONS.map((p) => (
-                  <label key={p.key} className="flex items-start gap-2 text-sm">
-                    <Checkbox checked={draft.permissions.includes(p.key)} onCheckedChange={(v) => setDraft({ ...draft, permissions: v ? [...draft.permissions, p.key] : draft.permissions.filter((x) => x !== p.key) })} />
-                    <span><span className="font-medium">{p.label}</span><span className="block text-xs text-muted-foreground">{p.hint}</span></span>
-                  </label>
-                ))}
+                {PERMISSION_GROUPS.map((g) => {
+                  const perms = PLATFORM_PERMISSIONS.filter((p) => p.group === g);
+                  if (!perms.length) return null;
+                  const all = perms.every((p) => draft.permissions.includes(p.key));
+                  const reads = perms.filter((p) => p.read);
+                  return (
+                    <fieldset key={g} className="rounded-md border border-border p-2">
+                      <legend className="px-1 text-sm font-semibold">{g}</legend>
+                      <div className="mb-1 flex flex-wrap gap-1">
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setDraft({ ...draft, permissions: all ? draft.permissions.filter((x) => !perms.some((p) => p.key === x)) : [...new Set([...draft.permissions, ...perms.map((p) => p.key)])] })}>{all ? "Clear group" : "Allow all in group"}</Button>
+                        {reads.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => setDraft({ ...draft, permissions: [...new Set([...draft.permissions.filter((x) => !perms.some((p) => p.key === x)), ...reads.map((p) => p.key)])] })}>Read-only</Button>}
+                      </div>
+                      {perms.map((p) => (
+                        <label key={p.key} className="flex items-start gap-2 py-0.5 text-sm">
+                          <Checkbox checked={draft.permissions.includes(p.key)} onCheckedChange={(v) => setDraft({ ...draft, permissions: v ? [...draft.permissions, p.key] : draft.permissions.filter((x) => x !== p.key) })} />
+                          <span><span className="font-medium">{p.label}</span>{p.read && <span className="ml-1 text-xs text-muted-foreground">(read-only)</span>}<span className="block text-xs text-muted-foreground">{p.hint}</span></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  );
+                })}
               </div>
               <label className="flex items-center gap-2 text-sm"><Switch checked={draft.active} onCheckedChange={(v) => setDraft({ ...draft, active: v })} /> Role switched on</label>
             </div>

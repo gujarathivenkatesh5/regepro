@@ -4,14 +4,15 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
 import { registrationSchema, type Invitation, type BulkBrand, type BulkProfile } from "./rules";
 import { CATALOG } from "../catalog";
+import { requirePerm } from "../admin-perms.server";
+import type { PlatformPermission } from "../platform-admin";
 
 const invitationInput = z.object({ qrId: z.string().regex(/^BGOS-[A-F0-9]{16}$/), token: z.string().regex(/^[a-f0-9]{64}$/) });
 async function hash(token: string) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))).map((v) => v.toString(16).padStart(2, "0")).join(""); }
 const randomHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n))).map((v) => v.toString(16).padStart(2, "0")).join("");
-async function adminDb(context: { supabase: { rpc: Function }; userId: string }) {
-  const r = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-  if (r.error || !r.data) throw new Error("Master Admin permission required");
-  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+/** Admin calls: the exact permission is checked on the server with the caller's session; denials go to the admin audit. */
+async function permDb(context: { supabase: { rpc: Function }; userId: string }, perm: PlatformPermission | PlatformPermission[], action: string) {
+  return (await requirePerm(context, perm, { module: "bulk", action })).db;
 }
 
 export const getBulkInvitation = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.parse(d)).handler(async ({ data }) => {
@@ -44,13 +45,13 @@ export const bulkFeatureCatalog = createServerFn({ method: "GET" }).handler(asyn
 });
 
 export const startBulkBatch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ campaign: z.string().trim().min(2).max(100), batch: z.string().trim().min(2).max(100), quantity: z.number().int().min(1).max(5000), source: z.string().max(100).default(""), notes: z.string().max(500).default(""), expiresAt: z.string().datetime().nullable().default(null) }).parse(d)).handler(async ({ data, context }) => {
-  const db = await adminDb(context);
+  const db = await permDb(context, "bulk.generate", "generate");
   if (data.expiresAt && Date.parse(data.expiresAt) <= Date.now()) throw new Error("Expiry must be in the future");
   const c = await db.from("bulk_qr_campaigns").insert({ name: data.campaign, source: data.source, notes: data.notes, expires_at: data.expiresAt, created_by: context.userId }).select("id").single(); if (c.error) throw c.error;
   const b = await db.from("bulk_qr_batches").insert({ campaign_id: c.data.id, name: data.batch, quantity: data.quantity, created_by: context.userId }).select("id").single(); if (b.error) throw b.error; return b.data;
 });
 export const generateBulkChunk = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ batchId: z.string().uuid() }).parse(d)).handler(async ({ data, context }) => {
-  const db = await adminDb(context); const b = await db.from("bulk_qr_batches").select("quantity").eq("id", data.batchId).single(); if (b.error) throw b.error;
+  const db = await permDb(context, "bulk.generate", "generate"); const b = await db.from("bulk_qr_batches").select("quantity").eq("id", data.batchId).single(); if (b.error) throw b.error;
   const count = await db.from("bulk_qr_inventory").select("id", { count: "exact", head: true }).eq("batch_id", data.batchId); if (count.error) throw count.error;
   const needed = Math.min(100, b.data.quantity - (count.count ?? 0)); if (needed <= 0) return { generated: count.count ?? 0, complete: true };
   const secret = process.env["AI_KEYS_SECRET"]; if (!secret) throw new Error("Secure invitation encryption is unavailable");
@@ -63,12 +64,12 @@ export const generateBulkChunk = createServerFn({ method: "POST" }).middleware([
   return { generated: actual.count ?? 0, complete };
 });
 export const getBulkAdmin = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
-  const db = await adminDb(context);
+  const db = await permDb(context, "bulk.view", "view");
   const [inventory, campaigns, batches, recipients, events, requests, settings] = await Promise.all([
-    readAllPages((a,b) => db.from("bulk_qr_inventory").select("id,qr_id,batch_id,status,product,destination,owner_id,business_id,activated_at,trial_started_at,created_at,deleted_at").order("created_at", { ascending: false }).order("id").range(a,b)),
-    readAllPages((a,b) => db.from("bulk_qr_campaigns").select("*").order("created_at", { ascending: false }).order("id").range(a,b)),
-    readAllPages((a,b) => db.from("bulk_qr_batches").select("*").order("created_at", { ascending: false }).order("id").range(a,b)),
-    readAllPages((a,b) => db.from("bulk_qr_recipients").select("*").order("id").range(a,b)),
+    readAllPages((a,b) => db.from("bulk_qr_inventory").select("id,qr_id,batch_id,status,product,destination,owner_id,business_id,activated_at,trial_started_at,created_at,deleted_at").is("deleted_at", null).not("status", "in", "(revoked,deleted)").order("created_at", { ascending: false }).order("id").range(a,b)),
+    readAllPages((a,b) => db.from("bulk_qr_campaigns").select("*").is("deleted_at", null).neq("status", "revoked").order("created_at", { ascending: false }).order("id").range(a,b)),
+    readAllPages((a,b) => db.from("bulk_qr_batches").select("*").is("deleted_at", null).is("revoked_at", null).order("created_at", { ascending: false }).order("id").range(a,b)),
+    readAllPages((a,b) => db.from("bulk_qr_recipients").select("*, bulk_qr_inventory!inner(status,deleted_at)").is("deleted_at", null).is("bulk_qr_inventory.deleted_at", null).not("bulk_qr_inventory.status", "in", "(revoked,deleted)").order("id").range(a,b)),
     readAllPages((a,b) => db.from("bulk_qr_events").select("*").order("created_at", { ascending: false }).order("id").range(a,b)),
     readAllPages((a,b) => db.from("bulk_qr_requests").select("*").order("created_at", { ascending: false }).order("id").range(a,b)),
     db.from("bulk_qr_settings").select("*").eq("id",1).single(),
@@ -77,34 +78,41 @@ export const getBulkAdmin = createServerFn({ method: "GET" }).middleware([requir
     db.rpc("bulk_qr_brand"),
     readAllPages((a,b) => db.from("bulk_qr_manage_links").select("inventory_id,origin,created_at,expires_at,revoked_at,last_used_at").order("created_at",{ascending:false}).order("id").range(a,b)),
   ]); if (brand.error) throw brand.error;
-  return { inventory,campaigns,batches,recipients,events,requests,settings: settings.data, brand: brand.data as unknown as BulkBrand, manageLinks: links };
+  const revoked = await db.from("bulk_qr_inventory").select("id", { count: "exact", head: true }).eq("status", "revoked").is("deleted_at", null); if (revoked.error) throw revoked.error;
+  const live = new Set(inventory.map((q) => q.id));
+  return { inventory,campaigns,batches,recipients: recipients.map(({ bulk_qr_inventory: _inv, ...r }) => r),events: events.filter((e) => live.has(e.qr_id)),requests,settings: settings.data, brand: brand.data as unknown as BulkBrand, manageLinks: links, revokedCount: revoked.count ?? 0 };
 });
 export const getBulkShareLinks = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d)).handler(async ({ data, context }) => {
-  const db = await adminDb(context); const r = await db.from("bulk_qr_inventory").select("id,qr_id,token_ciphertext,token_iv").in("id",data.ids).is("deleted_at",null); if (r.error) throw r.error;
+  const db = await permDb(context, ["bulk.distribute", "bulk.export"], "links"); const r = await db.from("bulk_qr_inventory").select("id,qr_id,token_ciphertext,token_iv").in("id",data.ids).is("deleted_at",null).not("status","in","(revoked,deleted)"); if (r.error) throw r.error;
   const { decryptSecret } = await import("../ai-crypto"); const secret = process.env["AI_KEYS_SECRET"]; if (!secret) throw new Error("Invitation encryption unavailable");
   return Promise.all(r.data.map(async (q) => ({ id:q.id,qrId:q.qr_id,token:await decryptSecret(q.token_ciphertext,q.token_iv,secret) })));
 });
 export const bulkAdminUpdate = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.discriminatedUnion("kind",[
-  z.object({ kind:z.literal("campaign"),id:z.string().uuid(),status:z.enum(["active","paused","revoked"]) }),
-  z.object({ kind:z.literal("inventory"),ids:z.array(z.string().uuid()).min(1).max(500),status:z.enum(["suspended","revoked","deleted","activated"]) }),
+  z.object({ kind:z.literal("campaign"),id:z.string().uuid(),status:z.enum(["active","paused","revoked"]),reason:z.string().max(300).default("") }),
+  z.object({ kind:z.literal("inventory"),ids:z.array(z.string().uuid()).min(1).max(500),status:z.enum(["suspended","revoked","deleted","activated"]),reason:z.string().max(300).default("") }),
   z.object({ kind:z.literal("request"),id:z.string().uuid(),status:z.enum(["requested","contacted","quoted","fulfilled","cancelled"]) }),
   z.object({ kind:z.literal("settings"),logo:z.string().max(700000).refine(v=>!v||/^https:\/\//.test(v)||/^data:image\/(png|jpeg|webp);base64,/.test(v),"Use an https logo link"),trialDays:z.number().int().min(0).max(90),manageDays:z.number().int().min(7).max(730) }),
 ]).parse(d)).handler(async ({ data,context }) => {
-  const db=await adminDb(context); let r;
-  if(data.kind==="campaign") r=await db.from("bulk_qr_campaigns").update({status:data.status}).eq("id",data.id);
-  else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status,...(data.status==="deleted"?{deleted_at:new Date().toISOString()}: {})}).in("id",data.ids);if(data.status==="activated")q=q.not("business_id","is",null).is("deleted_at",null); if(data.status==="revoked"||data.status==="deleted")q=q.is("business_id",null); r=await q; }
+  // Revoking and deleting always go through the audited database actions (reason, protection of activated codes, per-record results).
+  if((data.kind==="campaign"||data.kind==="inventory")&&data.status==="revoked"&&data.reason.trim().length<3) throw new Error("Enter a reason for revoking (at least 3 characters)");
+  if(data.kind==="campaign"&&data.status==="revoked"){ const db=await permDb(context,"bulk.revoke","campaign.revoke"); const r=await db.rpc("bulk_qr_group_action",{_actor:context.userId,_target:"campaign",_id:data.id,_action:"revoke",_payload:{reason:data.reason}}); if(r.error)throw new Error(r.error.message); return {ok:true}; }
+  if(data.kind==="inventory"&&(data.status==="revoked"||data.status==="deleted")){ const db=await permDb(context,data.status==="revoked"?"bulk.revoke":"bulk.delete",data.status); const r=await db.rpc("bulk_qr_dist_action",{_actor:context.userId,_action:data.status==="revoked"?"revoke":"delete_qr",_ids:data.ids,_payload:{reason:data.reason}}); if(r.error)throw new Error(r.error.message); return {ok:true}; }
+  const perm: PlatformPermission[] = data.kind==="campaign"?["bulk.campaigns.manage","bulk.pause"]:data.kind==="inventory"?["bulk.pause"]:data.kind==="request"?["bulk.requests.manage"]:["bulk.settings.manage"];
+  const db=await permDb(context,perm,`${data.kind}.update`); let r;
+  if(data.kind==="campaign") r=await db.from("bulk_qr_campaigns").update({status:data.status}).eq("id",data.id).neq("status","revoked");
+  else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status}).in("id",data.ids).neq("status","revoked").is("deleted_at",null);if(data.status==="activated")q=q.not("business_id","is",null); r=await q; }
   else if(data.kind==="request") r=await db.from("bulk_qr_requests").update({status:data.status}).eq("id",data.id);
   else { const old=await db.from("bulk_qr_settings").select("version").eq("id",1).single();if(old.error)throw old.error;r=await db.from("bulk_qr_settings").update({logo_url:data.logo,trial_days:data.trialDays,manage_days:data.manageDays,version:old.data.version+1,updated_at:new Date().toISOString()}).eq("id",1); }
   if(r.error)throw r.error;const audit=await db.from("audit_logs").insert({actor_id:context.userId,action:`bulk_qr.${data.kind}.changed`,details:data});if(audit.error)throw audit.error;return {ok:true};
 });
 /** A manual share is recorded through the same distribution action as everything else (one record per QR, send count, event). */
 export const recordBulkHandoff = createServerFn({ method:"POST" }).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),channel:z.enum(["whatsapp","sms","email","copy","qr_download","social"]),name:z.string().max(100).default(""),contact:z.string().max(255).default("")}).parse(d)).handler(async({data,context})=>{
-  const db=await adminDb(context);
+  const db=await permDb(context, "bulk.distribute", "share");
   if(data.contact){ const e=await db.rpc("bulk_qr_dist_action",{_actor:context.userId,_action:"edit",_ids:[data.id],_payload:{name:data.name,contact:data.contact,channel:data.channel}});if(e.error)throw new Error(e.error.message); }
   const r=await db.rpc("bulk_qr_dist_action",{_actor:context.userId,_action:"send",_ids:[data.id],_payload:{channel:data.channel}});if(r.error)throw new Error(r.error.message);
   const out=(r.data as unknown as {results:{outcome:string;reason:string}[]}).results[0];if(out&&out.outcome!=="processed")throw new Error(out.reason||"Invitation not shared");return {ok:true};
 });
-export const assignBulkContacts=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({rows:z.array(z.object({id:z.string().uuid(),name:z.string().max(100),contact:z.string().min(5).max(255)})).min(1).max(500),channel:z.enum(["whatsapp","sms","email","social"])}).parse(d)).handler(async({data,context})=>{const db=await adminDb(context);const r=await db.rpc("bulk_qr_assign_contacts",{_actor:context.userId,_rows:data.rows,_channel:data.channel});if(r.error)throw new Error(r.error.message);return {assigned:r.data};});
+export const assignBulkContacts=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({rows:z.array(z.object({id:z.string().uuid(),name:z.string().max(100),contact:z.string().min(5).max(255)})).min(1).max(500),channel:z.enum(["whatsapp","sms","email","social"])}).parse(d)).handler(async({data,context})=>{const db=await permDb(context, "bulk.recipients.manage", "assign_contacts");const r=await db.rpc("bulk_qr_assign_contacts",{_actor:context.userId,_rows:data.rows,_channel:data.channel});if(r.error)throw new Error(r.error.message);return {assigned:r.data};});
 export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:unknown)=>invitationInput.parse(d)).handler(async({data})=>{
   const {createPublicClient}=await import("../public-client.server"); const tokenHash=await hash(data.token);
   const page=await createPublicClient().rpc("bulk_qr_page",{_qr:data.qrId,_hash:tokenHash});if(page.error||!(page.data as unknown as Invitation)?.available)return {recorded:false};
@@ -181,7 +189,7 @@ export const revokeManageLink = createServerFn({ method: "POST" }).inputValidato
 });
 /** Master Admin recovery: replaces every active management link of an activated QR (or only switches them off). */
 export const adminManageLink = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ id: z.string().uuid(), issue: z.boolean() }).parse(d)).handler(async ({ data, context }) => {
-  const db = await adminDb(context);
+  const db = await permDb(context, "bulk.recipients.manage", "manage_link");
   const next = data.issue ? randomHex(32) : null;
   const r = await db.rpc("bulk_qr_admin_manage_link", { _inventory: data.id, _new_hash: (next ? await hash(next) : null) as unknown as string, _actor: context.userId });
   if (r.error) throw new Error(r.error.message);

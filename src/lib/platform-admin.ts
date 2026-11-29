@@ -3,30 +3,73 @@
  * Mirrors the database (`has_platform_permission`, `view_as_start`). Tests: src/test/platform-admin.test.ts.
  */
 export const PLATFORM_PERMISSIONS = [
-  { key: "businesses.view", label: "See the business directory", hint: "Businesses, owners, plans and statuses (read-only)", read: true },
-  { key: "businesses.manage", label: "Change business status", hint: "Suspend or reactivate business accounts", read: false },
-  { key: "activity.view", label: "See the activity log", hint: "Platform activity and View-As history (read-only)", read: true },
-  { key: "payments.view", label: "See payments & bills", hint: "Plan payments, bills, renewals and outstanding amounts", read: true },
-  { key: "payments.manage", label: "Change bills", hint: "Add or edit bills and payment records", read: false },
-  { key: "support.view", label: "See support history", hint: "View-As sessions and support activity", read: true },
-  { key: "security.manage", label: "Security & jobs", hint: "Platform health, scheduled jobs and security settings", read: false },
-  { key: "templates.manage", label: "Manage checklist templates", hint: "Setup checklist items for each business type", read: false },
-  { key: "ai.manage", label: "Manage AI providers", hint: "AI providers, keys, models, routing and usage", read: false },
-  { key: "smart_connect.manage", label: "Run Smart Connect", hint: "QR batches, NFC chips, physical stock and orders", read: false },
-  { key: "viewas.start", label: "Open View-As (read-only)", hint: "See a business's real dashboard with a reason and time limit; nothing can be changed", read: false },
-  { key: "viewas.assist", label: "Support Assistance", hint: "Unlock named actions inside a View-As session, each confirmed and logged", read: false },
-  { key: "access.manage", label: "Access Control", hint: "Turn features on, off or restrict them for businesses, organizations and people", read: false },
-  { key: "growth.manage", label: "Growth & Revenue", hint: "Coupons, campaigns, referrals, wallet credits, affiliates and payouts", read: false },
-  { key: "accounts.manage", label: "Manage accounts", hint: "Activate, suspend, block or restore logins and put businesses into agencies/enterprises", read: false },
-  { key: "accounts.access", label: "Admin Account Access", hint: "Open any business, agency or enterprise dashboard in a logged, time-limited management session", read: false },
-  { key: "ai_logs.view", label: "View AI logs", hint: "AI request history, errors, tokens and costs across all providers (read-only)", read: true },
-  { key: "ai_logs.delete", label: "Delete eligible AI logs", hint: "Clear AI logs now; this month's billable requests, usage totals and the security log are always kept", read: false },
-  { key: "promotions.view", label: "View vouchers & coupons", hint: "See all platform and business vouchers, coupons and redemption history", read: true },
-  { key: "promotions.manage", label: "Manage vouchers & coupons", hint: "Create, bulk-generate, pause, revoke and assign vouchers and coupons", read: false },
-  { key: "promotions.approve", label: "Approve promotions", hint: "Approve or activate scheduled promotional campaigns", read: false },
-  { key: "promotions.export", label: "Export promotion reports", hint: "Export voucher, coupon and redemption analytics as CSV", read: true },
-  { key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove admins", read: false },
+  { group: "Businesses & customers", key: "businesses.view", label: "See the business directory", hint: "Businesses, owners, plans and statuses (read-only)", read: true },
+  { group: "Businesses & customers", key: "businesses.manage", label: "Change business status", hint: "Suspend or reactivate business accounts", read: false },
+  { group: "Security & audit", key: "activity.view", label: "See the activity log", hint: "Platform activity and View-As history (read-only)", read: true },
+  { group: "Payments & subscriptions", key: "payments.view", label: "See payments & bills", hint: "Plan payments, bills, renewals and outstanding amounts", read: true },
+  { group: "Payments & subscriptions", key: "payments.manage", label: "Change bills", hint: "Add or edit bills and payment records", read: false },
+  { group: "Security & audit", key: "support.view", label: "See support history", hint: "View-As sessions and support activity", read: true },
+  { group: "Platform configuration", key: "security.manage", label: "Security & jobs", hint: "Platform health, scheduled jobs and security settings", read: false },
+  { group: "Platform configuration", key: "templates.manage", label: "Manage checklist templates", hint: "Setup checklist items for each business type", read: false },
+  { group: "AI management", key: "ai.manage", label: "Manage AI providers", hint: "AI providers, keys, models, routing and usage", read: false },
+  { group: "Smart Connect", key: "smart_connect.manage", label: "Smart Connect — full access", hint: "Every Smart Connect action, including NFC chips, products, stock and orders (legacy all-in-one permission)", read: false },
+  { group: "Support & View-As", key: "viewas.start", label: "Open View-As (read-only)", hint: "See a business's real dashboard with a reason and time limit; nothing can be changed", read: false },
+  { group: "Support & View-As", key: "viewas.assist", label: "Support Assistance", hint: "Unlock named actions inside a View-As session, each confirmed and logged", read: false },
+  { group: "Security & audit", key: "access.manage", label: "Access Control", hint: "Turn features on, off or restrict them for businesses, organizations and people", read: false },
+  { group: "Growth & promotions", key: "growth.manage", label: "Growth & Revenue", hint: "Coupons, campaigns, referrals, wallet credits, affiliates and payouts", read: false },
+  { group: "Businesses & customers", key: "accounts.manage", label: "Manage accounts", hint: "Activate, suspend, block or restore logins and put businesses into agencies/enterprises", read: false },
+  { group: "Businesses & customers", key: "accounts.access", label: "Admin Account Access", hint: "Open any business, agency or enterprise dashboard in a logged, time-limited management session", read: false },
+  { group: "AI management", key: "ai_logs.view", label: "View AI logs", hint: "AI request history, errors, tokens and costs across all providers (read-only)", read: true },
+  { group: "AI management", key: "ai_logs.delete", label: "Delete eligible AI logs", hint: "Clear AI logs now; this month's billable requests, usage totals and the security log are always kept", read: false },
+  { group: "Growth & promotions", key: "promotions.view", label: "View vouchers & coupons", hint: "See all platform and business vouchers, coupons and redemption history", read: true },
+  { group: "Growth & promotions", key: "promotions.manage", label: "Manage vouchers & coupons", hint: "Create, bulk-generate, pause, revoke and assign vouchers and coupons", read: false },
+  { group: "Growth & promotions", key: "promotions.approve", label: "Approve promotions", hint: "Approve or activate scheduled promotional campaigns", read: false },
+  { group: "Growth & promotions", key: "promotions.export", label: "Export promotion reports", hint: "Export voucher, coupon and redemption analytics as CSV", read: true },
+  { group: "Smart Connect", key: "smart.view", label: "View Smart Connect", hint: "QR inventory, batches, overview and history (read-only)", read: true },
+  { group: "Smart Connect", key: "smart.qr.generate", label: "Generate QR codes", hint: "Create new Smart Connect QR batches", read: false },
+  { group: "Smart Connect", key: "smart.qr.edit", label: "Edit & assign QR codes", hint: "Labels, business/branch/staff assignment, destinations, schedules, mark as printed", read: false },
+  { group: "Smart Connect", key: "smart.qr.status", label: "Switch QR codes on or off", hint: "Activate, pause or resume codes", read: false },
+  { group: "Smart Connect", key: "smart.qr.revoke", label: "Revoke QR codes", hint: "Revoke codes or a whole batch (a reason is required)", read: false },
+  { group: "Smart Connect", key: "smart.qr.delete", label: "Archive, delete or retire QR codes", hint: "Move eligible codes to Archived or Deleted, restore them, or retire them", read: false },
+  { group: "Smart Connect", key: "smart.qr.export", label: "Export QR inventory", hint: "Download QR lists and print sheets", read: false },
+  { group: "Smart Connect", key: "smart.batch.manage", label: "Edit batches", hint: "Rename batches and edit batch notes", read: false },
+  { group: "Smart Connect", key: "smart.batch.pause", label: "Pause or resume batches", hint: "Switch a batch's live codes off and back on", read: false },
+  { group: "Smart Connect", key: "smart.batch.archive", label: "Archive or restore batches", hint: "Hide batches from the active list and bring them back", read: false },
+  { group: "Smart Connect", key: "smart.batch.delete", label: "Delete batches", hint: "Delete eligible batches (activated or assigned codes are protected)", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.view", label: "View Bulk QR Distribution", hint: "Overview, distributions, campaigns, batches, queue and history (read-only)", read: true },
+  { group: "Bulk QR Distribution", key: "bulk.generate", label: "Generate bulk QR codes", hint: "Create campaigns with new QR batches", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.campaigns.manage", label: "Edit campaigns", hint: "Edit, pause, resume, archive and restore campaigns", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.campaigns.delete", label: "Delete eligible campaigns", hint: "Only campaigns with no remaining QR codes", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.batches.manage", label: "Edit batches", hint: "Edit, archive and restore batches", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.batches.delete", label: "Delete eligible batches", hint: "Delete unclaimed codes and empty batches; activated codes are protected", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.recipients.manage", label: "Manage recipients", hint: "Assign, import, export and edit recipients, notes, salesperson and campaign", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.distribute", label: "Distribute invitations", hint: "Share, resend, copy links and download QR codes", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.pause", label: "Pause or resume distribution", hint: "Stop and restart future distribution", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.recall", label: "Recall or reinstate invitations", hint: "Withdraw an unclaimed invitation and bring it back", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.revoke", label: "Revoke invitations", hint: "Invalidate unclaimed activation links, a batch or a campaign (a reason is required)", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.archive", label: "Archive or restore records", hint: "Archive distribution records and restore them", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.delete", label: "Delete distribution records", hint: "Delete distribution records or unclaimed QR codes; activated codes are protected", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.settings.manage", label: "Manage templates & settings", hint: "Message templates, branding, trial days and link validity", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.reports.view", label: "View distribution reports", hint: "Analytics, scan, registration and conversion statistics", read: true },
+  { group: "Bulk QR Distribution", key: "bulk.export", label: "Export distribution reports", hint: "CSV/Excel exports, ZIP and PDF QR downloads", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.requests.manage", label: "Handle NFC & custom plan requests", hint: "Update add-on request status", read: false },
+  { group: "Bulk QR Distribution", key: "bulk.notifications.view", label: "View admin notifications", hint: "Notification center and bell", read: true },
+  { group: "Bulk QR Distribution", key: "bulk.audit.view", label: "View distribution audit history", hint: "Who did what, when and why", read: true },
+  { group: "Leads", key: "bulk.leads.view", label: "View leads", hint: "Business leads from QR registrations and enquiries", read: true },
+  { group: "Leads", key: "bulk.leads.manage", label: "Manage leads", hint: "Edit leads, assign salespeople, update follow-up status and notes", read: false },
+  { group: "Leads", key: "bulk.leads.export", label: "Export leads", hint: "Download lead lists", read: false },
+  { group: "Revoked & retired records", key: "revoked.view", label: "View revoked records", hint: "Revoked QR codes, invitations, batches and campaigns", read: true },
+  { group: "Revoked & retired records", key: "revoked.history", label: "View revocation history", hint: "Every revoke and restore with admin, reason and date", read: true },
+  { group: "Revoked & retired records", key: "revoked.restore", label: "Restore revoked records", hint: "Restore eligible records (new secure links are issued)", read: false },
+  { group: "Revoked & retired records", key: "revoked.delete", label: "Delete eligible revoked records", hint: "Move eligible revoked QR codes to Deleted (IDs are never reused)", read: false },
+  { group: "Revoked & retired records", key: "revoked.export", label: "Export revoked records", hint: "Download revoked record lists", read: false },
+  { group: "Revoked & retired records", key: "revoked.policy.manage", label: "Manage revocation policies", hint: "Reserved for retention and revocation rules", read: false },
+  { group: "Admin team", key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove admins", read: false },
 ] as const;
+
+/** Order of permission groups in the role editor. */
+export const PERMISSION_GROUPS = ["Businesses & customers", "Payments & subscriptions", "Smart Connect", "Bulk QR Distribution", "Leads", "Revoked & retired records", "Growth & promotions", "AI management", "Support & View-As", "Security & audit", "Platform configuration", "Admin team"] as const;
+
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number]["key"];
 
 export type PlatformAccess = { master: boolean; role: string | null; roleKey: string | null; permissions: string[] };
@@ -51,8 +94,8 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   billing: ["payments.manage"],
   plans: ["businesses.view"],
   ai: ["ai.manage", "ai_logs.view", "ai_logs.delete"],
-  smart: ["smart_connect.manage"],
-  bulk: "master",
+  smart: ["smart.view", "smart_connect.manage"],
+  bulk: ["bulk.view"],
   health: ["security.manage"],
   access: ["access.manage"],
   requests: ["access.manage"],
@@ -219,4 +262,9 @@ export function lastSignInFromClaims(claims: unknown): number | null {
   if (!Array.isArray(amr)) return null;
   const ts = amr.map((x) => Number((x as { timestamp?: unknown })?.timestamp)).filter((n) => Number.isFinite(n) && n > 0);
   return ts.length ? Math.max(...ts) : null;
+}
+
+/** Smart Connect: the legacy full-access permission counts as every Smart Connect permission (mirrors `smart_can` in the database). */
+export function smartCan(access: PlatformAccess, perm: PlatformPermission): boolean {
+  return hasPerm(access, "smart_connect.manage") || hasPerm(access, perm);
 }

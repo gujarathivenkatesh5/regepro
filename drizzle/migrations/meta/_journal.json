@@ -939,6 +939,13 @@
       "when": 1795941190286,
       "tag": "0133_review_generation_unblock_after_timeout",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1795974283040,
+      "tag": "0134_remove_india_place_records",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,6 @@
 ## Audit findings
 
 - The mobile hook already imports React hooks correctly; the supplied error is not reproducible. Preview diagnostics show a successful build.
-- Existing promotion, coupon, voucher, discount, plan, deal and credit records provide reusable functionality across separate screens.
 - The newer redemption function already authenticates, validates eligibility and retry keys, and locks transactions. Its current UI records manually entered sales, not independently verified checkout revenue.
 - Smart Connect already supports archive, soft-delete, restore, retire, bulk actions, history and reserved identifiers. Primary activation lists exclude deleted records, but overview totals, top-code/per-business lists, batch assigned/printed totals and NFC views still include them.
 - Smart Connect uses removal metadata and saves previous status. Permanent removal can destroy detailed history and accepts the general Smart Connect permission rather than strictly Master Admin identity.
@@ -36,7 +35,7 @@
 - Keep existing promotion offers as the campaign/template source. Extend existing issuance/claim records; add child code/distribution/event records only where needed for individually revocable unique vouchers.
 - Support individual/bulk codes, public/private/customer targeting, branch/staff/product/service eligibility, validity, quantity, per-customer limits, minimum spend, caps and terms.
 - Extend the backend calculation with reusable discount policies, scope assignments, priorities and deterministic stacking/conflict rules. Preserve the distinction between business-sale offers and platform subscription benefits.
-- Use authoritative invoice/order/booking items for transaction-linked eligibility and totals. Keep manual sale entry explicitly labeled and separate from paid checkout. Implement real fulfillment for cashback, BOGO, wallet credits, bundles, free services and upgrades rather than treating all as fixed discounts.
+- Use authoritative transaction items/totals for checkout; label manual sales separately. Implement actual cashback, BOGO, credit, bundle, free-service and upgrade fulfillment.
 - Validate and redeem atomically: lock offer/code, check all eligibility, calculate capped discount, record the sale reference and consume quantity. Retry replay requires the same authorized request. Prevent duplicate consumption and concurrent overuse.
 - Reverse eligible redemptions atomically with audit/ledger evidence and restored quantities; never overwrite settled payments or erase transaction history.
 - Track shared/opened/viewed/claimed/redeemed/expired/cancelled/revoked separately. WhatsApp, copy-link/code and QR sharing record actual events; opening never redeems or proves purchase.

@@ -191,6 +191,18 @@ describe("review prompt", () => {
   it("uses a neutral perspective unless the customer chose one", () => {
     expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do not assume or reveal the reviewer's gender");
   });
+  it("states the chosen length as a firm word range", () => {
+    expect(buildReviewPrompt({ ...base, staff: null, length: "short" })).toContain("25-45 words");
+    expect(buildReviewPrompt({ ...base, staff: null, length: "medium" })).toContain("55-85 words");
+    expect(buildReviewPrompt({ ...base, staff: null, length: "long" })).toContain("110-160 words");
+  });
+  it("repeats the customer's language, tone and length as required choices", () => {
+    expect(buildReviewPrompt({ ...base, staff: null, tone: "professional", length: "long" }))
+      .toContain("Language: Telugu. Tone: professional. Length: Long:");
+  });
+  it("does not shrink a chosen long review just because facts are few", () => {
+    expect(buildReviewPrompt({ ...base, staff: null, length: "long" })).not.toContain("write a shorter, neutral review");
+  });
 });
 
 describe("private feedback contact details", () => {

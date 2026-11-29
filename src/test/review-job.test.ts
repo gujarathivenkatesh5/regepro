@@ -24,7 +24,8 @@ describe('one click one saved review', () => {
     expect(committedStreamReview({ text: 'Good care.' })).toBeNull();
     expect(committedStreamReview({ text: 'Good care.', draftId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', token: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', partial: true })).toBeNull();
   });
-  it.each(['running','generated','unknown','not_found'])('never replays a %s request', status => expect(mayStartNewReview(status)).toBe(false));
+  it.each(['running','generated','not_found'])('never replays a %s request', status => expect(mayStartNewReview(status)).toBe(false));
+  it('lets the customer explicitly write a new review after an unfinished (timed-out) request', () => expect(mayStartNewReview('unknown')).toBe(true));
   it('allows a fresh explicit request only after a confirmed terminal outcome', () => {
     expect(mayStartNewReview('failed')).toBe(true);
     expect(mayStartNewReview('succeeded')).toBe(true);

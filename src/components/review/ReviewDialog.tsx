@@ -16,7 +16,7 @@ import { getReviewGeneration } from "@/lib/review-job.functions";
 import { committedStreamReview } from "@/lib/review-job";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
 
-export type GeneratedReview = { canRetry?: boolean; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
+export type GeneratedReview = { canRetry?: boolean; notice?: string; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
 export type ReviewStreamRequest = { id: string; input: { businessId: string; requestKey: string } & Record<string, unknown> };
 
 const MAX_REVIEW_CHARS = 4000;
@@ -65,6 +65,27 @@ export function ReviewDialog({
   const streamFinishRef = useRef(onStreamFinish);
   const previewRef = useRef<HTMLDivElement>(null);
   const userScrolledUp = useRef(false);
+  // Live text is revealed smoothly as it really arrives; providers often send a short review in one or two pieces.
+  const [liveShown, setLiveShown] = useState(0);
+  const liveShownRef = useRef(0);
+  const liveTextRef = useRef("");
+  const reduceMotion = useRef(false);
+  const revealFrom = useRef<{ review: string; from: number } | null>(null);
+
+  useEffect(() => { reduceMotion.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches; }, []);
+  useEffect(() => {
+    liveTextRef.current = live.text;
+    const received = live.text.length;
+    if (liveShown > received) { liveShownRef.current = 0; setLiveShown(0); return; }
+    if (liveShown === received) return;
+    if (reduceMotion.current) { liveShownRef.current = received; setLiveShown(received); return; }
+    const id = setTimeout(() => {
+      const next = Math.min(received, liveShown + Math.max(2, Math.ceil((received - liveShown) / 40)));
+      liveShownRef.current = next;
+      setLiveShown(next);
+    }, 20);
+    return () => clearTimeout(id);
+  }, [live.text, liveShown]);
 
   useEffect(() => { streamFinishRef.current = onStreamFinish; }, [onStreamFinish]);
 
@@ -84,7 +105,8 @@ export function ReviewDialog({
             const job = await checkJob({ data: { businessId: request.input.businessId, requestId: request.id } });
             if (job.result) return { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
             if (job.status === "failed") return { review: "", draftId: null, token: null, canRetry: true };
-            if (job.status === "unknown") break;
+            // An unfinished request is never replayed, but the customer may explicitly write a new one.
+            if (job.status === "unknown") return { review: "", draftId: null, token: null, canRetry: true, notice: "The writer didn't finish in time, so no review arrived. You can write a new one." };
           } catch { /* Status reads may be retried; inference is never replayed. */ }
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
@@ -94,8 +116,13 @@ export function ReviewDialog({
     }
     void promise.then(result => {
       if (!active) return;
-      streamFinishRef.current(request.id, result, result?.draftId ? null : result?.canRetry
-        ? "The original request failed before writing started. You may try again."
+      if (result?.draftId && result.review && !reduceMotion.current) {
+        const from = Math.min(liveShownRef.current, result.review.length);
+        // Continue the live reveal from where it was; restart only if the saved text differs from what streamed.
+        revealFrom.current = { review: result.review, from: result.review.startsWith(liveTextRef.current.slice(0, from)) ? from : 0 };
+      }
+      streamFinishRef.current(request.id, result, result?.draftId ? null : result?.notice ? result.notice : result?.canRetry
+        ? "The review writer was busy and no review was written. Please try again."
         : "Checking the original request is required before writing another review.");
     });
     // StrictMode re-subscribes to the same promise; it must not abort/restart inference.
@@ -151,10 +178,17 @@ export function ReviewDialog({
   useEffect(() => {
     setCopied(false);
     if (data) {
+      const reveal = revealFrom.current;
+      revealFrom.current = null;
       setText(data.review);
-      setShown(data.review.length);
-      setTypingTarget(null);
       userScrolledUp.current = false;
+      if (reveal && reveal.review === data.review && reveal.from < data.review.length) {
+        setShown(reveal.from);
+        setTypingTarget(data.review);
+      } else {
+        setShown(data.review.length);
+        setTypingTarget(null);
+      }
     }
   }, [data]);
 
@@ -218,7 +252,7 @@ export function ReviewDialog({
                   </Button>
                 </div>
                 <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-secondary/30 px-3 py-2 text-sm leading-relaxed" aria-live="polite">
-                  {live.text}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
+                  {live.text.slice(0, liveShown)}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
                 </div>
               </>
             ) : (

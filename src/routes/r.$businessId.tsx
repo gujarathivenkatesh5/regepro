@@ -168,7 +168,9 @@ function ReviewPage() {
       } else if (mayStartNewReview(job.status)) {
         inFlight.current = false; activeStreamId.current = null;
         sessionStorage.removeItem(pendingKey);
-        setError(job.error ?? "This request did not start. You may try again.");
+        setError(job.status === "unknown"
+          ? "The writer didn't finish in time, so no review arrived. You can write a new one."
+          : job.error ?? "This request did not start. You may try again.");
       } else {
         inFlight.current = true; activeStreamId.current = requestId;
         setError("Your original request is still pending recovery. Check it again without generating another.");

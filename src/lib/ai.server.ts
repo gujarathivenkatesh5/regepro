@@ -214,7 +214,7 @@ type FRow = FeatureRoute & { business_id: string | null; feature: string };
 
 /** Picks targets from feature routes (business first, then platform, then legacy task routes) and runs them in order. */
 type BuiltinInfo = { kind: "builtin"; fallback: boolean; fallbackReason: FallbackReason | null; generation: AiGenerationOverrides };
-async function routedGenerate(input: string, task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void): Promise<string | BuiltinInfo> {
+async function routedGenerate(input: string, task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void, onProviderRejected: () => void = () => {}): Promise<string | BuiltinInfo> {
   const secret = process.env["AI_KEYS_SECRET"];
   const businessId = opts.businessId ?? null;
   const feature = opts.feature ?? task;
@@ -284,17 +284,29 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   let ownTried = false;
   let lastErrorKind: string | null = null;
   let lastModel: string | null = null;
+  // A provider that explicitly refused before writing (busy, rate-limited) produced no text and no charge,
+  // so the business's next allowed writer may take the request. Timeouts and unclear outcomes never do.
+  let rejected: AiRequestRejected | null = null;
   if (secret) {
     for (const t of plan.targets) {
       // Own keys are primary unless Hybrid is set to try admin-managed models first.
       const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
-      const text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, singleAttempt: opts.singleAttempt ?? false,
+      let text: string | null;
+      try {
+      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, singleAttempt: opts.singleAttempt ?? false,
         onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
+      } catch (e) {
+        if (!(opts.singleAttempt && e instanceof AiRequestRejected)) throw e;
+        rejected = e;
+        onProviderRejected();
+        continue;
+      }
       if (text) return text;
       if (t.scope === "business" && !ownTried) { ownTried = true; reason = reason ?? "key_failed"; }
     }
   }
   if (!plan.builtin) {
+    if (rejected) throw rejected;
     console.error("AI routes failed", feature);
     throw new AiStop(routeFailureMessage({ lastErrorKind, lastModel, ownKeyOnly: !!access && (!access.allow_platform || access.preferred_mode === "byok") }));
   }
@@ -341,7 +353,7 @@ export async function generateText(input: string, effort: "low" | "medium" = "lo
     text = await generateUncached(input, effort, task, opts, requestId, () => {
       if (opts.singleAttempt && providerStarted) throw new AiStop("This review already started. No duplicate provider call was made.");
       providerStarted = true; opts.onProviderStart?.();
-    });
+    }, () => { providerStarted = false; });
   } catch (error) {
     if (idemKey && canReleaseAiRequestClaim(providerStarted)) {
       try {
@@ -368,12 +380,12 @@ export async function generateText(input: string, effort: "low" | "medium" = "lo
   return text;
 }
 
-async function generateUncached(input: string, effort: "low" | "medium", task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void): Promise<string> {
+async function generateUncached(input: string, effort: "low" | "medium", task: string, opts: AiCallOptions, requestId: string, onProviderStart: () => void, onProviderRejected: () => void = () => {}): Promise<string> {
   const t0 = Date.now();
   let info: BuiltinInfo | null = null;
   const prompt = applyAiTaskPreferences(input, opts.taskSettings);
   try {
-    const routed = await routedGenerate(prompt, task, opts, requestId, onProviderStart).catch((e): BuiltinInfo => {
+    const routed = await routedGenerate(prompt, task, opts, requestId, onProviderStart, onProviderRejected).catch((e): BuiltinInfo => {
       if (e instanceof AiStop) throw e;
       console.error("AI route lookup failed", e);
       // Business calls must not skip their limits because routing broke.

@@ -8,7 +8,8 @@ export const savedReviewSchema = z.object({
   review: z.string().min(1), draftId: z.string().uuid(), token: z.string().uuid(),
 });
 export type SavedReview = z.infer<typeof savedReviewSchema>;
-export function mayStartNewReview(status: string): boolean { return status === 'succeeded' || status === 'failed'; }
+// 'unknown' (e.g. timed out) is never replayed automatically, but must not block the customer's next explicit request.
+export function mayStartNewReview(status: string): boolean { return status === 'succeeded' || status === 'failed' || status === 'unknown'; }
 
 // Only explicit HTTP rejections, never timeouts, broken streams or generic 5xx.
 export function confirmedReviewRejection(provider: string, message: string): boolean {

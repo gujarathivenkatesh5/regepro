@@ -5,3 +5,8 @@
 - New branding is centrally loaded only on these new experiences; direct Google QR payloads remain Google URLs rather than platform redirects.
 - Activation is login-free (`activateBulkQrPublic` → `bulk_qr_activate_public`); management uses separate secret expiring keys (hash-only in `bulk_qr_manage_links`, sent in the URL fragment of `/qr-manage`), rotatable/revocable, admin-reissuable; a QR ID or invitation token never grants management. Public calls are rate-limited via `bulk_qr_allow`.
 - Platform name/phone/CTA/attribution come from `brand_settings` (via `bulk_qr_brand`); `bulk_qr_settings` keeps only logo, trial days and link validity.
+- Distribution records are one live `bulk_qr_recipients` row per QR (soft-deleted, never hard-deleted); every admin change goes through `bulk_qr_dist_action` / `bulk_qr_group_action` (one transaction, per-row processed/failed/skipped/protected result) so recall, revoke and delete can never touch an activated business QR.
+- "Sending" an invitation only records a manual share (no provider is connected); never show delivery success that a provider did not confirm.
+- Leads (`bulk_qr_leads`, one per QR + mobile) are created by DB code only: the `bulk_qr_events` trigger on `activated` (Free Basic and Smart AI alike), and `bulk_qr_capture_lead` after explicit visitor consent; opens/scans are engagement events, never leads. Stage/view/funnel rules live in `distribution.ts` (tests `src/test/bulk-qr-distribution.test.ts`).
+- Admin notifications are written only by DB triggers/`bulk_qr_notify` with an idempotent `event_key`; reads, read-marks and mutes are per admin via `distribution.functions.ts`.
+- Lead activity and QR events are append-only (trigger), so audit history cannot be edited.

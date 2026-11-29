@@ -827,6 +827,34 @@
       "when": 1795922454739,
       "tag": "0117_smart_batch_edit_pause_resume",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1795923658271,
+      "tag": "0118_bulk_qr_distribution_leads_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1795923706303,
+      "tag": "0119_bulk_qr_visit_skip_recalled",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1795923835890,
+      "tag": "0120_admin_notification_unread_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1795924852912,
+      "tag": "0121_bulk_qr_visit_dedupe_opens_only",
+      "breakpoints": true
     }
   ]
 }

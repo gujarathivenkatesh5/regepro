@@ -19,6 +19,8 @@ import { GrowthRevenuePanel } from "@/components/admin/GrowthRevenuePanel";
 import { CommercialHubPanel } from "@/components/admin/CommercialHubPanel";
 import { PromotionSuitePanel } from "@/components/admin/PromotionSuitePanel";
 import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
+import { AdminNotificationBell } from "@/components/bulk-qr/dist/Notifications";
+import type { HubFocus } from "@/components/bulk-qr/dist/DistributionHub";
 import { OrganizationsAdminPanel } from "@/components/admin/OrganizationsAdminPanel";
 import { OwnerAccountDialog, PasswordOnce, type OwnerAccountRow } from "@/components/admin/OwnerAccountDialog";
 import { TemplatesPanel } from "@/components/admin/TemplatesPanel";
@@ -102,6 +104,7 @@ function AdminPage() {
   const qc = useQueryClient();
   const urlSearch = Route.useSearch();
   const [tab, setTab] = useState<string | undefined>(urlSearch.tab);
+  const [bulkFocus, setBulkFocus] = useState<HubFocus | undefined>();
   const [accessTarget, setAccessTarget] = useState<{ type: "business" | "organization"; id: string; label: string } | undefined>(urlSearch.business ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` } : undefined);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -242,7 +245,8 @@ function AdminPage() {
             <p className="text-muted-foreground">{isAdmin ? "Every business on Business Growth OS." : `${access.role ?? "Admin"} — only the areas your role allows.`}</p>
           </div>
           {isAdmin && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <AdminNotificationBell onOpen={() => { setTab("bulk"); setBulkFocus({ section: "notifications", n: Date.now() }); }} />
               <Button variant="glass" onClick={exportCsv} disabled={!data.length}><Download /> Export CSV</Button>
               <Button variant="hero" onClick={() => setCreateOpen(true)}><Plus /> New business</Button>
             </div>
@@ -316,7 +320,7 @@ function AdminPage() {
           <TabsContent value="growth"><GrowthRevenuePanel /></TabsContent>
           <TabsContent value="commercial"><CommercialHubPanel /></TabsContent>
           <TabsContent value="promotions"><PromotionSuitePanel permissions={access.permissions} /></TabsContent>
-          <TabsContent value="bulk"><BulkQrAdmin /></TabsContent>
+          <TabsContent value="bulk"><BulkQrAdmin {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
           <TabsContent value="health"><PlatformHealthPanel /></TabsContent>
           <TabsContent value="smart"><div className="glass rounded-2xl p-5"><h2 className="text-lg font-semibold">Smart Connect</h2><p className="mt-1 text-sm text-muted-foreground">QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID and can be pointed to a new page any time.</p><Button className="mt-3" variant="hero" asChild><Link to="/admin/smart-connect">Open Smart Connect</Link></Button></div></TabsContent>

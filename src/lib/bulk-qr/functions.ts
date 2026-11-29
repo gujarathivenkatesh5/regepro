@@ -58,7 +58,9 @@ export const generateBulkChunk = createServerFn({ method: "POST" }).middleware([
   const rows = await Promise.all(Array.from({ length: needed }, async () => { const token = randomHex(32); const encrypted = await encryptSecret(token, secret); return { qr_id: `BGOS-${randomHex(8).toUpperCase()}`, batch_id: data.batchId, token_hash: await hash(token), token_ciphertext: encrypted.ciphertext, token_iv: encrypted.iv }; }));
   const saved = await db.rpc("bulk_qr_append", { _batch: data.batchId, _rows: rows }); if (saved.error) throw saved.error;
   const actual = await db.from("bulk_qr_inventory").select("id", { count: "exact", head: true }).eq("batch_id", data.batchId); if (actual.error) throw actual.error;
-  return { generated: actual.count ?? 0, complete: (actual.count ?? 0) >= b.data.quantity };
+  const complete = (actual.count ?? 0) >= b.data.quantity;
+  if (complete) { const n = await db.rpc("bulk_qr_notify", { _key: `batch-generated:${data.batchId}`, _category: "inventory", _title: "Bulk QR codes generated", _status: "generated", _body: `${actual.count ?? 0} QR codes ready for distribution`, _batch: data.batchId }); if (n.error) throw n.error; }
+  return { generated: actual.count ?? 0, complete };
 });
 export const getBulkAdmin = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const db = await adminDb(context);
@@ -90,16 +92,17 @@ export const bulkAdminUpdate = createServerFn({ method: "POST" }).middleware([re
 ]).parse(d)).handler(async ({ data,context }) => {
   const db=await adminDb(context); let r;
   if(data.kind==="campaign") r=await db.from("bulk_qr_campaigns").update({status:data.status}).eq("id",data.id);
-  else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status,...(data.status==="deleted"?{deleted_at:new Date().toISOString()}: {})}).in("id",data.ids);if(data.status==="activated")q=q.not("business_id","is",null).is("deleted_at",null); r=await q; }
+  else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status,...(data.status==="deleted"?{deleted_at:new Date().toISOString()}: {})}).in("id",data.ids);if(data.status==="activated")q=q.not("business_id","is",null).is("deleted_at",null); if(data.status==="revoked"||data.status==="deleted")q=q.is("business_id",null); r=await q; }
   else if(data.kind==="request") r=await db.from("bulk_qr_requests").update({status:data.status}).eq("id",data.id);
   else { const old=await db.from("bulk_qr_settings").select("version").eq("id",1).single();if(old.error)throw old.error;r=await db.from("bulk_qr_settings").update({logo_url:data.logo,trial_days:data.trialDays,manage_days:data.manageDays,version:old.data.version+1,updated_at:new Date().toISOString()}).eq("id",1); }
   if(r.error)throw r.error;const audit=await db.from("audit_logs").insert({actor_id:context.userId,action:`bulk_qr.${data.kind}.changed`,details:data});if(audit.error)throw audit.error;return {ok:true};
 });
+/** A manual share is recorded through the same distribution action as everything else (one record per QR, send count, event). */
 export const recordBulkHandoff = createServerFn({ method:"POST" }).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),channel:z.enum(["whatsapp","sms","email","copy","qr_download","social"]),name:z.string().max(100).default(""),contact:z.string().max(255).default("")}).parse(d)).handler(async({data,context})=>{
   const db=await adminDb(context);
-  if(data.contact){ const recipient=await db.from("bulk_qr_recipients").insert({qr_id:data.id,name:data.name,contact:data.contact,channel:data.channel});if(recipient.error&&recipient.error.code!=="23505")throw recipient.error;if(recipient.error)throw new Error("This QR already has an intended recipient; choose another QR"); }
-  const e=await db.from("bulk_qr_events").insert({qr_id:data.id,event:"manual_handoff",channel:data.channel,actor_id:context.userId});if(e.error)throw e.error;
-  const updated=await db.from("bulk_qr_inventory").update({status:"shared"}).eq("id",data.id).eq("status","available");if(updated.error)throw updated.error;return {ok:true};
+  if(data.contact){ const e=await db.rpc("bulk_qr_dist_action",{_actor:context.userId,_action:"edit",_ids:[data.id],_payload:{name:data.name,contact:data.contact,channel:data.channel}});if(e.error)throw new Error(e.error.message); }
+  const r=await db.rpc("bulk_qr_dist_action",{_actor:context.userId,_action:"send",_ids:[data.id],_payload:{channel:data.channel}});if(r.error)throw new Error(r.error.message);
+  const out=(r.data as unknown as {results:{outcome:string;reason:string}[]}).results[0];if(out&&out.outcome!=="processed")throw new Error(out.reason||"Invitation not shared");return {ok:true};
 });
 export const assignBulkContacts=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({rows:z.array(z.object({id:z.string().uuid(),name:z.string().max(100),contact:z.string().min(5).max(255)})).min(1).max(500),channel:z.enum(["whatsapp","sms","email","social"])}).parse(d)).handler(async({data,context})=>{const db=await adminDb(context);const r=await db.rpc("bulk_qr_assign_contacts",{_actor:context.userId,_rows:data.rows,_channel:data.channel});if(r.error)throw new Error(r.error.message);return {assigned:r.data};});
 export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:unknown)=>invitationInput.parse(d)).handler(async({data})=>{
@@ -185,3 +188,27 @@ export const adminManageLink = createServerFn({ method: "POST" }).middleware([re
   return { key: next, ...(r.data as { expiresAt: string | null; revoked: number }) };
 });
 
+
+// ---------- Public registration progress and lead capture (login-free, rate-limited, consent required) ----------
+export const recordBulkStart = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.extend({ product: z.enum(["basic", "smart"]) }).parse(d)).handler(async ({ data }) => {
+  const { visitorHash } = await import("../visitor.server");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_started", { _qr: data.qrId, _hash: await hash(data.token), _product: data.product, _visitor: await visitorHash(`bulk:${data.qrId}`) });
+  if (r.error) return { recorded: false };
+  return { recorded: !!r.data };
+});
+const leadInput = z.object({
+  name: z.string().trim().min(2, "Enter your business or contact name").max(200), mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"),
+  owner: z.string().max(100).default(""), category: z.string().max(60).default(""), whatsapp: z.string().max(15).default(""),
+  email: z.string().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
+  state: z.string().max(100).default(""), district: z.string().max(100).default(""), city: z.string().max(100).default(""), locality: z.string().max(100).default(""),
+  address: z.string().max(300).default(""), website: z.string().max(500).default(""), product: z.enum(["basic", "smart", ""]).default(""),
+  message: z.string().max(1000).default(""), consent: z.literal(true, { errorMap: () => ({ message: "Please agree to be contacted first" }) }),
+});
+export const captureBulkLead = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.extend({ kind: z.enum(["contact", "enquiry", "callback"]), lead: leadInput }).parse(d)).handler(async ({ data }) => {
+  await allow(`lead-${data.kind}`, 8, 60);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const r = await supabaseAdmin.rpc("bulk_qr_capture_lead", { _qr: data.qrId, _hash: await hash(data.token), _data: data.lead, _kind: data.kind });
+  if (r.error) throw new Error(r.error.message);
+  return { saved: !!r.data };
+});

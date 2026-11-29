@@ -1,5 +1,14 @@
 # Roadmap
 
+## Bulk QR distribution management, lead capture and admin notifications (file-16)
+- [x] Distribution records with edit, recipient/contact/channel/campaign changes, notes, salesperson, resend, copy link, download/print, activity, pause/resume, recall/reinstate, revoke, archive/restore, delete record, delete unclaimed QR; protected for activated businesses.
+- [x] Bulk actions with selected count, effect explanation and processed/failed/skipped/protected results; campaign and batch edit/pause/archive/safe delete; recipient directory with CSV import/export and duplicate skipping; message templates per channel.
+- [x] Leads & Business Acquisition: every registration (Free Basic and Smart AI) becomes a lead; consented contact capture, callback/enquiry, abandoned registrations, paid conversions; 18 lead views, follow-up, notes, timeline, export.
+- [x] Admin notification center with bell, unread count, categories, search, mark read, mutes; every lifecycle event recorded with links to records.
+- [ ] Email / WhatsApp / SMS alerts and daily or weekly summaries: need a sending service connected.
+- [ ] Expired-invitation notifications (expiry is shown in lists, but no alert is sent when it happens; needs a scheduled job).
+- [ ] Login-free owners cannot request NFC add-ons yet (the request needs a signed-in owner); trial activation untested while trial days are 0.
+
 ## Login-free QR activation, Smart Connect batch deletion, platform CTA (file-14)
 - [x] Login-free registration and Free Basic activation; private expiring management links (edit, replace, switch off, admin reissue); abuse limits.
 - [x] Smart AI step shows real trial/paid features and limits; no paid feature switches on without a plan purchase or admin grant; no automatic charge.

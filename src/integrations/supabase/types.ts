@@ -184,6 +184,107 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_notification_prefs: {
+        Row: {
+          muted: string[]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          muted?: string[]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          muted?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      admin_notification_reads: {
+        Row: {
+          notification_id: string
+          read_at: string
+          user_id: string
+        }
+        Insert: {
+          notification_id: string
+          read_at?: string
+          user_id: string
+        }
+        Update: {
+          notification_id?: string
+          read_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_notification_reads_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "admin_notifications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      admin_notifications: {
+        Row: {
+          batch_id: string | null
+          body: string
+          business_id: string | null
+          business_name: string | null
+          campaign_id: string | null
+          category: string
+          created_at: string
+          event_key: string
+          id: string
+          inventory_id: string | null
+          lead_code: string | null
+          lead_id: string | null
+          link: string | null
+          qr_id: string | null
+          status: string
+          title: string
+        }
+        Insert: {
+          batch_id?: string | null
+          body?: string
+          business_id?: string | null
+          business_name?: string | null
+          campaign_id?: string | null
+          category: string
+          created_at?: string
+          event_key: string
+          id?: string
+          inventory_id?: string | null
+          lead_code?: string | null
+          lead_id?: string | null
+          link?: string | null
+          qr_id?: string | null
+          status?: string
+          title: string
+        }
+        Update: {
+          batch_id?: string | null
+          body?: string
+          business_id?: string | null
+          business_name?: string | null
+          campaign_id?: string | null
+          category?: string
+          created_at?: string
+          event_key?: string
+          id?: string
+          inventory_id?: string | null
+          lead_code?: string | null
+          lead_id?: string | null
+          link?: string | null
+          qr_id?: string | null
+          status?: string
+          title?: string
+        }
+        Relationships: []
+      }
       affiliate_commissions: {
         Row: {
           affiliate_id: string
@@ -2792,27 +2893,36 @@ export type Database = {
       }
       bulk_qr_batches: {
         Row: {
+          archived_at: string | null
           campaign_id: string
           created_at: string
           created_by: string
+          deleted_at: string | null
           id: string
           name: string
+          notes: string
           quantity: number
         }
         Insert: {
+          archived_at?: string | null
           campaign_id: string
           created_at?: string
           created_by: string
+          deleted_at?: string | null
           id?: string
           name: string
+          notes?: string
           quantity: number
         }
         Update: {
+          archived_at?: string | null
           campaign_id?: string
           created_at?: string
           created_by?: string
+          deleted_at?: string | null
           id?: string
           name?: string
+          notes?: string
           quantity?: number
         }
         Relationships: [
@@ -2827,34 +2937,100 @@ export type Database = {
       }
       bulk_qr_campaigns: {
         Row: {
+          archived_at: string | null
+          assigned_to: string | null
           created_at: string
           created_by: string
+          deleted_at: string | null
+          description: string
           expires_at: string | null
           id: string
           name: string
           notes: string
           source: string
           status: string
+          templates: Json
+          title: string
+          updated_at: string
         }
         Insert: {
+          archived_at?: string | null
+          assigned_to?: string | null
           created_at?: string
           created_by: string
+          deleted_at?: string | null
+          description?: string
           expires_at?: string | null
           id?: string
           name: string
           notes?: string
           source?: string
           status?: string
+          templates?: Json
+          title?: string
+          updated_at?: string
         }
         Update: {
+          archived_at?: string | null
+          assigned_to?: string | null
           created_at?: string
           created_by?: string
+          deleted_at?: string | null
+          description?: string
           expires_at?: string | null
           id?: string
           name?: string
           notes?: string
           source?: string
           status?: string
+          templates?: Json
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      bulk_qr_contacts: {
+        Row: {
+          business_name: string
+          city: string
+          created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          email: string
+          id: string
+          mobile: string
+          name: string
+          notes: string
+          opted_out: boolean
+          updated_at: string
+        }
+        Insert: {
+          business_name?: string
+          city?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          email?: string
+          id?: string
+          mobile?: string
+          name?: string
+          notes?: string
+          opted_out?: boolean
+          updated_at?: string
+        }
+        Update: {
+          business_name?: string
+          city?: string
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          email?: string
+          id?: string
+          mobile?: string
+          name?: string
+          notes?: string
+          opted_out?: boolean
+          updated_at?: string
         }
         Relationships: []
       }
@@ -2983,6 +3159,184 @@ export type Database = {
           },
         ]
       }
+      bulk_qr_lead_activity: {
+        Row: {
+          actor_id: string | null
+          body: string
+          created_at: string
+          id: number
+          kind: string
+          lead_id: string
+        }
+        Insert: {
+          actor_id?: string | null
+          body?: string
+          created_at?: string
+          id?: never
+          kind: string
+          lead_id: string
+        }
+        Update: {
+          actor_id?: string | null
+          body?: string
+          created_at?: string
+          id?: never
+          kind?: string
+          lead_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_lead_activity_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bulk_qr_leads: {
+        Row: {
+          activated_at: string | null
+          address: string
+          archived_at: string | null
+          assigned_to: string | null
+          batch_id: string | null
+          business_id: string | null
+          campaign_id: string | null
+          category: string
+          channel: string
+          city: string
+          consent: boolean
+          created_at: string
+          district: string
+          email: string
+          enquiry_notes: string
+          follow_status: string
+          follow_up_at: string | null
+          google_url: string
+          id: string
+          inventory_id: string | null
+          lead_code: string
+          locality: string
+          mobile: string
+          name: string
+          owner: string
+          paid_at: string | null
+          possible_duplicate: boolean
+          product: string
+          registered_at: string | null
+          source: string
+          stage: string
+          state: string
+          updated_at: string
+          website: string
+          whatsapp: string
+        }
+        Insert: {
+          activated_at?: string | null
+          address?: string
+          archived_at?: string | null
+          assigned_to?: string | null
+          batch_id?: string | null
+          business_id?: string | null
+          campaign_id?: string | null
+          category?: string
+          channel?: string
+          city?: string
+          consent?: boolean
+          created_at?: string
+          district?: string
+          email?: string
+          enquiry_notes?: string
+          follow_status?: string
+          follow_up_at?: string | null
+          google_url?: string
+          id?: string
+          inventory_id?: string | null
+          lead_code?: string
+          locality?: string
+          mobile: string
+          name?: string
+          owner?: string
+          paid_at?: string | null
+          possible_duplicate?: boolean
+          product?: string
+          registered_at?: string | null
+          source?: string
+          stage?: string
+          state?: string
+          updated_at?: string
+          website?: string
+          whatsapp?: string
+        }
+        Update: {
+          activated_at?: string | null
+          address?: string
+          archived_at?: string | null
+          assigned_to?: string | null
+          batch_id?: string | null
+          business_id?: string | null
+          campaign_id?: string | null
+          category?: string
+          channel?: string
+          city?: string
+          consent?: boolean
+          created_at?: string
+          district?: string
+          email?: string
+          enquiry_notes?: string
+          follow_status?: string
+          follow_up_at?: string | null
+          google_url?: string
+          id?: string
+          inventory_id?: string | null
+          lead_code?: string
+          locality?: string
+          mobile?: string
+          name?: string
+          owner?: string
+          paid_at?: string | null
+          possible_duplicate?: boolean
+          product?: string
+          registered_at?: string | null
+          source?: string
+          stage?: string
+          state?: string
+          updated_at?: string
+          website?: string
+          whatsapp?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bulk_qr_leads_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_qr_leads_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_qr_leads_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bulk_qr_leads_inventory_id_fkey"
+            columns: ["inventory_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_inventory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bulk_qr_manage_links: {
         Row: {
           actor_id: string | null
@@ -3029,34 +3383,89 @@ export type Database = {
       }
       bulk_qr_recipients: {
         Row: {
+          archived_at: string | null
+          assigned_to: string | null
+          campaign_id: string | null
           channel: string
           contact: string
+          contact_id: string | null
           created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          email: string
+          failure_reason: string
           id: string
+          last_sent_at: string | null
+          message: string
           name: string
+          notes: string
+          paused_at: string | null
           qr_id: string
+          recalled_at: string | null
+          send_count: number
+          status: string
+          updated_at: string
         }
         Insert: {
+          archived_at?: string | null
+          assigned_to?: string | null
+          campaign_id?: string | null
           channel: string
           contact: string
+          contact_id?: string | null
           created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          email?: string
+          failure_reason?: string
           id?: string
+          last_sent_at?: string | null
+          message?: string
           name?: string
+          notes?: string
+          paused_at?: string | null
           qr_id: string
+          recalled_at?: string | null
+          send_count?: number
+          status?: string
+          updated_at?: string
         }
         Update: {
+          archived_at?: string | null
+          assigned_to?: string | null
+          campaign_id?: string | null
           channel?: string
           contact?: string
+          contact_id?: string | null
           created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          email?: string
+          failure_reason?: string
           id?: string
+          last_sent_at?: string | null
+          message?: string
           name?: string
+          notes?: string
+          paused_at?: string | null
           qr_id?: string
+          recalled_at?: string | null
+          send_count?: number
+          status?: string
+          updated_at?: string
         }
         Relationships: [
           {
+            foreignKeyName: "bulk_qr_recipients_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "bulk_qr_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "bulk_qr_recipients_qr_id_fkey"
             columns: ["qr_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "bulk_qr_inventory"
             referencedColumns: ["id"]
           },
@@ -14199,6 +14608,7 @@ export type Database = {
         Returns: number
       }
       admin_global_overview: { Args: never; Returns: Json }
+      admin_notification_unread: { Args: { _user: string }; Returns: number }
       admin_people: {
         Args: never
         Returns: {
@@ -14380,6 +14790,40 @@ export type Database = {
         Returns: number
       }
       bulk_qr_brand: { Args: never; Returns: Json }
+      bulk_qr_capture_lead: {
+        Args: { _data: Json; _hash: string; _kind: string; _qr: string }
+        Returns: boolean
+      }
+      bulk_qr_dist_action: {
+        Args: {
+          _action: string
+          _actor: string
+          _ids: string[]
+          _payload?: Json
+        }
+        Returns: Json
+      }
+      bulk_qr_group_action: {
+        Args: {
+          _action: string
+          _actor: string
+          _id: string
+          _payload?: Json
+          _target: string
+        }
+        Returns: Json
+      }
+      bulk_qr_lead_rank: { Args: { _s: string }; Returns: number }
+      bulk_qr_lead_update: {
+        Args: {
+          _actor: string
+          _lead: string
+          _note?: string
+          _note_kind?: string
+          _patch: Json
+        }
+        Returns: Json
+      }
       bulk_qr_manage_get: { Args: { _hash: string }; Returns: Json }
       bulk_qr_manage_revoke: { Args: { _hash: string }; Returns: boolean }
       bulk_qr_manage_rotate: {
@@ -14390,12 +14834,41 @@ export type Database = {
         Args: { _data: Json; _hash: string }
         Returns: boolean
       }
+      bulk_qr_notify: {
+        Args: {
+          _batch?: string
+          _body?: string
+          _business?: string
+          _campaign?: string
+          _category: string
+          _inventory?: string
+          _key: string
+          _lead?: string
+          _status?: string
+          _title: string
+        }
+        Returns: string
+      }
       bulk_qr_page: { Args: { _hash: string; _qr: string }; Returns: Json }
       bulk_qr_profile: { Args: { _qr: string }; Returns: Json }
       bulk_qr_review_brand: { Args: { _business: string }; Returns: Json }
       bulk_qr_save_draft: {
         Args: { _actor: string; _draft: Json; _hash: string; _qr: string }
         Returns: Json
+      }
+      bulk_qr_started: {
+        Args: { _hash: string; _product: string; _qr: string; _visitor: string }
+        Returns: boolean
+      }
+      bulk_qr_upsert_lead: {
+        Args: {
+          _business?: string
+          _data: Json
+          _inventory: string
+          _source: string
+          _stage: string
+        }
+        Returns: string
       }
       bulk_qr_visit: {
         Args: { _hash: string; _qr: string; _visitor: string }

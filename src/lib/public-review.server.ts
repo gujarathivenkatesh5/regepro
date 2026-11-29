@@ -1,7 +1,7 @@
 import { createPublicClient } from "./public-client.server";
 import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
-import { generateText, hashIdempotencyKey, type AiStreamHooks } from "./ai.server";
+import { AiRequestRejected, generateText, hashIdempotencyKey, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
 import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
 import { loadReviewSettings } from "./review-settings.server";
@@ -256,7 +256,8 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     outcome = "ok";
     return savedReviewSchema.parse(saved.data);
   } catch (error) {
-    await claim.db.from("review_generation_jobs").update({ status: inferenceStarted ? "unknown" : "failed", error: inferenceStarted ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+    const uncertain = inferenceStarted && !(error instanceof AiRequestRejected);
+    await claim.db.from("review_generation_jobs").update({ status: uncertain ? "unknown" : "failed", error: uncertain ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
     throw error;
   } finally {
     console.info("review_generation_performance", JSON.stringify({

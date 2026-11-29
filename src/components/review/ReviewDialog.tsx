@@ -13,6 +13,7 @@ import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
 import { useServerFn } from "@tanstack/react-start";
 import { getReviewGeneration } from "@/lib/review-job.functions";
+import { committedStreamReview } from "@/lib/review-job";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
 
 export type GeneratedReview = { canRetry?: boolean; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
@@ -75,15 +76,17 @@ export function ReviewDialog({
     if (!promise) {
       promise = (async () => {
         const streamed = await live.start(request.input);
-        // Even a successful stream must read back the committed record, never bless partial text.
-        for (let attempt = 0; attempt < 90; attempt++) {
+        const saved = committedStreamReview(streamed);
+        if (saved) return saved;
+        // Only interrupted streams need recovery reads; never replay inference.
+        for (let attempt = 0; attempt < 15; attempt++) {
           try {
             const job = await checkJob({ data: { businessId: request.input.businessId, requestId: request.id } });
             if (job.result) return { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
             if (job.status === "failed") return { review: "", draftId: null, token: null, canRetry: true };
             if (job.status === "unknown") break;
           } catch { /* Status reads may be retried; inference is never replayed. */ }
-          await new Promise(resolve => setTimeout(resolve, 2000));
+          await new Promise(resolve => setTimeout(resolve, 1000));
         }
         return { review: streamed?.text ?? "", draftId: null, token: null, partial: true, canRetry: false };
       })();

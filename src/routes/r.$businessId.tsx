@@ -18,7 +18,7 @@ import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
-import { mayStartNewReview } from "@/lib/review-job";
+import { mayStartNewReview, nextReviewAction } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
 import { approveReviewDraft, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
@@ -141,20 +141,27 @@ function ReviewPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [chosenAction, setChosenAction] = useState<JourneyAction | null>(null);
   const lastInput = useRef<WriterInput | null>(null);
-  const lastCall = useRef(0);
+  const recovering = useRef(false);
+  const streamingRequest = useRef<string | null>(null);
   const inFlight = useRef(false);
   const activeStreamId = useRef<string | null>(null);
   const [history, setHistory] = useState<GeneratedReview[]>([]);
   const historyKey = `review-history:${business.id}`;
   const pendingKey = `review-pending:${business.id}`;
   async function recoverOriginal(requestId: string) {
+    if (recovering.current) return;
+    recovering.current = true;
+    activeStreamId.current = requestId;
+    inFlight.current = true;
+    setError(null);
     setDialogOpen(true); setLoading(true);
     try {
       let job = await checkJob({ data: { businessId: business.id, requestId } });
-      for (let attempt = 0; attempt < 90 && job.status === "running"; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 2000));
+      for (let attempt = 0; attempt < 15 && (job.status === "running" || job.status === "generated"); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
         job = await checkJob({ data: { businessId: business.id, requestId } });
       }
+      if (activeStreamId.current !== requestId) return;
       if (job.result) {
         activeStreamId.current = requestId;
         finishStream(requestId, { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }, null);
@@ -167,7 +174,7 @@ function ReviewPage() {
         setError("Your original request is still pending recovery. Check it again without generating another.");
       }
     } catch { setError("Couldn't check the original request. Please check again when connected."); }
-    finally { setLoading(false); }
+    finally { recovering.current = false; setLoading(false); }
   }
   useEffect(() => {
     const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
@@ -204,13 +211,13 @@ function ReviewPage() {
   const categoryDisplay = classificationLabel(business) || business.custom_business_type_name || typeInfo.label;
 
   function write(input: WriterInput, opts: WriterOptions = options) {
-    if (inFlight.current || Date.now() - lastCall.current < 3000) return;
+    if (inFlight.current) return;
     inFlight.current = true;
-    lastCall.current = Date.now();
     lastInput.current = input;
     const requestKey = crypto.randomUUID();
     sessionStorage.setItem(pendingKey, requestKey);
     activeStreamId.current = requestKey;
+    streamingRequest.current = requestKey;
     setDialogOpen(true);
     setLoading(true);
     setError(null);
@@ -220,8 +227,31 @@ function ReviewPage() {
     });
   }
 
+  function writeAnother() {
+    // A rapid second click must not start recovery alongside the new stream.
+    if (streamingRequest.current) return;
+    const action = nextReviewAction(activeStreamId.current, lastInput.current !== null);
+    if (action === "recover" && activeStreamId.current) {
+      void recoverOriginal(activeStreamId.current);
+    } else if (action === "generate" && lastInput.current) {
+      write(lastInput.current);
+    } else {
+      // A restored history item has no in-memory selections. Return to the form,
+      // rather than silently doing nothing or inventing the customer's choices.
+      setDialogOpen(false);
+      setChosenAction("ai_review");
+      setError(null);
+      requestAnimationFrame(() => {
+        const target = document.getElementById("review-writer") ?? document.querySelector('[role="radiogroup"]');
+        target?.scrollIntoView({ block: "start" });
+        if (!rating) document.querySelector<HTMLButtonElement>('[role="radio"]')?.focus();
+      });
+    }
+  }
+
   function finishStream(requestId: string, result: GeneratedReview | null, streamError: string | null) {
     if (activeStreamId.current !== requestId) return;
+    streamingRequest.current = null;
     const resolved = !!result?.draftId || result?.canRetry === true;
     activeStreamId.current = resolved ? null : requestId;
     inFlight.current = !resolved;
@@ -443,7 +473,7 @@ function ReviewPage() {
         rating={rating}
         options={options}
         onOptionsChange={setOptions}
-        onRegenerate={() => activeStreamId.current ? void recoverOriginal(activeStreamId.current) : lastInput.current && write(lastInput.current)}
+        onRegenerate={writeAnother}
         destination={destination}
         onApprove={approve}
         settings={settings}

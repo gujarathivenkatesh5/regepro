@@ -1,6 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { mayStartNewReview, savedReviewSchema } from '@/lib/review-job';
+import { committedStreamReview, confirmedReviewRejection, mayStartNewReview, nextReviewAction, savedReviewSchema } from '@/lib/review-job';
 describe('one click one saved review', () => {
+  it('allows a fresh customer-authorized request after Gemini explicitly rejected overload', () => {
+    expect(confirmedReviewRejection('gemini', 'Provider error 503: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.')).toBe(true);
+  });
+  it.each(['Provider error 503: Internal server error', 'Provider request timed out', 'Provider stream error: Service unavailable'])('keeps ambiguous outcomes locked: %s', message => {
+    expect(confirmedReviewRejection('gemini', message)).toBe(false);
+  });
+  it('lets a customer explicitly request another completed review', () => {
+    expect(nextReviewAction(null, true)).toBe('generate');
+  });
+  it('never turns recovery into a second generation', () => {
+    expect(nextReviewAction('pending-request', true)).toBe('recover');
+    expect(nextReviewAction('pending-request', false)).toBe('recover');
+  });
+  it('returns a refreshed customer to their selections instead of ignoring Write another', () => {
+    expect(nextReviewAction(null, false)).toBe('edit');
+  });
+  it('accepts a committed completion immediately without waiting for another status read', () => {
+    expect(committedStreamReview({ text: 'Good care.', draftId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', token: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' })?.review).toBe('Good care.');
+  });
+  it('never unlocks another generation from partial or uncommitted streamed text', () => {
+    expect(committedStreamReview({ text: 'Good care.' })).toBeNull();
+    expect(committedStreamReview({ text: 'Good care.', draftId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', token: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', partial: true })).toBeNull();
+  });
   it.each(['running','generated','unknown','not_found'])('never replays a %s request', status => expect(mayStartNewReview(status)).toBe(false));
   it('allows a fresh explicit request only after a confirmed terminal outcome', () => {
     expect(mayStartNewReview('failed')).toBe(true);

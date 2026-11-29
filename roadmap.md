@@ -1,5 +1,12 @@
 # Roadmap
 
+## Review generation speed and Write another
+- [x] Clear the existing stuck Gemini-rejection recovery through the saved-request check, without another AI call.
+- [x] Verify live text delivery for the customer's configured Gemini provider (real text observed); rejected requests cannot supply live text.
+- [x] Diagnose original-request warning: explicit Gemini overload rejection now reconciles to failed; genuine provider timeouts stay locked. Provider response times varied from 6 to 32 seconds, independent of completion polling.
+- [x] Display committed completion immediately and shorten interrupted-stream status waits; fix explicit new-review requests, including after refresh, without replaying unresolved generation.
+- [x] Verify real customer generation, Write another, duplicate-click protection and refreshed history on desktop/phone; 76 regression tests passed. Two deliberate clicks save two separate reviews; duplicate clicks do not start extra calls.
+
 ## AI speed, health and live writing (file-22)
 - [x] Measured health per model+key: median time to first words, median full reply, success rate (last 20), last success/failure, automatic short pause after repeated failures or rate limits, recovery on next success.
 - [x] Automatic modes: Preferred (manual), Fastest tested, Balanced (speed + reliability + price); admin minimum success rate; untested models never ranked ahead of proven ones.

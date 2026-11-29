@@ -71,7 +71,7 @@ export function ReviewWriter({
   }
 
   return (
-    <section className="glass mt-4 grid animate-rise gap-5 rounded-2xl p-5">
+    <section id="review-writer" className="glass mt-4 grid animate-rise gap-5 rounded-2xl p-5">
       <div>
         <h2 className="text-lg font-semibold">Write your review with AI</h2>
         <p className="text-sm text-muted-foreground">

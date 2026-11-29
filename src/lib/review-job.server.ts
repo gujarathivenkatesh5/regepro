@@ -1,6 +1,6 @@
 import { cleanReviewText } from './review-prompt';
 import { reviewDraftTextFits } from './review-rules';
-import { savedReviewSchema } from './review-job';
+import { confirmedReviewRejection, savedReviewSchema } from './review-job';
 import { visitorHash } from './visitor.server';
 import type { ReviewGenerationInput } from './review-generation-schema';
 
@@ -40,6 +40,16 @@ export async function readReviewJob(businessId: string, requestId: string) {
     const saved = await db.rpc('finish_review_generation', { _request_id: requestId });
     if (!saved.error) return { status: 'succeeded', result: savedReviewSchema.parse(saved.data), error: null };
     return { status: 'generated', result: null, error: 'Your review was written but could not be saved. Check again to save it without generating again.' };
+  }
+  if (row.data.status === 'unknown') {
+    // Reconcile a recorded pre-execution rejection without calling the provider.
+    const calls = await db.from('ai_call_logs').select('ok,provider,error').eq('request_id', requestId).eq('business_id', businessId);
+    const call = calls.data?.[0];
+    if (!calls.error && calls.data?.length === 1 && call?.ok === false && confirmedReviewRejection(call.provider, call.error ?? '')) {
+      const error = 'The review writer was unavailable and did not write a review. You can choose to try again later.';
+      const failed = await db.from('review_generation_jobs').update({ status: 'failed', error, updated_at: new Date().toISOString() }).eq('request_id', requestId).eq('business_id', businessId).eq('status', 'unknown').select('request_id').maybeSingle();
+      if (!failed.error && failed.data) return { status: 'failed', result: null, error };
+    }
   }
   return { status: row.data.status, result: row.data.status === 'succeeded' ? savedReviewSchema.parse(row.data.result) : null, error: row.data.error };
 }

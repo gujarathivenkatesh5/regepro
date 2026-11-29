@@ -9,6 +9,7 @@ import { branchSettingsSchema, keyMatchesScope, resolveBranchStrategy, type Bran
 import { providerStreamOutcomeError } from "./ai-sse";
 import { applyModePolicy, billingOwner, effectiveStoredMode, modeBlockMessage, resolveHybridOrder } from "./ai-access-modes";
 import { loadModePolicy } from "./ai-access-policy.server";
+import { confirmedReviewRejection } from "./review-job";
 
 export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
@@ -22,6 +23,7 @@ type Target = { providerId: string; model: string; scope: "platform" | "business
 type KeyExtra = { role: string; last_used_at: string | null; weight: number; cooldown_until: string | null; business_id: string | null; branch_ids: string[]; key_group: string };
 
 class AiStop extends Error {}
+export class AiRequestRejected extends AiStop {}
 
 async function adminDb(): Promise<Db> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -162,6 +164,9 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         const cooldown = keyCooldown(kind, Date.now());
         if (cooldown) await db.from("ai_provider_keys").update({ cooldown_until: cooldown, last_error: msg }).eq("id", k.id);
         // Provider policy/access denials and credit failures are terminal, not a reason to rotate keys.
+        if (ctx.singleAttempt && confirmedReviewRejection(provider.protocol, msg)) {
+          throw new AiRequestRejected("The review writer could not accept this request. No review was written. You can choose to try again later.");
+        }
         if (/error (402|403)\b/.test(msg)) throw new AiStop(/free tier.*not available|set up billing|paid tier/i.test(msg)
           ? "Google requires paid billing for this project before Gemini can generate text. Enable billing in Google AI Studio, then test your model again."
           : kind === "quota" ? "The provider requires billing or credits before this request can run. Check your provider account."
@@ -369,7 +374,7 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
   const prompt = applyAiTaskPreferences(input, opts.taskSettings);
   try {
     const routed = await routedGenerate(prompt, task, opts, requestId, onProviderStart).catch((e): BuiltinInfo => {
-      if (e instanceof AiStop) throw new Error(e.message);
+      if (e instanceof AiStop) throw e;
       console.error("AI route lookup failed", e);
       // Business calls must not skip their limits because routing broke.
       if (opts.businessId) throw new Error("AI is temporarily unavailable. Please try again later.");

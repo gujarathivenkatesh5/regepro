@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
-import { has, StatusBadge, useCurrency, useStaffOptions, type ModuleProps } from "./common";
+import { has, StatusBadge, useCurrency, useStaffOptions, useStaffNames, type ModuleProps } from "./common";
 import type { ModuleScreenProps } from "./registry";
 import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
@@ -128,7 +128,7 @@ export function CustomFieldsScreen({ businessId, perms }: ModuleProps) {
 
 type Stage = { name: string; approval?: boolean; due_days?: number | string };
 export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenProps) {
-  const qc = useQueryClient(); const staff = useStaffOptions(businessId);
+  const qc = useQueryClient(); const staff = useStaffOptions(businessId); const staffName = useStaffNames(businessId);
   const mgr = has(perms, "workflows.manage");
   const { data } = useQuery({ queryKey: ["workflows", businessId], queryFn: async () => {
     const [w, i] = await Promise.all([db.from("workflows").select("*").eq("business_id", businessId).order("name"), db.from("workflow_items").select("*").eq("business_id", businessId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(500)]);
@@ -141,7 +141,7 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
   const reload = () => qc.invalidateQueries({ queryKey: ["workflows", businessId] });
   async function move(it: Row, to: number) { const { error } = await db.rpc("advance_workflow_item", { _id: it.id, _to: to, _note: "" }); if (error) toast.error(errorMessage(error)); else reload(); }
   async function addItem() { if (!flow || !title.trim()) return; const { error } = await db.from("workflow_items").insert({ business_id: businessId, workflow_id: flow.id, title: title.trim(), assignee_staff_id: who || myStaffId || null }); if (error) toast.error(errorMessage(error)); else { setTitle(""); reload(); } }
-  const sname = (id: unknown) => staff.data?.find((s) => s.id === id)?.full_name ?? "Unassigned";
+  const sname = (id: unknown) => staffName(id) ?? "Unassigned";
   return (
     <div className="grid gap-4">
       <SectionCard title="Workflows" description="Your own step-by-step processes (for example: order received → cutting → stitching → quality check → delivered). Stages can need a manager's approval and set a due date."

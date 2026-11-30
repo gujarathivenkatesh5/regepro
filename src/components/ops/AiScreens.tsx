@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { opts, type Row } from "@/components/module/RecordTable";
-import { has, StatusBadge, useCurrency, useStaffOptions, type ModuleProps } from "./common";
+import { has, StatusBadge, useCurrency, useStaffOptions, useStaffNames, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { askStudio, runStudioTool } from "@/lib/studio.functions";
 import { STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "@/lib/studio-prompts";
@@ -106,12 +106,12 @@ export function AiStudioScreen({ businessId, perms }: ModuleProps) {
 
 const KIND_LABEL: Record<string, string> = { missing_checkout: "Missing check-out", repeated_late: "Often late", impossible_travel: "Location doesn't add up", far_from_site: "Away from workplace", very_long_day: "Very long day" };
 export function AttendanceInsightsScreen({ businessId, timezone }: ModuleProps) {
-  const staff = useStaffOptions(businessId);
+  const staffName = useStaffNames(businessId);
   const today = localDateIn(timezone ?? "Asia/Kolkata");
   const from = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
   const { data, isLoading } = useQuery({ queryKey: ["att-insights", businessId, today], queryFn: async () => ((await db.from("attendance_records").select("id, staff_id, work_date, check_in_at, check_out_at, in_lat, in_lng, out_lat, out_lng, flags").eq("business_id", businessId).gte("work_date", from).limit(5000)).data ?? []) as AttRow[] });
   const insights = useMemo(() => attendanceInsights(data ?? [], today), [data, today]);
-  const name = (id: string) => staff.data?.find((s) => s.id === id)?.full_name ?? "Staff member";
+  const name = (id: string) => staffName(id) ?? "Staff member";
   return (
     <SectionCard title="Attendance insights (last 30 days)" description="Patterns for a person to look at. Nothing here changes attendance or pay, and no one is penalised automatically — talk to the person first.">
       {isLoading ? <Loader2 className="animate-spin" /> : insights.length === 0 ? <p className="text-sm text-muted-foreground">Nothing unusual found.</p> : (

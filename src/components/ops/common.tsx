@@ -29,14 +29,25 @@ export function useProducts(businessId: string) {
   });
 }
 
-export function useStaffOptions(businessId: string) {
-  return useQuery({
+type StaffOpt = { id: string; full_name: string; retired?: boolean };
+function staffDirectoryQuery(businessId: string) {
+  return {
     queryKey: ["staff-options", businessId],
     queryFn: async () => {
-      const { data } = await db.from("staff_members").select("id, full_name, status").eq("business_id", businessId).neq("status", "revoked").is("deleted_at", null).is("archived_at", null).order("full_name");
-      return (data ?? []) as { id: string; full_name: string }[];
+      const { data } = await db.from("staff_members").select("id, full_name, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name");
+      return ((data ?? []) as { id: string; full_name: string; status: string; deleted_at: string | null; archived_at: string | null }[])
+        .map((r) => ({ id: r.id, full_name: r.full_name, retired: r.status === "revoked" || !!r.deleted_at || !!r.archived_at }));
     },
-  });
+  };
+}
+/** Current staff for pickers. */
+export function useStaffOptions(businessId: string) {
+  return useQuery({ ...staffDirectoryQuery(businessId), select: (rows: StaffOpt[]) => rows.filter((r) => !r.retired) });
+}
+/** Every staff member, removed ones included, so saved records keep showing names. */
+export function useStaffNames(businessId: string) {
+  const q = useQuery(staffDirectoryQuery(businessId));
+  return (id: unknown) => q.data?.find((s) => s.id === id)?.full_name;
 }
 
 const TONE: Record<string, "default" | "secondary" | "destructive" | "outline"> = {

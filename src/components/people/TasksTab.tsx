@@ -28,8 +28,8 @@ function useTeam(businessId: string) {
   return useQuery({
     queryKey: ["task-team", businessId],
     queryFn: async () => {
-      const { data } = await supabase.from("staff_members").select("id, full_name, display_name, branch_id, status").eq("business_id", businessId).in("status", ["active", "invited"]).order("full_name");
-      return (data ?? []).map((s) => ({ id: s.id, name: s.display_name || s.full_name, branch_id: s.branch_id, status: s.status }));
+      const { data } = await supabase.from("staff_members").select("id, full_name, display_name, branch_id, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name");
+      return (data ?? []).map((s) => ({ id: s.id, name: s.display_name || s.full_name, branch_id: s.branch_id, status: s.status, retired: !!s.deleted_at || !!s.archived_at || !["active", "invited"].includes(s.status) }));
     },
   });
 }
@@ -57,13 +57,14 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
-  const people = team.data ?? [];
+  const everyone = team.data ?? [];
+  const people = everyone.filter((p) => !p.retired);
   const myBranch = people.find((p) => p.id === myStaffId)?.branch_id ?? null;
   const mine = myStaffId ? tasks.filter((t) => t.assigned_to === myStaffId || (!t.assigned_to && t.branch_id && t.branch_id === myBranch)) : tasks;
   const shown = sortTasks(mine.filter((t) =>
     (person === ALL || t.assigned_to === person) &&
     (filter === "all" ? true : filter === "approval" ? awaitingApproval(t) : filter === "overdue" ? isOverdue(t, today) : ["todo", "in_progress"].includes(t.status) || awaitingApproval(t))));
-  const assignee = (t: Task) => t.assigned_to ? (people.find((p) => p.id === t.assigned_to)?.name ?? "Staff member") : t.branch_id ? `Everyone at ${nameOf(refs.data!.branches, t.branch_id)}` : "Not assigned";
+  const assignee = (t: Task) => t.assigned_to ? (everyone.find((p) => p.id === t.assigned_to)?.name ?? "Staff member") : t.branch_id ? `Everyone at ${nameOf(refs.data!.branches, t.branch_id)}` : "Not assigned";
 
   async function setStatus(t: Task, status: TaskStatus) {
     const { error } = manager

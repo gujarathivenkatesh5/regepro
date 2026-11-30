@@ -174,7 +174,7 @@ export function PayrollTab({ businessId }: { businessId: string }) {
     queryFn: async () => {
       const [b, s] = await Promise.all([
         supabase.from("businesses").select("name").eq("id", businessId).maybeSingle(),
-        supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).in("status", ["active", "invited"]).order("full_name"),
+        supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).in("status", ["active", "invited"]).is("deleted_at", null).order("full_name"),
       ]);
       if (s.error) throw s.error;
       return { businessName: b.data?.name ?? "", staff: s.data ?? [] };

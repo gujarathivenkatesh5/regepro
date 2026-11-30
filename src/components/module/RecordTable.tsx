@@ -16,7 +16,7 @@ import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { readAllPages } from "@/lib/complete-read";
 
-export type Opt = { value: string; label: string };
+export type Opt = { value: string; label: string; retired?: boolean };
 export type FieldType = "text" | "textarea" | "number" | "money" | "date" | "datetime" | "select" | "bool" | "ref" | "tags" | "email" | "phone" | "url";
 export type RefSpec = { table: string; label: string; businessScoped?: boolean };
 export type Field = {
@@ -53,14 +53,13 @@ export function useRefOptions(businessId: string, specs: RefSpec[]) {
       await Promise.all(
         [...new Map(specs.map((s) => [`${s.table}.${s.label}`, s])).values()].map(async (s) => {
           const data = await readAllPages<Row>((from, to) => {
-            let q = db.from(s.table).select(`id, ${s.label}`).order(s.label).order("id");
+            // Retired rows are still loaded so saved records keep showing their names; pickers hide them.
+            const lifecycle = ["branches", "staff_members", "business_groups", "businesses", "landing_pages", "review_qr_codes", "feedback"].includes(s.table);
+            let q = db.from(s.table).select(lifecycle ? `id, ${s.label}, deleted_at, archived_at` : `id, ${s.label}`).order(s.label).order("id");
             if (s.businessScoped !== false) q = q.eq("business_id", businessId);
-            if (["branches", "staff_members", "business_groups", "businesses", "landing_pages", "review_qr_codes", "feedback"].includes(s.table)) {
-              q = q.is("deleted_at", null).is("archived_at", null);
-            }
             return q.range(from, to);
           });
-          out[`${s.table}.${s.label}`] = data.map((r) => ({ value: r.id, label: String(r[s.label] ?? "") }));
+          out[`${s.table}.${s.label}`] = data.map((r) => ({ value: r.id, label: String(r[s.label] ?? ""), ...(r["deleted_at"] || r["archived_at"] ? { retired: true } : {}) }));
         }),
       );
       return out;
@@ -126,7 +125,7 @@ export function RecordForm({
           );
         }
         if (f.type === "select" || f.type === "ref") {
-          const opts = f.type === "ref" && f.ref ? refOptions[`${f.ref.table}.${f.ref.label}`] ?? [] : f.options ?? [];
+          const opts = f.type === "ref" && f.ref ? (refOptions[`${f.ref.table}.${f.ref.label}`] ?? []).filter((o) => !o.retired || o.value === String(v ?? "")).map(({ value, label }) => ({ value, label })) : f.options ?? [];
           return (
             <div key={f.key} className={wide ? "sm:col-span-2" : ""}>
               <SimpleSelect id={id} label={`${f.label}${f.required ? " *" : ""}`} value={String(v ?? NONE)} onChange={(x) => onChange(f.key, x)}

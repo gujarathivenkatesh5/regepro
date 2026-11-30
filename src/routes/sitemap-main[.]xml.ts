@@ -7,7 +7,7 @@ import { BLOG_POSTS } from "@/lib/blog";
 import { allIndiaPaths } from "@/lib/india-locations";
 import { langPath, TRANSLATED_LANGS } from "@/lib/site-i18n";
 
-const BASE_URL = "https://bright-review-replies.lovable.app/";
+const BASE_URL = "https://reviewgeniepro.in/";
 
 export const Route = createFileRoute("/sitemap-main.xml")({
   staticData: { sitemap: false },

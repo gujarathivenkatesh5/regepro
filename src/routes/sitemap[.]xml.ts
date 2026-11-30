@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-const BASE_URL = "https://bright-review-replies.lovable.app";
+const BASE_URL = "https://reviewgeniepro.in";
 
 /** Sitemap index: main pages only (district, mandal and village pages were retired). */
 export const Route = createFileRoute("/sitemap.xml")({

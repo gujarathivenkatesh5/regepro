@@ -12773,6 +12773,7 @@ export type Database = {
           shift_id: string | null
           show_photo: boolean
           status: string
+          team_member_id: string | null
           team_name: string
           temp_password_expires_at: string | null
           updated_at: string
@@ -12811,6 +12812,7 @@ export type Database = {
           shift_id?: string | null
           show_photo?: boolean
           status?: string
+          team_member_id?: string | null
           team_name?: string
           temp_password_expires_at?: string | null
           updated_at?: string
@@ -12849,6 +12851,7 @@ export type Database = {
           shift_id?: string | null
           show_photo?: boolean
           status?: string
+          team_member_id?: string | null
           team_name?: string
           temp_password_expires_at?: string | null
           updated_at?: string
@@ -14648,6 +14651,7 @@ export type Database = {
           shift_id: string | null
           show_photo: boolean
           status: string
+          team_member_id: string | null
           team_name: string
           temp_password_expires_at: string | null
           updated_at: string

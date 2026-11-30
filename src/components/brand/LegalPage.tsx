@@ -30,6 +30,6 @@ export function legalHead(path: string, title: string, desc: string) {
       { property: "og:title", content: `${title} | ${COMPANY.brand}` }, { property: "og:description", content: desc },
       { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: `https://bright-review-replies.lovable.app${path}` }],
+    links: [{ rel: "canonical", href: `https://reviewgeniepro.in${path}` }],
   };
 }

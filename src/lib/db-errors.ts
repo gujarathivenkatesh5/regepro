@@ -1,0 +1,15 @@
+// Turns database errors into plain messages for business users; raw details stay in the console.
+type DbError = { code?: string | null; message?: string | null } | null | undefined;
+
+export function friendlyDbError(error: DbError, fallback = "Something went wrong. Please try again."): string {
+  if (!error) return fallback;
+  const msg = error.message ?? "";
+  if (typeof console !== "undefined") console.warn("[db]", error.code, msg);
+  const gate = /row-level security policy "feature gate ([a-z_]+)"/.exec(msg);
+  if (gate) return "This feature isn't included in your current plan. Upgrade your plan or ask the admin to turn it on.";
+  if (error.code === "42501" || /row-level security|permission denied/i.test(msg)) return "You don't have permission to do this for this business.";
+  if (error.code === "23505") return "That name or web address is already in use. Please choose another.";
+  if (error.code === "23503") return "This item is linked to something that no longer exists. Refresh the page and try again.";
+  if (error.code === "23514") return "Some details are not in the allowed format. Please check and try again.";
+  return fallback;
+}

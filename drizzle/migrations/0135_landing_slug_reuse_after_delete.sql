@@ -1,0 +1,2 @@
+ALTER TABLE public.landing_pages DROP CONSTRAINT landing_pages_business_id_slug_key;
+CREATE UNIQUE INDEX landing_pages_business_id_slug_key ON public.landing_pages (business_id, slug) WHERE deleted_at IS NULL;

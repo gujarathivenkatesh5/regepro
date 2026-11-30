@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { friendlyDbError } from "@/lib/db-errors";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Archive, Copy, Edit3, ExternalLink, EyeOff, Globe, Plus, Trash2 } from "lucide-react";
@@ -42,7 +43,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
 
   async function setStatus(p: Page, status: "draft" | "published" | "archived") {
     const { error } = await supabase.from("landing_pages").update({ status, ...(status === "published" ? { published_at: new Date().toISOString() } : {}), ...(status === "archived" ? { archived_at: new Date().toISOString() } : {}) }).eq("id", p.id);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(friendlyDbError(error)); return; }
     toast.success(status === "published" ? "Published" : status === "archived" ? "Archived" : "Unpublished");
     void refresh();
   }
@@ -54,14 +55,14 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
     while (pages.some((x) => x.slug === slug)) slug = makeSlug(`-copy-${n++}`);
     const { id: _id, created_at: _c, updated_at: _u, published_at: _p, ...rest } = p;
     const { error } = await supabase.from("landing_pages").insert({ ...rest, slug, title: `${p.title} (copy)`.slice(0, 120), status: "draft" });
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(friendlyDbError(error)); return; }
     void refresh();
   }
 
   async function remove(p: Page) {
     if (!window.confirm(`Move "${p.title}" to the Archive & Recycle Center? Its enquiries stay in Leads.`)) return;
     const { error } = await supabase.from("landing_pages").update({ status: "archived", deleted_at: new Date().toISOString(), deletion_reason: "Removed from Landing Pages" }).eq("id", p.id);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(friendlyDbError(error)); return; }
     void refresh();
   }
 
@@ -150,7 +151,7 @@ function CreateDialog({ open, onOpenChange, business, services, existing, initia
       seo_title: `${title} — ${business.name}`.slice(0, 70), seo_description: (business.description || `${title} by ${business.name}${business.location ? ` in ${business.location}` : ""}.`).slice(0, 170),
     }).select("id").single();
     setBusy(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(friendlyDbError(error)); return; }
     onOpenChange(false);
     onCreated(data.id);
   }

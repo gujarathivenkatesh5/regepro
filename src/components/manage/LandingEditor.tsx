@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { friendlyDbError } from "@/lib/db-errors";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Globe, Loader2, Monitor, Plus, Save, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
@@ -78,7 +79,7 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
       ...(nextStatus === "published" && status !== "published" ? { published_at: new Date().toISOString() } : {}),
     }).eq("id", page.id);
     setBusy(false);
-    if (error) { toast.error(error.code === "23505" ? "Another page already uses this web address." : error.message); return false; }
+    if (error) { toast.error(error.code === "23505" ? "Another page already uses this web address." : friendlyDbError(error)); return false; }
     setStatus(nextStatus);
     setDirty(false);
     toast.success(nextStatus === "published" ? "Saved and published" : "Saved");

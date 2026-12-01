@@ -28,7 +28,7 @@ export function MenuToolsDialog({ businessId, businessType, overrides, open, onO
 
   async function save() {
     setBusy(true);
-    const { error } = await supabase.from("businesses").update({ tool_overrides: overridesFor(businessType, shown) as Json }).eq("id", businessId);
+    const { error } = await supabase.from("businesses").update({ tool_overrides: overridesFor(businessType, shown) as NonNullable<Json> }).eq("id", businessId);
     setBusy(false);
     if (error) { toast.error("Could not save your menu. Please try again."); return; }
     toast.success("Menu updated");

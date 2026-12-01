@@ -67,7 +67,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
     setBusy(true);
     const { error } = await supabase.from("review_journeys").upsert({
       business_id: businessId,
-      config: clean as unknown as Json,
+      config: clean as unknown as NonNullable<Json>,
       updated_at: new Date().toISOString(),
     });
     setBusy(false);

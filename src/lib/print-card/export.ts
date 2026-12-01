@@ -365,10 +365,19 @@ async function drawPdfText(
   P: (mm: number) => number,
 ) {
   const t = resolvedText(el, card.data);
-  if (!t) return;
-  const lay = layoutText(t, el, browserMeasure);
   const font = fontFor(fonts, el);
-  if (lay.lines.every((l) => canEncode(font, l))) {
+  const lay = t ? layoutText(t, el, browserMeasure) : null;
+  const vector = !lay || lay.lines.every((l) => canEncode(font, l));
+  if (vector && el.type === "text" && el.bgColor) {
+    // Button background, drawn as a vector rounded rectangle under the text.
+    const r = Math.min(el.radius ?? 1.5, el.w / 2, el.h / 2);
+    const path = r > 0
+      ? `M${r} 0H${el.w - r}A${r} ${r} 0 0 1 ${el.w} ${r}V${el.h - r}A${r} ${r} 0 0 1 ${el.w - r} ${el.h}H${r}A${r} ${r} 0 0 1 0 ${el.h - r}V${r}A${r} ${r} 0 0 1 ${r} 0Z`
+      : `M0 0H${el.w}V${el.h}H0Z`;
+    page.drawSvgPath(path, { x: X(el.x), y: Y(el.y), scale: PT_PER_MM, color: colour(el.bgColor) });
+  }
+  if (!t || !lay) return;
+  if (vector) {
     const base = textBaselines(lay, el);
     lay.lines.forEach((line, i) => {
       const width = font.widthOfTextAtSize(line, lay.sizePt) / PT_PER_MM;

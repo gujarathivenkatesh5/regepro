@@ -1,6 +1,6 @@
 // Ready-made card templates. Every template is laid out in millimetres for the chosen card size,
 // keeps content in the safe area and uses {{tokens}} so bulk cards fill in their own names and links.
-import { type CardDesign, type CardElement, type CardSide, type FontKey, DEFAULT_BLEED_MM, DEFAULT_SAFE_MM, keepInside, newId } from "./model";
+import { type CardDesign, type CardElement, type CardSide, type FontKey, DEFAULT_BLEED_MM, DEFAULT_SAFE_MM, keepInside, newId, textRole } from "./model";
 
 export const TEMPLATE_KEYS = [
   "minimal_white",
@@ -34,19 +34,20 @@ export const TEMPLATE_STYLES: Record<TemplateKey, Style> = {
   minimal_white: { label: "Minimal White", bg: "#ffffff", text: "#111827", muted: "#4b5563", accent: "#111827", qr: "#000000", qrBg: "#ffffff", font: "sans", decor: "none" },
   black_gold: { label: "Premium Black & Gold", bg: "#0b0b0b", text: "#d4af37", muted: "#e9d8a6", accent: "#d4af37", qr: "#000000", qrBg: "#ffffff", font: "serif", decor: "frame" },
   modern_corporate: { label: "Modern Corporate", bg: "#ffffff", text: "#0f172a", muted: "#475569", accent: "#1d4ed8", qr: "#0f172a", qrBg: "#ffffff", font: "sans", decor: "band" },
-  elegant_business: { label: "Elegant Business", bg: "#f8f5ef", text: "#3b2f2f", muted: "#6b5b4b", accent: "#8b6f47", qr: "#2b2121", qrBg: "#ffffff", font: "serif", decor: "stripe" },
+  elegant_business: { label: "Elegant Business", bg: "#f8f5ef", text: "#3b2f2f", muted: "#6b5b4b", accent: "#7a5f3b", qr: "#2b2121", qrBg: "#ffffff", font: "serif", decor: "stripe" },
   gradient_modern: { label: "Gradient Modern", bg: "#4f46e5", bg2: "#db2777", text: "#ffffff", muted: "#f5f3ff", accent: "#ffffff", qr: "#111827", qrBg: "#ffffff", font: "sans", decor: "none" },
   google_review: { label: "Google Review Style", bg: "#ffffff", text: "#202124", muted: "#5f6368", accent: "#1a73e8", qr: "#202124", qrBg: "#ffffff", font: "sans", decor: "google" },
   nfc_smart_tap: { label: "NFC Smart Tap", bg: "#0f172a", bg2: "#0e7490", text: "#ffffff", muted: "#cbd5e1", accent: "#22d3ee", qr: "#0f172a", qrBg: "#ffffff", font: "sans", decor: "corner" },
   restaurant_review: { label: "Restaurant Review Card", bg: "#7f1d1d", text: "#fff7ed", muted: "#fed7aa", accent: "#fbbf24", qr: "#1c1917", qrBg: "#ffffff", font: "serif", decor: "frame" },
-  retail_business: { label: "Retail Business Card", bg: "#ecfdf5", text: "#064e3b", muted: "#047857", accent: "#10b981", qr: "#064e3b", qrBg: "#ffffff", font: "sans", decor: "band" },
+  retail_business: { label: "Retail Business Card", bg: "#ecfdf5", text: "#064e3b", muted: "#047857", accent: "#047857", qr: "#064e3b", qrBg: "#ffffff", font: "sans", decor: "band" },
   staff_review: { label: "Staff Review Card", bg: "#ffffff", text: "#1e293b", muted: "#475569", accent: "#7c3aed", qr: "#1e293b", qrBg: "#ffffff", font: "sans", decor: "corner", staff: true },
 };
 
 export const TEMPLATES = TEMPLATE_KEYS.map((key) => ({ key, label: TEMPLATE_STYLES[key].label }));
 
 function text(name: string, t: string, x: number, y: number, w: number, h: number, size: number, s: Style, extra: Partial<CardElement> = {}): CardElement {
-  return { id: newId(), type: "text", name, text: t, x, y, w, h, size, font: s.font, color: s.text, align: "left", bold: false, lineHeight: 1.15, ...extra };
+  const el: CardElement = { id: newId(), type: "text", name, text: t, x, y, w, h, size, font: s.font, color: s.text, align: "left", bold: false, lineHeight: 1.15, ...extra };
+  return { ...el, role: el.role ?? textRole(el), defaultColor: el.color ?? s.text };
 }
 
 function decor(s: Style, w: number, h: number, bleed: number): CardElement[] {
@@ -157,7 +158,7 @@ export function placePlatformLine(d: CardDesign, w: number, h: number, doubleSid
   const front = strip(d.front);
   const back = strip(d.back);
   const el: CardElement = {
-    ...(existing ?? { id: newId("platform"), type: "platform", name: "Platform line", x: d.safeMm, y: h - d.safeMm - 3, w: w - d.safeMm * 2, h: 3, size: 4.5, font: "sans", color, align: "center" }),
+    ...(existing ?? { id: newId("platform"), type: "platform", name: "Platform line", x: d.safeMm, y: h - d.safeMm - 3, w: w - d.safeMm * 2, h: 3, size: 4.5, font: "sans", color, defaultColor: color, role: "platform", align: "center" }),
     hidden: false,
   };
   const target = doubleSided ? back : front;

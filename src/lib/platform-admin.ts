@@ -77,7 +77,7 @@ export type PlatformAccess = { master: boolean; role: string | null; roleKey: st
 
 export type AdminTab =
   | "overview" | "businesses" | "directory" | "finance" | "viewas" | "activity" | "templates"
-  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories";
+  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates";
 
 /** "master" = only the main admin; a list = any one of these permissions. */
 const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
@@ -107,6 +107,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   svg: "master",
   accounts: ["businesses.view", "accounts.manage", "accounts.access"],
   categories: "master",
+  qr_templates: "master",
 };
 export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "overview", label: "Overview", section: "Overview & Accounts" },
@@ -132,6 +133,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "smart", label: "Smart Connect (QR & NFC)", section: "Platform & AI" },
   { id: "bulk", label: "Bulk QR Distribution", section: "Platform & AI" },
   { id: "svg", label: "SVG & Integrations", section: "Platform & AI" },
+  { id: "qr_templates", label: "QR Template Management", section: "Platform & AI" },
   { id: "templates", label: "Checklist Templates", section: "Platform & AI" },
   { id: "brand", label: "Brand Contact & Marketing", section: "Platform & AI" },
   { id: "marketplace", label: "Services Marketplace", section: "Platform & AI" },

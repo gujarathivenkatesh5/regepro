@@ -91,6 +91,13 @@ export type CardElement = {
   radius?: number; // mm
   /** Decorative shapes may run to the bleed edge; everything else stays inside the safe area. */
   bleed?: boolean;
+  // text colour customisation
+  /** What the text is for (heading, staff name, CTA…), used by the Text colours panel. */
+  role?: TextRole;
+  /** The template's colour for this text, used by "Reset to default". */
+  defaultColor?: string;
+  /** Button background behind the text (button / CTA elements only). Independent of the text colour. */
+  bgColor?: string;
 };
 
 export type SideBackground = { type: "solid" | "gradient"; color: string; color2?: string; direction?: "horizontal" | "vertical" };
@@ -104,6 +111,8 @@ export type CardDesign = {
   cornerRadiusMm: number;
   bleedMm: number;
   safeMm: number;
+  /** Business-written values for {{custom_heading}} / {{custom_description}}. */
+  custom?: { heading?: string; description?: string };
 };
 
 /** Values that fill {{tokens}} in text. Taken from Business Setup and the chosen QR. */
@@ -122,6 +131,10 @@ export type CardData = {
   tagline: string;
   logoUrl: string;
   platformLine: string;
+  /** The printed QR's link without https:// ({{review_url}}). */
+  reviewUrl?: string;
+  customHeading?: string;
+  customDescription?: string;
 };
 
 export const TOKENS: { token: string; label: string; key: keyof CardData }[] = [
@@ -137,17 +150,230 @@ export const TOKENS: { token: string; label: string; key: keyof CardData }[] = [
   { token: "{{facebook}}", label: "Facebook", key: "facebook" },
   { token: "{{tagline}}", label: "Tagline", key: "tagline" },
   { token: "{{qr_label}}", label: "QR name", key: "qrLabel" },
+  { token: "{{review_url}}", label: "QR link (short)", key: "reviewUrl" },
+  { token: "{{custom_heading}}", label: "Custom heading", key: "customHeading" },
+  { token: "{{custom_description}}", label: "Custom description", key: "customDescription" },
 ];
 
+/** Other names accepted for the same values (used by official templates). */
+const TOKEN_ALIASES: Record<string, keyof CardData> = {
+  business_phone: "phone",
+  business_website: "website",
+  department_name: "department",
+};
+
+/** Every placeholder a design may use. Mirrored by public.qr_template_problems() in the database. */
+export const ALLOWED_TOKEN_KEYS = [
+  ...TOKENS.map((t) => t.token.slice(2, -2)),
+  ...Object.keys(TOKEN_ALIASES),
+  "logo",
+  "business_logo",
+  "qr_code",
+] as const;
+
+/** Matches {{key}} and {{key|fallback text}}. */
+const TOKEN_RE = /\{\{\s*([A-Za-z0-9_]*)\s*(?:\|([^{}]*))?\}\}/g;
+
+function tokenValue(key: string, data: CardData): string {
+  const k = key.toLowerCase();
+  const field = TOKENS.find((t) => t.token === `{{${k}}}`)?.key ?? TOKEN_ALIASES[k];
+  return field ? String(data[field] ?? "").trim() : "";
+}
+
+/** Fills placeholders; a missing value uses the fallback after "|", and unknown placeholders are never shown. */
 export function fillTokens(text: string, data: CardData): string {
-  let out = text;
-  for (const t of TOKENS) out = out.split(t.token).join(String(data[t.key] ?? ""));
+  const out = text.replace(TOKEN_RE, (_m, key: string, fallback?: string) => tokenValue(key, data) || (fallback ?? "").trim());
   // Drop lines that became empty because their only content was a missing value.
   return out
+    .replace(/\{\{|\}\}/g, "")
     .split("\n")
     .filter((line, i, all) => line.trim() !== "" || all.length === 1)
     .join("\n")
     .trim();
+}
+
+/** Placeholders a template uses whose value is empty for this data and that have no fallback. */
+export function missingValues(design: CardDesign, data: CardData, doubleSided: boolean): string[] {
+  const out = new Set<string>();
+  for (const sd of doubleSided ? [design.front, design.back] : [design.front]) {
+    for (const el of sd.elements) {
+      if (el.hidden || el.type !== "text" || !el.text) continue;
+      for (const m of el.text.matchAll(TOKEN_RE)) {
+        const key = (m[1] ?? "").toLowerCase();
+        if (key === "qr_code" || m[2]?.trim()) continue;
+        if ((ALLOWED_TOKEN_KEYS as readonly string[]).includes(key) && !tokenValue(key, data)) out.add(`{{${key}}}`);
+      }
+    }
+    for (const el of sd.elements) if (!el.hidden && el.type === "image" && (el.src === "{{logo}}" || el.src === "{{business_logo}}") && !data.logoUrl) out.add("{{business_logo}}");
+  }
+  return [...out];
+}
+
+// ---------- text roles & colours ----------
+
+export const TEXT_ROLES = [
+  { key: "heading", label: "Main heading" },
+  { key: "business_name", label: "Business name" },
+  { key: "staff_name", label: "Staff name" },
+  { key: "department", label: "Department name" },
+  { key: "subtitle", label: "Subtitle" },
+  { key: "description", label: "Description" },
+  { key: "instructions", label: "Instructions" },
+  { key: "cta", label: "CTA text" },
+  { key: "button", label: "Button text" },
+  { key: "footer", label: "Footer text" },
+  { key: "contact", label: "Contact information" },
+  { key: "label", label: "Custom label" },
+  { key: "other", label: "Additional text" },
+  { key: "platform", label: "Platform line (required)" },
+] as const;
+export type TextRole = (typeof TEXT_ROLES)[number]["key"];
+
+export function roleLabel(r: TextRole | undefined) {
+  return TEXT_ROLES.find((x) => x.key === r)?.label ?? "Additional text";
+}
+
+/** Role of a text element; older saved designs have none, so it is worked out from the layer name or text. */
+export function textRole(el: CardElement): TextRole {
+  if (el.type === "platform") return "platform";
+  if (el.role) return el.role;
+  if (el.bgColor) return "button";
+  const n = `${el.name} ${el.text ?? ""}`.toLowerCase();
+  if (n.includes("staff")) return "staff_name";
+  if (n.includes("department")) return "department";
+  if (n.includes("brand tagline") || n.includes("footer")) return "footer";
+  if (n.includes("business name") || n.includes("{{business_name}}")) return "business_name";
+  if (n.includes("tagline") || n.includes("subtitle")) return "subtitle";
+  if (n.includes("instruction") || n.includes("{{action}}")) return "instructions";
+  if (n.includes("tap text") || n.includes("cta")) return "cta";
+  if (n.includes("contact") || n.includes("social") || n.includes("{{phone}}") || n.includes("{{website}}")) return "contact";
+  if (n.includes("heading")) return "heading";
+  if (n.includes("description")) return "description";
+  return "other";
+}
+
+/** Gives every text element of an older saved design a role and a reset colour (its current colour). */
+export function withTextMeta(design: CardDesign): CardDesign {
+  const side = (sd: CardSide): CardSide => ({
+    ...sd,
+    elements: sd.elements.map((el) =>
+      el.type === "text" || el.type === "platform"
+        ? { ...el, role: el.role ?? textRole(el), defaultColor: el.defaultColor ?? el.color ?? "#000000" }
+        : el,
+    ),
+  });
+  return { ...design, front: side(design.front), back: side(design.back) };
+}
+
+/** "#abc" / "abc" / "#AABBCC" → "#aabbcc"; null when not a colour. */
+export function normaliseHex(v: string): string | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim());
+  if (!m) return null;
+  let h = m[1]!.toLowerCase();
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  return `#${h}`;
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  return `#${[r, g, b].map((v) => Math.round(clamp(Number.isFinite(v) ? v : 0, 0, 255)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Colours already used in a design (text, shapes, backgrounds, QR), most used first — "brand & design colours". */
+export function designColours(design: CardDesign): string[] {
+  const count = new Map<string, number>();
+  const add = (c?: string) => {
+    const h = c ? normaliseHex(c) : null;
+    if (h) count.set(h, (count.get(h) ?? 0) + 1);
+  };
+  for (const sd of [design.front, design.back]) {
+    add(sd.background.color);
+    if (sd.background.type === "gradient") add(sd.background.color2);
+    for (const el of sd.elements) [el.color, el.fill, el.stroke, el.bgColor, el.qrColor].forEach(add);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 12);
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  return rgbToHex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t);
+}
+
+/** The colour printed behind the middle of a text element: its button, the shape or QR below it, else the card background. */
+export function backgroundBehind(side: CardSide, el: CardElement, cardW: number, cardH: number): string {
+  if (el.bgColor) return el.bgColor;
+  const cx = el.x + el.w / 2;
+  const cy = el.y + el.h / 2;
+  const idx = side.elements.findIndex((e) => e.id === el.id);
+  const below = idx < 0 ? side.elements : side.elements.slice(0, idx);
+  for (let i = below.length - 1; i >= 0; i--) {
+    const e = below[i]!;
+    if (e.hidden) continue;
+    const inside = cx >= e.x && cx <= e.x + e.w && cy >= e.y && cy <= e.y + e.h;
+    if (!inside) continue;
+    if (e.type === "shape" && e.fill && e.shape !== "line") return e.fill;
+    if (e.type === "qr") return e.qrBg || "#ffffff";
+    if (e.type === "text" && e.bgColor) return e.bgColor;
+  }
+  const bg = side.background;
+  if (bg.type !== "gradient" || !bg.color2) return bg.color;
+  const t = bg.direction === "vertical" ? cy / cardH : cx / cardW;
+  return mixHex(bg.color, bg.color2, clamp(t, 0, 1));
+}
+
+/** WCAG minimum: 4.5:1 for normal text, 3:1 for large text (14 pt+, or 11 pt+ bold). */
+export function minTextContrast(el: Pick<CardElement, "size" | "bold">): number {
+  const size = el.size ?? 8;
+  return size >= 14 || (el.bold && size >= 11) ? 3 : 4.5;
+}
+
+export type ContrastIssue = { side: "front" | "back"; id: string; name: string; ratio: number; needed: number };
+
+/** Text that is hard to read against what is behind it. */
+export function textContrastIssues(design: CardDesign, cardW: number, cardH: number, doubleSided: boolean): ContrastIssue[] {
+  const out: ContrastIssue[] = [];
+  for (const sk of doubleSided ? (["front", "back"] as const) : (["front"] as const)) {
+    const side = design[sk];
+    for (const el of side.elements) {
+      if (el.hidden || (el.type !== "text" && el.type !== "platform")) continue;
+      const ratio = contrastRatio(el.color || "#000000", backgroundBehind(side, el, cardW, cardH));
+      const needed = minTextContrast(el);
+      if (ratio < needed) out.push({ side: sk, id: el.id, name: el.name, ratio: Math.round(ratio * 10) / 10, needed });
+    }
+  }
+  return out;
+}
+
+/** Reasons an official template cannot be published. Mirrored by public.qr_template_problems() in the database. */
+export function templatePublishProblems(design: CardDesign, doubleSided: boolean): string[] {
+  const out: string[] = [];
+  let hasQr = false;
+  const sides = doubleSided ? (["front", "back"] as const) : (["front"] as const);
+  for (const sk of sides) {
+    const title = sk === "front" ? "Front" : "Back";
+    for (const el of design[sk].elements) {
+      if (el.hidden) continue;
+      if (el.type === "text") {
+        const t = el.text ?? "";
+        for (const m of t.matchAll(TOKEN_RE)) {
+          if (!(ALLOWED_TOKEN_KEYS as readonly string[]).includes((m[1] ?? "").toLowerCase())) out.push(`${title}: "${el.name}" uses an unknown placeholder {{${m[1]}}}.`);
+        }
+        if (/\{\{|\}\}/.test(t.replace(TOKEN_RE, ""))) out.push(`${title}: "${el.name}" has an incomplete placeholder.`);
+      } else if (el.type === "image") {
+        if ((el.src ?? "").startsWith("{{") && el.src !== "{{logo}}" && el.src !== "{{business_logo}}") out.push(`${title}: image "${el.name}" uses an unknown placeholder.`);
+      } else if (el.type === "qr") {
+        if (el.qrSource !== "secondary") hasQr = true;
+        if (el.w < MIN_QR_MM) out.push(`${title}: QR "${el.name}" is smaller than ${MIN_QR_MM} mm.`);
+        const c = el.qrColor || "#000000";
+        const b = el.qrBg || "#ffffff";
+        if (!normaliseHex(c) || !normaliseHex(b)) out.push(`${title}: QR "${el.name}" has an invalid colour.`);
+        else if (contrastRatio(c, b) < 4) out.push(`${title}: QR "${el.name}" colour and background are too similar.`);
+        else if (luminance(c) > luminance(b)) out.push(`${title}: QR "${el.name}" is light on dark, which many phones cannot read.`);
+      }
+    }
+  }
+  if (!hasQr) out.push("The template has no visible QR code for the selected link.");
+  return out;
 }
 
 // ---------- QR print checks ----------

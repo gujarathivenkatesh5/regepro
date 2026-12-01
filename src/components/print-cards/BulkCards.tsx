@@ -15,12 +15,13 @@ import { platformQrLine } from "@/lib/brand-contact";
 import { friendlyDbError } from "@/lib/db-errors";
 import { BULK_LIMIT, type CardDesign, type Orientation, type SizeKey, CARD_SIZES, bulkSummary, cardDimensions, normaliseUrl, rescaleDesign, splitDuplicates } from "@/lib/print-card/model";
 import { TEMPLATES, type TemplateKey, buildTemplate, placePlatformLine } from "@/lib/print-card/templates";
+import { OFFICIAL_PREFIX, type OfficialTemplate, designFromOfficial } from "@/lib/print-card/official";
 import { type QrSource, SOURCE_CATEGORIES } from "@/lib/print-card/sources";
 import { EXPORT_FORMATS, type ExportFormat, type PrintCard, buildExport, downloadBlob } from "@/lib/print-card/export";
 import { type DesignRow, cardDataFor, isDesign, rowFromState } from "./card-data";
 import { CardThumb } from "./CardThumb";
 
-export function BulkCards({ business, sources, templates, existing, onClose }: { business: Tables<"businesses">; sources: QrSource[]; templates: DesignRow[]; existing: DesignRow[]; onClose: () => void }) {
+export function BulkCards({ business, sources, templates, official = [], existing, onClose }: { business: Tables<"businesses">; sources: QrSource[]; templates: DesignRow[]; official?: OfficialTemplate[]; existing: DesignRow[]; onClose: () => void }) {
   const qc = useQueryClient();
   const platformLine = platformQrLine(useBrand().settings);
   const [cat, setCat] = useState<string>("staff");
@@ -45,13 +46,16 @@ export function BulkCards({ business, sources, templates, existing, onClose }: {
   const summary = bulkSummary(finalList.length, doubleSided, Number(copies));
 
   const design = useMemo<CardDesign>(() => {
+    const off = official.find((t) => `${OFFICIAL_PREFIX}${t.id}` === template);
+    if (off) return designFromOfficial(off, dim.w, dim.h, doubleSided);
     const mine = templates.find((t) => t.id === template);
     if (mine && isDesign(mine.design)) return placePlatformLine(rescaleDesign(mine.design, { w: Number(mine.width_mm), h: Number(mine.height_mm) }, dim), dim.w, dim.h, doubleSided);
     return buildTemplate((TEMPLATES.some((t) => t.key === template) ? template : "minimal_white") as TemplateKey, dim.w, dim.h, { doubleSided });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template, templates, dim.w, dim.h, doubleSided]);
+  }, [template, templates, official, dim.w, dim.h, doubleSided]);
+  const off = official.find((t) => `${OFFICIAL_PREFIX}${t.id}` === template);
 
-  const toCard = (s: QrSource): PrintCard => ({ name: s.label, design, w: dim.w, h: dim.h, doubleSided, data: cardDataFor(business, s, platformLine), urls: { primary: s.url } });
+  const toCard = (s: QrSource): PrintCard => ({ name: s.label, design, w: dim.w, h: dim.h, doubleSided, data: cardDataFor(business, s, platformLine, { design, qrUrl: s.url }), urls: { primary: s.url } });
   const previewSource = finalList.find((s) => s.key === preview) ?? finalList[0] ?? null;
 
   function toggle(key: string, on: boolean) {
@@ -80,7 +84,7 @@ export function BulkCards({ business, sources, templates, existing, onClose }: {
       for (let i = 0; i < list.length; i += 100) {
         const rows = list.slice(i, i + 100).map((s) => rowFromState({
           id: null, name: s.label, source: { key: s.key, category: s.category, label: s.label, url: s.url, staffName: s.staffName, department: s.department, actionText: s.actionText },
-          qrUrl: s.url, nfcMode: "same", nfcUrl: "", sizePreset: size, w: dim.w, h: dim.h, orientation, doubleSided, templateKey: template, design,
+          qrUrl: s.url, nfcMode: "same", nfcUrl: "", sizePreset: size, w: dim.w, h: dim.h, orientation, doubleSided, templateKey: template, design, globalTemplateId: off?.id ?? null, globalTemplateVersion: off?.version ?? null,
         }, business.id, "card"));
         const { error } = await supabase.from("print_card_designs").insert(rows);
         if (error) throw error;
@@ -129,7 +133,7 @@ export function BulkCards({ business, sources, templates, existing, onClose }: {
         <div className="space-y-4">
           <SectionCard title="2. Design">
             <div className="grid gap-3">
-              <SimpleSelect id="bulk-template" label="Template" value={template} onChange={setTemplate} options={[...TEMPLATES.map((t) => ({ value: t.key, label: t.label })), ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` }))]} />
+              <SimpleSelect id="bulk-template" label="Template" value={template} onChange={setTemplate} options={[...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}` })), ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })), ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` }))]} />
               <SimpleSelect id="bulk-size" label="Card size" value={size} onChange={(v) => setSize(v as SizeKey)} options={CARD_SIZES.filter((c) => c.key !== "custom").map((c) => ({ value: c.key, label: c.label }))} />
               <SimpleSelect id="bulk-orientation" label="Orientation" value={orientation} onChange={(v) => setOrientation(v as Orientation)} options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]} />
               <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Double-sided <Switch checked={doubleSided} onCheckedChange={setDoubleSided} /></label>
@@ -168,8 +172,8 @@ export function BulkCards({ business, sources, templates, existing, onClose }: {
             <SimpleSelect id="bulk-preview" value={previewSource.key} onChange={setPreview} options={finalList.map((s) => ({ value: s.key, label: s.label }))} className="min-w-64" />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <CardThumb design={design} w={dim.w} h={dim.h} data={cardDataFor(business, previewSource, platformLine)} urls={{ primary: previewSource.url }} label="Bulk front preview" />
-            {doubleSided && <CardThumb design={design} w={dim.w} h={dim.h} side="back" data={cardDataFor(business, previewSource, platformLine)} urls={{ primary: previewSource.url }} label="Bulk back preview" />}
+            <CardThumb design={design} w={dim.w} h={dim.h} data={cardDataFor(business, previewSource, platformLine, { design, qrUrl: previewSource.url })} urls={{ primary: previewSource.url }} label="Bulk front preview" />
+            {doubleSided && <CardThumb design={design} w={dim.w} h={dim.h} side="back" data={cardDataFor(business, previewSource, platformLine, { design, qrUrl: previewSource.url })} urls={{ primary: previewSource.url }} label="Bulk back preview" />}
           </div>
         </SectionCard>
       )}

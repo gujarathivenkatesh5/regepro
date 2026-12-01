@@ -85,7 +85,7 @@ function PayDetailsDialog({ businessId, staff, profile, onClose }: {
     const clean = (l: PayLine[]) => l.filter((x) => x.label.trim()).map((x) => ({ label: x.label.trim(), amount: x.amount }));
     const { error } = await supabase.from("staff_pay_profiles").upsert({
       staff_id: staff.id, business_id: businessId, pay_type: payType, base_amount: Math.max(0, Number(base) || 0),
-      allowances: clean(allow) as unknown as Json, deductions: clean(ded) as unknown as Json,
+      allowances: clean(allow) as unknown as NonNullable<Json>, deductions: clean(ded) as unknown as NonNullable<Json>,
       overtime_rate: Math.max(0, Number(otRate) || 0), standard_hours: Math.min(24, Math.max(0.5, Number(std) || 8)),
     });
     setSaving(false);

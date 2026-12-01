@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, Copy, Download, Eye, EyeOff, Image as ImageIcon, Loader2, Lock, Nfc, QrCode,
-  Redo2, RefreshCw, RotateCw, Save, ScanLine, Shapes, Trash2, Type, Undo2, Unlock, Wand2,
+  Redo2, RefreshCw, RotateCw, Save, ScanLine, Shapes, Sparkles, Trash2, Type, Undo2, Unlock, Wand2, RectangleHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,9 +18,11 @@ import { useBrand } from "@/hooks/use-brand";
 import { platformQrLine } from "@/lib/brand-contact";
 import { friendlyDbError } from "@/lib/db-errors";
 import {
-  type CardDesign, type CardElement, type CardSide, type FontKey, type SizeKey, CARD_SIZES, FONTS, NFC_CHIPS, TOKENS,
-  cardDimensions, customSizeProblem, keepInside, linkProblem, newId, ndefUriBytes, outsideSafeArea, qrPrintProblems, rescaleDesign, smallestChip,
+  type CardDesign, type CardElement, type CardSide, type FontKey, type SizeKey, type TextRole, CARD_SIZES, FONTS, NFC_CHIPS, TEXT_ROLES, TOKENS,
+  cardDimensions, customSizeProblem, keepInside, linkProblem, newId, ndefUriBytes, outsideSafeArea, qrPrintProblems, rescaleDesign, smallestChip, textContrastIssues, textRole, withTextMeta,
 } from "@/lib/print-card/model";
+import { OFFICIAL_PREFIX, type OfficialTemplate, designFromOfficial, hasNewerVersion } from "@/lib/print-card/official";
+import { ColorField, TextColorsPanel } from "./TextColors";
 import { TEMPLATES, type TemplateKey, buildTemplate, placePlatformLine } from "@/lib/print-card/templates";
 import { type QrSource, categoryLabel } from "@/lib/print-card/sources";
 import { type ResolvedImage } from "@/lib/print-card/svg";
@@ -36,9 +38,14 @@ type Props = {
   templates: DesignRow[];
   initial: EditorState;
   onClose: () => void;
+  /** Published official templates this business may use. */
+  official?: OfficialTemplate[];
+  /** Master Admin template editing: saves through this instead of the business's saved cards. */
+  saveOverride?: (s: EditorState) => Promise<boolean>;
+  headerExtra?: ReactNode;
 };
 
-export function CardEditor({ business, sources, templates, initial, onClose }: Props) {
+export function CardEditor({ business, sources, templates, initial, onClose, official = [], saveOverride, headerExtra }: Props) {
   const qc = useQueryClient();
   const platformLine = platformQrLine(useBrand().settings);
   const [s, setS] = useState<EditorState>(initial);
@@ -60,7 +67,7 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
   const [customH, setCustomH] = useState(String(initial.h));
 
   const source = s.source;
-  const data = useMemo(() => cardDataFor(business, source, platformLine), [business, source, platformLine]);
+  const data = useMemo(() => cardDataFor(business, source, platformLine, { design: s.design, qrUrl: s.qrUrl }), [business, source, platformLine, s.design, s.qrUrl]);
   const urls = useMemo(() => ({ primary: s.qrUrl, ...(s.design.secondaryUrl ? { secondary: s.design.secondaryUrl } : {}) }), [s.qrUrl, s.design.secondaryUrl]);
   const card: PrintCard = useMemo(() => ({ name: s.name, design: s.design, w: s.w, h: s.h, doubleSided: s.doubleSided, data, urls }), [s, data, urls]);
   const sideData: CardSide = side === "front" ? s.design.front : s.design.back;
@@ -150,14 +157,20 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
   }
   function applyTemplate(key: string) {
     const saved = templates.find((t) => t.id === key);
+    const off = key.startsWith(OFFICIAL_PREFIX) ? official.find((t) => `${OFFICIAL_PREFIX}${t.id}` === key) : undefined;
     let design: CardDesign;
-    if (saved && isDesign(saved.design)) {
-      design = placePlatformLine(rescaleDesign(saved.design, { w: Number(saved.width_mm), h: Number(saved.height_mm) }, { w: s.w, h: s.h }), s.w, s.h, s.doubleSided);
-    } else design = buildTemplate(key as TemplateKey, s.w, s.h, { doubleSided: s.doubleSided });
+    if (off) design = designFromOfficial(off, s.w, s.h, s.doubleSided);
+    else if (saved && isDesign(saved.design)) {
+      design = withTextMeta(placePlatformLine(rescaleDesign(saved.design, { w: Number(saved.width_mm), h: Number(saved.height_mm) }, { w: s.w, h: s.h }), s.w, s.h, s.doubleSided));
+    } else design = buildTemplate((TEMPLATES.some((t) => t.key === key) ? key : "minimal_white") as TemplateKey, s.w, s.h, { doubleSided: s.doubleSided });
+    // Keep the business's own heading/description text when switching templates.
+    if (s.design.custom) design = { ...design, custom: s.design.custom };
     setDesign(design);
-    setS((c) => ({ ...c, templateKey: key, design }));
+    setS((c) => ({ ...c, templateKey: key, design, globalTemplateId: off ? off.id : null, globalTemplateVersion: off ? off.version : null }));
     setSelected(null);
   }
+  const officialNow = s.globalTemplateId ? official.find((t) => t.id === s.globalTemplateId) : undefined;
+  const newerOfficial = officialNow && hasNewerVersion(s.globalTemplateVersion, officialNow.version) ? officialNow : null;
   function setDoubleSided(v: boolean) {
     const design = placePlatformLine(s.design, s.w, s.h, v);
     setS((c) => ({ ...c, doubleSided: v, design }));
@@ -169,7 +182,7 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
     const base: CardElement = {
       id: newId(), type, name: type === "text" ? "Text" : type === "qr" ? "Second QR" : type === "nfc" ? "NFC tap icon" : type === "nfc_zone" ? "NFC chip location" : type === "image" ? "Image" : "Shape",
       x: s.w / 2 - 8, y: s.h / 2 - 5, w: type === "text" ? 30 : 16, h: type === "text" ? 6 : type === "qr" || type === "nfc" || type === "nfc_zone" ? 16 : 10,
-      ...(type === "text" ? { text: "Your text", size: 8, font: "sans" as const, color: "#111827", align: "left" as const } : {}),
+      ...(type === "text" ? { text: "Your text", size: 8, font: "sans" as const, color: "#111827", defaultColor: "#111827", role: "other" as const, align: "left" as const } : {}),
       ...(type === "qr" ? { qrSource: "secondary" as const, qrColor: "#000000", qrBg: "#ffffff" } : {}),
       ...(type === "nfc" ? { color: "#111827", w: 8, h: 8 } : {}),
       ...(type === "shape" ? { shape: "rect" as const, fill: "#e5e7eb" } : {}),
@@ -254,6 +267,7 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
       const lp = linkProblem(s.nfcUrl);
       if (lp) out.push(`NFC link: ${lp}`);
     }
+    for (const i of textContrastIssues(s.design, s.w, s.h, s.doubleSided)) out.push(`${i.side === "front" ? "Front" : "Back"}: "${i.name}" text is hard to read on its background (${i.ratio}:1, needs ${i.needed}:1).`);
     return out;
   }, [s]);
 
@@ -290,6 +304,15 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
 
   // ---------- save ----------
   async function save(kind: "card" | "template", asCopy = false) {
+    if (saveOverride) {
+      setBusy("card");
+      try {
+        await saveOverride(s);
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     if (kind === "card" && !s.qrUrl) {
       toast.error("Choose the QR code before saving");
       return;
@@ -314,8 +337,10 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
   }
 
   const templateOptions = [
+    ...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}${t.featured ? " ★" : ""}` })),
     ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })),
     ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` })),
+    ...(s.templateKey?.startsWith(OFFICIAL_PREFIX) && !official.some((t) => `${OFFICIAL_PREFIX}${t.id}` === s.templateKey) ? [{ value: s.templateKey, label: "Official template (no longer offered)" }] : []),
   ];
   const nfcUrl = nfcLink(s);
 
@@ -327,17 +352,19 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant="glass" onClick={undo} disabled={!past.length} aria-label="Undo"><Undo2 /></Button>
           <Button size="sm" variant="glass" onClick={redo} disabled={!future.length} aria-label="Redo"><Redo2 /></Button>
-          <Button size="sm" variant="glass" disabled={!!busy} onClick={() => save("template")}>{busy === "template" ? <Loader2 className="animate-spin" /> : <Wand2 />} Save as template</Button>
-          {s.id && <Button size="sm" variant="glass" disabled={!!busy} onClick={() => save("card", true)}><Copy /> Duplicate</Button>}
-          <Button size="sm" variant="hero" disabled={!!busy} onClick={() => save("card")}>{busy === "card" ? <Loader2 className="animate-spin" /> : <Save />} Save card</Button>
+          {headerExtra}
+          {!saveOverride && <Button size="sm" variant="glass" disabled={!!busy} onClick={() => save("template")}>{busy === "template" ? <Loader2 className="animate-spin" /> : <Wand2 />} Save as template</Button>}
+          {!saveOverride && s.id && <Button size="sm" variant="glass" disabled={!!busy} onClick={() => save("card", true)}><Copy /> Duplicate</Button>}
+          <Button size="sm" variant="hero" disabled={!!busy} onClick={() => save("card")}>{busy === "card" ? <Loader2 className="animate-spin" /> : <Save />} {saveOverride ? "Save template" : "Save card"}</Button>
         </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         <Tabs defaultValue="card" className="min-w-0">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="card">Card</TabsTrigger>
             <TabsTrigger value="design">Design</TabsTrigger>
+            <TabsTrigger value="colours">Colours</TabsTrigger>
             <TabsTrigger value="nfc">NFC</TabsTrigger>
             <TabsTrigger value="export">Export</TabsTrigger>
           </TabsList>
@@ -386,6 +413,27 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
             <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Double-sided (front + back) <Switch checked={s.doubleSided} onCheckedChange={setDoubleSided} /></label>
             <SimpleSelect id="card-template" label="Template" value={s.templateKey ?? ""} onChange={applyTemplate} options={templateOptions} />
             <Button variant="glass" size="sm" className="w-full" disabled={!s.templateKey} onClick={() => s.templateKey && applyTemplate(s.templateKey)}><RefreshCw /> Reset to template (keeps the QR link)</Button>
+            {s.globalTemplateId && (
+              <div className="rounded-xl border border-border p-3 text-xs" data-testid="official-origin">
+                <p className="flex items-center gap-1.5 font-medium"><Sparkles className="size-3.5" /> Based on an official template{s.globalTemplateVersion ? ` (version ${s.globalTemplateVersion})` : ""}</p>
+                <p className="mt-1 text-muted-foreground">This is your own copy. Changes here never change the official template, and official updates never change your copy unless you apply them.</p>
+                {newerOfficial && (
+                  <Button size="sm" variant="link" className="mt-1 h-auto p-0 text-left" onClick={() => applyTemplate(`${OFFICIAL_PREFIX}${newerOfficial.id}`)}>
+                    Version {newerOfficial.version} is available — apply it (replaces this card's design, keeps the QR link)
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className="grid gap-1.5">
+              <Label htmlFor="custom-heading">Custom heading <span className="text-muted-foreground">(fills {"{{custom_heading}}"})</span></Label>
+              <Input id="custom-heading" maxLength={80} value={s.design.custom?.heading ?? ""} onChange={(e) => setDesign({ ...s.design, custom: { ...s.design.custom, heading: e.target.value } }, false)} onBlur={() => setDesign({ ...s.design })} />
+              <Label htmlFor="custom-description">Custom description <span className="text-muted-foreground">(fills {"{{custom_description}}"})</span></Label>
+              <Textarea id="custom-description" rows={2} maxLength={240} value={s.design.custom?.description ?? ""} onChange={(e) => setDesign({ ...s.design, custom: { ...s.design.custom, description: e.target.value } }, false)} onBlur={() => setDesign({ ...s.design })} />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="colours" className="glass space-y-4 rounded-2xl p-4">
+            <TextColorsPanel design={s.design} doubleSided={s.doubleSided} w={s.w} h={s.h} onChange={(d) => setDesign(d)} />
           </TabsContent>
 
           <TabsContent value="design" className="glass space-y-4 rounded-2xl p-4">
@@ -393,6 +441,7 @@ export function CardEditor({ business, sources, templates, initial, onClose }: P
               <p className="mb-2 text-sm font-medium">Add to {side}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="glass" onClick={() => addElement("text")}><Type /> Text</Button>
+                <Button size="sm" variant="glass" onClick={() => addElement("text", { name: "Button", role: "button", text: "{{action}}", bgColor: "#1d4ed8", color: "#ffffff", defaultColor: "#ffffff", align: "center", bold: true, radius: 1.5, size: 7, w: 34, h: 7 })}><RectangleHorizontal /> Button</Button>
                 <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent">
                   <ImageIcon className="size-4" /> Image
                   <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={async (e) => {
@@ -570,6 +619,7 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, canDelete, hasLogo
       {el.type === "text" && (
         <>
           <Textarea aria-label="Text" rows={3} value={el.text ?? ""} onChange={(e) => set({ text: e.target.value }, false)} onBlur={() => set({})} />
+          <SimpleSelect id="text-role" label="What this text is" value={textRole(el)} onChange={(v) => set({ role: v as TextRole })} options={TEXT_ROLES.filter((r) => r.key !== "platform").map((r) => ({ value: r.key, label: r.label }))} />
           <SimpleSelect id="insert-token" label="Insert business detail" value="" onChange={(v) => set({ text: `${el.text ?? ""}${el.text ? " " : ""}${v}` })} options={TOKENS.map((t) => ({ value: t.token, label: t.label }))} />
         </>
       )}
@@ -578,7 +628,9 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, canDelete, hasLogo
           <SimpleSelect id="font" label="Font" value={el.font ?? "sans"} onChange={(v) => set({ font: v as FontKey })} options={FONTS.map((f) => ({ value: f.key, label: f.label }))} />
           <Num label="Size (pt)" step={0.5} value={el.size ?? 8} onChange={(v) => set({ size: Math.min(72, Math.max(4, v)) })} />
           <SimpleSelect id="align" label="Align" value={el.align ?? "left"} onChange={(v) => set({ align: v as "left" | "center" | "right" })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }, { value: "right", label: "Right" }]} />
-          <div className="grid gap-1"><Label className="text-xs">Colour</Label><Input type="color" className="h-9 p-1" value={el.color ?? "#000000"} onChange={(e) => set({ color: e.target.value })} /></div>
+          <div className="col-span-2"><ColorField id={`el-${el.id}`} label="Text colour" value={el.color ?? "#000000"} defaultValue={el.defaultColor} onChange={(c) => set({ color: c })} /></div>
+          {el.type === "text" && <label className="col-span-2 flex items-center gap-2 text-sm"><Switch checked={el.bgColor !== undefined} onCheckedChange={(v) => { if (v) set({ bgColor: "#1d4ed8", radius: el.radius ?? 1.5 }); else { const { bgColor: _bg, ...rest } = el; onChange(rest); } }} /> Button background</label>}
+          {el.type === "text" && el.bgColor !== undefined && <div className="col-span-2"><ColorField id={`el-${el.id}-btn`} label="Button background" value={el.bgColor} onChange={(c) => set({ bgColor: c })} /></div>}
           {el.type === "text" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!el.bold} onCheckedChange={(v) => set({ bold: v })} /> Bold</label>}
           {el.type === "text" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!el.italic} onCheckedChange={(v) => set({ italic: v })} /> Italic</label>}
           {el.type === "text" && <Num label="Line spacing" step={0.05} value={el.lineHeight ?? 1.15} onChange={(v) => set({ lineHeight: Math.min(3, Math.max(0.8, v)) })} />}

@@ -1,12 +1,17 @@
 import type { Json, Tables } from "@/integrations/supabase/types";
-import { type CardData, type CardDesign, type Orientation, type SizeKey, CARD_SIZES } from "@/lib/print-card/model";
+import { type CardData, type CardDesign, type Orientation, type SizeKey, CARD_SIZES, withTextMeta } from "@/lib/print-card/model";
 import { placePlatformLine } from "@/lib/print-card/templates";
 import { type QrSource, categoryAction } from "@/lib/print-card/sources";
 
 const display = (url: string | null | undefined) => (url ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
 
 /** Card text values from Business Setup plus the chosen QR (staff names come from Review Staff). */
-export function cardDataFor(business: Tables<"businesses">, source: Pick<QrSource, "label" | "staffName" | "department" | "actionText" | "category"> | null, platformLine: string): CardData {
+export function cardDataFor(
+  business: Tables<"businesses">,
+  source: Pick<QrSource, "label" | "staffName" | "department" | "actionText" | "category"> | null,
+  platformLine: string,
+  extra: { design?: CardDesign; qrUrl?: string } = {},
+): CardData {
   const insta = (business.instagram ?? "").trim();
   return {
     businessName: business.name || "",
@@ -23,6 +28,9 @@ export function cardDataFor(business: Tables<"businesses">, source: Pick<QrSourc
     tagline: business.location || "",
     logoUrl: business.logo_url || "",
     platformLine,
+    reviewUrl: display(extra.qrUrl),
+    customHeading: extra.design?.custom?.heading?.trim() ?? "",
+    customDescription: extra.design?.custom?.description?.trim() ?? "",
   };
 }
 
@@ -44,6 +52,9 @@ export type EditorState = {
   doubleSided: boolean;
   templateKey: string | null;
   design: CardDesign;
+  /** Official template this card started from (never changed by later template updates). */
+  globalTemplateId?: string | null;
+  globalTemplateVersion?: number | null;
 };
 
 export function isDesign(v: unknown): v is CardDesign {
@@ -67,7 +78,9 @@ export function stateFromRow(row: DesignRow, fallback: CardDesign): EditorState 
     orientation: row.orientation === "portrait" ? "portrait" : "landscape",
     doubleSided: row.double_sided,
     templateKey: row.template_key,
-    design: isDesign(row.design) ? placePlatformLine(row.design, Number(row.width_mm), Number(row.height_mm), row.double_sided) : fallback,
+    design: withTextMeta(isDesign(row.design) ? placePlatformLine(row.design, Number(row.width_mm), Number(row.height_mm), row.double_sided) : fallback),
+    globalTemplateId: row.global_template_id ?? null,
+    globalTemplateVersion: row.global_template_version ?? null,
   };
 }
 
@@ -86,7 +99,9 @@ export function rowFromState(s: EditorState, businessId: string, kind: "card" | 
     orientation: s.orientation,
     double_sided: s.doubleSided,
     template_key: s.templateKey,
-    design: s.design as unknown as Json,
+    design: s.design as unknown as NonNullable<Json>,
+    global_template_id: s.globalTemplateId ?? null,
+    global_template_version: s.globalTemplateId ? s.globalTemplateVersion ?? null : null,
   };
 }
 

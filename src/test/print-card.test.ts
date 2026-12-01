@@ -124,3 +124,93 @@ describe("bulk", () => {
     expect(bulkSummary(3, false, 0)).toEqual({ designs: 3, sides: 1, pages: 3, printQuantity: 3 });
   });
 });
+
+describe("placeholders", () => {
+  it("fills aliases and uses the fallback when a value is missing", async () => {
+    const { fillTokens } = await import("@/lib/print-card/model");
+    expect(fillTokens("{{business_phone}} · {{department_name}}", data)).toBe("9000000000 · Front desk");
+    expect(fillTokens("{{email|Write to us}}", data)).toBe("Write to us");
+  });
+  it("never shows unknown or broken placeholder text", async () => {
+    const { fillTokens } = await import("@/lib/print-card/model");
+    expect(fillTokens("Hi {{nope}} there", data)).toBe("Hi  there");
+    expect(fillTokens("Broken {{business_name", data)).not.toContain("{{");
+  });
+});
+
+describe("official template publishing rules", () => {
+  it("every built-in template can be published", async () => {
+    const { templatePublishProblems } = await import("@/lib/print-card/model");
+    for (const key of TEMPLATE_KEYS) expect(templatePublishProblems(buildTemplate(key, 85.6, 53.98, { doubleSided: true }), true), key).toEqual([]);
+  });
+  it("refuses unknown placeholders, a missing QR and unreadable QR colours", async () => {
+    const { templatePublishProblems } = await import("@/lib/print-card/model");
+    const d = buildTemplate("minimal_white", 85.6, 53.98, { doubleSided: true });
+    const withText = { ...d, front: { ...d.front, elements: [...d.front.elements, { id: "x", type: "text" as const, name: "Bad", text: "{{unknown_field}}", x: 5, y: 5, w: 20, h: 5 }] } };
+    expect(templatePublishProblems(withText, true).join(" ")).toMatch(/unknown placeholder/);
+    const noQr = { ...d, front: { ...d.front, elements: d.front.elements.filter((e) => e.type !== "qr") } };
+    expect(templatePublishProblems(noQr, true).join(" ")).toMatch(/no visible QR/);
+    const pale = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.type === "qr" ? { ...e, qrColor: "#dddddd" } : e)) } };
+    expect(templatePublishProblems(pale, true).join(" ")).toMatch(/too similar/);
+    const inverted = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.type === "qr" ? { ...e, qrColor: "#ffffff", qrBg: "#000000" } : e)) } };
+    expect(templatePublishProblems(inverted, true).join(" ")).toMatch(/light on dark/);
+  });
+});
+
+describe("text colours", () => {
+  it("templates give each text a role and a default colour to reset to", () => {
+    const d = buildTemplate("staff_review", 85.6, 53.98, { doubleSided: true });
+    const texts = [...d.front.elements, ...d.back.elements].filter((e) => e.type === "text" || e.type === "platform");
+    expect(texts.every((e) => e.role && e.defaultColor)).toBe(true);
+    expect(texts.find((e) => e.name === "Staff name")?.role).toBe("staff_name");
+  });
+  it("older saved designs get roles and keep their colour as the reset colour", async () => {
+    const { withTextMeta } = await import("@/lib/print-card/model");
+    const d = buildTemplate("minimal_white", 85.6, 53.98, { doubleSided: false });
+    const old = { ...d, front: { ...d.front, elements: d.front.elements.map(({ role: _r, defaultColor: _d, ...e }) => (e.type === "text" ? { ...e, color: "#123456" } : e)) } };
+    const fixed = withTextMeta(old);
+    const name = fixed.front.elements.find((e) => e.name === "Business name")!;
+    expect(name.role).toBe("business_name");
+    expect(name.defaultColor).toBe("#123456");
+  });
+  it("built-in templates have readable text", async () => {
+    const { textContrastIssues } = await import("@/lib/print-card/model");
+    for (const key of TEMPLATE_KEYS) expect(textContrastIssues(buildTemplate(key, 85.6, 53.98, { doubleSided: true }), 85.6, 53.98, true), key).toEqual([]);
+  });
+  it("warns about hard-to-read text and measures it against its own button", async () => {
+    const { textContrastIssues } = await import("@/lib/print-card/model");
+    const d = buildTemplate("minimal_white", 85.6, 53.98, { doubleSided: false });
+    const pale = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.name === "Business name" ? { ...e, color: "#f5f5f5" } : e)) } };
+    expect(textContrastIssues(pale, 85.6, 53.98, false).map((i) => i.name)).toContain("Business name");
+    const onButton = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.name === "Business name" ? { ...e, color: "#ffffff", bgColor: "#1d4ed8" } : e)) } };
+    expect(textContrastIssues(onButton, 85.6, 53.98, false)).toEqual([]);
+  });
+  it("text colour changes leave QR and background colours alone in the printed SVG", () => {
+    const d = buildTemplate("modern_corporate", 85.6, 53.98, { doubleSided: false });
+    const recolored = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.type === "text" ? { ...e, color: "#ff0000" } : e)) } };
+    const svg = renderSideSvg({ design: recolored, side: recolored.front, w: 85.6, h: 53.98, data, urls: { primary: "https://reviewgeniepro.in/r/1" }, images: {}, measure: approxMeasure, mode: { bleed: false, cropMarks: false, guides: false, rounded: false } });
+    expect(svg).toContain('fill="#ff0000"');
+    const qr = d.front.elements.find((e) => e.type === "qr")!;
+    expect(svg).toContain(`fill="${qr.qrColor}"`);
+    expect(svg).toContain(`fill="${d.front.background.color}"`);
+  });
+});
+
+describe("official template copies", () => {
+  it("a newer version is offered only when one exists", async () => {
+    const { hasNewerVersion, categoryFits } = await import("@/lib/print-card/official");
+    expect(hasNewerVersion(1, 2)).toBe(true);
+    expect(hasNewerVersion(2, 2)).toBe(false);
+    expect(hasNewerVersion(null, 2)).toBe(false);
+    expect(categoryFits("any", "staff")).toBe(true);
+    expect(categoryFits("google", "staff")).toBe(false);
+  });
+  it("a business copy keeps the template's text colours and is a separate object", async () => {
+    const { designFromOfficial } = await import("@/lib/print-card/official");
+    const d = buildTemplate("black_gold", 85.6, 53.98, { doubleSided: true });
+    const copy = designFromOfficial({ design: d, width_mm: 85.6, height_mm: 53.98 }, 85.6, 53.98, true);
+    expect(copy.front.elements.find((e) => e.name === "Business name")?.color).toBe(d.front.elements.find((e) => e.name === "Business name")?.color);
+    copy.front.elements[0]!.name = "changed";
+    expect(d.front.elements[0]!.name).not.toBe("changed");
+  });
+});

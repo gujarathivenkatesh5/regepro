@@ -24,6 +24,7 @@ import type { HubFocus } from "@/components/bulk-qr/distribution/DistributionHub
 import { OrganizationsAdminPanel } from "@/components/admin/OrganizationsAdminPanel";
 import { OwnerAccountDialog, PasswordOnce, type OwnerAccountRow } from "@/components/admin/OwnerAccountDialog";
 import { TemplatesPanel } from "@/components/admin/TemplatesPanel";
+import { QrTemplatesPanel } from "@/components/admin/QrTemplatesPanel";
 import { ActivityPanel } from "@/components/admin/ActivityPanel";
 import { BrandPanel } from "@/components/admin/BrandPanel";
 import { AdminTeamPanel } from "@/components/admin/AdminTeamPanel";
@@ -307,6 +308,7 @@ function AdminPage() {
           <TabsContent value="viewas">{user && <ViewAsSessionsPanel access={access} userId={user.id} />}</TabsContent>
           <TabsContent value="team"><AdminTeamPanel /></TabsContent>
           <TabsContent value="templates"><TemplatesPanel /></TabsContent>
+          <TabsContent value="qr_templates"><QrTemplatesPanel /></TabsContent>
           <TabsContent value="activity"><ActivityPanel /></TabsContent>
           <TabsContent value="brand"><BrandPanel /></TabsContent>
           <TabsContent value="marketplace"><MarketplaceAdminPanel /></TabsContent>

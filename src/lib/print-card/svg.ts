@@ -79,7 +79,7 @@ export function resolvedText(el: CardElement, data: CardData): string {
 }
 
 export function imageSrc(el: CardElement, data: CardData): string {
-  return el.src === "{{logo}}" ? data.logoUrl : el.src ?? "";
+  return el.src === "{{logo}}" || el.src === "{{business_logo}}" ? data.logoUrl : el.src ?? "";
 }
 
 export function elementUrl(el: CardElement, urls: Urls): string {
@@ -96,7 +96,9 @@ function fontCss(el: CardElement) {
 
 export function textBaselines(layout: TextLayout, el: CardElement) {
   const sizeMm = layout.sizePt * MM_PER_PT;
-  return layout.lines.map((_, i) => el.y + sizeMm * 0.8 + i * layout.lineMm);
+  // Button text sits in the middle of its button.
+  const top = el.bgColor ? el.y + Math.max(0, (el.h - (sizeMm + (layout.lines.length - 1) * layout.lineMm)) / 2) : el.y;
+  return layout.lines.map((_, i) => top + sizeMm * 0.8 + i * layout.lineMm);
 }
 
 export function renderElementSvg(el: CardElement, ctx: { data: CardData; urls: Urls; images: Record<string, ResolvedImage>; measure: Measure; guides: boolean }): string {
@@ -133,14 +135,15 @@ export function renderElementSvg(el: CardElement, ctx: { data: CardData; urls: U
     case "text":
     case "platform": {
       const t = resolvedText(el, ctx.data);
-      if (!t) return "";
+      const button = el.type === "text" && el.bgColor ? `<rect x="${el.x}" y="${el.y}" width="${el.w}" height="${el.h}" rx="${Math.min(el.radius ?? 1.5, el.w / 2, el.h / 2)}" fill="${esc(el.bgColor)}"/>` : "";
+      if (!t) return button;
       const lay = layoutText(t, el, ctx.measure);
       const anchor = el.align === "center" ? "middle" : el.align === "right" ? "end" : "start";
       const x = el.align === "center" ? el.x + el.w / 2 : el.align === "right" ? el.x + el.w : el.x;
       const sizeMm = lay.sizePt * MM_PER_PT;
       const base = textBaselines(lay, el);
       const spans = lay.lines.map((l, i) => `<tspan x="${x}" y="${base[i]}">${esc(l)}</tspan>`).join("");
-      return `<text font-family="${esc(fontCss(el))}" font-size="${sizeMm}" font-weight="${el.bold ? 700 : 400}" font-style="${el.italic ? "italic" : "normal"}" fill="${esc(el.color || "#000")}" text-anchor="${anchor}" xml:space="preserve">${spans}</text>`;
+      return `${button}<text font-family="${esc(fontCss(el))}" font-size="${sizeMm}" font-weight="${el.bold ? 700 : 400}" font-style="${el.italic ? "italic" : "normal"}" fill="${esc(el.color || "#000")}" text-anchor="${anchor}" xml:space="preserve">${spans}</text>`;
     }
   }
 }

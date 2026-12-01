@@ -108,7 +108,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!userId) return;
     void supabase
       .from("user_preferences")
-      .upsert({ user_id: userId, appearance: clean as unknown as Json, updated_at: new Date().toISOString() })
+      .upsert({ user_id: userId, appearance: clean as unknown as NonNullable<Json>, updated_at: new Date().toISOString() })
       .then(({ error }) => {
         if (error) toast.error("Your theme is saved on this device, but couldn't be saved to your account.");
       });

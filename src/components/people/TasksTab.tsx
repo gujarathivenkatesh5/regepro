@@ -74,7 +74,7 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   }
   async function tick(t: Task, items: ChecklistItem[]) {
     const { error } = manager
-      ? await supabase.from("staff_tasks").update({ checklist: items as unknown as Json }).eq("id", t.id)
+      ? await supabase.from("staff_tasks").update({ checklist: items as unknown as NonNullable<Json> }).eq("id", t.id)
       : await supabase.rpc("update_my_task", { _id: t.id, _status: t.status, _checklist: items as unknown as Json });
     if (error) toast.error(errorText(error)); else refresh();
   }
@@ -167,7 +167,7 @@ function TaskDialog({ businessId, task, people, branches, onClose, onSaved }: {
     const row = {
       title: v.title.trim(), details: v.details, category: v.category, priority: v.priority, due_date: v.due_date || null,
       assigned_to: v.assigned_to === NONE ? null : v.assigned_to, branch_id: v.branch_id === NONE ? null : v.branch_id,
-      checklist: checklistFromText(v.checklist, prev) as unknown as Json, needs_approval: v.needs_approval,
+      checklist: checklistFromText(v.checklist, prev) as unknown as NonNullable<Json>, needs_approval: v.needs_approval,
     };
     const { error } = task ? await supabase.from("staff_tasks").update(row).eq("id", task.id) : await supabase.from("staff_tasks").insert({ ...row, business_id: businessId });
     setBusy(false);

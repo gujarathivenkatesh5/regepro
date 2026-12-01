@@ -1009,6 +1009,13 @@
       "when": 1796116254054,
       "tag": "0143_universal_design_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796120059490,
+      "tag": "0144_design_assets_scoped_read",
+      "breakpoints": true
     }
   ]
 }

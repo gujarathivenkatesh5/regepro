@@ -15817,6 +15817,7 @@ export type Database = {
         Args: { _business_id: string }
         Returns: boolean
       }
+      can_read_design_asset: { Args: { _name: string }; Returns: boolean }
       can_read_hr_file: { Args: { _path: string }; Returns: boolean }
       can_reveal_credential_scope: {
         Args: { _business: string; _group: string; _scope: string }

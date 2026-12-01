@@ -12773,6 +12773,7 @@ export type Database = {
           recovery_until: string | null
           reports_to: string | null
           role_id: string | null
+          setup_name_key: string | null
           shift_id: string | null
           show_photo: boolean
           status: string
@@ -12812,6 +12813,7 @@ export type Database = {
           recovery_until?: string | null
           reports_to?: string | null
           role_id?: string | null
+          setup_name_key?: string | null
           shift_id?: string | null
           show_photo?: boolean
           status?: string
@@ -12851,6 +12853,7 @@ export type Database = {
           recovery_until?: string | null
           reports_to?: string | null
           role_id?: string | null
+          setup_name_key?: string | null
           shift_id?: string | null
           show_photo?: boolean
           status?: string
@@ -14651,6 +14654,7 @@ export type Database = {
           recovery_until: string | null
           reports_to: string | null
           role_id: string | null
+          setup_name_key: string | null
           shift_id: string | null
           show_photo: boolean
           status: string
@@ -15759,6 +15763,14 @@ export type Database = {
         Args: { _business_id: string; _code: string }
         Returns: {
           destination_id: string
+        }[]
+      }
+      public_review_staff: {
+        Args: { _business_id: string }
+        Returns: {
+          gender: string
+          name: string
+          role: string
         }[]
       }
       public_room_availability: {

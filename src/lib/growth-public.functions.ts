@@ -72,8 +72,6 @@ export const trackEvent = createServerFn({ method: "POST" })
     return { ok: !error };
   });
 
-const LANDING_BUSINESS_COLUMNS =
-  "id, name, location, address, city, state, postal_code, business_type, custom_business_type_name, description, logo_url, phone, whatsapp, business_email, website, facebook, instagram, youtube, twitter, linkedin, maps_direction_link, account_status";
 
 export const getLandingPage = createServerFn({ method: "GET" })
   .inputValidator((d: { businessId: string; slug: string }) => ({
@@ -90,7 +88,8 @@ export const getLandingPage = createServerFn({ method: "GET" })
         .eq("slug", data.slug)
         .eq("status", "published")
         .maybeSingle(),
-      sb.from("businesses").select(LANDING_BUSINESS_COLUMNS).eq("id", data.businessId).maybeSingle(),
+      // Narrow definer function: published pages open even before Business Setup is finished.
+      sb.rpc("landing_page_business", { _business_id: data.businessId, _slug: data.slug }).maybeSingle(),
       sb
         .from("business_custom_links")
         .select("id, title, url, link_type, custom_type, icon, display_order, is_public, is_active, open_in_new_tab")
@@ -104,7 +103,7 @@ export const getLandingPage = createServerFn({ method: "GET" })
       console.error("Landing page load failed", page.error?.message ?? business.error?.message);
       throw new Error("Couldn't load this page right now. Please try again.");
     }
-    if (!page.data || !business.data || ["suspended", "archived"].includes(business.data.account_status)) return null;
+    if (!page.data || !business.data || ["suspended", "archived", "inactive"].includes(business.data.account_status)) return null;
     return {
       business: business.data,
       customLinks: customLinksRes.data ?? [],

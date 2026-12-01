@@ -16124,6 +16124,37 @@ export type Database = {
       is_my_staff: { Args: { _staff_id: string }; Returns: boolean }
       is_super_admin_role: { Args: { _role_id: string }; Returns: boolean }
       is_task_for_me: { Args: { _task_id: string }; Returns: boolean }
+      landing_business_open: {
+        Args: { _business_id: string }
+        Returns: boolean
+      }
+      landing_page_business: {
+        Args: { _business_id: string; _slug: string }
+        Returns: {
+          account_status: string
+          address: string
+          business_email: string
+          business_type: string
+          city: string
+          custom_business_type_name: string
+          description: string
+          facebook: string
+          id: string
+          instagram: string
+          linkedin: string
+          location: string
+          logo_url: string
+          maps_direction_link: string
+          name: string
+          phone: string
+          postal_code: string
+          state: string
+          twitter: string
+          website: string
+          whatsapp: string
+          youtube: string
+        }[]
+      }
       manages_any_business: {
         Args: Record<PropertyKey, never>
         Returns: boolean

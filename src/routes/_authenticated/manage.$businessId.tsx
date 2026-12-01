@@ -10,6 +10,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { FeedbackTab } from "@/components/manage/FeedbackTab";
 import { SetupTab } from "@/components/manage/SetupTab";
 import { QrTab } from "@/components/manage/QrTab";
+import { PrintCardsTab } from "@/components/print-cards/PrintCardsTab";
 import { DraftsTab } from "@/components/manage/DraftsTab";
 import { OverviewTab } from "@/components/manage/OverviewTab";
 import { ProfileTab } from "@/components/manage/ProfileTab";
@@ -64,7 +65,7 @@ import { BusinessAiHub } from "@/components/manage/BusinessAiHub";
 import { AccessCenterTab } from "@/components/access/AccessCenterTab";
 
 const TABS = [
-  "overview", "feedback", "drafts", "responses", "platforms", "insights", "qr", "invite",
+  "overview", "feedback", "drafts", "responses", "platforms", "insights", "qr", "print_cards", "invite",
   "growth", "landing", "leads", "content", "profile", "setup", "checklist", "ai", "journey",
   "links", "organisation", "activity", "staff", "roles", "attendance", "leave", "shifts",
   "crm", "customers", "quotes", "sales_reports", "appreciation", "appreciation_qr", "awards", "performance", "tasks", "announcements", "payroll", "hr_documents", "plan", "aiconfig", "access", "menu", "orders", "rooms", "shoots",
@@ -82,6 +83,7 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
     { id: "insights", label: "Review insights" },
     { id: "invite", label: "Staff QR & invitations" },
     { id: "qr", label: "QR poster & card" },
+    { id: "print_cards", label: "NFC & print cards" },
   ] },
   { group: "Business growth", items: [
     { id: "growth", label: "Growth dashboard" },
@@ -321,6 +323,7 @@ function ManagePage() {
                 {current === "drafts" && <DraftsTab businessId={businessId} />}
                 {current === "setup" && <SetupTab business={data.business} team={data.team} services={data.services} />}
                 {current === "qr" && <QrTab business={data.business} />}
+                {current === "print_cards" && <PrintCardsTab business={data.business} team={data.team} />}
                 {current === "responses" && <ResponsesTab key={template ?? "all"} businessId={businessId} team={data.team} services={data.services} initialSource={template} />}
                 {current === "platforms" && <PlatformsTab businessId={businessId} businessType={data.business.business_type} onReply={(src) => go("responses", src)} />}
                 {current === "insights" && <InsightsTab businessId={businessId} />}

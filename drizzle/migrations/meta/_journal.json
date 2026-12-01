@@ -981,6 +981,20 @@
       "when": 1796111491820,
       "tag": "0139_staff_setup_name_key_matching",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1796112661224,
+      "tag": "0140_print_card_designs",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1796113075696,
+      "tag": "0141_print_card_bulk_qr_links",
+      "breakpoints": true
     }
   ]
 }

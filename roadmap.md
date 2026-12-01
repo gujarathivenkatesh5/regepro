@@ -1,5 +1,13 @@
 # Roadmap
 
+## NFC & print card designer (file-31)
+- [x] Owner screen "NFC & print cards": pick any existing QR (review, Google, staff, department, campaign, platforms, Smart QR, Free Basic, employee, landing, website, card, enquiry, menu, booking, custom links, custom URL).
+- [x] CR80 / 90×50 / 90×55 / custom sizes, portrait/landscape, front/back, bleed + safe guides, rounded preview, zoom/actual size/rotate.
+- [x] Drag/resize editor, lock/hide, undo/redo, 10 templates + saved templates, reset to template, duplicate, delete.
+- [x] Exports: vector PDF at exact size, PDF with bleed + crop marks (optional CMYK), 300 DPI PNG/JPG, SVG; QR scan check.
+- [x] NFC link (same/custom), chip size check, encoding steps; bulk cards with duplicate detection, summary, PDF/ZIP, save designs.
+- [ ] Physical print test of a real card (needs a printer); fonts are the standard PDF fonts, non-Latin text is placed as a 600 DPI image in PDFs.
+
 ## Public review page, languages, AI quality (file-28)
 - [x] Other review platforms from the Review Platforms page shown on the public review page (no new inputs).
 - [x] "Suggest an edit on Google Maps" switch in Business Setup; copies phone and opens the business's own listing.

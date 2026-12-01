@@ -9318,6 +9318,77 @@ export type Database = {
           },
         ]
       }
+      print_card_designs: {
+        Row: {
+          business_id: string
+          created_at: string
+          created_by: string | null
+          design: Json
+          double_sided: boolean
+          height_mm: number
+          id: string
+          kind: string
+          name: string
+          nfc_mode: string
+          nfc_url: string | null
+          orientation: string
+          qr_url: string | null
+          size_preset: string
+          source: Json | null
+          template_key: string | null
+          updated_at: string
+          width_mm: number
+        }
+        Insert: {
+          business_id: string
+          created_at?: string
+          created_by?: string | null
+          design?: Json
+          double_sided?: boolean
+          height_mm: number
+          id?: string
+          kind?: string
+          name: string
+          nfc_mode?: string
+          nfc_url?: string | null
+          orientation?: string
+          qr_url?: string | null
+          size_preset?: string
+          source?: Json | null
+          template_key?: string | null
+          updated_at?: string
+          width_mm: number
+        }
+        Update: {
+          business_id?: string
+          created_at?: string
+          created_by?: string | null
+          design?: Json
+          double_sided?: boolean
+          height_mm?: number
+          id?: string
+          kind?: string
+          name?: string
+          nfc_mode?: string
+          nfc_url?: string | null
+          orientation?: string
+          qr_url?: string | null
+          size_preset?: string
+          source?: Json | null
+          template_key?: string | null
+          updated_at?: string
+          width_mm?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "print_card_designs_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_branch_prices: {
         Row: {
           branch_id: string
@@ -15042,6 +15113,15 @@ export type Database = {
       business_ai_task_enabled: {
         Args: { _business_id: string; _feature: string }
         Returns: boolean
+      }
+      business_bulk_qr_links: {
+        Args: { _business_id: string }
+        Returns: {
+          activated_at: string
+          destination: string
+          google_url: string
+          qr_id: string
+        }[]
       }
       business_dependency_report: {
         Args: { _business_id: string }

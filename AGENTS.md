@@ -63,7 +63,7 @@ use the editor.
 - Per-star customer journey lives in `review_journeys.config` (JSON, manager-only), parsed by `parseJourney` in `src/lib/review-journey.ts` (tested in `src/test/review-journey.test.ts`); the server re-checks it on every feedback/AI request. It has no setting to hide Google.
 
 ## Growth OS foundation
-- Shared scoped AI imports encrypt before durable staging; confirmed SQL-only jobs lease and process bounded chunks, recheck actor permissions, and unschedule after drain/cancellation so page closure cannot strand confirmed work.
+- Shared scoped AI imports encrypt before staging; confirmed SQL-only jobs lease bounded chunks, recheck permissions and unschedule after drain/cancel, so closing the page cannot strand work.
 - Provider generation with an unknown outcome stops without retry or fallback, because a timeout does not prove the request was unbilled.
 - Model verification uses `ai-model-runs*` with durable per-item reservations and exact key-version/scope results; key rotation invalidates tests, and complete successful runs atomically save permitted task pools without changing fallback policy, preventing cross-tenant certification and ambiguous request replay.
 - Automatic discovery is centralized in `ai-discovery.server.ts`, refreshes each saved key scope, and never verifies generation; organization AI links use authorized member-business scopes so keys cannot cross tenants. Platform approval metadata is checked server-side, and access decisions plus alerts are atomic database operations to avoid partial grants.
@@ -80,6 +80,6 @@ use the editor.
 - Plan purchase eligibility lives in `src/lib/subscription-eligibility.ts` (tests `src/test/subscription-eligibility.test.ts`), applied by `startPlanPayment` and mirrored by the `subscription_purchase_guard` trigger; change all three together — the browser is never the enforcement point.
 - Promotions use action-specific server permissions plus SQL tenant checks; manual redemption is separate from paid checkout so an entered sale cannot change settled payments. Permission-client calls retain their receiver, and promotion reports use complete-read pagination so failures or API ceilings never appear as valid zero totals.
 - Public promotion availability and business names use narrow definer functions, not public business-table grants; this preserves private fields while allowing lifecycle checks in offer policies.
-- Smart Connect reads use complete-read pagination and explicit supporting-read gates; printing reserves its window before asynchronous work, and bulk changes report confirmed rows so saved codes cannot silently disappear or be falsely reported updated.
+- Smart Connect reads use complete-read pagination and supporting-read gates; printing reserves its window before async work; bulk changes report only confirmed rows.
 - Smart Connect assignment references use a permission-checked server function with narrow projections so delegated QR/NFC administrators can assign targets without gaining general business-data access.
 - AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).

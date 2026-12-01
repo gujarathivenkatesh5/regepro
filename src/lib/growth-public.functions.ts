@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { applyScript } from "./language-script";
 // Customer/visitor functions for the growth suite: review rewrite help, landing pages, enquiries and
 // anonymous visit/click counts. All use the publishable-key client; private tables are reached only
 // through narrow security-definer functions (track_event, submit_lead, allow_ai_request).
@@ -43,7 +44,7 @@ export const refineReviewDraft = createServerFn({ method: "POST" })
     }
     const prompt = buildRefinePrompt({ businessName: b.name, text: data.text, action: data.action, language: data.language, rating: data.rating });
     const tidy = (t: string) => t.replace(/^["“]|["”]$/g, "").trim();
-    const out = tidy(await generateText(prompt, "low", "review", { businessId: b.id, feature: "review" }));
+    const out = applyScript(tidy(await generateText(prompt, "low", "review", { businessId: b.id, feature: "review" })), data.language);
     if (!out || !reviewDraftTextFits(out)) throw new Error("The revised review must be between 1 and 4,000 characters. Please try again.");
     return { text: out };
   });

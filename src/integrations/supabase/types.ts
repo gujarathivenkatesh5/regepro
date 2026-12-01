@@ -4640,6 +4640,7 @@ export type Database = {
           state: string
           status_before_delete: string | null
           subscription_status: Database["public"]["Enums"]["subscription_status"]
+          suggest_edit_enabled: boolean
           timezone: string
           tool_overrides: Json
           twitter: string
@@ -4702,6 +4703,7 @@ export type Database = {
           state?: string
           status_before_delete?: string | null
           subscription_status?: Database["public"]["Enums"]["subscription_status"]
+          suggest_edit_enabled?: boolean
           timezone?: string
           tool_overrides?: Json
           twitter?: string
@@ -4764,6 +4766,7 @@ export type Database = {
           state?: string
           status_before_delete?: string | null
           subscription_status?: Database["public"]["Enums"]["subscription_status"]
+          suggest_edit_enabled?: boolean
           timezone?: string
           tool_overrides?: Json
           twitter?: string

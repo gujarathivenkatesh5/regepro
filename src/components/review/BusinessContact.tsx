@@ -12,9 +12,9 @@ type Contact = {
   maps_direction_link: string;
 };
 
-export function BusinessContact({ b }: { b: Contact }) {
+export function BusinessContact({ b, hidePhone = false }: { b: Contact; hidePhone?: boolean }) {
   const links = [
-    { href: b.phone ? `tel:${b.phone.replace(/\s/g, "")}` : "", label: "Call", icon: Phone },
+    { href: b.phone && !hidePhone ? `tel:${b.phone.replace(/\s/g, "")}` : "", label: "Call", icon: Phone },
     { href: b.maps_direction_link, label: "Directions", icon: MapPin },
     { href: b.whatsapp, label: "WhatsApp", icon: MessageCircle },
     { href: b.instagram, label: "Instagram", icon: Instagram },

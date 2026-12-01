@@ -22,6 +22,8 @@ import { AiOnboardingStep, useAiOnboarding } from "@/components/manage/AiOnboard
 import { CustomLinksEditor } from "@/components/manage/CustomLinksEditor";
 import { supabase } from "@/integrations/supabase/client";
 import { validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
+import { cleanPhone } from "@/lib/public-review-links";
+import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -41,7 +43,7 @@ const SOCIAL_FIELDS = [
   ["twitter", "X / Twitter"],
   ["whatsapp", "WhatsApp link"],
   ["linkedin", "LinkedIn"],
-  ["maps_direction_link", "Google Maps directions link"],
+  ["maps_direction_link", "Google Maps listing link"],
 ] as const;
 
 function Section({ title, children, badge }: { title: string; children: ReactNode; badge?: boolean }) {
@@ -115,6 +117,17 @@ export function SetupTab({
   const onboarding = useAiOnboarding(business.id, !business.setup_completed);
   const [customLinks, setCustomLinks] = useState<CustomLinkRow[]>([]);
   const [linksLoaded, setLinksLoaded] = useState(false);
+
+  // Primary phone starts from the owner's registered mobile when the business has none saved yet.
+  useEffect(() => {
+    if (business.phone?.trim()) return;
+    let live = true;
+    void supabase.from("owner_accounts").select("mobile").eq("business_id", business.id).limit(1).maybeSingle().then(({ data }) => {
+      const mobile = data?.mobile?.trim();
+      if (live && mobile && cleanPhone(mobile)) setB((x) => (x.phone.trim() ? x : { ...x, phone: mobile }));
+    });
+    return () => { live = false; };
+  }, [business.id, business.phone]);
 
   const customLinksQuery = useQuery({
     queryKey: ["business-custom-links", business.id],
@@ -219,6 +232,9 @@ export function SetupTab({
     }
     for (const [k, label] of SOCIAL_FIELDS) {
       if (!isHttpUrl(String(b[k]).trim())) { toast.error(`${label} must start with http:// or https://`); return; }
+    }
+    for (const [value, label] of [[b.phone, "Primary business phone"], [b.phone2, "Phone 2"], [b.phone3, "Phone 3"]] as const) {
+      if (value.trim() && !cleanPhone(value)) { toast.error(`${label} must be a valid number (8–15 digits, + and country code allowed)`); return; }
     }
     const checkedLinks = validateCustomLinks(customLinks);
     if (!checkedLinks.ok) { toast.error(checkedLinks.error); return; }
@@ -483,7 +499,7 @@ export function SetupTab({
 
       <Section title="Contact & social">
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Phone"><Input type="tel" maxLength={20} value={b.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
+          <Field label="Primary business phone" hint="Shown on your review page with Copy and Call. Add +country code for numbers outside India."><Input type="tel" maxLength={20} value={b.phone} placeholder="+91 98765 43210" onChange={(e) => set("phone", e.target.value)} /></Field>
           <Field label="Phone 2"><Input type="tel" maxLength={20} value={b.phone2} onChange={(e) => set("phone2", e.target.value)} /></Field>
           <Field label="Phone 3"><Input type="tel" maxLength={20} value={b.phone3} onChange={(e) => set("phone3", e.target.value)} /></Field>
         </div>
@@ -495,6 +511,16 @@ export function SetupTab({
           ))}
         </div>
         <CustomLinksEditor links={customLinks} onChange={setCustomLinks} />
+      </Section>
+
+      <Section title="Public review page">
+        <PublicReviewPageSettings
+          businessId={b.id}
+          enabled={business.suggest_edit_enabled ?? false}
+          listingLink={business.maps_direction_link ?? ""}
+          placeId={business.google_place_id ?? ""}
+          phones={[business.phone ?? "", business.phone2 ?? "", business.phone3 ?? ""]}
+        />
       </Section>
 
       <Section title="Danger zone">

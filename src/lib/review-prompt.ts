@@ -2,6 +2,7 @@
 // with the master-prompt corrections: only facts the customer chose or wrote, staff only when confirmed,
 // neutral perspective unless the customer picked one, customer-chosen language/tone/length.
 import { getBusinessType } from "./business-types";
+import { languageInstruction } from "./language-script";
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
 import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
 import { OVERUSED_PHRASES, pickDiversity, type DiversityPlan } from "./review-diversity";
@@ -163,7 +164,7 @@ You are an expert review writer, helping a real customer draft a ${p.rating}-sta
 
 **Customer's choices (must all be followed exactly):** Language: ${p.language}. Tone: ${p.tone.replace(/_/g, " ")}. Length: ${length}
 
-**Language:** Write the whole review in ${p.language}. If it is a mixed style (for example Hinglish or Telugu + English), mix the languages naturally the way people type on their phones, using Latin script for the mixed style. Otherwise use that language's own script.
+**Language (strict):** ${languageInstruction(p.language)}
 **Tone:** ${TONE_INSTRUCTIONS[p.tone]}
 
 **Review Context:**
@@ -193,7 +194,8 @@ ${ownerInstruction}
 11. **Facts Only:** Use ONLY the facts in the Review Context and the customer's own words. Do NOT invent dishes, ingredients, products, services, sub-services, prices, results, people, events or staff names. Do not add services the customer did not choose.
 12. **Little Information:** If the facts are few, still keep to the chosen length by describing the chosen services, the ticked experiences and the customer's overall feeling more fully. Never invent details or turn missing information into assumed facts.
 13. **Clean, Respectful & Family-Friendly:** ${REVIEW_CONDUCT_RULES}
-${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-13, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
+14. **Connected, Coherent Writing:** Write complete, connected sentences that flow logically from one to the next, in one consistent tense, tone, language and script. Never write a list of fragments like "Service very good. Staff nice. Fast delivery." Use the customer's chosen points naturally; it is fine to leave one out rather than force every point into the review. No keyword stuffing, no repeated phrases, no unrelated statements and no word-for-word translation.
+${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-14, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
 Write the review now:`;
 }
 

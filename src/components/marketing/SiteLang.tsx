@@ -43,10 +43,10 @@ export function LanguageSwitcher({ path }: { path: string }) {
     <nav aria-label={site.t("language")} className="mt-4 flex flex-wrap items-center gap-1.5 text-xs">
       <Languages className="size-4 text-muted-foreground" aria-hidden />
       {SITE_LANGS.map((l) => (
-        <a key={l.code} href={langPath(l.code, path)} hrefLang={l.code} lang={l.code}
+        <a key={l.code} href={langPath(l.code, path)} hrefLang={l.code}
           aria-current={l.code === site.lang ? "page" : undefined}
           className={`rounded-full border px-2.5 py-1 ${l.code === site.lang ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}>
-          {l.native}
+          {l.name}
         </a>
       ))}
     </nav>

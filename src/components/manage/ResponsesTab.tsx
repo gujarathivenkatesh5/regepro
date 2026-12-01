@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -415,7 +416,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
         <div className="grid gap-3 sm:grid-cols-3">
           <SimpleSelect id="rp-tone" label="Tone" value={tone} onChange={(v) => setTone(v as ResponseTone)} options={RESPONSE_TONES.map((t) => ({ value: t.id, label: t.label }))} />
           <SimpleSelect id="rp-length" label="Length" value={length} onChange={(v) => setLength(v as ResponseLength)} options={RESPONSE_LENGTHS.map((l) => ({ value: l.id, label: l.label }))} />
-          <SimpleSelect id="rp-lang" label="Language" value={language} onChange={setLanguage} options={[{ value: "match", label: "Same as the review" }, ...REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))]} />
+          <SimpleSelect id="rp-lang" label="Language" value={language} onChange={setLanguage} options={[{ value: "match", label: "Same as the review" }, ...REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))]} />
         </div>
         <div className="flex flex-wrap gap-2">
           {RESPONSE_ACTIONS.map((a) => (
@@ -483,7 +484,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           <ul className="mt-2 grid gap-2 text-sm">
             {(history.data ?? []).map((h) => (
               <li key={h.id} className="rounded-lg bg-secondary/30 p-2">
-                <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language}</p>
+                <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language === "match" ? "Same as the review" : languageLabel(h.language)}</p>
                 <p className="mt-1 whitespace-pre-wrap">{h.response_text}</p>
               </li>
             ))}

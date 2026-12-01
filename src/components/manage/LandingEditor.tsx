@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { friendlyDbError } from "@/lib/db-errors";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -136,7 +137,7 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label htmlFor="le-title">Page name</Label><Input id="le-title" maxLength={120} value={title} onChange={(e) => touch(setTitle)(e.target.value)} /></div>
               <div className="grid gap-1.5"><Label htmlFor="le-slug">Web address</Label><Input id="le-slug" maxLength={60} value={slug} onChange={(e) => touch(setSlug)(slugify(e.target.value))} /><p className="font-mono text-[11px] text-muted-foreground">/p/{business.id}/{slug}</p></div>
-              <SimpleSelect id="le-lang" label="Page language" value={language} onChange={touch(setLanguage)} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+              <SimpleSelect id="le-lang" label="Page language" value={language} onChange={touch(setLanguage)} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
               <div />
               <CtaEditor id="le-cta1" label="Main button" value={primary} onChange={touch(setPrimary)} />
               <CtaEditor id="le-cta2" label="Second button" value={secondary} onChange={touch(setSecondary)} />
@@ -261,7 +262,7 @@ function AiAssistant({ businessId, language, onApply }: { businessId: string; la
         <div className="grid gap-1.5"><Label htmlFor="ai-a">Target customer</Label><Input id="ai-a" maxLength={200} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value })} placeholder="e.g. couples in Kurnool" /></div>
         <div className="grid gap-1.5"><Label htmlFor="ai-o">Campaign goal</Label><Input id="ai-o" maxLength={200} value={f.objective} onChange={(e) => setF({ ...f, objective: e.target.value })} placeholder="e.g. get booking enquiries" /></div>
         <div className="grid gap-1.5"><Label htmlFor="ai-of">Special offer (optional)</Label><Input id="ai-of" maxLength={300} value={f.offer} onChange={(e) => setF({ ...f, offer: e.target.value })} /></div>
-        <SimpleSelect id="ai-lang" label="Language" value={lang} onChange={setLang} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+        <SimpleSelect id="ai-lang" label="Language" value={lang} onChange={setLang} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
         <SimpleSelect id="ai-tone" label="Brand tone" value={f.tone} onChange={(v) => setF({ ...f, tone: v })} options={["friendly", "professional", "premium", "festive", "simple"].map((t) => ({ value: t, label: t[0]!.toUpperCase() + t.slice(1) }))} />
         <Button variant="hero" className="sm:col-span-2" disabled={busy} onClick={run}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Write headline, text, FAQs & SEO</Button>
         <p className="text-xs text-muted-foreground sm:col-span-2">Fills the hero, about, services, FAQ and SEO fields. You can edit everything before publishing.</p>

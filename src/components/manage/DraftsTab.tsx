@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, Eye, RefreshCw, Search, Star, Trash2 } from "lucide-react";
@@ -130,7 +131,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
                   </span>
                 </td>
                 <td className="max-w-md truncate p-3">{d.final_text || d.draft}</td>
-                <td className="p-3">{d.language}</td>
+                <td className="p-3">{languageLabel(d.language)}</td>
                 <td className="p-3">
                   <div className="flex flex-wrap gap-1">
                     {d.approved ? <Badge>Approved</Badge> : <Badge variant="secondary">Draft only</Badge>}
@@ -174,7 +175,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
                   ["Items", detail.sub_services.join(", ") || "—"],
                   ["Staff confirmed", detail.staff_name || "—"],
                   ["Customer's words", detail.experience || "—"],
-                  ["Language / style / length", `${detail.language} · ${detail.tone} · ${detail.length}`],
+                  ["Language / style / length", `${languageLabel(detail.language)} · ${detail.tone} · ${detail.length}`],
                 ].map(([k, v]) => (
                   <div key={k} className="contents">
                     <dt className="text-muted-foreground">{k}</dt>

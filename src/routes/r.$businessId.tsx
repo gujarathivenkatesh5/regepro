@@ -16,12 +16,14 @@ import { ReviewWriter, type WriterInput } from "@/components/review/ReviewWriter
 import { writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
 import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
+import { OtherPlatforms, PhoneAndMaps, type PublicDestination } from "@/components/review/ReviewPageExtras";
+import { reviewDestinationClickSource } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
-import { approveReviewDraft, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
+import { approveReviewDraft, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
@@ -61,14 +63,16 @@ export const Route = createFileRoute("/r/$businessId")({
     if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
-    const [data, qrStaff] = await Promise.all([
+    const [data, qrStaff, destinations] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
         ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
         : Promise.resolve<StaffLookup>({ state: "none" }),
+      // Links come from the Review Platforms page; a failed lookup only hides this extra section.
+      getPublicReviewDestinations({ data: { businessId: key } }).catch((): PublicDestination[] => []),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff };
+    return { ...data, qrStaff, destinations: destinations as PublicDestination[] };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -102,7 +106,7 @@ export const Route = createFileRoute("/r/$businessId")({
 });
 
 function ReviewPage() {
-  const { business: b, team, services, checklist, settings, journey, qrStaff } = Route.useLoaderData();
+  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations } = Route.useLoaderData();
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
   if (!b) throw new Error("Business not found");
   const business = b;
@@ -114,8 +118,10 @@ function ReviewPage() {
   const refine = useServerFn(refineReviewDraft);
   const track = useServerFn(trackEvent);
   const source = cleanSource(Route.useSearch().src) || (scanned ? "staff-qr" : "");
-  const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open") =>
-    void track({ data: { businessId: business.id, event, source, pageId: null } }).catch(() => undefined);
+  const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open" | "phone_click" | "directions_click", eventSource = source) =>
+    void track({ data: { businessId: business.id, event, source: eventSource, pageId: null } }).catch(() => undefined);
+  const trackPlatform = (d: PublicDestination) =>
+    void track({ data: { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(d.destination_id, source), pageId: null } }).catch(() => undefined);
 
   useEffect(() => {
     trackOnce("review_page_view");
@@ -451,8 +457,10 @@ function ReviewPage() {
         </section>
       )}
 
+      <OtherPlatforms destinations={destinations} onOpen={trackPlatform} />
+      <PhoneAndMaps b={business} onPhone={() => trackOnce("phone_click")} onMaps={() => trackOnce("directions_click", "suggest-edit")} />
       <div className="mt-8">
-        <BusinessContact b={business} />
+        <BusinessContact b={business} hidePhone />
       </div>
       <p className="mt-6 text-center text-xs text-muted-foreground">
         <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {team.length + (business.owner_name ? 1 : 0)}

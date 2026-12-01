@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { Check, Copy, Eraser, ExternalLink, Loader2, RefreshCw, RotateCcw, Sparkles, Star, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -349,7 +350,7 @@ export function ReviewDialog({
               {REFINE_ACTIONS.map((a) => (
                 <Button key={a.id} type="button" variant="glass" size="sm" disabled={!!refining || !text.trim()} onClick={() => runRefine(a.id)}>
                   {refining === a.id && <Loader2 className="animate-spin" />}
-                  {a.id === "translate" ? `Translate to ${options.language}` : a.label}
+                  {a.id === "translate" ? `Translate to ${languageLabel(options.language)}` : a.label}
                 </Button>
               ))}
             </div>

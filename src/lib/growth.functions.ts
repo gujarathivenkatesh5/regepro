@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { applyScript } from "./language-script";
 // Owner/admin AI tools for the growth suite. Every function checks can_manage_business with the caller's
 // own session (RLS also applies to every read/write here).
 import { createServerFn } from "@tanstack/react-start";
@@ -61,10 +62,10 @@ export const generateReviewReply = createServerFn({ method: "POST" })
     let replies: string[];
     if (prep.count > 1) {
       const parsed = parseStructuredAiOutput(raw, z.object({ replies: draftAiTextList(prep.count, prep.count, 4000) }));
-      replies = parsed.replies.map(cleanReply);
+      replies = parsed.replies.map((r) => applyScript(cleanReply(r), data.language));
       if (hasDuplicateAiText(replies)) throw new Error("The AI answer included duplicate reply options. Please try again.");
     } else {
-      replies = [z.string().trim().min(1).max(4000).parse(cleanReply(raw))];
+      replies = [z.string().trim().min(1).max(4000).parse(applyScript(cleanReply(raw), data.language))];
     }
     await saveGeneratedReplies(sb, prep.review, replies, data, context.userId);
     return { replies, staffMentioned: prep.staff?.name ?? null };

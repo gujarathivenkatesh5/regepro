@@ -1,4 +1,5 @@
 import { createPublicClient } from "./public-client.server";
+import { enforceScript } from "./language-script";
 import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
 import { AiRequestRejected, generateText, hashIdempotencyKey, type AiStreamHooks } from "./ai.server";
@@ -32,7 +33,7 @@ import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
 
 const PUBLIC_BUSINESS_COLUMNS =
-  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code";
+  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code, suggest_edit_enabled";
 
 async function loadReviewContext(id: string) {
   const sb = createPublicClient();
@@ -236,11 +237,18 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const prepared = await claim.db.from("review_generation_jobs").update({ ai_request_key: aiRequestKey, draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
     if (prepared.error) throw new Error("Couldn't safely prepare this review. No AI request was started.");
     const generationStarted = Date.now();
-    const review = cleanReviewText(await generateText(prompt, "low", "review", {
+    const written = cleanReviewText(await generateText(prompt, "low", "review", {
       businessId: business.id, feature: "review", requestKey: data.requestKey,
       singleAttempt: true, onProviderStart: () => { inferenceStarted = true; }, stream: streamHooks,
     }));
     generationMs = Date.now() - generationStarted;
+    // Script check without another AI call: stray native letters in English-letter styles are
+    // spelled out, letters from the wrong Indian script are moved into the right one.
+    const scriptCheck = enforceScript(written, choice.language);
+    const review = scriptCheck.text;
+    if (scriptCheck.changed || scriptCheck.problem) {
+      console.warn("review_script_check", JSON.stringify({ language: choice.language, changed: scriptCheck.changed, problem: scriptCheck.problem }));
+    }
     if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
     const similarityStarted = Date.now();
     const similarity = await similarityOf(sb, business.id, review);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -74,7 +75,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
           <div className="grid gap-1.5"><Label htmlFor="cs-aud">Target customer (optional)</Label><Input id="cs-aud" maxLength={200} value={audience} onChange={(e) => setAudience(e.target.value)} placeholder="e.g. families in Kurnool" /></div>
           <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="cs-offer">Offer details (optional — leave empty if there's no offer)</Label><Textarea id="cs-offer" rows={2} maxLength={300} value={offer} onChange={(e) => setOffer(e.target.value)} /></div>
           <div className="grid grid-cols-3 gap-3 md:col-span-2">
-            <SimpleSelect id="cs-lang" label="Language" value={language} onChange={setLanguage} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: l }))} />
+            <SimpleSelect id="cs-lang" label="Language" value={language} onChange={setLanguage} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
             <SimpleSelect id="cs-tone" label="Tone" value={tone} onChange={setTone} options={TONES.map((t) => ({ value: t, label: t[0]!.toUpperCase() + t.slice(1) }))} />
             <SimpleSelect id="cs-len" label="Length" value={length} onChange={(v) => setLength(v as typeof length)} options={[{ value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]} />
           </div>
@@ -102,7 +103,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
             {saved.data!.map((s) => (
               <li key={s.id} className="rounded-xl border border-border p-3 text-sm">
                 <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  {CONTENT_TOOLS.find((t) => t.id === s.tool)?.label} · {s.language} · {new Date(s.created_at).toLocaleDateString()}
+                  {CONTENT_TOOLS.find((t) => t.id === s.tool)?.label} · {languageLabel(s.language)} · {new Date(s.created_at).toLocaleDateString()}
                   <span className="ml-auto flex gap-1">
                     <Button variant="ghost" size="icon" aria-label="Copy" onClick={async () => (await copyText(s.output)) && toast.success("Copied")}><Copy /></Button>
                     <Button variant="ghost" size="icon" aria-label="Delete" onClick={async () => { await supabase.from("content_generations").delete().eq("id", s.id); void saved.refetch(); }}><Trash2 /></Button>

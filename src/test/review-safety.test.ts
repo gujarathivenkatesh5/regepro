@@ -14,7 +14,7 @@ describe("review prompt safety warning", () => {
     expect(p).toContain(REVIEW_CONDUCT_RULES);
     expect(p).toContain("family-friendly");
     expect(p).toContain("double meanings");
-    expect(p).toContain("Write the whole review in Telugu");
+    expect(p).toContain("Write the whole text in Telugu using Telugu script only");
     expect(buildRefinePrompt({ businessName: "Test", text: "good food here", action: "improve", language: "English", rating: 5 })).toContain(REVIEW_CONDUCT_RULES);
     expect(buildAppreciationPolishPrompt({ businessName: "Test", staffName: "Ravi", designation: "", text: "very helpful", action: "improve" })).toContain(REVIEW_CONDUCT_RULES);
   });

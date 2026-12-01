@@ -960,6 +960,13 @@
       "when": 1796012252296,
       "tag": "0136_sync_setup_team_to_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1796110199665,
+      "tag": "0137_suggest_edit_setting",
+      "breakpoints": true
     }
   ]
 }

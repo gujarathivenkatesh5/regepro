@@ -64,7 +64,8 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
                   onDelta: (text) => { if (first) { first = false; send({ type: "status", status: "generating" }); } send({ type: "delta", text }); },
                 },
               });
-              const reply = cleanReply(raw);
+              const { applyScript } = await import("@/lib/language-script");
+              const reply = applyScript(cleanReply(raw), input.language);
               if (!reply || Array.from(reply).length > 4000) throw new Error("The reply must be between 1 and 4,000 characters. Please try again.");
               await saveGeneratedReplies(sb, prep.review, [reply], input, userId);
               send({ type: "done", text: reply, staffMentioned: prep.staff?.name ?? null });

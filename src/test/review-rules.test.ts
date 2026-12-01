@@ -186,7 +186,7 @@ describe("review prompt", () => {
     expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do NOT mention any staff member by name");
   });
   it("writes in the customer's chosen language", () => {
-    expect(buildReviewPrompt({ ...base, staff: null })).toContain("Write the whole review in Telugu");
+    expect(buildReviewPrompt({ ...base, staff: null })).toContain("Write the whole text in Telugu using Telugu script only");
   });
   it("uses a neutral perspective unless the customer chose one", () => {
     expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do not assume or reveal the reviewer's gender");

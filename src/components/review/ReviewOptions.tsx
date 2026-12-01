@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { languageLabel } from "@/lib/language-script";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   DEFAULT_REVIEW_SETTINGS,
@@ -45,7 +46,7 @@ export function ReviewOptions({
             <SelectContent>
               {langs.map((l) => (
                 <SelectItem key={l} value={l}>
-                  {l}
+                  {languageLabel(l)}
                 </SelectItem>
               ))}
             </SelectContent>

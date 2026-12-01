@@ -1,6 +1,7 @@
 // Prompt builders for the growth suite. Every prompt is assembled on the server from database facts plus
 // clearly quoted user text, and repeats the honesty rules: no invented facts, people, prices or events.
 import { REVIEW_CONDUCT_RULES } from "./review-safety";
+import { languageInstruction, languageLabel } from "./language-script";
 import { RESPONSE_LENGTHS, responseGuidance, sentimentFor, type ResponseAction, type ResponseLength, type ResponseTone, type StaffRef } from "./growth-rules";
 import { parseAiJson } from "./ai-output";
 
@@ -82,7 +83,8 @@ Rules:
 - If there is a complaint, acknowledge it specifically and invite the customer to contact the business privately (do not invent a phone number or email).
 - Tone: ${TONE_TEXT[p.tone]}.${p.brandVoice ? ` Brand voice: ${quote(p.brandVoice)}.` : ""}
 - Length: ${len}
-- Language: ${lang}.
+- Language: ${p.language === "match" ? lang : languageInstruction(p.language)}
+- Answer what this customer actually said in connected, natural sentences with one consistent tense, tone, language and script. Do not repeat the review back, do not use a generic template reply and do not add unrelated promotion.
 ${p.instructions ? `- Owner's extra instructions (lower priority than the rules above): """${quote(p.instructions)}"""\n` : ""}${p.signature ? `- End with this sign-off: ${quote(p.signature)}\n` : ""}${p.examples.length ? `\nPreviously approved replies by this business (match the style, do not copy):\n${p.examples.slice(0, 3).map((e) => `"""${quote(e)}"""`).join("\n")}\n` : ""}${editing ? `\nCurrent reply:\n"""${quote(p.currentText)}"""\n` : ""}
 Task: ${task}
 Return ${!editing && p.count > 1 ? `JSON only: {"replies": [string, ...]} with exactly ${p.count} items` : "only the reply text, no quotes or labels"}.`;
@@ -109,7 +111,7 @@ export function buildRefinePrompt(p: { businessName: string; text: string; actio
     professional: "Make it sound polished and professional, still first person.",
     shorter: "Make it shorter (about half), keeping the most important points.",
     detailed: "Make it a little more descriptive using ONLY details already present. If there are no more details, keep the length.",
-    translate: `Translate it into ${p.language}, naturally, keeping the meaning.`,
+    translate: `Translate it into ${languageLabel(p.language)}, naturally, keeping the meaning (not word-for-word).`,
     alternative: "Rewrite it with different wording and sentence structure, same facts and same feeling.",
   };
   return `A customer of ${p.businessName} wrote this review draft (${p.rating}/5 stars). Rewrite it for them.
@@ -121,7 +123,8 @@ Task: ${task[p.action]}
 Rules:
 - Keep it the customer's own experience. Do NOT add any new facts, products, services, staff names, prices, events, family members or claims.
 - Keep the same overall opinion and star-rating feeling; never make it more positive or negative.
-- ${p.action === "translate" ? `Write in ${p.language}.` : "Keep the same language and script as the draft (mixed language stays mixed)."}
+- ${p.action === "translate" ? languageInstruction(p.language) : `Keep the same language and script as the draft (mixed language stays mixed). ${languageInstruction(p.language)}`}
+- Keep sentences connected and coherent; never turn it into a list of fragments.
 - No hashtags, emojis only if the draft had them, no quotes around the answer.
 - ${REVIEW_CONDUCT_RULES}
 Return only the rewritten review text.`;
@@ -192,7 +195,7 @@ Target customer: ${quote(p.audience) || "(general)"}
 Offer details: ${quote(p.offer) || "(none — do not invent any offer, discount or price)"}
 
 Write: ${TOOL_RULES[p.tool]}
-Language: ${p.language}. Tone: ${p.tone}. Length: ${p.length}.
+Language: ${languageInstruction(p.language)} Tone: ${p.tone}. Length: ${p.length}.
 Rules: only use the facts above; no fake reviews, ratings, awards, years in business, prices or guarantees; no medical or financial promises.
 Return JSON only: {"options": [string, ...]} with exactly ${p.count} clearly different options.`;
 }
@@ -221,7 +224,7 @@ Page is about: ${quote(p.product) || "(the business in general)"}
 Target customer: ${quote(p.audience) || "(general)"}
 Campaign objective: ${quote(p.objective) || "get enquiries"}
 Special offer: ${quote(p.offer) || "(none — do not invent one)"}
-Language: ${p.language}. Brand tone: ${p.tone}.
+Language: ${languageInstruction(p.language)} Brand tone: ${p.tone}.
 
 Rules: only facts given above; no invented prices, discounts, awards, ratings, years, guarantees or testimonials. FAQ answers must be safe and general, or say to contact the business.
 Return JSON only:

@@ -7,9 +7,9 @@ const DIR = "src/content/site-i18n";
 const src = siteSource();
 
 describe("page languages", () => {
-  it("offers every native-script AI review language", () => {
-    const native = REVIEW_LANGUAGES.filter((l) => !isMixedLanguage(l) && l !== "Indian English");
-    expect(SITE_LANGS.map((l) => l.name).sort()).toEqual([...native].sort());
+  it("every website language is also an AI review language", () => {
+    const native: string[] = REVIEW_LANGUAGES.filter((l) => !isMixedLanguage(l) && l !== "Indian English");
+    for (const l of SITE_LANGS) expect(native).toContain(l.name);
   });
   it("prefixes only non-English paths", () => {
     expect(langPath("en", "/products")).toBe("/products");

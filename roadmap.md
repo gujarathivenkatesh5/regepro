@@ -1,5 +1,13 @@
 # Roadmap
 
+## Public review page, languages, AI quality (file-28)
+- [x] Other review platforms from the Review Platforms page shown on the public review page (no new inputs).
+- [x] "Suggest an edit on Google Maps" switch in Business Setup; copies phone and opens the business's own listing.
+- [x] Primary business phone with Copy ("Phone number copied!") and Call; starts from the owner's registered mobile when empty.
+- [x] Language names in English everywhere; Kanglish, Manglish, Konkani, Nepali added; strict script rules + automatic script repair for reviews, polish and replies.
+- [x] Coherence rules added to review and reply prompts.
+- [ ] Staff separation: waiting on owner's choice — Business Setup currently still syncs team names into the staff list.
+
 ## Database pressure + remove India place data (attachment-2)
 - [x] Check database pressure: Disk IO alert on Tiny, database unreachable; resized to Mini (approved).
 - [x] Remove the India district/mandal/village pages and sitemaps; old links redirect to the state page.

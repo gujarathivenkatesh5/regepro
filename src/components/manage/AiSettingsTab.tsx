@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { languageLabel } from "@/lib/language-script";
 import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -91,11 +92,11 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           <div className="flex flex-wrap gap-1.5">
             {REVIEW_LANGUAGES.filter((l) => f.allowMixed || !isMixedLanguage(l)).map((l) => (
               <button key={l} type="button" aria-pressed={f.allowedLanguages.includes(l)} className={`${chip} ${f.allowedLanguages.includes(l) ? on : off}`}
-                onClick={() => setF({ ...f, allowedLanguages: toggle(f.allowedLanguages, l) })}>{l}</button>
+                onClick={() => setF({ ...f, allowedLanguages: toggle(f.allowedLanguages, l) })}>{languageLabel(l)}</button>
             ))}
           </div>
           <label className="mt-1 flex items-center justify-between rounded-xl border border-border p-3 text-sm">
-            Allow mixed languages & Roman script (e.g. Telugu + English)
+            Allow mixed languages & English-letter styles (e.g. Tenglish, Hinglish)
             <Switch checked={f.allowMixed} onCheckedChange={(v) => setF({ ...f, allowMixed: v })} />
           </label>
         </fieldset>
@@ -105,7 +106,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
             <Label>Default language</Label>
             <Select value={f.defaultLanguage} onValueChange={(v) => setF({ ...f, defaultLanguage: v })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{langs.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}</SelectContent>
+              <SelectContent>{langs.map((l) => <SelectItem key={l} value={l}>{languageLabel(l)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="grid gap-1.5">

@@ -1,4 +1,5 @@
 import { cleanReviewText } from './review-prompt';
+import { applyScript } from './language-script';
 import { reviewDraftTextFits } from './review-rules';
 import { confirmedReviewRejection, savedReviewSchema } from './review-job';
 import { visitorHash } from './visitor.server';
@@ -27,8 +28,10 @@ export async function readReviewJob(businessId: string, requestId: string) {
   if ((row.data.status === 'running' || row.data.status === 'unknown') && row.data.ai_request_key && row.data.draft_payload) {
     const answer = await db.from('ai_idempotency').select('result,status').eq('request_key', row.data.ai_request_key).eq('business_id', businessId).maybeSingle();
     if (answer.data?.status === 'done' && typeof answer.data.result === 'string') {
-      const draft = cleanReviewText(answer.data.result);
       const payload = row.data.draft_payload;
+      const language = payload && typeof payload === 'object' && !Array.isArray(payload) && typeof payload['language'] === 'string' ? payload['language'] : null;
+      // Recovered drafts get the same script check as live ones (no new AI call).
+      const draft = applyScript(cleanReviewText(answer.data.result), language);
       if (draft && reviewDraftTextFits(draft) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
         const logs = await db.from('ai_call_logs').select('provider').eq('request_id', requestId).eq('business_id', businessId).eq('ok', true).limit(1).maybeSingle();
         const staged = await db.from('review_generation_jobs').update({ status: 'generated', draft_payload: { ...payload, draft }, provider: logs.data?.provider ?? '', updated_at: new Date().toISOString() }).eq('request_id', requestId).in('status', ['running','unknown']);

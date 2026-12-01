@@ -186,11 +186,15 @@ export function reviewDestination(
   };
 }
 
+/** Stored language IDs (never rename one); people see `languageLabel(id)` from `language-script.ts`. */
 export const REVIEW_LANGUAGES = [
-  "English", "Indian English", "Telugu", "Hindi", "Tamil", "Kannada", "Malayalam", "Marathi", "Bengali", "Gujarati",
-  "Punjabi", "Odia", "Assamese", "Urdu", "Sanskrit",
-  "Hinglish (Hindi + English)", "Telugu + English", "Tanglish (Tamil + English)", "Kannada + English",
-  "Malayalam + English", "Telugu (Roman script)", "Hindi (Roman script)", "Tamil (Roman script)",
+  "English", "Indian English",
+  "Telugu", "Telugu (Roman script)", "Telugu + English",
+  "Hindi", "Hindi (Roman script)", "Hinglish (Hindi + English)",
+  "Tamil", "Tamil (Roman script)", "Tanglish (Tamil + English)",
+  "Kannada", "Kannada (Roman script)", "Kannada + English",
+  "Malayalam", "Malayalam (Roman script)", "Malayalam + English",
+  "Bengali", "Marathi", "Gujarati", "Punjabi", "Odia", "Assamese", "Urdu", "Konkani", "Sanskrit", "Nepali",
 ] as const;
 
 /** Mixed-language and Romanized styles can be switched off by the owner as one group. */

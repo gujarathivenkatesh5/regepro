@@ -59,7 +59,7 @@ use the editor.
 - Visitors never write `leads` or `growth_events` directly: they go through the security-definer `submit_lead` (consent, duplicate + flood checks) and `track_event` (event whitelist) functions — keeps both tables private to the business.
 - Review replies are never auto-published: Google publishing is not connected, so "posted" is recorded as marked by the owner; every generate/edit/approve/post is kept in `review_response_history`.
 - Landing pages are stored as validated JSON sections in `landing_pages.sections` and served at `/p/<businessId>/<slug>`; only published pages of non-suspended businesses are readable by visitors.
-- Published landing pages open even before Business Setup is finished: visitors read them via `landing_business_open` (policy) and `landing_page_business` (narrow definer) instead of the setup-gated businesses anon policy — an owner-published page must not 404.
+- Published landing pages skip the Setup-complete gate via `landing_business_open`/`landing_page_business` so owner-published pages never 404.
 - `?src=<code>` on review links is sanitised by `cleanSource` and used for attribution only — never to pre-select staff.
 - Per-star customer journey lives in `review_journeys.config` (JSON, manager-only), parsed by `parseJourney` in `src/lib/review-journey.ts` (tested in `src/test/review-journey.test.ts`); the server re-checks it on every feedback/AI request. It has no setting to hide Google.
 

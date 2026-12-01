@@ -967,6 +967,20 @@
       "when": 1796110199665,
       "tag": "0137_suggest_edit_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796111426573,
+      "tag": "0138_staff_add_only_sync_and_public_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796111491820,
+      "tag": "0139_staff_setup_name_key_matching",
+      "breakpoints": true
     }
   ]
 }

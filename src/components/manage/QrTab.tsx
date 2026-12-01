@@ -12,7 +12,9 @@ import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { reviewLink } from "@/lib/bid";
-import { drawPoster, POSTER_SIZES, type PosterOptions } from "@/lib/poster";
+import { drawPoster, POSTER_SIZES, POSTER_TEXTS, posterTextColor, type PosterOptions, type PosterText } from "@/lib/poster";
+import { contrastRatio } from "@/lib/print-card/model";
+import { ColorField } from "@/components/print-cards/TextColors";
 import { publicOrigin } from "@/lib/public-origin";
 import { buildWhatsAppShareUrl, copyCanvasImage, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
 
@@ -24,6 +26,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   const [secondary, setSecondary] = useState("#1e3a8a");
   const [showLogo, setShowLogo] = useState(true);
   const [showGoogle, setShowGoogle] = useState(true);
+  const [textColors, setTextColors] = useState<Partial<Record<PosterText, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const preview = useRef<HTMLCanvasElement>(null);
 
@@ -44,6 +47,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
     showLogo,
     showGoogle,
     platformLine,
+    textColors,
   };
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
     }, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, message, primary, secondary, showLogo, showGoogle, business.name, business.location, business.logo_url, platformLine]);
+  }, [url, message, primary, secondary, showLogo, showGoogle, business.name, business.location, business.logo_url, platformLine, textColors]);
 
   async function download(label: string, w: number, h: number) {
     setBusy(label);
@@ -145,6 +149,22 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           </div>
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Include logo <Switch checked={showLogo} onCheckedChange={setShowLogo} /></label>
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Mention Google <Switch checked={showGoogle} onCheckedChange={setShowGoogle} /></label>
+          <details className="rounded-xl border border-border p-3 sm:col-span-2" data-testid="poster-text-colours">
+            <summary className="cursor-pointer text-sm font-medium">Text colours</summary>
+            <p className="mt-2 text-xs text-muted-foreground">Each text has its own colour. The QR code and background colours stay as they are.</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              {POSTER_TEXTS.map((t) => {
+                const value = posterTextColor(opts, t.key);
+                const ratio = contrastRatio(value, "#ffffff");
+                return (
+                  <div key={t.key} className="space-y-1">
+                    <ColorField id={`poster-${t.key}`} label={`${t.label} colour`} value={value} defaultValue={t.key === "message" ? primary : t.fallback} brand={[primary, secondary]} onChange={(c) => setTextColors((cur) => ({ ...cur, [t.key]: c }))} />
+                    {ratio < 4.5 && <p className="text-xs text-amber-700 dark:text-amber-300">Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
         </section>
 
         <section className="glass rounded-2xl p-5">

@@ -214,3 +214,13 @@ describe("official template copies", () => {
     expect(d.front.elements[0]!.name).not.toBe("changed");
   });
 });
+
+describe("review poster text colours", () => {
+  it("uses the owner's colour per text and otherwise the defaults (CTA follows the main colour)", async () => {
+    const { posterTextColor } = await import("@/lib/poster");
+    expect(posterTextColor({ primary: "#0891b2" }, "message")).toBe("#0891b2");
+    expect(posterTextColor({ primary: "#0891b2" }, "name")).toBe("#0f172a");
+    expect(posterTextColor({ primary: "#0891b2", textColors: { name: "#b91c1c" } }, "name")).toBe("#b91c1c");
+    expect(posterTextColor({ primary: "#0891b2", textColors: { name: "#b91c1c" } }, "location")).toBe("#475569");
+  });
+});

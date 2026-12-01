@@ -1,5 +1,12 @@
 # Roadmap
 
+## QR text colours + Master Admin template library (file-32)
+- [x] Colours tab in the card designer: each text (heading, business/staff/department name, subtitle, description, instructions, CTA, button, footer, contact, labels, extra text, platform line) has its own picker, HEX, RGB, presets, design/brand colours, reset; button background separate; contrast warnings; same colours in preview, PNG/JPG/SVG/PDF and bulk.
+- [x] Review QR poster (QR tab) gets per-text colours too (not saved between visits — the poster never saved its colours).
+- [x] Admin → QR Template Management (Master Admin only): create from a style, edit in the same designer, settings (category, collection, global/industry/subcategory/private, featured, default), duplicate, archive/restore, unpublish, delete with typed confirm (not while published), preview with sample data/phone view, QR scan test, publish versions; database refuses unknown placeholders or unreadable QRs.
+- [x] Business library "Official templates": only published templates for that business; using one makes the business's own copy; newer versions offered, never forced.
+- [ ] Staff appreciation QR print cards and Smart Connect/Bulk QR stock print sheets still use their fixed colours — waiting on owner's choice.
+
 ## NFC & print card designer (file-31)
 - [x] Owner screen "NFC & print cards": pick any existing QR (review, Google, staff, department, campaign, platforms, Smart QR, Free Basic, employee, landing, website, card, enquiry, menu, booking, custom links, custom URL).
 - [x] CR80 / 90×50 / 90×55 / custom sizes, portrait/landscape, front/back, bleed + safe guides, rounded preview, zoom/actual size/rotate.

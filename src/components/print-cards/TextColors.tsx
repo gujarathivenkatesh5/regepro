@@ -124,7 +124,7 @@ export function TextColorsPanel({ design, doubleSided, w, h, onChange }: { desig
                 <p className="truncate text-sm font-medium">{role} <span className="font-normal text-muted-foreground">· {side === "front" ? "Front" : "Back"}</span></p>
                 <p className="truncate text-xs text-muted-foreground">{el.type === "platform" ? el.name : el.text || el.name}</p>
               </div>
-              <ColorField id={`${side}-${el.id}`} label={`${role} text`} value={el.color || "#000000"} defaultValue={el.defaultColor} brand={brand} onChange={(c) => patch(side, el.id, { color: c })} />
+              <ColorField id={`${side}-${el.id}`} label={`${role} colour`} value={el.color || "#000000"} defaultValue={el.defaultColor} brand={brand} onChange={(c) => patch(side, el.id, { color: c })} />
               {el.type === "text" && el.bgColor !== undefined && (
                 <ColorField id={`${side}-${el.id}-btn`} label="Button background" value={el.bgColor} brand={brand} onChange={(c) => patch(side, el.id, { bgColor: c })} />
               )}

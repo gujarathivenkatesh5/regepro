@@ -22,7 +22,25 @@ export type PosterOptions = {
   showGoogle: boolean;
   /** Platform attribution line, e.g. "Powered by Business Growth OS · +91 88852 88817". Empty = plain "Powered by". */
   platformLine?: string;
+  /** Per-text colours; anything missing uses the poster default. Never changes the QR or background colours. */
+  textColors?: Partial<Record<PosterText, string>>;
 };
+
+export const POSTER_TEXTS = [
+  { key: "name", label: "Business name", fallback: "#0f172a" },
+  { key: "location", label: "Location / subtitle", fallback: "#475569" },
+  { key: "heading", label: "Main heading", fallback: "#0f172a" },
+  { key: "message", label: "CTA message", fallback: "" },
+  { key: "footer", label: "Footer text", fallback: "#94a3b8" },
+] as const;
+export type PosterText = (typeof POSTER_TEXTS)[number]["key"];
+
+/** The colour a poster text is drawn in: the owner's choice, else the default (the CTA follows the main colour). */
+export function posterTextColor(o: Pick<PosterOptions, "textColors" | "primary">, key: PosterText): string {
+  const chosen = o.textColors?.[key];
+  if (chosen) return chosen;
+  return key === "message" ? o.primary : POSTER_TEXTS.find((t) => t.key === key)!.fallback;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((res) => {
@@ -100,12 +118,12 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
     }
   }
 
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = posterTextColor(o, "name");
   fitText(ctx, o.name || "Our Business", W - 260, 92);
   y += 80;
   ctx.fillText(o.name || "Our Business", W / 2, y);
   if (o.location) {
-    ctx.fillStyle = "#475569";
+    ctx.fillStyle = posterTextColor(o, "location");
     ctx.font = `500 44px Manrope, sans-serif`;
     y += 64;
     ctx.fillText(o.location, W / 2, y);
@@ -115,7 +133,7 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   ctx.fillStyle = "#f5b301";
   for (let i = 0; i < 5; i++) star(ctx, W / 2 - 200 + i * 100, y + 20, 38);
   y += 110;
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = posterTextColor(o, "heading");
   ctx.font = `800 60px Sora, sans-serif`;
   ctx.fillText(o.showGoogle ? "Review us on Google" : "Review us", W / 2, y);
 
@@ -126,11 +144,11 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   ctx.drawImage(qr, W / 2 - qrSize / 2, y, qrSize, qrSize);
   y += qrSize + 80;
 
-  ctx.fillStyle = o.primary;
+  ctx.fillStyle = posterTextColor(o, "message");
   fitText(ctx, o.message || "Scan to leave a review!", W - 260, 56, 700);
   ctx.fillText(o.message || "Scan to leave a review!", W / 2, y);
 
-  ctx.fillStyle = "#94a3b8";
+  ctx.fillStyle = posterTextColor(o, "footer");
   ctx.font = `600 30px Manrope, sans-serif`;
   ctx.fillText(o.platformLine?.trim() || "Powered by Business Growth OS", W / 2, H - 120);
 }

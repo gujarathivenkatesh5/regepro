@@ -133,7 +133,7 @@ export function QrTemplatesPanel() {
     return (
       <div className="space-y-3">
         <div className="glass rounded-2xl p-3 text-sm">
-          <p className="font-medium">Editing official template “{editing.name}” <Badge variant="outline" className="ml-1">{STATUS_LABELS[editing.status]}</Badge></p>
+          <div className="font-medium">Editing official template “{editing.name}” <Badge variant="outline" className="ml-1">{STATUS_LABELS[editing.status]}</Badge></div>
           <p className="text-xs text-muted-foreground">Previewed with a sample business. Saving updates the draft only — businesses see changes after you publish a new version.</p>
         </div>
         <CardEditor

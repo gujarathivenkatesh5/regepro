@@ -22,6 +22,7 @@ export const VISIBILITY_OPTIONS = [
   { key: "global", label: "Global — all businesses" },
   { key: "industry", label: "Selected industries" },
   { key: "subcategory", label: "Selected subcategories" },
+  { key: "businesses", label: "Selected businesses only" },
   { key: "private", label: "Private — Master Admin only" },
 ] as const;
 export type TemplateVisibility = (typeof VISIBILITY_OPTIONS)[number]["key"];
@@ -45,6 +46,11 @@ export type OfficialTemplate = {
   double_sided: boolean;
   design: CardDesign;
   published_at: string;
+  design_category: string;
+  unit: string;
+  width_value: number | null;
+  height_value: number | null;
+  dpi: number;
 };
 
 /** Whether a template suits a QR category (universal templates suit all). */

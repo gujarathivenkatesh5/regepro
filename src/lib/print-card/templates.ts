@@ -1,6 +1,6 @@
 // Ready-made card templates. Every template is laid out in millimetres for the chosen card size,
 // keeps content in the safe area and uses {{tokens}} so bulk cards fill in their own names and links.
-import { type CardDesign, type CardElement, type CardSide, type FontKey, DEFAULT_BLEED_MM, DEFAULT_SAFE_MM, keepInside, newId, textRole } from "./model";
+import { type CardDesign, type CardElement, type CardSide, type FontKey, DEFAULT_BLEED_MM, DEFAULT_SAFE_MM, keepInside, newId, scaleDesign, textRole } from "./model";
 
 export const TEMPLATE_KEYS = [
   "minimal_white",
@@ -13,6 +13,7 @@ export const TEMPLATE_KEYS = [
   "restaurant_review",
   "retail_business",
   "staff_review",
+  "blank",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
@@ -40,6 +41,7 @@ export const TEMPLATE_STYLES: Record<TemplateKey, Style> = {
   nfc_smart_tap: { label: "NFC Smart Tap", bg: "#0f172a", bg2: "#0e7490", text: "#ffffff", muted: "#cbd5e1", accent: "#22d3ee", qr: "#0f172a", qrBg: "#ffffff", font: "sans", decor: "corner" },
   restaurant_review: { label: "Restaurant Review Card", bg: "#7f1d1d", text: "#fff7ed", muted: "#fed7aa", accent: "#fbbf24", qr: "#1c1917", qrBg: "#ffffff", font: "serif", decor: "frame" },
   retail_business: { label: "Retail Business Card", bg: "#ecfdf5", text: "#064e3b", muted: "#047857", accent: "#047857", qr: "#064e3b", qrBg: "#ffffff", font: "sans", decor: "band" },
+  blank: { label: "Blank canvas (start from scratch)", bg: "#ffffff", text: "#111827", muted: "#64748b", accent: "#111827", qr: "#000000", qrBg: "#ffffff", font: "sans", decor: "none" },
   staff_review: { label: "Staff Review Card", bg: "#ffffff", text: "#1e293b", muted: "#475569", accent: "#7c3aed", qr: "#1e293b", qrBg: "#ffffff", font: "sans", decor: "corner", staff: true },
 };
 
@@ -77,9 +79,26 @@ function background(s: Style): CardSide["background"] {
   return s.bg2 ? { type: "gradient", color: s.bg, color2: s.bg2, direction: "horizontal" } : { type: "solid", color: s.bg };
 }
 
-/** Builds a template for a card of w × h mm. Portrait and landscape get their own layouts. */
+/** Layouts are drawn for card sizes; larger designs (posters, banners) get the same layout scaled up evenly. */
+const LAYOUT_LONG_SIDE_MM = 95;
+
+/** Builds a template for a design of w × h mm. Portrait and landscape get their own layouts. */
 export function buildTemplate(key: TemplateKey, w: number, h: number, opts: { doubleSided: boolean }): CardDesign {
+  const k = Math.max(w, h) / LAYOUT_LONG_SIDE_MM;
+  if (k > 1.15) {
+    const small = buildTemplateAt(key, w / k, h / k, opts);
+    const scaled = scaleDesign(small, k);
+    return fitAll({ ...scaled, cornerRadiusMm: 0, bleedMm: DEFAULT_BLEED_MM, safeMm: Math.min(DEFAULT_SAFE_MM * k, 25) }, w, h);
+  }
+  return buildTemplateAt(key, w, h, opts);
+}
+
+function buildTemplateAt(key: TemplateKey, w: number, h: number, opts: { doubleSided: boolean }): CardDesign {
   const s = TEMPLATE_STYLES[key] ?? TEMPLATE_STYLES.minimal_white;
+  if (key === "blank") {
+    const blank: CardDesign = { version: 1, front: { background: background(s), elements: [] }, back: { background: background(s), elements: [] }, cornerRadiusMm: 0, bleedMm: DEFAULT_BLEED_MM, safeMm: DEFAULT_SAFE_MM };
+    return placePlatformLine(blank, w, h, opts.doubleSided, s.muted);
+  }
   const safe = DEFAULT_SAFE_MM;
   const bleed = DEFAULT_BLEED_MM;
   const portrait = h > w;

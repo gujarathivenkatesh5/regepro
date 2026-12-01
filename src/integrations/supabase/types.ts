@@ -6018,6 +6018,166 @@ export type Database = {
           },
         ]
       }
+      design_categories: {
+        Row: {
+          active: boolean
+          created_at: string
+          created_by: string | null
+          default_dpi: number
+          default_height: number
+          default_unit: string
+          default_width: number
+          double_sided: boolean
+          group_key: string
+          is_digital: boolean
+          key: string
+          label: string
+          sort: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          default_dpi?: number
+          default_height: number
+          default_unit?: string
+          default_width: number
+          double_sided?: boolean
+          group_key?: string
+          is_digital?: boolean
+          key: string
+          label: string
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          created_by?: string | null
+          default_dpi?: number
+          default_height?: number
+          default_unit?: string
+          default_width?: number
+          double_sided?: boolean
+          group_key?: string
+          is_digital?: boolean
+          key?: string
+          label?: string
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      design_palettes: {
+        Row: {
+          business_id: string
+          colors: string[]
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          colors: string[]
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          business_id?: string
+          colors?: string[]
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "design_palettes_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      design_size_presets: {
+        Row: {
+          bleed_mm: number
+          business_id: string | null
+          created_at: string
+          created_by: string | null
+          design_category: string | null
+          double_sided: boolean
+          dpi: number
+          height_mm: number
+          height_value: number
+          id: string
+          name: string
+          orientation: string
+          safe_mm: number
+          unit: string
+          updated_at: string
+          width_mm: number
+          width_value: number
+        }
+        ComputedFields: never
+        Insert: {
+          bleed_mm?: number
+          business_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          design_category?: string | null
+          double_sided?: boolean
+          dpi?: number
+          height_mm: number
+          height_value: number
+          id?: string
+          name: string
+          orientation?: string
+          safe_mm?: number
+          unit?: string
+          updated_at?: string
+          width_mm: number
+          width_value: number
+        }
+        Update: {
+          bleed_mm?: number
+          business_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          design_category?: string | null
+          double_sided?: boolean
+          dpi?: number
+          height_mm?: number
+          height_value?: number
+          id?: string
+          name?: string
+          orientation?: string
+          safe_mm?: number
+          unit?: string
+          updated_at?: string
+          width_mm?: number
+          width_value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "design_size_presets_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       developer_shortcuts: {
         Row: {
           active: boolean
@@ -9493,10 +9653,13 @@ export type Database = {
           created_at: string
           created_by: string | null
           design: NonNullable<Json>
+          design_category: string
           double_sided: boolean
+          dpi: number
           global_template_id: string | null
           global_template_version: number | null
           height_mm: number
+          height_value: number | null
           id: string
           kind: string
           name: string
@@ -9507,8 +9670,10 @@ export type Database = {
           size_preset: string
           source: Json | null
           template_key: string | null
+          unit: string
           updated_at: string
           width_mm: number
+          width_value: number | null
         }
         ComputedFields: never
         Insert: {
@@ -9516,10 +9681,13 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           design?: NonNullable<Json>
+          design_category?: string
           double_sided?: boolean
+          dpi?: number
           global_template_id?: string | null
           global_template_version?: number | null
           height_mm: number
+          height_value?: number | null
           id?: string
           kind?: string
           name: string
@@ -9530,18 +9698,23 @@ export type Database = {
           size_preset?: string
           source?: Json | null
           template_key?: string | null
+          unit?: string
           updated_at?: string
           width_mm: number
+          width_value?: number | null
         }
         Update: {
           business_id?: string
           created_at?: string
           created_by?: string | null
           design?: NonNullable<Json>
+          design_category?: string
           double_sided?: boolean
+          dpi?: number
           global_template_id?: string | null
           global_template_version?: number | null
           height_mm?: number
+          height_value?: number | null
           id?: string
           kind?: string
           name?: string
@@ -9552,8 +9725,10 @@ export type Database = {
           size_preset?: string
           source?: Json | null
           template_key?: string | null
+          unit?: string
           updated_at?: string
           width_mm?: number
+          width_value?: number | null
         }
         Relationships: [
           {
@@ -10319,8 +10494,11 @@ export type Database = {
         Row: {
           category: string
           design: NonNullable<Json>
+          design_category: string
           double_sided: boolean
+          dpi: number
           height_mm: number
+          height_value: number | null
           id: string
           name: string
           orientation: string
@@ -10328,15 +10506,20 @@ export type Database = {
           published_by: string | null
           size_preset: string
           template_id: string
+          unit: string
           version: number
           width_mm: number
+          width_value: number | null
         }
         ComputedFields: never
         Insert: {
           category: string
           design: NonNullable<Json>
+          design_category?: string
           double_sided: boolean
+          dpi?: number
           height_mm: number
+          height_value?: number | null
           id?: string
           name: string
           orientation: string
@@ -10344,14 +10527,19 @@ export type Database = {
           published_by?: string | null
           size_preset: string
           template_id: string
+          unit?: string
           version: number
           width_mm: number
+          width_value?: number | null
         }
         Update: {
           category?: string
           design?: NonNullable<Json>
+          design_category?: string
           double_sided?: boolean
+          dpi?: number
           height_mm?: number
+          height_value?: number | null
           id?: string
           name?: string
           orientation?: string
@@ -10359,8 +10547,10 @@ export type Database = {
           published_by?: string | null
           size_preset?: string
           template_id?: string
+          unit?: string
           version?: number
           width_mm?: number
+          width_value?: number | null
         }
         Relationships: [
           {
@@ -10374,15 +10564,19 @@ export type Database = {
       }
       qr_design_templates: {
         Row: {
+          business_ids: string[]
           category: string
           collection: string
           created_at: string
           created_by: string | null
           description: string
           design: NonNullable<Json>
+          design_category: string
           double_sided: boolean
+          dpi: number
           featured: boolean
           height_mm: number
+          height_value: number | null
           id: string
           industries: string[]
           is_default: boolean
@@ -10393,22 +10587,28 @@ export type Database = {
           size_preset: string
           status: string
           subcategories: string[]
+          unit: string
           updated_at: string
           updated_by: string | null
           visibility: string
           width_mm: number
+          width_value: number | null
         }
         ComputedFields: never
         Insert: {
+          business_ids?: string[]
           category?: string
           collection?: string
           created_at?: string
           created_by?: string | null
           description?: string
           design?: NonNullable<Json>
+          design_category?: string
           double_sided?: boolean
+          dpi?: number
           featured?: boolean
           height_mm: number
+          height_value?: number | null
           id?: string
           industries?: string[]
           is_default?: boolean
@@ -10419,21 +10619,27 @@ export type Database = {
           size_preset?: string
           status?: string
           subcategories?: string[]
+          unit?: string
           updated_at?: string
           updated_by?: string | null
           visibility?: string
           width_mm: number
+          width_value?: number | null
         }
         Update: {
+          business_ids?: string[]
           category?: string
           collection?: string
           created_at?: string
           created_by?: string | null
           description?: string
           design?: NonNullable<Json>
+          design_category?: string
           double_sided?: boolean
+          dpi?: number
           featured?: boolean
           height_mm?: number
+          height_value?: number | null
           id?: string
           industries?: string[]
           is_default?: boolean
@@ -10444,10 +10650,12 @@ export type Database = {
           size_preset?: string
           status?: string
           subcategories?: string[]
+          unit?: string
           updated_at?: string
           updated_by?: string | null
           visibility?: string
           width_mm?: number
+          width_value?: number | null
         }
         Relationships: []
       }
@@ -16323,17 +16531,22 @@ export type Database = {
           collection: string
           description: string
           design: Json
+          design_category: string
           double_sided: boolean
+          dpi: number
           featured: boolean
           height_mm: number
+          height_value: number
           id: string
           is_default: boolean
           name: string
           orientation: string
           published_at: string
           size_preset: string
+          unit: string
           version: number
           width_mm: number
+          width_value: number
         }[]
       }
       queue_board: { Args: { _business_id: string }; Returns: Json }

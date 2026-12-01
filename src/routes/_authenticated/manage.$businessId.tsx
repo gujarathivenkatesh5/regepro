@@ -83,7 +83,7 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
     { id: "insights", label: "Review insights" },
     { id: "invite", label: "Staff QR & invitations" },
     { id: "qr", label: "QR poster & card" },
-    { id: "print_cards", label: "NFC & print cards" },
+    { id: "print_cards", label: "Design Studio" },
   ] },
   { group: "Business growth", items: [
     { id: "growth", label: "Growth dashboard" },

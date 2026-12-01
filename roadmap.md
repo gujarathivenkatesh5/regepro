@@ -1,11 +1,22 @@
 # Roadmap
 
+## Universal Design Studio (file-33)
+- [x] "Design Studio" (was NFC & print cards): design types managed by Master Admin (add/hide/remove; in-use types can't be removed), grouped list, suggested size per type.
+- [x] Any size in mm/cm/in/px/pt from 5 mm to 6 m, exact entered value kept, DPI choice, saved size presets (business + global), swap/lock ratio.
+- [x] Designs without a QR (letterheads, menus, banners), blank canvas, templates scale to any size.
+- [x] Editor: rotation, opacity, underline, letter spacing, shadow, alignment, snapping, copy/paste/duplicate, saved business colour palettes, transparent background.
+- [x] Uploaded images stored privately per business (PNG/JPG/WebP, 10 MB).
+- [x] Official templates can be shared with selected businesses; rename/duplicate/edit own templates.
+- [x] Large-format PDF at exact size; PNG/JPG lower DPI automatically when a design is too big for the browser (message shown).
+- [ ] Group / ungroup elements not built yet.
+- [ ] Physical large-format print test (needs a printer).
+
 ## QR text colours + Master Admin template library (file-32)
 - [x] Colours tab in the card designer: each text (heading, business/staff/department name, subtitle, description, instructions, CTA, button, footer, contact, labels, extra text, platform line) has its own picker, HEX, RGB, presets, design/brand colours, reset; button background separate; contrast warnings; same colours in preview, PNG/JPG/SVG/PDF and bulk.
 - [x] Review QR poster (QR tab) gets per-text colours too (not saved between visits — the poster never saved its colours).
 - [x] Admin → QR Template Management (Master Admin only): create from a style, edit in the same designer, settings (category, collection, global/industry/subcategory/private, featured, default), duplicate, archive/restore, unpublish, delete with typed confirm (not while published), preview with sample data/phone view, QR scan test, publish versions; database refuses unknown placeholders or unreadable QRs.
 - [x] Business library "Official templates": only published templates for that business; using one makes the business's own copy; newer versions offered, never forced.
-- [ ] Staff appreciation QR print cards and Smart Connect/Bulk QR stock print sheets still use their fixed colours — waiting on owner's choice.
+- [x] Staff appreciation QR print cards and Smart Connect/Bulk QR stock print sheets have per-text colours (session-only).
 
 ## NFC & print card designer (file-31)
 - [x] Owner screen "NFC & print cards": pick any existing QR (review, Google, staff, department, campaign, platforms, Smart QR, Free Basic, employee, landing, website, card, enquiry, menu, booking, custom links, custom URL).
@@ -21,7 +32,7 @@
 - [x] Primary business phone with Copy ("Phone number copied!") and Call; starts from the owner's registered mobile when empty.
 - [x] Language names in English everywhere; Kanglish, Manglish, Konkani, Nepali added; strict script rules + automatic script repair for reviews, polish and replies.
 - [x] Coherence rules added to review and reply prompts.
-- [ ] Staff separation: waiting on owner's choice — Business Setup currently still syncs team names into the staff list.
+- [x] Staff separation: review page uses Setup team; Setup only adds new names to Staff.
 
 ## Database pressure + remove India place data (attachment-2)
 - [x] Check database pressure: Disk IO alert on Tiny, database unreachable; resized to Mini (approved).

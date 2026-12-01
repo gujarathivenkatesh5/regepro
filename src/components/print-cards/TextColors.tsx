@@ -85,8 +85,8 @@ export function ColorField({ id, label, value, onChange, defaultValue, brand = [
 type Item = { side: "front" | "back"; el: CardElement };
 
 /** Every text element of the card with its own colour (and button background), plus readability warnings. */
-export function TextColorsPanel({ design, doubleSided, w, h, onChange }: { design: CardDesign; doubleSided: boolean; w: number; h: number; onChange: (d: CardDesign) => void }) {
-  const brand = useMemo(() => designColours(design), [design]);
+export function TextColorsPanel({ design, doubleSided, w, h, onChange, extraSwatches = [] }: { design: CardDesign; doubleSided: boolean; w: number; h: number; onChange: (d: CardDesign) => void; extraSwatches?: string[] }) {
+  const brand = useMemo(() => [...new Set([...extraSwatches, ...designColours(design)])], [design, extraSwatches]);
   const issues = useMemo(() => new Map(textContrastIssues(design, w, h, doubleSided).map((i) => [i.id, i])), [design, w, h, doubleSided]);
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];

@@ -1,9 +1,11 @@
 // Browser-only exports for print cards: 300 DPI PNG/JPG, SVG, vector PDF (exact mm, optional bleed,
 // crop marks and CMYK colours), ZIP bundles, and a QR scan check that decodes the rendered artwork.
-import { LineCapStyle, PDFDocument, StandardFonts, cmyk, rgb, type PDFFont, type PDFPage, type Color } from "pdf-lib";
+import { LineCapStyle, PDFDocument, StandardFonts, cmyk, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, setGraphicsState, type PDFFont, type PDFPage, type Color } from "pdf-lib";
 import jsQR from "jsqr";
 import { type CardData, type CardDesign, type CardElement, type CardSide, FONTS, MM_PER_PT, PRINT_DPI, PT_PER_MM, hexToCmyk, hexToRgb, mmToPx, normaliseUrl } from "./model";
-import { type Measure, type ResolvedImage, type Urls, NFC_ICON_PATH, cropMarkLines, elementUrl, imageSrc, layoutText, pageBox, qrMatrix, renderElementSvg, renderSideSvg, resolvedText, textBaselines } from "./svg";
+import { type Measure, type ResolvedImage, type Urls, NFC_ICON_PATH, cropMarkLines, elementTransform, elementUrl, imageSrc, layoutText, pageBox, qrMatrix, renderElementSvg, renderSideSvg, resolvedText, shadowOffset, textBaselines } from "./svg";
+import { assetUrl, isAssetSrc } from "./assets";
+import { rasterDpi } from "./units";
 
 export type PrintCard = {
   name: string;
@@ -13,6 +15,8 @@ export type PrintCard = {
   doubleSided: boolean;
   data: CardData;
   urls: Urls;
+  /** Print resolution for PNG/JPG (300 by default); very large designs are lowered automatically. */
+  dpi?: number;
 };
 
 // ---------- text measuring (matches the SVG font stacks) ----------
@@ -47,8 +51,10 @@ export function resolveImage(src: string): Promise<ResolvedImage | null> {
   if (!p) {
     p = (async () => {
       try {
-        const img = await loadImg(src);
-        const max = 1200;
+        const real = isAssetSrc(src) ? await assetUrl(src) : src;
+        if (!real) return null;
+        const img = await loadImg(real);
+        const max = 2400;
         const scale = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
         const c = document.createElement("canvas");
         c.width = Math.max(1, Math.round((img.naturalWidth || 300) * scale));
@@ -190,16 +196,37 @@ function canvasBlob(c: HTMLCanvasElement, type: string, quality?: number): Promi
   return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("This size is too large for your device."))), type, quality));
 }
 
+/** DPI a PNG/JPG of this card will really use (chosen DPI, lowered only for very large designs). */
+export function exportDpi(card: Pick<PrintCard, "w" | "h" | "dpi" | "design">, opts: ExportOpts): number {
+  const box = pageBox(card.w, card.h, card.design, opts);
+  return rasterDpi(box.w, box.h, card.dpi ?? PRINT_DPI);
+}
+
+/** Renders and encodes; if the browser can't hold the image, retries at a lower DPI (never below 72). */
+async function rasterBlob(card: PrintCard, side: SideKey, opts: ExportOpts, type: "image/png" | "image/jpeg"): Promise<{ blob: Blob; dpi: number }> {
+  let dpi = exportDpi(card, opts);
+  for (;;) {
+    try {
+      const { canvas } = await renderSideCanvas(card, side, opts, dpi, type === "image/jpeg" ? "#ffffff" : undefined);
+      const blob = await canvasBlob(canvas, type, type === "image/jpeg" ? 0.95 : undefined);
+      return { blob, dpi };
+    } catch (e) {
+      if (dpi <= 72) throw e;
+      dpi = Math.max(72, Math.floor(dpi / 1.5));
+    }
+  }
+}
+
 export async function exportPng(card: PrintCard, side: SideKey, opts: ExportOpts): Promise<Blob> {
-  const { canvas } = await renderSideCanvas(card, side, opts);
-  const bytes = new Uint8Array(await (await canvasBlob(canvas, "image/png")).arrayBuffer());
-  return new Blob([withPngDpi(bytes, PRINT_DPI) as BlobPart], { type: "image/png" });
+  const { blob, dpi } = await rasterBlob(card, side, opts, "image/png");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return new Blob([withPngDpi(bytes, dpi) as BlobPart], { type: "image/png" });
 }
 
 export async function exportJpg(card: PrintCard, side: SideKey, opts: ExportOpts): Promise<Blob> {
-  const { canvas } = await renderSideCanvas(card, side, opts, PRINT_DPI, "#ffffff");
-  const bytes = new Uint8Array(await (await canvasBlob(canvas, "image/jpeg", 0.95)).arrayBuffer());
-  return new Blob([withJpegDpi(bytes, PRINT_DPI) as BlobPart], { type: "image/jpeg" });
+  const { blob, dpi } = await rasterBlob(card, side, opts, "image/jpeg");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return new Blob([withJpegDpi(bytes, dpi) as BlobPart], { type: "image/jpeg" });
 }
 
 export async function exportSvg(card: PrintCard, side: SideKey, opts: ExportOpts): Promise<Blob> {
@@ -303,10 +330,51 @@ async function drawPdfSide(
       if (bg.direction === "vertical") page.drawRectangle({ x: left, y: bottom + bh - (bh * (s + 1)) / steps, width: bw, height: bh / steps + 0.05, color: colour(hex) });
       else page.drawRectangle({ x: left + (bw * s) / steps, y: bottom, width: bw / steps + 0.05, height: bh, color: colour(hex) });
     }
-  } else page.drawRectangle({ x: left, y: bottom, width: bw, height: bh, color: colour(bg.color) });
+  } else if (bg.type !== "none") page.drawRectangle({ x: left, y: bottom, width: bw, height: bh, color: colour(bg.color) });
 
   for (const el of side.elements) {
     if (el.hidden || el.type === "nfc_zone") continue;
+    // Rotation (around the centre) and opacity, applied to whatever the element draws.
+    const { rotate, opacity } = elementTransform(el);
+    const wrapped = rotate !== 0 || opacity !== 1;
+    if (wrapped) {
+      const ops = [pushGraphicsState()];
+      if (opacity !== 1) {
+        const gs = page.node.newExtGState("GS", doc.context.obj({ Type: "ExtGState", ca: opacity, CA: opacity }));
+        ops.push(setGraphicsState(gs));
+      }
+      if (rotate) {
+        const phi = (-rotate * Math.PI) / 180; // PDF angles turn anticlockwise
+        const cx = X(el.x + el.w / 2);
+        const cy = Y(el.y + el.h / 2);
+        const c = Math.cos(phi);
+        const sn = Math.sin(phi);
+        ops.push(concatTransformationMatrix(c, sn, -sn, c, cx - cx * c + cy * sn, cy - cx * sn - cy * c));
+      }
+      page.pushOperators(...ops);
+    }
+    await drawPdfElement(doc, page, el, card, images, fonts, colour, embedded, X, Y, P);
+    if (wrapped) page.pushOperators(popGraphicsState());
+  }
+  if (opts.cropMarks) {
+    for (const [x1, y1, x2, y2] of cropMarkLines(card.w, card.h, b)) page.drawLine({ start: { x: X(x1), y: Y(y1) }, end: { x: X(x2), y: Y(y2) }, thickness: 0.25, color: colour("#000000") });
+  }
+}
+
+async function drawPdfElement(
+  doc: PDFDocument,
+  page: PDFPage,
+  el: CardElement,
+  card: PrintCard,
+  images: Record<string, ResolvedImage>,
+  fonts: Fonts,
+  colour: (hex: string) => Color,
+  embedded: Map<string, Awaited<ReturnType<PDFDocument["embedPng"]>>>,
+  X: (mm: number) => number,
+  Y: (mm: number) => number,
+  P: (mm: number) => number,
+) {
+  {
     if (el.type === "shape") {
       const fill = el.fill ? colour(el.fill) : undefined;
       const border = el.stroke ? colour(el.stroke) : undefined;
@@ -322,7 +390,7 @@ async function drawPdfSide(
       }
     } else if (el.type === "qr") {
       const url = elementUrl(el, card.urls);
-      if (!url) continue;
+      if (!url) return;
       const m = qrMatrix(url);
       const unit = el.w / m.total;
       page.drawRectangle({ x: X(el.x), y: Y(el.y + el.w), width: P(el.w), height: P(el.w), color: colour(el.qrBg || "#ffffff") });
@@ -332,7 +400,7 @@ async function drawPdfSide(
     } else if (el.type === "image") {
       const src = imageSrc(el, card.data);
       const img = images[src];
-      if (!img) continue;
+      if (!img) return;
       let pdfImg = embedded.get(img.dataUrl);
       if (!pdfImg) {
         pdfImg = await doc.embedPng(img.dataUrl);
@@ -347,9 +415,6 @@ async function drawPdfSide(
     } else {
       await drawPdfText(doc, page, el, card, fonts, colour, X, Y, P);
     }
-  }
-  if (opts.cropMarks) {
-    for (const [x1, y1, x2, y2] of cropMarkLines(card.w, card.h, b)) page.drawLine({ start: { x: X(x1), y: Y(y1) }, end: { x: X(x2), y: Y(y2) }, thickness: 0.25, color: colour("#000000") });
   }
 }
 
@@ -379,10 +444,32 @@ async function drawPdfText(
   if (!t || !lay) return;
   if (vector) {
     const base = textBaselines(lay, el);
+    const sizeMm = lay.sizePt * MM_PER_PT;
+    const spacingMm = (el.letterSpacing ?? 0) * sizeMm;
+    const drawLine = (line: string, x: number, y: number, hex: string, opacity?: number) => {
+      if (!spacingMm) {
+        page.drawText(line, { x: X(x), y: Y(y), size: lay.sizePt, font, color: colour(hex), ...(opacity !== undefined ? { opacity } : {}) });
+        return;
+      }
+      let cx = x;
+      for (const ch of [...line]) {
+        page.drawText(ch, { x: X(cx), y: Y(y), size: lay.sizePt, font, color: colour(hex), ...(opacity !== undefined ? { opacity } : {}) });
+        cx += font.widthOfTextAtSize(ch, lay.sizePt) / PT_PER_MM + spacingMm;
+      }
+    };
     lay.lines.forEach((line, i) => {
-      const width = font.widthOfTextAtSize(line, lay.sizePt) / PT_PER_MM;
+      const width = font.widthOfTextAtSize(line, lay.sizePt) / PT_PER_MM + spacingMm * Math.max(0, [...line].length - 1);
       const x = el.align === "center" ? el.x + (el.w - width) / 2 : el.align === "right" ? el.x + el.w - width : el.x;
-      page.drawText(line, { x: X(x), y: Y(base[i]!), size: lay.sizePt, font, color: colour(el.color || "#000000") });
+      const y = base[i]!;
+      if (el.shadowColor) {
+        const off = shadowOffset(sizeMm);
+        drawLine(line, x + off, y + off, el.shadowColor, 0.45);
+      }
+      drawLine(line, x, y, el.color || "#000000");
+      if (el.underline && line) {
+        const uy = y + sizeMm * 0.12;
+        page.drawLine({ start: { x: X(x), y: Y(uy) }, end: { x: X(x + width), y: Y(uy) }, thickness: Math.max(0.3, lay.sizePt * 0.06), color: colour(el.color || "#000000") });
+      }
     });
     return;
   }
@@ -403,15 +490,17 @@ export async function verifyCardQrs(card: PrintCard): Promise<ScanResult[]> {
   for (const sk of card.doubleSided ? (["front", "back"] as const) : (["front"] as const)) {
     const qrs = sideOf(card, sk).elements.filter((e) => e.type === "qr" && !e.hidden);
     if (!qrs.length) continue;
-    const { canvas, box } = await renderSideCanvas(card, sk, { bleed: false, cropMarks: false }, PRINT_DPI, "#ffffff");
+    const dpi = exportDpi({ ...card, dpi: PRINT_DPI }, { bleed: false, cropMarks: false });
+    const { canvas, box } = await renderSideCanvas(card, sk, { bleed: false, cropMarks: false }, dpi, "#ffffff");
     const ctx = canvas.getContext("2d")!;
+    const px = (mm: number) => mmToPx(mm, dpi);
     for (const el of qrs) {
       const expected = elementUrl(el, card.urls);
       const pad = 1;
-      const sx = Math.max(0, mmToPx(el.x - pad - box.x));
-      const sy = Math.max(0, mmToPx(el.y - pad - box.y));
-      const sw = Math.min(canvas.width - sx, mmToPx(el.w + pad * 2));
-      const sh = Math.min(canvas.height - sy, mmToPx(el.h + pad * 2));
+      const sx = Math.max(0, px(el.x - pad - box.x));
+      const sy = Math.max(0, px(el.y - pad - box.y));
+      const sw = Math.min(canvas.width - sx, px(el.w + pad * 2));
+      const sh = Math.min(canvas.height - sy, px(el.h + pad * 2));
       const data = ctx.getImageData(sx, sy, sw, sh);
       const code = jsQR(data.data, data.width, data.height, { inversionAttempts: "attemptBoth" });
       const decoded = code?.data ?? null;
@@ -440,10 +529,10 @@ export function downloadBlob(blob: Blob, filename: string) {
 
 export type ExportFormat = "pdf" | "pdf_bleed" | "png" | "jpg" | "svg";
 export const EXPORT_FORMATS: { key: ExportFormat; label: string; hint: string }[] = [
-  { key: "pdf", label: "PDF — exact card size", hint: "Vector PDF at the real millimetre size, front then back." },
-  { key: "pdf_bleed", label: "PDF with bleed & crop marks", hint: "Adds bleed around the card and corner crop marks for the printer." },
-  { key: "png", label: "PNG — 300 DPI", hint: "High-resolution image of each side." },
-  { key: "jpg", label: "JPG — 300 DPI", hint: "High-quality JPG of each side." },
+  { key: "pdf", label: "PDF — exact size", hint: "Vector PDF at the real physical size, front then back. Works for banners and flex prints too." },
+  { key: "pdf_bleed", label: "PDF with bleed & crop marks", hint: "Adds bleed around the design and corner crop marks for the printer." },
+  { key: "png", label: "PNG — print resolution", hint: "High-resolution image of each side at the design's DPI (transparent where the background is transparent)." },
+  { key: "jpg", label: "JPG — print resolution", hint: "High-quality JPG of each side at the design's DPI, on white." },
   { key: "svg", label: "SVG — scalable", hint: "Vector file for design software." },
 ];
 

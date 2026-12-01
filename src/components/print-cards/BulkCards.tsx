@@ -18,7 +18,7 @@ import { TEMPLATES, type TemplateKey, buildTemplate, placePlatformLine } from "@
 import { OFFICIAL_PREFIX, type OfficialTemplate, designFromOfficial } from "@/lib/print-card/official";
 import { type QrSource, SOURCE_CATEGORIES } from "@/lib/print-card/sources";
 import { EXPORT_FORMATS, type ExportFormat, type PrintCard, buildExport, downloadBlob } from "@/lib/print-card/export";
-import { type DesignRow, cardDataFor, isDesign, rowFromState } from "./card-data";
+import { type DesignRow, cardDataFor, isDesign, presetSizeFields, rowFromState } from "./card-data";
 import { CardThumb } from "./CardThumb";
 
 export function BulkCards({ business, sources, templates, official = [], existing, onClose }: { business: Tables<"businesses">; sources: QrSource[]; templates: DesignRow[]; official?: OfficialTemplate[]; existing: DesignRow[]; onClose: () => void }) {
@@ -85,6 +85,7 @@ export function BulkCards({ business, sources, templates, official = [], existin
         const rows = list.slice(i, i + 100).map((s) => rowFromState({
           id: null, name: s.label, source: { key: s.key, category: s.category, label: s.label, url: s.url, staffName: s.staffName, department: s.department, actionText: s.actionText },
           qrUrl: s.url, nfcMode: "same", nfcUrl: "", sizePreset: size, w: dim.w, h: dim.h, orientation, doubleSided, templateKey: template, design, globalTemplateId: off?.id ?? null, globalTemplateVersion: off?.version ?? null,
+          category: off?.design_category ?? "nfc_card", ...presetSizeFields(size, dim.w, dim.h),
         }, business.id, "card"));
         const { error } = await supabase.from("print_card_designs").insert(rows);
         if (error) throw error;
@@ -134,7 +135,7 @@ export function BulkCards({ business, sources, templates, official = [], existin
           <SectionCard title="2. Design">
             <div className="grid gap-3">
               <SimpleSelect id="bulk-template" label="Template" value={template} onChange={setTemplate} options={[...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}` })), ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })), ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` }))]} />
-              <SimpleSelect id="bulk-size" label="Card size" value={size} onChange={(v) => setSize(v as SizeKey)} options={CARD_SIZES.filter((c) => c.key !== "custom").map((c) => ({ value: c.key, label: c.label }))} />
+              <SimpleSelect id="bulk-size" label="Card size" value={size} onChange={(v) => setSize(v as SizeKey)} options={CARD_SIZES.filter((c) => c.key !== "custom" && c.group === "Cards").map((c) => ({ value: c.key, label: c.label }))} />
               <SimpleSelect id="bulk-orientation" label="Orientation" value={orientation} onChange={(v) => setOrientation(v as Orientation)} options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]} />
               <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Double-sided <Switch checked={doubleSided} onCheckedChange={setDoubleSided} /></label>
               <div className="grid gap-1"><Label htmlFor="bulk-copies">Copies of each card (for your printer order)</Label><Input id="bulk-copies" type="number" min={1} max={10000} value={copies} onChange={(e) => setCopies(e.target.value)} /></div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Archive, CheckCircle2, Copy, Eye, EyeOff, Info, Loader2, Pencil, Plus, RotateCcw, ScanLine, Send, Settings2, Smartphone, Sparkles, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, Copy, Eye, EyeOff, Info, Layers, Loader2, Pencil, Plus, RotateCcw, ScanLine, Send, Settings2, Smartphone, Sparkles, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -19,8 +19,13 @@ import { readAllPages } from "@/lib/complete-read";
 import { friendlyDbError } from "@/lib/db-errors";
 import { publicOrigin } from "@/lib/public-origin";
 import { INDUSTRY_CATEGORIES } from "@/lib/industry-directory";
-import { type CardDesign, type SizeKey, CARD_SIZES, cardDimensions, missingValues, templatePublishProblems, textContrastIssues, withTextMeta } from "@/lib/print-card/model";
+import { type CardDesign, missingValues, templatePublishProblems, textContrastIssues, withTextMeta } from "@/lib/print-card/model";
 import { TEMPLATES, type TemplateKey, buildTemplate, placePlatformLine } from "@/lib/print-card/templates";
+import { type DesignCategory, categoryDefaults, categoryName } from "@/lib/print-card/categories";
+import { type Unit, formatSize, fromMm, isUnit } from "@/lib/print-card/units";
+import { DesignTypeSelect, SizeControls, type SizeTarget } from "@/components/print-cards/SizeControls";
+import { useDesignCategories, useSizePresets } from "@/components/print-cards/studio-data";
+import { DesignCategoriesDialog } from "./DesignCategoriesDialog";
 import { STATUS_LABELS, TEMPLATE_CATEGORIES, VISIBILITY_OPTIONS, categoryFits, sampleBusiness, sampleSources, templateCategoryLabel } from "@/lib/print-card/official";
 import type { QrSource } from "@/lib/print-card/sources";
 import { type ScanResult, verifyCardQrs } from "@/lib/print-card/export";
@@ -37,8 +42,10 @@ function errMsg(e: { code?: string | null; message?: string | null } | null | un
   return friendlyDbError(e);
 }
 
-function sizeKeyOf(v: string): SizeKey {
-  return (CARD_SIZES.find((s) => s.key === v)?.key ?? "custom") as SizeKey;
+function sizeOf(r: Pick<Row, "unit" | "width_value" | "height_value" | "width_mm" | "height_mm" | "dpi">): { unit: Unit; wValue: number; hValue: number; dpi: number } {
+  const unit: Unit = isUnit(r.unit) ? r.unit : "mm";
+  const dpi = r.dpi || 300;
+  return { unit, dpi, wValue: r.width_value != null ? Number(r.width_value) : fromMm(Number(r.width_mm), unit, dpi), hValue: r.height_value != null ? Number(r.height_value) : fromMm(Number(r.height_mm), unit, dpi) };
 }
 
 function rowDesign(r: Pick<Row, "design" | "width_mm" | "height_mm" | "double_sided">): CardDesign {
@@ -61,6 +68,9 @@ export function QrTemplatesPanel() {
   const platformLine = platformQrLine(useBrand().settings);
   const [status, setStatus] = useState("active");
   const [category, setCategory] = useState("all");
+  const [designType, setDesignType] = useState("all");
+  const [managingTypes, setManagingTypes] = useState(false);
+  const categories = useDesignCategories();
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Row | null>(null);
   const [settings, setSettings] = useState<Row | null>(null);
@@ -83,9 +93,10 @@ export function QrTemplatesPanel() {
     return (list.data ?? []).filter((r) =>
       (status === "all" || (status === "active" ? r.status !== "archived" : r.status === status)) &&
       (category === "all" || r.category === category) &&
+      (designType === "all" || r.design_category === designType) &&
       (!t || `${r.name} ${r.description} ${r.collection}`.toLowerCase().includes(t)),
     );
-  }, [list.data, status, category, q]);
+  }, [list.data, status, category, designType, q]);
 
   async function setStatusOf(r: Row, next: "draft" | "unpublished" | "archived") {
     const { error } = await supabase.from("qr_design_templates").update({ status: next }).eq("id", r.id);
@@ -96,8 +107,8 @@ export function QrTemplatesPanel() {
   async function duplicate(r: Row) {
     const { error } = await supabase.from("qr_design_templates").insert({
       name: `${r.name} (copy)`.slice(0, 120), description: r.description, category: r.category, collection: r.collection, visibility: "private",
-      industries: r.industries, subcategories: r.subcategories, size_preset: r.size_preset, width_mm: r.width_mm, height_mm: r.height_mm,
-      orientation: r.orientation, double_sided: r.double_sided, design: r.design,
+      industries: r.industries, subcategories: r.subcategories, business_ids: r.business_ids, size_preset: r.size_preset, width_mm: r.width_mm, height_mm: r.height_mm,
+      orientation: r.orientation, double_sided: r.double_sided, design: r.design, design_category: r.design_category, unit: r.unit, width_value: r.width_value, height_value: r.height_value, dpi: r.dpi,
     });
     if (error) { toast.error(errMsg(error)); return; }
     refresh();
@@ -111,7 +122,7 @@ export function QrTemplatesPanel() {
     toast.success("Template deleted. Business copies made from it keep working.");
   }
 
-  if (list.error || versions.error) {
+  if (list.error || versions.error || categories.error) {
     return (
       <div role="alert" className="glass space-y-2 rounded-2xl p-5">
         <p className="text-destructive">QR templates could not be loaded.</p>
@@ -119,7 +130,8 @@ export function QrTemplatesPanel() {
       </div>
     );
   }
-  if (!list.data || !versions.data || !origin) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!list.data || !versions.data || !origin || !categories.data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const cats = categories.data;
 
   if (editing) {
     const src = sourceFor(editing.category, sources);
@@ -127,8 +139,8 @@ export function QrTemplatesPanel() {
     const h = Number(editing.height_mm);
     const initial: EditorState = {
       id: editing.id, name: editing.name, source: src, qrUrl: src?.url ?? "", nfcMode: "same", nfcUrl: "",
-      sizePreset: sizeKeyOf(editing.size_preset), w, h, orientation: editing.orientation === "portrait" ? "portrait" : "landscape",
-      doubleSided: editing.double_sided, templateKey: null, design: rowDesign(editing),
+      sizePreset: editing.size_preset || "custom", w, h, orientation: editing.orientation === "portrait" ? "portrait" : "landscape",
+      doubleSided: editing.double_sided, templateKey: null, design: rowDesign(editing), category: editing.design_category, ...sizeOf(editing),
     };
     return (
       <div className="space-y-3">
@@ -152,7 +164,7 @@ export function QrTemplatesPanel() {
           saveOverride={async (s) => {
             const { data, error } = await supabase.from("qr_design_templates").update({
               name: s.name.trim().slice(0, 120) || editing.name, size_preset: s.sizePreset, width_mm: s.w, height_mm: s.h, orientation: s.orientation,
-              double_sided: s.doubleSided, design: s.design as unknown as NonNullable<Json>,
+              double_sided: s.doubleSided, design: s.design as unknown as NonNullable<Json>, design_category: s.category, unit: s.unit, width_value: s.wValue, height_value: s.hValue, dpi: s.dpi,
             }).eq("id", editing.id).select("*").single();
             if (error) { toast.error(errMsg(error)); return false; }
             setEditing(data);
@@ -172,15 +184,19 @@ export function QrTemplatesPanel() {
       <div className="glass space-y-3 rounded-2xl p-5">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold">QR Template Management</h2>
-            <p className="text-sm text-muted-foreground">Official card designs for every business. Businesses see only published templates meant for them, use them as their own copies, and can never change these originals.</p>
+            <h2 className="text-lg font-semibold">Universal Design Template Management</h2>
+            <p className="text-sm text-muted-foreground">Official templates for every design type and size — cards, QR stands, posters, banners, labels, stationery and digital graphics. Businesses see only published templates meant for them, use them as their own copies, and can never change these originals.</p>
           </div>
-          <Button variant="hero" className="shrink-0" onClick={() => setCreating(true)}><Plus /> New template</Button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button variant="glass" onClick={() => setManagingTypes(true)}><Layers /> Design types & sizes</Button>
+            <Button variant="hero" onClick={() => setCreating(true)}><Plus /> New template</Button>
+          </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-4">
           <Input placeholder="Search templates…" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
           <SimpleSelect id="tpl-status" value={status} onChange={setStatus} options={[{ value: "active", label: "All except archived" }, { value: "all", label: "All statuses" }, ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
           <SimpleSelect id="tpl-cat" value={category} onChange={setCategory} options={[{ value: "all", label: "All QR categories" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))]} />
+          <SimpleSelect id="tpl-type" value={designType} onChange={setDesignType} options={[{ value: "all", label: "All design types" }, ...[...new Set(list.data.map((r) => r.design_category))].map((k) => ({ value: k, label: categoryName(cats, k) }))]} />
         </div>
       </div>
 
@@ -197,7 +213,8 @@ export function QrTemplatesPanel() {
                 <CardThumb design={d} w={Number(r.width_mm)} h={Number(r.height_mm)} data={cardDataFor(business, src, platformLine, { design: d, qrUrl: src?.url ?? "" })} urls={{ primary: src?.url ?? "https://reviewgeniepro.in" }} label={`${r.name} preview`} />
                 <div className="min-w-0">
                   <p className="truncate font-medium">{r.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{templateCategoryLabel(r.category)}{r.collection ? ` · ${r.collection}` : ""} · {VISIBILITY_OPTIONS.find((v) => v.key === r.visibility)?.label}</p>
+                  <p className="truncate text-xs text-muted-foreground">{categoryName(cats, r.design_category)} · {(() => { const z = sizeOf(r); return formatSize(z.wValue, z.hValue, z.unit); })()} · {templateCategoryLabel(r.category)}{r.collection ? ` · ${r.collection}` : ""}</p>
+                  <p className="truncate text-xs text-muted-foreground">{VISIBILITY_OPTIONS.find((v) => v.key === r.visibility)?.label}{r.visibility === "businesses" ? ` (${r.business_ids.length})` : ""}</p>
                   <p className="truncate text-xs text-muted-foreground">{r.published_version ? `Published v${r.published_version}` : "Never published"}{edited ? " · edited since last publish" : ""} · updated {new Date(r.updated_at).toLocaleDateString()}</p>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -224,7 +241,8 @@ export function QrTemplatesPanel() {
         </div>
       )}
 
-      {creating && <CreateDialog onClose={() => setCreating(false)} onCreated={(r) => { setCreating(false); refresh(); setEditing(r); }} />}
+      {creating && <CreateDialog categories={cats} onClose={() => setCreating(false)} onCreated={(r) => { setCreating(false); refresh(); setEditing(r); }} />}
+      {managingTypes && <DesignCategoriesDialog categories={cats} onClose={() => setManagingTypes(false)} />}
       {settings && <SettingsDialog row={settings} onClose={() => setSettings(null)} onSaved={() => { setSettings(null); refresh(); }} />}
       {preview && <PreviewDialog row={preview} sources={sources} business={business} platformLine={platformLine} versions={versions.data.filter((v) => v.template_id === preview.id)} onClose={() => setPreview(null)} onPublished={() => { setPreview(null); refresh(); }} />}
       {deleting && <DeleteDialog row={deleting} onClose={() => setDeleting(null)} onConfirm={() => remove(deleting)} />}
@@ -232,20 +250,28 @@ export function QrTemplatesPanel() {
   );
 }
 
-function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (r: Row) => void }) {
+function CreateDialog({ categories, onClose, onCreated }: { categories: DesignCategory[]; onClose: () => void; onCreated: (r: Row) => void }) {
+  const presets = useSizePresets(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("any");
+  const [designType, setDesignType] = useState(categories.find((c) => c.key === "nfc_card")?.key ?? categories[0]?.key ?? "custom_print");
   const [style, setStyle] = useState<TemplateKey>("minimal_white");
-  const [size, setSize] = useState<SizeKey>("cr80");
-  const [orientation, setOrientation] = useState<"landscape" | "portrait">("landscape");
+  const initialSize = (key: string): SizeTarget => {
+    const c = categories.find((x) => x.key === key);
+    if (!c) return { sizePreset: "cr80", unit: "mm", wValue: 85.6, hValue: 53.98, dpi: 300, w: 85.6, h: 53.98, orientation: "landscape", doubleSided: true };
+    const d = categoryDefaults(c);
+    return { sizePreset: "custom", unit: d.unit, wValue: d.wValue, hValue: d.hValue, dpi: d.dpi, w: d.w, h: d.h, orientation: d.orientation, doubleSided: d.doubleSided };
+  };
+  const [size, setSize] = useState<SizeTarget>(() => initialSize(designType));
   const [busy, setBusy] = useState(false);
   async function create() {
     if (!name.trim()) { toast.error("Give the template a name"); return; }
     setBusy(true);
-    const dim = cardDimensions(size, orientation);
-    const design = buildTemplate(style, dim.w, dim.h, { doubleSided: true });
+    const doubleSided = size.doubleSided ?? true;
+    const design = buildTemplate(style, size.w, size.h, { doubleSided });
     const { data, error } = await supabase.from("qr_design_templates").insert({
-      name: name.trim().slice(0, 120), category, visibility: "private", size_preset: size, width_mm: dim.w, height_mm: dim.h, orientation, double_sided: true, design: design as unknown as NonNullable<Json>,
+      name: name.trim().slice(0, 120), category, visibility: "private", size_preset: size.sizePreset, width_mm: size.w, height_mm: size.h, orientation: size.orientation, double_sided: doubleSided,
+      design: design as unknown as NonNullable<Json>, design_category: designType, unit: size.unit, width_value: size.wValue, height_value: size.hValue, dpi: size.dpi,
     }).select("*").single();
     setBusy(false);
     if (error) { toast.error(errMsg(error)); return; }
@@ -254,19 +280,20 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New official template</DialogTitle>
-          <DialogDescription>Starts as a private draft. Nothing reaches businesses until you publish it.</DialogDescription>
+          <DialogDescription>Starts as a private draft. Nothing reaches businesses until you publish it. Any design type and any size work.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="grid gap-1.5"><Label htmlFor="new-tpl-name">Name</Label><Input id="new-tpl-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <SimpleSelect id="new-tpl-cat" label="QR category" value={category} onChange={setCategory} options={TEMPLATE_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
+          <DesignTypeSelect id="new-tpl-type" categories={categories} value={designType} onChange={(v) => { setDesignType(v); setSize(initialSize(v)); }} />
+          <SimpleSelect id="new-tpl-cat" label="QR category (which QR it is meant for)" value={category} onChange={setCategory} options={TEMPLATE_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
           <SimpleSelect id="new-tpl-style" label="Start from" value={style} onChange={(v) => setStyle(v as TemplateKey)} options={TEMPLATES.map((t) => ({ value: t.key, label: t.label }))} />
-          <div className="grid grid-cols-2 gap-2">
-            <SimpleSelect id="new-tpl-size" label="Card size" value={size} onChange={(v) => setSize(v as SizeKey)} options={CARD_SIZES.filter((c) => c.key !== "custom").map((c) => ({ value: c.key, label: c.label }))} />
-            <SimpleSelect id="new-tpl-orient" label="Orientation" value={orientation} onChange={(v) => setOrientation(v as "landscape" | "portrait")} options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]} />
-          </div>
+          {presets.data ? (
+            <SizeControls value={size} category={designType} categories={categories} presets={presets.data} businessId={null} canSaveOfficial onApply={setSize} />
+          ) : <p className="text-xs text-muted-foreground">Loading sizes…</p>}
+          <p className="text-xs text-muted-foreground" data-testid="new-tpl-size">Size: {formatSize(size.wValue, size.hValue, size.unit)} · {size.dpi} DPI · {size.orientation}</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -280,8 +307,9 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
 function SettingsDialog({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: (r: Row) => void }) {
   const [f, setF] = useState({
     name: row.name, description: row.description, category: row.category, collection: row.collection, visibility: row.visibility,
-    industries: row.industries, subcategories: row.subcategories, featured: row.featured, is_default: row.is_default,
+    industries: row.industries, subcategories: row.subcategories, featured: row.featured, is_default: row.is_default, business_ids: row.business_ids, design_category: row.design_category,
   });
+  const categories = useDesignCategories();
   const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
   const toggle = (key: "industries" | "subcategories", id: string, on: boolean) => setF((c) => ({ ...c, [key]: on ? [...new Set([...c[key], id])] : c[key].filter((x) => x !== id) }));
@@ -290,6 +318,7 @@ function SettingsDialog({ row, onClose, onSaved }: { row: Row; onClose: () => vo
   async function save() {
     if (f.visibility === "industry" && !f.industries.length) { toast.error("Choose at least one industry"); return; }
     if (f.visibility === "subcategory" && !f.subcategories.length) { toast.error("Choose at least one subcategory"); return; }
+    if (f.visibility === "businesses" && !f.business_ids.length) { toast.error("Choose at least one business"); return; }
     setBusy(true);
     const { data, error } = await supabase.from("qr_design_templates").update({ ...f, name: f.name.trim().slice(0, 120) }).eq("id", row.id).select("*").single();
     setBusy(false);
@@ -311,7 +340,9 @@ function SettingsDialog({ row, onClose, onSaved }: { row: Row; onClose: () => vo
             <SimpleSelect id="tpl-category" label="QR category" value={f.category} onChange={(v) => setF({ ...f, category: v })} options={TEMPLATE_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))} />
             <div className="grid gap-1.5"><Label htmlFor="tpl-collection">Collection (e.g. Restaurants, Salons)</Label><Input id="tpl-collection" maxLength={60} value={f.collection} onChange={(e) => setF({ ...f, collection: e.target.value })} /></div>
           </div>
+          {categories.data && <DesignTypeSelect id="tpl-design-type" categories={categories.data} value={f.design_category} onChange={(v) => setF({ ...f, design_category: v })} />}
           <SimpleSelect id="tpl-visibility" label="Who can use it" value={f.visibility} onChange={(v) => setF({ ...f, visibility: v })} options={VISIBILITY_OPTIONS.map((o) => ({ value: o.key, label: o.label }))} />
+          {f.visibility === "businesses" && <BusinessPicker value={f.business_ids} onChange={(ids) => setF({ ...f, business_ids: ids })} />}
           {(f.visibility === "industry" || f.visibility === "subcategory") && (
             <div className="grid gap-2 rounded-xl border border-border p-3">
               <Input placeholder={f.visibility === "industry" ? "Search industries…" : "Search subcategories…"} aria-label="Search industries" value={find} onChange={(e) => setFind(e.target.value)} />
@@ -457,5 +488,34 @@ function DeleteDialog({ row, onClose, onConfirm }: { row: Row; onClose: () => vo
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Master Admin: choose the businesses a template is shared with (search by name or Business ID). */
+function BusinessPicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
+  const [q, setQ] = useState("");
+  const list = useQuery({
+    queryKey: ["qr-templates", "businesses"],
+    queryFn: () => readAllPages<{ id: string; name: string; bid: string }>((f, t) => supabase.from("businesses").select("id, name, bid").is("deleted_at", null).order("name").order("id").range(f, t)),
+  });
+  if (list.error) return <p className="text-sm text-destructive">Businesses could not be loaded. <Button size="sm" variant="link" className="h-auto p-0" onClick={() => void list.refetch()}>Retry</Button></p>;
+  if (!list.data) return <p className="text-sm text-muted-foreground">Loading businesses…</p>;
+  const t = q.trim().toLowerCase();
+  const shown = list.data.filter((b) => !t || `${b.name} ${b.bid}`.toLowerCase().includes(t)).slice(0, 200);
+  const chosen = list.data.filter((b) => value.includes(b.id));
+  return (
+    <div className="grid gap-2 rounded-xl border border-border p-3" data-testid="business-picker">
+      <Input placeholder="Search businesses by name or Business ID…" aria-label="Search businesses" value={q} onChange={(e) => setQ(e.target.value)} />
+      <p className="text-xs text-muted-foreground">{value.length} {value.length === 1 ? "business" : "businesses"} selected{chosen.length ? `: ${chosen.slice(0, 5).map((b) => b.name).join(", ")}${chosen.length > 5 ? "…" : ""}` : ""}</p>
+      <div className="max-h-56 space-y-1 overflow-y-auto">
+        {shown.map((b) => (
+          <label key={b.id} className="flex items-center gap-2 text-sm">
+            <Checkbox checked={value.includes(b.id)} onCheckedChange={(v) => onChange(v === true ? [...new Set([...value, b.id])].slice(0, 500) : value.filter((x) => x !== b.id))} />
+            <span className="min-w-0 truncate">{b.name} <span className="text-muted-foreground">· {b.bid}</span></span>
+          </label>
+        ))}
+        {!shown.length && <p className="text-sm text-muted-foreground">No businesses match.</p>}
+      </div>
+    </div>
   );
 }

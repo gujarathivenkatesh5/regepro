@@ -1,6 +1,7 @@
 // Print card model: sizes, design elements, templates and print-safety rules.
 // Pure functions only (no DOM) so the rules are unit tested in src/test/print-card.test.ts.
 import QRCode from "qrcode";
+import { MAX_DESIGN_MM, MIN_DESIGN_MM, dimensionProblem } from "./units";
 
 export const MM_PER_PT = 25.4 / 72;
 export const PT_PER_MM = 72 / 25.4;
@@ -9,35 +10,49 @@ export const DEFAULT_BLEED_MM = 3;
 export const DEFAULT_SAFE_MM = 3;
 export const CROP_MARK_MM = 6;
 
+/** Built-in size presets. Each keeps the unit it is normally specified in, so it shows as entered. */
 export const CARD_SIZES = [
-  { key: "cr80", label: "CR80 standard PVC card", w: 85.6, h: 53.98 },
-  { key: "bc90x50", label: "Business card 90 × 50 mm", w: 90, h: 50 },
-  { key: "bc90x55", label: "Business card 90 × 55 mm", w: 90, h: 55 },
-  { key: "custom", label: "Custom size", w: 85.6, h: 53.98 },
+  { key: "cr80", label: "NFC / PVC card (CR80) 85.60 × 53.98 mm", w: 85.6, h: 53.98, unit: "mm", group: "Cards" },
+  { key: "bc90x50", label: "Business card 90 × 50 mm", w: 90, h: 50, unit: "mm", group: "Cards" },
+  { key: "bc90x55", label: "Visiting card 90 × 55 mm", w: 90, h: 55, unit: "mm", group: "Cards" },
+  { key: "card100x150", label: "Card 100 × 150 mm", w: 100, h: 150, unit: "mm", group: "Cards" },
+  { key: "card3x5in", label: "Card 3 × 5 in", w: 76.2, h: 127, unit: "in", group: "Cards" },
+  { key: "a6", label: "A6 105 × 148 mm", w: 105, h: 148, unit: "mm", group: "Paper" },
+  { key: "a5", label: "A5 148 × 210 mm", w: 148, h: 210, unit: "mm", group: "Paper" },
+  { key: "a4", label: "A4 210 × 297 mm", w: 210, h: 297, unit: "mm", group: "Paper" },
+  { key: "a3", label: "A3 297 × 420 mm", w: 297, h: 420, unit: "mm", group: "Paper" },
+  { key: "a2", label: "A2 420 × 594 mm", w: 420, h: 594, unit: "mm", group: "Paper" },
+  { key: "a1", label: "A1 594 × 841 mm", w: 594, h: 841, unit: "mm", group: "Paper" },
+  { key: "a0", label: "A0 841 × 1189 mm", w: 841, h: 1189, unit: "mm", group: "Paper" },
+  { key: "label2x3in", label: "Small label 2 × 3 in", w: 50.8, h: 76.2, unit: "in", group: "Labels" },
+  { key: "poster12x18in", label: "Poster 12 × 18 in", w: 304.8, h: 457.2, unit: "in", group: "Large format" },
+  { key: "banner2x6ft", label: "Banner 2 × 6 ft (24 × 72 in)", w: 609.6, h: 1828.8, unit: "in", group: "Large format" },
+  { key: "custom", label: "Custom size", w: 85.6, h: 53.98, unit: "mm", group: "Custom" },
 ] as const;
-export type SizeKey = (typeof CARD_SIZES)[number]["key"];
+export type SizeKey = string;
 export type Orientation = "landscape" | "portrait";
 
-export const MIN_CARD_MM = 20;
-export const MAX_CARD_MM = 300;
+/** @deprecated kept for older callers; designs may be 5 mm – 6 m (see units.ts). */
+export const MIN_CARD_MM = MIN_DESIGN_MM;
+export const MAX_CARD_MM = MAX_DESIGN_MM;
 
-/** Final trim size in mm for a preset + orientation (custom uses the given numbers). */
+export function sizePreset(key: string) {
+  return CARD_SIZES.find((s) => s.key === key);
+}
+
+/** Final trim size in mm for a preset + orientation (custom uses the given numbers exactly). */
 export function cardDimensions(size: SizeKey, orientation: Orientation, custom?: { w: number; h: number }): { w: number; h: number } {
-  const preset = CARD_SIZES.find((s) => s.key === size) ?? CARD_SIZES[0];
-  let w = size === "custom" && custom ? custom.w : preset.w;
-  let h = size === "custom" && custom ? custom.h : preset.h;
-  w = Math.round(clamp(w, MIN_CARD_MM, MAX_CARD_MM) * 100) / 100;
-  h = Math.round(clamp(h, MIN_CARD_MM, MAX_CARD_MM) * 100) / 100;
+  const preset = sizePreset(size);
+  const w = !preset || size === "custom" ? custom?.w ?? CARD_SIZES[0].w : preset.w;
+  const h = !preset || size === "custom" ? custom?.h ?? CARD_SIZES[0].h : preset.h;
   const long = Math.max(w, h);
   const short = Math.min(w, h);
   return orientation === "landscape" ? { w: long, h: short } : { w: short, h: long };
 }
 
+/** Millimetre size check (any unit: use dimensionProblem from units.ts). */
 export function customSizeProblem(w: number, h: number): string | null {
-  if (!Number.isFinite(w) || !Number.isFinite(h)) return "Enter the width and height in millimetres.";
-  if (w < MIN_CARD_MM || h < MIN_CARD_MM) return `Cards must be at least ${MIN_CARD_MM} mm on each side.`;
-  if (w > MAX_CARD_MM || h > MAX_CARD_MM) return `Cards can be at most ${MAX_CARD_MM} mm on each side.`;
-  return null;
+  return dimensionProblem(w, h, "mm");
 }
 
 /** Pixels for a length in mm at a DPI (300 DPI by default), rounded to whole pixels. */
@@ -98,9 +113,19 @@ export type CardElement = {
   defaultColor?: string;
   /** Button background behind the text (button / CTA elements only). Independent of the text colour. */
   bgColor?: string;
+  /** Clockwise rotation in degrees around the element's centre. */
+  rotation?: number;
+  /** 0–1; 1 (or missing) is fully opaque. */
+  opacity?: number;
+  underline?: boolean;
+  /** Extra space between letters, in em (0.1 = 10% of the font size). */
+  letterSpacing?: number;
+  /** Soft shadow colour behind text; missing = no shadow. */
+  shadowColor?: string;
 };
 
-export type SideBackground = { type: "solid" | "gradient"; color: string; color2?: string; direction?: "horizontal" | "vertical" };
+/** "none" = transparent (PNG/SVG keep transparency; JPG and PDF print on white paper). */
+export type SideBackground = { type: "solid" | "gradient" | "none"; color: string; color2?: string; direction?: "horizontal" | "vertical" };
 export type CardSide = { background: SideBackground; elements: CardElement[] };
 export type CardDesign = {
   version: 1;
@@ -160,6 +185,7 @@ const TOKEN_ALIASES: Record<string, keyof CardData> = {
   business_phone: "phone",
   business_website: "website",
   department_name: "department",
+  business_address: "address",
 };
 
 /** Every placeholder a design may use. Mirrored by public.qr_template_problems() in the database. */
@@ -316,6 +342,7 @@ export function backgroundBehind(side: CardSide, el: CardElement, cardW: number,
     if (e.type === "text" && e.bgColor) return e.bgColor;
   }
   const bg = side.background;
+  if (bg.type === "none") return "#ffffff";
   if (bg.type !== "gradient" || !bg.color2) return bg.color;
   const t = bg.direction === "vertical" ? cy / cardH : cx / cardW;
   return mixHex(bg.color, bg.color2, clamp(t, 0, 1));
@@ -372,7 +399,7 @@ export function templatePublishProblems(design: CardDesign, doubleSided: boolean
       }
     }
   }
-  if (!hasQr) out.push("The template has no visible QR code for the selected link.");
+  void hasQr; // a QR is optional (letterheads, packaging); QRs that are present must be readable
   return out;
 }
 
@@ -512,7 +539,7 @@ export function rescaleDesign(design: CardDesign, from: { w: number; h: number }
       const h = square ? el.h * s : el.h * sy;
       const cx = (el.x + el.w / 2) * sx;
       const cy = (el.y + el.h / 2) * sy;
-      return keepInside({ ...el, w, h, x: cx - w / 2, y: cy - h / 2, ...(el.size ? { size: Math.max(4, el.size * Math.sqrt(s)) } : {}) }, to.w, to.h, design.safeMm, design.bleedMm);
+      return keepInside({ ...el, w, h, x: cx - w / 2, y: cy - h / 2, ...(el.size ? { size: Math.max(4, el.size * Math.sqrt(s)) } : {}), ...(el.strokeWidth ? { strokeWidth: el.strokeWidth * s } : {}), ...(el.radius ? { radius: el.radius * s } : {}) }, to.w, to.h, design.safeMm, design.bleedMm);
     }),
   });
   return { ...design, front: side(design.front), back: side(design.back) };
@@ -560,3 +587,22 @@ export function newId(prefix = "el") {
   seq += 1;
   return `${prefix}_${Date.now().toString(36)}_${seq.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
+
+/** Scales every position, size, font and line by k (used to lay card templates out on large formats). */
+export function scaleDesign(design: CardDesign, k: number): CardDesign {
+  const side = (sd: CardSide): CardSide => ({
+    ...sd,
+    elements: sd.elements.map((el) => ({
+      ...el, x: el.x * k, y: el.y * k, w: el.w * k, h: el.h * k,
+      ...(el.size ? { size: el.size * k } : {}),
+      ...(el.strokeWidth ? { strokeWidth: el.strokeWidth * k } : {}),
+      ...(el.radius ? { radius: el.radius * k } : {}),
+    })),
+  });
+  return { ...design, front: side(design.front), back: side(design.back), cornerRadiusMm: design.cornerRadiusMm * k };
+}
+
+/** Largest font size the editor accepts (pt); big enough for banners. */
+export const MAX_FONT_PT = 2000;
+
+export { MIN_DESIGN_MM, MAX_DESIGN_MM };

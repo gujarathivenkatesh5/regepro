@@ -18,6 +18,8 @@ type Props = {
   rotate: number;
   selectedId?: string | null;
   editable?: boolean;
+  /** Snap moves to a grid and to the design's centre lines. */
+  snap?: boolean;
   onSelect?: (id: string | null) => void;
   onChange?: (el: CardElement, commit: boolean) => void;
   label?: string;
@@ -60,7 +62,7 @@ export function CardCanvas(p: Props) {
     const square = d.el.type === "qr" || d.el.type === "nfc" || d.el.type === "nfc_zone";
     const next =
       d.mode === "move"
-        ? { ...d.el, x: d.el.x + dx, y: d.el.y + dy }
+        ? snapMove({ ...d.el, x: d.el.x + dx, y: d.el.y + dy }, p.w, p.h, !!p.snap)
         : square
           ? { ...d.el, w: d.el.w + Math.max(dx, dy), h: d.el.h + Math.max(dx, dy) }
           : { ...d.el, w: d.el.w + dx, h: d.el.h + dy };
@@ -86,7 +88,7 @@ export function CardCanvas(p: Props) {
                   key={el.id}
                   data-testid={`el-${el.name}`}
                   className={`absolute touch-none ${el.locked ? "cursor-not-allowed" : "cursor-move"} ${p.selectedId === el.id ? "outline outline-2 outline-primary" : "hover:outline hover:outline-1 hover:outline-primary/50"}`}
-                  style={{ left: pct(el.x - box.x, box.w), top: pct(el.y - box.y, box.h), width: pct(Math.max(el.w, 0.8), box.w), height: pct(Math.max(el.h, 0.8), box.h) }}
+                  style={{ left: pct(el.x - box.x, box.w), top: pct(el.y - box.y, box.h), width: pct(Math.max(el.w, 0.8), box.w), height: pct(Math.max(el.h, 0.8), box.h), ...(el.rotation ? { transform: `rotate(${el.rotation}deg)` } : {}) }}
                   onPointerDown={(e) => start(e, el, "move")}
                   onPointerMove={move}
                   onPointerUp={end}
@@ -112,7 +114,25 @@ export function CardCanvas(p: Props) {
   );
 }
 
+/** Grid step that suits the design size (0.5 mm on cards, coarser on posters and banners). */
+export function snapStep(w: number, h: number) {
+  const long = Math.max(w, h);
+  return long <= 150 ? 0.5 : long <= 600 ? 1 : long <= 1500 ? 5 : 10;
+}
+
+/** Snaps an element's position to the grid, and its centre/edges to the design's centre lines when close. */
+export function snapMove(el: CardElement, w: number, h: number, on: boolean): CardElement {
+  if (!on) return el;
+  const step = snapStep(w, h);
+  const near = step * 2;
+  let x = Math.round(el.x / step) * step;
+  let y = Math.round(el.y / step) * step;
+  if (Math.abs(el.x + el.w / 2 - w / 2) < near) x = w / 2 - el.w / 2;
+  if (Math.abs(el.y + el.h / 2 - h / 2) < near) y = h / 2 - el.h / 2;
+  return { ...el, x, y };
+}
+
 function round(el: CardElement): CardElement {
-  const r = (v: number) => Math.round(v * 10) / 10;
+  const r = (v: number) => Math.round(v * 100) / 100;
   return { ...el, x: r(el.x), y: r(el.y), w: r(el.w), h: r(el.h) };
 }

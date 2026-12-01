@@ -1,5 +1,6 @@
 import type { Json, Tables } from "@/integrations/supabase/types";
-import { type CardData, type CardDesign, type Orientation, type SizeKey, CARD_SIZES, withTextMeta } from "@/lib/print-card/model";
+import { type CardData, type CardDesign, type Orientation, type SizeKey, sizePreset, withTextMeta } from "@/lib/print-card/model";
+import { type Unit, fromMm, isUnit } from "@/lib/print-card/units";
 import { placePlatformLine } from "@/lib/print-card/templates";
 import { type QrSource, categoryAction } from "@/lib/print-card/sources";
 
@@ -55,6 +56,15 @@ export type EditorState = {
   /** Official template this card started from (never changed by later template updates). */
   globalTemplateId?: string | null;
   globalTemplateVersion?: number | null;
+  /** Design type (NFC card, poster, label…). */
+  category: string;
+  /** Editing one of the business's own templates in place (saves the template, not a design). */
+  isTemplate?: boolean;
+  /** The size exactly as entered, in its unit (w/h above are the same size in mm). */
+  unit: Unit;
+  wValue: number;
+  hValue: number;
+  dpi: number;
 };
 
 export function isDesign(v: unknown): v is CardDesign {
@@ -63,7 +73,9 @@ export function isDesign(v: unknown): v is CardDesign {
 }
 
 export function stateFromRow(row: DesignRow, fallback: CardDesign): EditorState {
-  const preset = (CARD_SIZES.find((s) => s.key === row.size_preset)?.key ?? "custom") as SizeKey;
+  const preset = (row.size_preset || "custom") as SizeKey;
+  const unit: Unit = isUnit(row.unit) ? row.unit : "mm";
+  const dpi = row.dpi || 300;
   const src = row.source as unknown as SavedSource | null;
   return {
     id: row.id,
@@ -81,6 +93,11 @@ export function stateFromRow(row: DesignRow, fallback: CardDesign): EditorState 
     design: withTextMeta(isDesign(row.design) ? placePlatformLine(row.design, Number(row.width_mm), Number(row.height_mm), row.double_sided) : fallback),
     globalTemplateId: row.global_template_id ?? null,
     globalTemplateVersion: row.global_template_version ?? null,
+    category: row.design_category || "nfc_card",
+    unit,
+    wValue: row.width_value != null ? Number(row.width_value) : fromMm(Number(row.width_mm), unit, dpi),
+    hValue: row.height_value != null ? Number(row.height_value) : fromMm(Number(row.height_mm), unit, dpi),
+    dpi,
   };
 }
 
@@ -102,6 +119,11 @@ export function rowFromState(s: EditorState, businessId: string, kind: "card" | 
     design: s.design as unknown as NonNullable<Json>,
     global_template_id: s.globalTemplateId ?? null,
     global_template_version: s.globalTemplateId ? s.globalTemplateVersion ?? null : null,
+    design_category: s.category,
+    unit: s.unit,
+    width_value: s.wValue,
+    height_value: s.hValue,
+    dpi: s.dpi,
   };
 }
 
@@ -109,4 +131,11 @@ export function rowFromState(s: EditorState, businessId: string, kind: "card" | 
 export function nfcLink(s: Pick<EditorState, "nfcMode" | "nfcUrl" | "qrUrl">): string {
   if (s.nfcMode === "none") return "";
   return s.nfcMode === "custom" ? s.nfcUrl.trim() : s.qrUrl;
+}
+
+/** Size fields (exact value + unit) for a built-in preset or a millimetre size. */
+export function presetSizeFields(size: string, w: number, h: number, dpi = 300): Pick<EditorState, "unit" | "wValue" | "hValue" | "dpi"> {
+  const preset = sizePreset(size);
+  const unit: Unit = preset && size !== "custom" && isUnit(preset.unit) ? preset.unit : "mm";
+  return { unit, wValue: Number(fromMm(w, unit, dpi).toFixed(4)), hValue: Number(fromMm(h, unit, dpi).toFixed(4)), dpi };
 }

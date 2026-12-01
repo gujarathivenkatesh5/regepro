@@ -41,6 +41,12 @@ export const NFC_ICON_PATH = "M6 9.5a3.5 3.5 0 0 1 0 5M9.5 7a7 7 0 0 1 0 10M13 4
 
 export type TextLayout = { lines: string[]; sizePt: number; lineMm: number };
 
+/** Text width including letter spacing (em × font size between letters). */
+export function textWidth(t: string, el: CardElement, sizePt: number, measure: Measure): number {
+  const extra = (el.letterSpacing ?? 0) * sizePt * MM_PER_PT * Math.max(0, [...t].length - 1);
+  return measure(t, el, sizePt) + extra;
+}
+
 /** Wraps text to the element width and shrinks it (to 4 pt) until it fits the box height. */
 export function layoutText(raw: string, el: CardElement, measure: Measure): TextLayout {
   const lh = el.lineHeight ?? 1.15;
@@ -57,7 +63,7 @@ export function layoutText(raw: string, el: CardElement, measure: Measure): Text
       let cur = "";
       for (const word of words) {
         const next = cur ? `${cur} ${word}` : word;
-        if (measure(next, el, size) <= el.w || !cur) cur = next;
+        if (textWidth(next, el, size, measure) <= el.w || !cur) cur = next;
         else {
           lines.push(cur);
           cur = word;
@@ -67,7 +73,7 @@ export function layoutText(raw: string, el: CardElement, measure: Measure): Text
     }
     const sizeMm = size * MM_PER_PT;
     const height = sizeMm + (lines.length - 1) * sizeMm * lh;
-    const widest = Math.max(0, ...lines.map((l) => measure(l, el, size)));
+    const widest = Math.max(0, ...lines.map((l) => textWidth(l, el, size, measure)));
     if ((height <= el.h + 0.01 && widest <= el.w + 0.01) || size <= 4) return { lines, sizePt: size, lineMm: sizeMm * lh };
     size = Math.max(4, Math.round((size - 0.25) * 100) / 100);
   }
@@ -101,7 +107,25 @@ export function textBaselines(layout: TextLayout, el: CardElement) {
   return layout.lines.map((_, i) => top + sizeMm * 0.8 + i * layout.lineMm);
 }
 
-export function renderElementSvg(el: CardElement, ctx: { data: CardData; urls: Urls; images: Record<string, ResolvedImage>; measure: Measure; guides: boolean }): string {
+type ElCtx = { data: CardData; urls: Urls; images: Record<string, ResolvedImage>; measure: Measure; guides: boolean };
+
+/** Rotation (around the centre) and opacity applied the same way for every element type. */
+export function elementTransform(el: CardElement): { rotate: number; opacity: number } {
+  const rotate = Number.isFinite(el.rotation) ? ((el.rotation! % 360) + 360) % 360 : 0;
+  const opacity = el.opacity === undefined || !Number.isFinite(el.opacity) ? 1 : Math.min(1, Math.max(0, el.opacity));
+  return { rotate, opacity };
+}
+
+export function renderElementSvg(el: CardElement, ctx: ElCtx): string {
+  const inner = renderElementBody(el, ctx);
+  if (!inner) return "";
+  const { rotate, opacity } = elementTransform(el);
+  if (!rotate && opacity === 1) return inner;
+  const attrs = `${rotate ? ` transform="rotate(${rotate} ${el.x + el.w / 2} ${el.y + el.h / 2})"` : ""}${opacity !== 1 ? ` opacity="${opacity}"` : ""}`;
+  return `<g${attrs}>${inner}</g>`;
+}
+
+function renderElementBody(el: CardElement, ctx: ElCtx): string {
   if (el.hidden) return "";
   switch (el.type) {
     case "shape": {
@@ -142,10 +166,20 @@ export function renderElementSvg(el: CardElement, ctx: { data: CardData; urls: U
       const x = el.align === "center" ? el.x + el.w / 2 : el.align === "right" ? el.x + el.w : el.x;
       const sizeMm = lay.sizePt * MM_PER_PT;
       const base = textBaselines(lay, el);
-      const spans = lay.lines.map((l, i) => `<tspan x="${x}" y="${base[i]}">${esc(l)}</tspan>`).join("");
-      return `${button}<text font-family="${esc(fontCss(el))}" font-size="${sizeMm}" font-weight="${el.bold ? 700 : 400}" font-style="${el.italic ? "italic" : "normal"}" fill="${esc(el.color || "#000")}" text-anchor="${anchor}" xml:space="preserve">${spans}</text>`;
+      const spans = (dx: number, dy: number) => lay.lines.map((l, i) => `<tspan x="${x + dx}" y="${base[i]! + dy}">${esc(l)}</tspan>`).join("");
+      const spacing = el.letterSpacing ? ` letter-spacing="${el.letterSpacing * sizeMm}"` : "";
+      const deco = el.underline ? ` text-decoration="underline"` : "";
+      const attrs = (fill: string) => `font-family="${esc(fontCss(el))}" font-size="${sizeMm}" font-weight="${el.bold ? 700 : 400}" font-style="${el.italic ? "italic" : "normal"}" fill="${esc(fill)}" text-anchor="${anchor}"${spacing}${deco} xml:space="preserve"`;
+      const off = shadowOffset(sizeMm);
+      const shadow = el.shadowColor ? `<text ${attrs(el.shadowColor)} opacity="0.45">${spans(off, off)}</text>` : "";
+      return `${button}${shadow}<text ${attrs(el.color || "#000")}>${spans(0, 0)}</text>`;
     }
   }
+}
+
+/** Shadow offset for text of a given size (mm). */
+export function shadowOffset(sizeMm: number) {
+  return Math.max(0.15, sizeMm * 0.06);
 }
 
 export function pageBox(w: number, h: number, design: CardDesign, mode: Pick<RenderMode, "bleed" | "cropMarks">) {
@@ -192,9 +226,10 @@ export function renderSideSvg(input: {
   const clip = mode.rounded ? `<clipPath id="cut"><rect x="0" y="0" width="${w}" height="${h}" rx="${clipR}"/></clipPath>` : `<clipPath id="cut"><rect x="${-b}" y="${-b}" width="${w + b * 2}" height="${h + b * 2}"/></clipPath>`;
   const ctx = { data: input.data, urls: input.urls, images: input.images, measure: input.measure, guides: mode.guides };
   const body = side.elements.map((el) => renderElementSvg(el, ctx)).join("");
+  const g = Math.max(1, Math.max(w, h) / 90); // guide lines stay visible on large formats
   const guides = mode.guides
-    ? `<rect x="0" y="0" width="${w}" height="${h}" rx="${design.cornerRadiusMm}" fill="none" stroke="#ef4444" stroke-width="0.2"/>` +
-      `<rect x="${design.safeMm}" y="${design.safeMm}" width="${w - design.safeMm * 2}" height="${h - design.safeMm * 2}" fill="none" stroke="#22c55e" stroke-width="0.15" stroke-dasharray="0.8 0.6"/>`
+    ? `<rect x="0" y="0" width="${w}" height="${h}" rx="${design.cornerRadiusMm}" fill="none" stroke="#ef4444" stroke-width="${0.2 * g}"/>` +
+      `<rect x="${design.safeMm}" y="${design.safeMm}" width="${w - design.safeMm * 2}" height="${h - design.safeMm * 2}" fill="none" stroke="#22c55e" stroke-width="${0.15 * g}" stroke-dasharray="${0.8 * g} ${0.6 * g}"/>`
     : "";
   const marks = mode.cropMarks ? cropMarkLines(w, h, b).map(([x1, y1, x2, y2]) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="0.1"/>`).join("") : "";
   const pxW = input.pxWidth ?? Math.round(box.w * 10);
@@ -204,7 +239,7 @@ export function renderSideSvg(input: {
     `<defs>${grad}${clip}</defs>`,
     mode.cropMarks ? `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="#ffffff"/>` : "",
     `<g clip-path="url(#cut)">`,
-    `<rect x="${-b}" y="${-b}" width="${w + b * 2}" height="${h + b * 2}" fill="${bg.type === "gradient" ? "url(#bg)" : esc(bg.color)}"/>`,
+    bg.type === "none" ? "" : `<rect x="${-b}" y="${-b}" width="${w + b * 2}" height="${h + b * 2}" fill="${bg.type === "gradient" ? "url(#bg)" : esc(bg.color)}"/>`,
     body,
     `</g>`,
     guides,

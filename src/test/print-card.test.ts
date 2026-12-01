@@ -24,7 +24,7 @@ describe("card sizes", () => {
   });
   it("custom sizes use the given millimetres and are validated", () => {
     expect(cardDimensions("custom", "landscape", { w: 100, h: 60 })).toEqual({ w: 100, h: 60 });
-    expect(customSizeProblem(10, 60)).toMatch(/at least/);
+    expect(customSizeProblem(4, 60)).toMatch(/at least/);
     expect(customSizeProblem(100, 60)).toBeNull();
   });
   it("300 DPI pixels match the physical size", () => {
@@ -143,13 +143,13 @@ describe("official template publishing rules", () => {
     const { templatePublishProblems } = await import("@/lib/print-card/model");
     for (const key of TEMPLATE_KEYS) expect(templatePublishProblems(buildTemplate(key, 85.6, 53.98, { doubleSided: true }), true), key).toEqual([]);
   });
-  it("refuses unknown placeholders, a missing QR and unreadable QR colours", async () => {
+  it("refuses unknown placeholders and unreadable QR colours; a design without a QR (letterhead) can be published", async () => {
     const { templatePublishProblems } = await import("@/lib/print-card/model");
     const d = buildTemplate("minimal_white", 85.6, 53.98, { doubleSided: true });
     const withText = { ...d, front: { ...d.front, elements: [...d.front.elements, { id: "x", type: "text" as const, name: "Bad", text: "{{unknown_field}}", x: 5, y: 5, w: 20, h: 5 }] } };
     expect(templatePublishProblems(withText, true).join(" ")).toMatch(/unknown placeholder/);
     const noQr = { ...d, front: { ...d.front, elements: d.front.elements.filter((e) => e.type !== "qr") } };
-    expect(templatePublishProblems(noQr, true).join(" ")).toMatch(/no visible QR/);
+    expect(templatePublishProblems(noQr, true)).toEqual([]);
     const pale = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.type === "qr" ? { ...e, qrColor: "#dddddd" } : e)) } };
     expect(templatePublishProblems(pale, true).join(" ")).toMatch(/too similar/);
     const inverted = { ...d, front: { ...d.front, elements: d.front.elements.map((e) => (e.type === "qr" ? { ...e, qrColor: "#ffffff", qrBg: "#000000" } : e)) } };

@@ -5,6 +5,8 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { type QrSource, SOURCE_CATEGORIES } from "@/lib/print-card/sources";
 
 export const CUSTOM_KEY = "custom:url";
+/** Designs without a QR code (letterheads, packaging, price lists…). */
+export const NONE_KEY = "none";
 
 export function SourcePicker({ sources, value, onChange }: { sources: QrSource[]; value: string; onChange: (key: string) => void }) {
   const [q, setQ] = useState("");
@@ -17,10 +19,10 @@ export function SourcePicker({ sources, value, onChange }: { sources: QrSource[]
   }, [sources, q]);
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor="card-source">QR code on this card</Label>
+      <Label htmlFor="card-source">QR code on this design</Label>
       <Input placeholder="Search QR codes…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search QR codes" />
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id="card-source" aria-label="QR code on this card">
+        <SelectTrigger id="card-source" aria-label="QR code on this design">
           <SelectValue placeholder="Choose an existing QR" />
         </SelectTrigger>
         <SelectContent className="max-h-80">
@@ -37,6 +39,7 @@ export function SourcePicker({ sources, value, onChange }: { sources: QrSource[]
           <SelectGroup>
             <SelectLabel>Other</SelectLabel>
             <SelectItem value={CUSTOM_KEY}>Custom URL (type a link)</SelectItem>
+            <SelectItem value={NONE_KEY}>No QR code on this design</SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>

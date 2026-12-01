@@ -12,6 +12,8 @@ import type { DistributionData } from "@/lib/bulk-qr/distribution.functions";
 import { chunk, fillTemplate, mergeOutcomes, type BulkOutcome, type DistRow } from "@/lib/bulk-qr/distribution";
 import { invitationMessage, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { csvDownload, downloadQrSet } from "@/lib/bulk-qr/downloads";
+import { useBulkPrintColors } from "@/lib/bulk-qr/print-colors";
+import { BulkPrintColorsPanel } from "../PrintColors";
 import { ConfirmDialog, NativeSelect, OutcomeDialog, StateBadge, can, fmt, useRefreshDistribution, useShareLinks } from "./shared";
 import { distActionPerm } from "@/lib/bulk-qr/permissions";
 import { RecordDialog } from "./RecordDialog";
@@ -35,6 +37,7 @@ export const ACTION_INFO: Record<Action, { label: string; effect: string; danger
 };
 
 export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll = true }: { rows: DistRow[]; data: DistributionData; brand: BulkBrand; emptyText: string; allowSelectAll?: boolean }) {
+  const [printColors] = useBulkPrintColors();
   const run = useServerFn(distAction); const refresh = useRefreshDistribution(); const shareLinks = useShareLinks();
   const [search, setSearch] = useState(""); const [campaign, setCampaign] = useState(""); const [batch, setBatch] = useState(""); const [channel, setChannel] = useState(""); const [staff, setStaff] = useState(""); const [product, setProduct] = useState(""); const [from, setFrom] = useState(""); const [to, setTo] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set()); const [pending, setPending] = useState<Action | null>(null); const [busy, setBusy] = useState(false); const [outcome, setOutcome] = useState<BulkOutcome | null>(null); const [outcomeTitle, setOutcomeTitle] = useState("");
@@ -71,7 +74,7 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
   }
   async function download(kind: "zip" | "pdf") {
     setBusy(true);
-    try { const live = ids.filter((id) => { const r = rows.find((x) => x.id === id); return r && !["deleted", "revoked"].includes(r.state); }); if (!live.length) throw new Error("Select live QR codes first"); await downloadQrSet(await shareLinks(live), brand, kind); }
+    try { const live = ids.filter((id) => { const r = rows.find((x) => x.id === id); return r && !["deleted", "revoked"].includes(r.state); }); if (!live.length) throw new Error("Select live QR codes first"); await downloadQrSet(await shareLinks(live), brand, kind, printColors); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Download failed"); } finally { setBusy(false); }
   }
   function exportCsv() {
@@ -106,6 +109,7 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
       <NativeSelect id="dist-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
       <div className="grid grid-cols-2 gap-1"><div><Label htmlFor="dist-from" className="text-xs">From</Label><Input id="dist-from" type="date" className="h-9 px-1" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div><Label htmlFor="dist-to" className="text-xs">To</Label><Input id="dist-to" type="date" className="h-9 px-1" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>
     </div>
+    <BulkPrintColorsPanel />
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-sm">
       <span role="status" className="font-medium">{ids.length} selected</span>
       {allowSelectAll && <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(filtered.map((r) => r.id)))}>Select all {filtered.length}</Button>}
@@ -135,7 +139,7 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
             <Button size="icon" variant="ghost" aria-label={`WhatsApp ${r.qr_id}`} onClick={() => void shareOne(r, "whatsapp")}><MessageCircle /></Button>
             <Button size="icon" variant="ghost" aria-label={`SMS ${r.qr_id}`} onClick={() => void shareOne(r, "sms")}><MessageSquare /></Button>
             <Button size="icon" variant="ghost" aria-label={`Email ${r.qr_id}`} onClick={() => void shareOne(r, "email")}><Mail /></Button>
-            <Button size="icon" variant="ghost" aria-label={`Download QR ${r.qr_id}`} onClick={() => void shareLinks([r.id]).then((l) => downloadQrSet(l, brand, "png")).catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Download failed"))}><Download /></Button>
+            <Button size="icon" variant="ghost" aria-label={`Download QR ${r.qr_id}`} onClick={() => void shareLinks([r.id]).then((l) => downloadQrSet(l, brand, "png", printColors)).catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Download failed"))}><Download /></Button>
           </>}
         </div></td>
       </tr>)}</tbody></table>

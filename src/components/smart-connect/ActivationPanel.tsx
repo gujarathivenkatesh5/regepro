@@ -35,6 +35,7 @@ import {
 } from "@/lib/smart-connect";
 import { errText, NONE, useScBusinessRefs, useScBusinesses, useScSettings } from "./data";
 import { openPrintSheet } from "./print";
+import { SheetColorsPanel, useSheetColors } from "./sheet-colors";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
 import { MasterQrControl } from "@/components/admin/MasterQrControl";
 import { operationalQr } from "@/lib/qr-lifecycle";
@@ -113,10 +114,11 @@ export function ActivationPanel() {
     setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   }
 
+  const [sheetColors] = useSheetColors();
   async function printSelected() {
     if (!base) { toast.error("Set the website address in Configuration first"); return; }
     const items = codes.filter((c) => selected.has(c.id));
-    try { await openPrintSheet(items.map((c) => ({ code: c.code, url: smartLink(base, c.code, c.kind === "nfc" ? "nfc" : "qr"), caption: c.label })), "sticker", "Selected codes"); }
+    try { await openPrintSheet(items.map((c) => ({ code: c.code, url: smartLink(base, c.code, c.kind === "nfc" ? "nfc" : "qr"), caption: c.label })), "sticker", "Selected codes", undefined, sheetColors); }
     catch (e) { toast.error(errText(e)); }
   }
 
@@ -158,6 +160,7 @@ export function ActivationPanel() {
             <Button size="sm" variant="glass" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("inactive")}>Deactivate</Button>
             <Button size="sm" variant="glass" disabled={bulkStatus.isPending} onClick={() => bulkStatus.mutate("disabled")}>Disable</Button>
             <Button size="sm" variant="glass" onClick={printSelected}><Printer /> Print</Button>
+            <SheetColorsPanel className="basis-full" />
           </>}
           {actionsForView(view).filter((a) => a !== "purge" && !!access && smartCan(access, smartLifecyclePerm(a))).map((a) => (
             <Button key={a} size="sm" variant={a === "purge" || a === "soft_delete" || a === "retire" || a === "revoke" ? "destructive" : "glass"} onClick={() => setLifecycle(a)}>

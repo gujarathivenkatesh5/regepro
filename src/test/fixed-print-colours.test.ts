@@ -35,3 +35,12 @@ describe("stock print sheet text colours", () => {
     expect(sheetTextColor({ code: "blue" }, "code")).toBe("#000000");
   });
 });
+
+describe("Bulk QR stock download text colours", () => {
+  it("keeps the default ink unless a valid colour is chosen", async () => {
+    const { bulkTextColor } = await import("@/lib/bulk-qr/print-colors");
+    expect(bulkTextColor(undefined, "qrId")).toBe("#111111");
+    expect(bulkTextColor({ cta: "#B91C1C" }, "cta")).toBe("#b91c1c");
+    expect(bulkTextColor({ cta: "url(x)" }, "cta")).toBe("#111111");
+  });
+});

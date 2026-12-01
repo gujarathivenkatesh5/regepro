@@ -17,8 +17,8 @@ import { LIFECYCLE_LABELS, PRODUCT_FORMATS, SMART_STATUS_LABELS, batchDeleteOpti
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
 import { MasterQrControl } from "@/components/admin/MasterQrControl";
-import { downloadCsv, openPrintSheet, reservePrintWindow, SHEET_LAYOUTS, SHEET_TEXTS, sheetTextColor, type SheetColors, type SheetLayout } from "./print";
-import { FixedTextColors } from "@/components/print-cards/TextColors";
+import { downloadCsv, openPrintSheet, reservePrintWindow, SHEET_LAYOUTS, type SheetLayout } from "./print";
+import { SheetColorsPanel, useSheetColors } from "./sheet-colors";
 import { errText, useScSettings } from "./data";
 
 /** QR generator + batch generator + print studio. New codes start inactive so they can be printed before any business is chosen. */
@@ -32,7 +32,7 @@ export function BatchesPanel() {
   const [qty, setQty] = useState(20);
   const [notes, setNotes] = useState("");
   const [layout, setLayout] = useState<SheetLayout>("sticker");
-  const [sheetColors, setSheetColors] = useState<SheetColors>({});
+  const [sheetColors] = useSheetColors();
   const [batchAction, setBatchAction] = useState<{ ids: string[]; action: LifecycleAction } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -190,19 +190,7 @@ export function BatchesPanel() {
             </Select>
           </div>
         </div>
-        <details className="mt-3 rounded-xl border border-border p-3" data-testid="sheet-colours">
-          <summary className="cursor-pointer text-sm font-medium">Print sheet text colours</summary>
-          <div className="mt-3">
-            <FixedTextColors
-              idPrefix="sheet"
-              texts={SHEET_TEXTS}
-              colors={sheetColors}
-              resolve={(k) => sheetTextColor(sheetColors, k)}
-              onChange={setSheetColors}
-              note="Colours for the caption and code printed under each QR. The QR codes stay black for reliable scanning."
-            />
-          </div>
-        </details>
+        <SheetColorsPanel className="mt-3" />
         {!base && <p className="mt-2 text-sm text-destructive">Set the website address in Configuration before printing — it becomes part of every printed code.</p>}
         {isLoading ? <p className="mt-3 text-muted-foreground">Loading…</p> : batches.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No batches yet.</p> : (
           <div className="mt-3 md:overflow-x-auto">

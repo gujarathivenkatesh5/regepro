@@ -6,3 +6,4 @@
 - Business copies are ordinary `print_card_designs` rows with `global_template_id`/`global_template_version`; template updates never rewrite them, owners apply newer versions manually.
 - Placeholders: `{{key}}` or `{{key|fallback}}`; unknown/broken ones are stripped by `fillTokens`, never printed.
 - Fixed-layout prints (staff QR cards `src/lib/staff-qr-card.ts`, Smart Connect stock sheets `src/components/smart-connect/print.ts`) take per-text colours via `STAFF_CARD_TEXTS`/`SHEET_TEXTS` + `FixedTextColors`; QR artwork texts use `QrDesign.textColors`, QR modules always keep `colour` — colours are session-only like the review poster (tests `src/test/fixed-print-colours.test.ts`).
+- Smart Connect sheet colours (`sheet-colors.tsx`) and Bulk QR stock download colours (`src/lib/bulk-qr/print-colors.ts`) are session stores (`src/lib/session-store.ts`) so every print/download button on those screens uses the same choice; customer-side Bulk QR downloads keep defaults.

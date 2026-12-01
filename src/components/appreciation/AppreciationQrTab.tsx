@@ -15,7 +15,8 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { EmployeeQrDialog, type QrStaff } from "./EmployeeQrDialog";
 import { useBrand } from "@/hooks/use-brand";
 import { platformQrLine } from "@/lib/brand-contact";
-import { openStaffCardPrint, STAFF_CARD_CALL } from "@/lib/staff-qr-card";
+import { openStaffCardPrint, STAFF_CARD_CALL, STAFF_CARD_TEXTS, staffArtTextColors, staffCardTextColor, type StaffCardColors } from "@/lib/staff-qr-card";
+import { FixedTextColors } from "@/components/print-cards/TextColors";
 import { appreciationLink, summarize, visibleRows } from "@/lib/appreciation-rules";
 import { publicOrigin } from "@/lib/public-origin";
 
@@ -69,14 +70,16 @@ export function AppreciationQrTab({ businessId, perms }: { businessId: string; p
     if (error) toast.error(errorText(error)); else { toast.success("Settings saved"); refresh(); }
   }
 
+  const [cardColors, setCardColors] = useState<StaffCardColors>({});
   function printAll(people: { name: string; role: string; code: string; photo?: string }[]) {
     if (!data || people.length === 0) return;
     const biz = data.business;
     const ok = openStaffCardPrint(people.map((p) => ({
-      name: p.name, role: p.role, photo: p.photo ?? "", businessName: biz.name, logoUrl: biz.logo_url,
+      name: p.name, role: p.role, photo: p.photo ?? "", businessName: biz.name, logoUrl: biz.logo_url, colors: cardColors,
       design: {
         url: appreciationLink(publicOrigin(), p.code), colour: "#111827", message: STAFF_CARD_CALL,
         bid: biz.name.slice(0, 40), businessName: p.name, logoUrl: biz.logo_url, showLogo: !!biz.logo_url, platformLine,
+        textColors: staffArtTextColors(cardColors),
       },
     })), { title: "Staff review QR codes", columns: 2 });
     if (!ok) toast.error("Allow pop-ups to print");
@@ -105,6 +108,19 @@ export function AppreciationQrTab({ businessId, perms }: { businessId: string; p
             <Printer /> Print all shown
           </Button>
         </div>
+        <details className="mb-3 rounded-xl border border-border p-3" data-testid="staff-cards-colours">
+          <summary className="cursor-pointer text-sm font-medium">Card text colours</summary>
+          <div className="mt-3">
+            <FixedTextColors
+              idPrefix="staff-cards"
+              texts={STAFF_CARD_TEXTS}
+              colors={cardColors}
+              resolve={(k) => staffCardTextColor(cardColors, k)}
+              onChange={setCardColors}
+              note="Used for every printed staff QR card and in each person's QR window. The QR code, background and border stay as they are."
+            />
+          </div>
+        </details>
         {list.length === 0 ? (
           <p className="text-sm text-muted-foreground">{data.staff.length ? "No one matches." : "Add staff first (People → Staff). Each person gets a QR code automatically."}</p>
         ) : (
@@ -165,7 +181,7 @@ export function AppreciationQrTab({ businessId, perms }: { businessId: string; p
         </SectionCard>
       )}
 
-      {qr && <EmployeeQrDialog staff={qr} business={data.business} onClose={() => setQr(null)} />}
+      {qr && <EmployeeQrDialog staff={qr} business={data.business} colors={cardColors} onColorsChange={setCardColors} onClose={() => setQr(null)} />}
     </div>
   );
 }

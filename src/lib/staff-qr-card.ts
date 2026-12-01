@@ -1,6 +1,7 @@
 // Printable staff review card: "Rate Your Experience" + photo + name + QR + "Scan to Review This Staff Member".
 // Wraps the shared QR artwork; the QR still encodes only the public review link.
-import { buildQrSvg, type QrDesign } from "./qr-art";
+import { buildQrSvg, type QrDesign, type QrTextColors } from "./qr-art";
+import { normaliseHex } from "./print-card/model";
 
 export const STAFF_CARD_HEADLINE = "Rate Your Experience";
 export const STAFF_CARD_CALL = "Scan to Review This Staff Member";
@@ -13,17 +14,50 @@ function safeImg(src: string) {
   return /^https:\/\//.test(src) || /^data:image\/(png|jpeg|webp);base64,/.test(src) ? src : "";
 }
 
-export type StaffCard = { name: string; role: string; photo?: string; businessName: string; logoUrl: string; design: QrDesign };
+/** Every text on the printed staff card has its own colour. QR modules, background and border are never changed by these. */
+export const STAFF_CARD_TEXTS = [
+  { key: "business", label: "Business name", fallback: "#4b5563" },
+  { key: "headline", label: "Main heading", fallback: "#111827" },
+  { key: "name", label: "Staff name", fallback: "#111827" },
+  { key: "role", label: "Role / designation", fallback: "#4b5563" },
+  { key: "call", label: "CTA text", fallback: "#111827" },
+  { key: "platform", label: "Platform line", fallback: "#64748b" },
+] as const;
+export type StaffCardText = (typeof STAFF_CARD_TEXTS)[number]["key"];
+export type StaffCardColors = Partial<Record<StaffCardText, string>>;
+
+/** The colour a staff-card text is printed in: a valid owner choice, else the card default. */
+export function staffCardTextColor(colors: StaffCardColors | undefined, key: StaffCardText): string {
+  const chosen = colors?.[key];
+  const valid = chosen ? normaliseHex(chosen) : null;
+  return valid ?? STAFF_CARD_TEXTS.find((t) => t.key === key)!.fallback;
+}
+
+/** Colours for the texts inside the QR artwork (name above, CTA and business line below, platform line).
+ *  Only colours the owner actually chose are passed, so untouched texts keep the artwork defaults. */
+export function staffArtTextColors(colors: StaffCardColors | undefined): QrTextColors {
+  const out: QrTextColors = {};
+  const pick = (k: StaffCardText) => (colors?.[k] ? normaliseHex(colors[k]!) : null);
+  const name = pick("name"), call = pick("call"), biz = pick("business"), platform = pick("platform");
+  if (name) out.title = name;
+  if (call) out.message = call;
+  if (biz) out.bid = biz;
+  if (platform) out.platform = platform;
+  return out;
+}
+
+export type StaffCard = { name: string; role: string; photo?: string; businessName: string; logoUrl: string; design: QrDesign; colors?: StaffCardColors };
 
 export function staffCardHtml(c: StaffCard): string {
   const photo = safeImg(c.photo ?? "");
   const logo = safeImg(c.logoUrl);
+  const col = (k: StaffCardText) => `style="color:${staffCardTextColor(c.colors, k)}"`;
   return `<div class="card">
-${logo ? `<img class="logo" src="${esc(logo)}" alt="">` : ""}<p class="biz">${esc(c.businessName)}</p>
-<h1>${STAFF_CARD_HEADLINE}</h1>
-${photo ? `<img class="photo" src="${esc(photo)}" alt="">` : ""}<p class="name">${esc(c.name)}</p>${c.role ? `<p class="role">${esc(c.role)}</p>` : ""}
+${logo ? `<img class="logo" src="${esc(logo)}" alt="">` : ""}<p class="biz" ${col("business")}>${esc(c.businessName)}</p>
+<h1 ${col("headline")}>${STAFF_CARD_HEADLINE}</h1>
+${photo ? `<img class="photo" src="${esc(photo)}" alt="">` : ""}<p class="name" ${col("name")}>${esc(c.name)}</p>${c.role ? `<p class="role" ${col("role")}>${esc(c.role)}</p>` : ""}
 <div class="qr">${buildQrSvg(c.design)}</div>
-<p class="call">${STAFF_CARD_CALL}</p>
+<p class="call" ${col("call")}>${STAFF_CARD_CALL}</p>
 </div>`;
 }
 

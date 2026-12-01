@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  type CardDesign, type CardElement, TEXT_ROLES, designColours, hexToRgb, normaliseHex, rgbToHex, roleLabel, textContrastIssues, textRole,
+  type CardDesign, type CardElement, TEXT_ROLES, contrastRatio, designColours, hexToRgb, normaliseHex, rgbToHex, roleLabel, textContrastIssues, textRole,
 } from "@/lib/print-card/model";
 
 export const PRESET_COLOURS = ["#000000", "#111827", "#374151", "#6b7280", "#ffffff", "#b91c1c", "#ea580c", "#d4af37", "#15803d", "#0e7490", "#1d4ed8", "#7c3aed"];
@@ -133,6 +133,39 @@ export function TextColorsPanel({ design, doubleSided, w, h, onChange }: { desig
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** Colour list for fixed-layout prints (staff QR cards, stock sheets): one colour per text on a known background. */
+export function FixedTextColors<K extends string>({ idPrefix, texts, colors, resolve, onChange, background = "#ffffff", note }: {
+  idPrefix: string;
+  texts: readonly { key: K; label: string; fallback: string }[];
+  colors: Partial<Record<K, string>>;
+  resolve: (key: K) => string;
+  onChange: (next: Partial<Record<K, string>>) => void;
+  background?: string;
+  note: string;
+}) {
+  const brand = useMemo(() => [...new Set(Object.values(colors).filter((c): c is string => typeof c === "string"))], [colors]);
+  return (
+    <div className="space-y-3" data-testid={`${idPrefix}-text-colours`}>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <p className="min-w-0 text-xs text-muted-foreground">{note}</p>
+        <Button size="sm" variant="glass" className="shrink-0" disabled={Object.keys(colors).length === 0} onClick={() => onChange({})}><RotateCcw /> Reset all</Button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {texts.map((t) => {
+          const value = resolve(t.key);
+          const ratio = contrastRatio(value, background);
+          return (
+            <div key={t.key} className="space-y-1">
+              <ColorField id={`${idPrefix}-${t.key}`} label={`${t.label} colour`} value={value} defaultValue={t.fallback} brand={brand} onChange={(c) => onChange({ ...colors, [t.key]: c })} />
+              {ratio < 4.5 && <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

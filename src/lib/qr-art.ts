@@ -12,7 +12,16 @@ export type QrDesign = {
   showLogo: boolean;
   /** Optional platform attribution ("Powered by … · number") printed at the very bottom; never part of the QR payload. */
   platformLine?: string;
+  /** Optional per-text colours. Missing ones keep the defaults; the QR modules always use `colour`. */
+  textColors?: QrTextColors;
 };
+
+export type QrTextColors = { title?: string; message?: string; bid?: string; platform?: string };
+
+function textColour(design: QrDesign, key: keyof QrTextColors, fallback: string): string {
+  const v = design.textColors?.[key];
+  return v && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
+}
 
 const QUIET = 4;
 
@@ -57,13 +66,14 @@ export async function drawQrPng(canvas: HTMLCanvasElement, design: QrDesign, pxW
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = design.colour;
+  ctx.fillStyle = textColour(design, "title", design.colour);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `700 ${unit * 2.6}px system-ui, sans-serif`;
   ctx.fillText(design.businessName.slice(0, 40) || "Scan to review", canvas.width / 2, unit * 3.4, canvas.width - unit * 4);
 
   const top = L.header * unit;
+  ctx.fillStyle = design.colour;
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       if (dark(r, c)) ctx.fillRect((c + QUIET) * unit, top + (r + QUIET) * unit, Math.ceil(unit), Math.ceil(unit));
@@ -83,16 +93,16 @@ export async function drawQrPng(canvas: HTMLCanvasElement, design: QrDesign, pxW
   }
 
   const footTop = top + L.qrUnits * unit;
-  ctx.fillStyle = design.colour;
+  ctx.fillStyle = textColour(design, "message", design.colour);
   if (design.message.trim()) {
     ctx.font = `600 ${unit * 2.2}px system-ui, sans-serif`;
     ctx.fillText(design.message.trim().slice(0, 50), canvas.width / 2, footTop + unit * 2.4, canvas.width - unit * 4);
   }
-  ctx.fillStyle = "#555555";
+  ctx.fillStyle = textColour(design, "bid", "#555555");
   ctx.font = `500 ${unit * 1.4}px ui-monospace, monospace`;
   ctx.fillText(design.bid, canvas.width / 2, footTop + unit * (design.message.trim() ? 6.4 : 2.6));
   if (design.platformLine?.trim()) {
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = textColour(design, "platform", "#64748b");
     ctx.font = `600 ${unit * 1.3}px system-ui, sans-serif`;
     ctx.fillText(design.platformLine.trim().slice(0, 70), canvas.width / 2, canvas.height - unit * 1.8, canvas.width - unit * 4);
   }
@@ -121,12 +131,12 @@ export function buildQrSvg(design: QrDesign): string {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L.width} ${L.height}" width="${L.width * 20}" height="${L.height * 20}" shape-rendering="crispEdges">`,
     `<rect width="100%" height="100%" fill="#ffffff"/>`,
-    `<text x="${cx}" y="3.4" font-family="system-ui, sans-serif" font-weight="700" font-size="2.6" fill="${colour}" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.businessName.slice(0, 40) || "Scan to review")}</text>`,
+    `<text x="${cx}" y="3.4" font-family="system-ui, sans-serif" font-weight="700" font-size="2.6" fill="${textColour(design, "title", colour)}" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.businessName.slice(0, 40) || "Scan to review")}</text>`,
     `<path d="${path}" fill="${colour}"/>`,
     logo,
-    msg ? `<text x="${cx}" y="${footTop + 2.4}" font-family="system-ui, sans-serif" font-weight="600" font-size="2.2" fill="${colour}" text-anchor="middle" dominant-baseline="middle">${escapeXml(msg)}</text>` : "",
-    `<text x="${cx}" y="${footTop + (msg ? 6.4 : 2.6)}" font-family="ui-monospace, monospace" font-size="1.4" fill="#555555" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.bid)}</text>`,
-    design.platformLine?.trim() ? `<text x="${cx}" y="${L.height - 1.8}" font-family="system-ui, sans-serif" font-weight="600" font-size="1.3" fill="#64748b" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.platformLine.trim().slice(0, 70))}</text>` : "",
+    msg ? `<text x="${cx}" y="${footTop + 2.4}" font-family="system-ui, sans-serif" font-weight="600" font-size="2.2" fill="${textColour(design, "message", colour)}" text-anchor="middle" dominant-baseline="middle">${escapeXml(msg)}</text>` : "",
+    `<text x="${cx}" y="${footTop + (msg ? 6.4 : 2.6)}" font-family="ui-monospace, monospace" font-size="1.4" fill="${textColour(design, "bid", "#555555")}" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.bid)}</text>`,
+    design.platformLine?.trim() ? `<text x="${cx}" y="${L.height - 1.8}" font-family="system-ui, sans-serif" font-weight="600" font-size="1.3" fill="${textColour(design, "platform", "#64748b")}" text-anchor="middle" dominant-baseline="middle">${escapeXml(design.platformLine.trim().slice(0, 70))}</text>` : "",
     `</svg>`,
   ].join("");
 }

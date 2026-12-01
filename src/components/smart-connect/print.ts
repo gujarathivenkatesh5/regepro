@@ -9,6 +9,19 @@ export const SHEET_LAYOUTS = [
 ] as const;
 export type SheetLayout = (typeof SHEET_LAYOUTS)[number]["key"];
 
+/** Texts printed under each code on a stock sheet; each has its own colour. QR modules stay black. */
+export const SHEET_TEXTS = [
+  { key: "caption", label: "Caption", fallback: "#000000" },
+  { key: "code", label: "Code ID", fallback: "#000000" },
+] as const;
+export type SheetText = (typeof SHEET_TEXTS)[number]["key"];
+export type SheetColors = Partial<Record<SheetText, string>>;
+
+export function sheetTextColor(colors: SheetColors | undefined, key: SheetText): string {
+  const v = colors?.[key]?.trim().toLowerCase();
+  return v && /^#[0-9a-f]{6}$/.test(v) ? v : SHEET_TEXTS.find((t) => t.key === key)!.fallback;
+}
+
 /** QR readability: printed QR codes under 20 mm are hard to scan from a phone. */
 export function readabilityWarning(sizeMm: number): string | null {
   return sizeMm < 20 ? "QR codes smaller than 20 mm may not scan reliably." : null;
@@ -28,7 +41,7 @@ export function reservePrintWindow(): Window {
   return w;
 }
 
-export async function openPrintSheet(items: { code: string; url: string; caption: string }[], layoutKey: SheetLayout, title: string, reserved?: Window) {
+export async function openPrintSheet(items: { code: string; url: string; caption: string }[], layoutKey: SheetLayout, title: string, reserved?: Window, colors?: SheetColors) {
   if (!items.length) { reserved?.close(); throw new Error("No printable codes selected"); }
   const w = reserved ?? reservePrintWindow();
   try {
@@ -42,7 +55,7 @@ export async function openPrintSheet(items: { code: string; url: string; caption
 .grid{display:grid;grid-template-columns:repeat(${layout.perRow},1fr);gap:3mm}
 .cell{box-sizing:border-box;border:0.2mm dashed #999;padding:1mm;text-align:center;break-inside:avoid}
 .qr svg{width:${layout.sizeMm}mm;height:${layout.sizeMm}mm}
-.cap{font-size:9pt;margin-top:1mm}.code{font:bold 10pt monospace;letter-spacing:0}
+.cap{font-size:9pt;margin-top:1mm;color:${sheetTextColor(colors, "caption")}}.code{font:bold 10pt monospace;letter-spacing:0;color:${sheetTextColor(colors, "code")}}
 </style></head><body><div class="grid">${cells}</div></body></html>`);
     w.document.close();
     w.setTimeout(() => { if (!w.closed) w.print(); }, 300);

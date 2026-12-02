@@ -50,6 +50,12 @@ export const runSeoAudit = createServerFn({ method: "POST" })
     let start = data.url;
     if (!/^https?:\/\//i.test(start)) start = `https://${start}`;
     if (!isPublicHttpUrl(start)) throw new Error("Enter a public website address, like https://yourbusiness.com");
+    // Audits only run on the website saved in this business's profile, never on a site the caller names.
+    const { data: biz } = await sb.from("businesses").select("website").eq("id", data.businessId).maybeSingle();
+    const host = (u: string) => { try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
+    const saved = host(String((biz as { website?: string } | null)?.website ?? "").trim());
+    if (!saved) throw new Error("Add your website in the business profile first, then run the check.");
+    if (host(start) !== saved) throw new Error("You can only check the website saved in your business profile.");
     const { count } = await sb.from("seo_audits" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
     if ((count ?? 0) >= 5) throw new Error("You can run 5 audits an hour. Please try again later.");
     const { data: row, error } = await sb.from("seo_audits" as never).insert({ business_id: data.businessId, url: start, status: "running" } as never).select("id").single();

@@ -60,12 +60,15 @@ export const placeOrder = createServerFn({ method: "POST" })
     if (error) fail(error);
     const r = rows?.[0];
     if (!r) throw new Error("Order could not be placed");
-    return { orderId: r.order_id, orderNo: r.order_no, subtotal: Number(r.subtotal) };
+    const { orderToken } = await import("./order-token.server");
+    return { orderId: r.order_id, orderNo: r.order_no, subtotal: Number(r.subtotal), token: await orderToken(r.order_id) };
   });
 
 export const getOrderStatus = createServerFn({ method: "GET" })
-  .inputValidator((i: unknown) => z.object({ orderId: z.string().uuid() }).parse(i))
+  .inputValidator((i: unknown) => z.object({ orderId: z.string().uuid(), token: z.string().regex(/^[a-f0-9]{32}$/) }).parse(i))
   .handler(async ({ data }) => {
+    const { orderTokenMatches } = await import("./order-token.server");
+    if (!(await orderTokenMatches(data.orderId, data.token))) return null;
     const sb = createPublicClient();
     const { data: rows, error } = await sb.rpc("customer_order_status", { _order_id: data.orderId });
     if (error) fail(error);

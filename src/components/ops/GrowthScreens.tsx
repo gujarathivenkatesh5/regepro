@@ -43,7 +43,7 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
       <SectionCard title="Website check" description="Checks up to 25 pages of a website: titles, descriptions, headings, phone set-up, images, Google business details (schema), speed basics, robots and sitemap. It follows the site's robots.txt rules.">
         {write ? (
           <div className="flex flex-wrap items-end gap-2">
-            <div className="grid flex-1 gap-1.5"><Label htmlFor="sa-url">Website</Label><Input id="sa-url" placeholder={site || "https://yourbusiness.com"} value={url} onChange={(e) => setUrl(e.target.value)} /></div>
+            <div className="grid flex-1 gap-1.5"><Label htmlFor="sa-url">Website</Label><Input id="sa-url" placeholder={site || "Add your website in the business profile"} value={url} onChange={(e) => setUrl(e.target.value)} /></div>
             <div className="grid w-28 gap-1.5"><Label htmlFor="sa-pages">Pages</Label><Input id="sa-pages" inputMode="numeric" value={pages} onChange={(e) => setPages(e.target.value)} /></div>
             <Button variant="hero" disabled={busy || (!url && !site)} onClick={go}>{busy ? <Loader2 className="animate-spin" /> : <Play />} Run check</Button>
           </div>

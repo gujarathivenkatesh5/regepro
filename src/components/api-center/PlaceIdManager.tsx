@@ -70,7 +70,7 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
       const u = await usage({ data: { businessId, placeId: pid } });
       const parts = [];
       if (u.same_business) parts.push(`already saved ${u.same_business} time(s) for this business`);
-      if (u.other_businesses) parts.push(`also used by ${u.other_businesses} other business(es)`);
+      if (u.other_businesses) parts.push(`also used by ${u.other_businesses} of your other business(es)`);
       setDup(parts.length ? `Duplicate: ${parts.join("; ")}.` : "");
     } catch { /* duplicate check is advisory */ }
   };

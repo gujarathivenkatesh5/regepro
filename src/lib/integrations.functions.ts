@@ -29,6 +29,12 @@ export const testWebhook = createServerFn({ method: "POST" })
     await requirePermission(context.supabase, data.businessId, "integrations.manage");
     const { deliverWebhook } = await import("./webhooks.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Only an active endpoint saved for this business, whose address still passes the webhook rules, gets a test.
+    const { data: ep } = await supabaseAdmin.from("webhook_endpoints").select("url, active").eq("id", data.endpointId).eq("business_id", data.businessId).maybeSingle();
+    if (!ep || !ep.active) throw new Error("Turn this webhook on before testing it.");
+    if (!validateWebhookUrl(ep.url).ok) throw new Error("This webhook address is not allowed. Update it first.");
+    const { count } = await supabaseAdmin.from("webhook_deliveries").select("id", { count: "exact", head: true }).eq("endpoint_id", data.endpointId).eq("event", "test").gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if ((count ?? 0) >= 10) throw new Error("You can send 10 test events an hour. Please try again later.");
     return deliverWebhook(supabaseAdmin, data.businessId, data.endpointId, "test", { message: "Test event from Business Growth OS", at: new Date().toISOString() });
   });
 

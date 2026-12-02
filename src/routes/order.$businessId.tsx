@@ -20,7 +20,7 @@ const DIET: Record<string, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg
 // Customer menu + ordering page. Table QR codes open it with ?table=<code> so orders go straight to that table.
 export const Route = createFileRoute("/order/$businessId")({
   staticData: { sitemap: false },
-  validateSearch: z.object({ table: z.string().max(40).optional(), order: z.string().uuid().optional() }),
+  validateSearch: z.object({ table: z.string().max(40).optional(), order: z.string().uuid().optional(), t: z.string().max(64).optional() }),
   loaderDeps: ({ search }) => ({ table: search.table }),
   loader: async ({ params, deps }) => {
     if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
@@ -38,7 +38,7 @@ export const Route = createFileRoute("/order/$businessId")({
 function OrderPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  const { table, order } = Route.useSearch();
+  const { table, order, t: orderToken = "" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -56,7 +56,7 @@ function OrderPage() {
 
   if (!data) return <NotAvailable text="This business isn't taking orders here right now." />;
   const word = catalogueWord(data.business.business_type);
-  if (order) return <OrderStatusView orderId={order} business={data.business} onNew={() => navigate({ search: table ? { table } : {} })} />;
+  if (order) return <OrderStatusView orderId={order} token={orderToken} business={data.business} onNew={() => navigate({ search: table ? { table } : {} })} />;
 
   const qty = (id: string) => cart.find((c) => c.id === id)?.qty ?? 0;
   const setQty = (id: string, q: number) => setCart(cleanCart(q <= 0 ? cart.filter((c) => c.id !== id) : cart.some((c) => c.id === id) ? cart.map((c) => (c.id === id ? { ...c, qty: q } : c)) : [...cart, { id, qty: q }], menu));
@@ -69,7 +69,7 @@ function OrderPage() {
       const r = await place({ data: { businessId, table: table ?? "", mode, items: cart, ...form } });
       toast.success(`Order #${r.orderNo} placed`);
       setCart([]);
-      navigate({ search: { ...(table ? { table } : {}), order: r.orderId } });
+      navigate({ search: { ...(table ? { table } : {}), order: r.orderId, t: r.token } });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not place the order");
     } finally { setBusy(false); }
@@ -135,9 +135,9 @@ function OrderPage() {
   );
 }
 
-function OrderStatusView({ orderId, business, onNew }: { orderId: string; business: { name: string; logo_url: string; location: string }; onNew: () => void }) {
+function OrderStatusView({ orderId, token, business, onNew }: { orderId: string; token: string; business: { name: string; logo_url: string; location: string }; onNew: () => void }) {
   const fetchStatus = useServerFn(getOrderStatus);
-  const { data, isLoading } = useQuery({ queryKey: ["order-status", orderId], queryFn: () => fetchStatus({ data: { orderId } }), refetchInterval: 15000 });
+  const { data, isLoading } = useQuery({ queryKey: ["order-status", orderId, token], queryFn: () => fetchStatus({ data: { orderId, token } }), refetchInterval: 15000 });
   return (
     <PublicShell business={business} title="Your order">
       {isLoading ? <p className="text-muted-foreground">Loading…</p> : !data ? <p className="text-muted-foreground">Order not found.</p> : (

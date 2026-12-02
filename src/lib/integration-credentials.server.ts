@@ -127,14 +127,7 @@ export async function testProvider(row: CredRow, bag: SecretBag): Promise<{ test
       return "place" in r ? { tested: true, ok: true, message: "Google Places API answered successfully" } : { tested: true, ok: false, message: r.notFound };
     } catch (e) { return { tested: true, ok: false, message: (e as Error).message }; }
   }
-  if (row.provider === "custom") {
-    const chk = safeEndpoint(row.endpoint);
-    if (!chk.ok) return { tested: true, ok: false, message: chk.reason };
-    try {
-      await assertPublicHost(chk.url.hostname);
-      const res = await fetch(chk.url.toString(), { method: "GET", redirect: "manual", headers: bag.api_key ? { Authorization: `Bearer ${bag.api_key}` } : {} });
-      return res.ok ? { tested: true, ok: true, message: `Endpoint answered ${res.status}` } : { tested: true, ok: false, message: `Endpoint answered ${res.status}` };
-    } catch (e) { return { tested: true, ok: false, message: (e as Error).message.slice(0, 300) }; }
-  }
+  // Custom providers point at an address the user typed, so the server never sends requests there.
+  if (row.provider === "custom") return { tested: false, ok: false, message: "Custom addresses are not tested automatically — status stays “Not tested”." };
   return { tested: false, ok: false, message: "This provider has no automatic connection test yet — status stays “Not tested”." };
 }

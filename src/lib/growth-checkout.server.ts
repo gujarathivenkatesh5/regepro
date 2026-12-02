@@ -47,7 +47,10 @@ export async function priceCheckout(sa: Admin, input: { businessId: string; user
         planId: input.planId, months: input.months, amountPaise: input.grossPaise, paidPayments, referred: !!referral, renewal: paidPayments > 0,
         usedByBusiness: usedMine ?? 0, usedTotal: (usedTotal ?? 0) + Math.max(0, (heldTotal ?? 0) - (heldMine ?? 0)),
       };
-      const ok = couponEligible(c, facts, true);
+      const creator = (row as { created_by?: string | null }).created_by ?? null;
+      const ok = creator && creator === input.userId
+        ? { ok: false as const, reason: "You can't use a code you created" }
+        : couponEligible(c, facts, true);
       if (ok.ok) { coupon = c; couponPaise = couponDiscountPaise(c, input.grossPaise); }
       else couponMessage = ok.reason;
     }

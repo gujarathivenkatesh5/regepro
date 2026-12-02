@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { csvCell } from "@/components/manage/shared";
 import { languageLabel } from "@/lib/language-script";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -14,11 +15,6 @@ import { readAllPages } from "@/lib/complete-read";
 import { cn } from "@/lib/utils";
 
 type Draft = Tables<"review_drafts">;
-
-function csvCell(v: unknown) {
-  const s = String(v ?? "");
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 /** AI drafts customers created. These are drafts, not published Google reviews. */
 export function DraftsTab({ businessId }: { businessId: string }) {

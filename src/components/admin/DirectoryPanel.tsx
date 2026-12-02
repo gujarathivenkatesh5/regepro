@@ -34,7 +34,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
 
   function exportCsv() {
     const header = ["Business ID", "Name", "City", "Type", "Plan", "Account", "Subscription", "Paid until", "Owner", "Branches", "Staff", "Last activity"];
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const lines = data.map((r) => [r.bid, r.name, r.city, getBusinessType(r.business_type).label, r.plan_id, r.account_status, r.subscription_status, r.paid_until ?? "", r.owner_email, r.branches, r.staff, r.last_activity ?? ""].map(esc).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));

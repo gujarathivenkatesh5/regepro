@@ -150,7 +150,7 @@ export function DeletedItemsPanel() {
   });
 
   function exportCsv() {
-    const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const header = ["Name", "Public ID", "Type", "State", "Original Location", "Reason", "Date", "Reference"];
     const lines = rows.map((r) => [r.name, r.publicId, r.entityType, r.state, r.parentLabel ?? "", r.reason, r.deletedAt, r.referenceId ?? ""].map(esc).join(","));
     const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });

@@ -85,8 +85,11 @@ export const confirmPlanPayment = createServerFn({ method: "POST" })
   .inputValidator((d: { paymentId: string }) => z.object({ paymentId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     // RLS: the caller can only see payments of businesses they manage.
-    const { data: own } = await context.supabase.from("subscription_payments").select("id").eq("id", data.paymentId).maybeSingle();
+    const { data: own } = await context.supabase.from("subscription_payments").select("id, business_id").eq("id", data.paymentId).maybeSingle();
     if (!own) throw new Error("Payment not found");
+    // Viewing a payment is not enough: only someone who manages that business may confirm/capture it.
+    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: own.business_id });
+    if (!allowed) throw new Error("Payment not found");
     const { confirmPlanPaymentById } = await import("./billing.server");
     return confirmPlanPaymentById(data.paymentId);
   });

@@ -48,13 +48,18 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
       }
     }
 
+    const { data: auth, error } = await createPublicClient().auth.signInWithPassword({ email, password: data.password });
+    if (error || !auth.session) {
+      if (error?.message?.toLowerCase().includes("confirm")) throw new Error("Please confirm your email first, then sign in.");
+      throw new Error(WRONG);
+    }
     const { data: acc } = await supabaseAdmin
       .from("owner_accounts")
       .select("must_change_password, temp_password_expires_at")
       .eq("login_email", email)
       .maybeSingle();
     if (acc && tempPasswordExpired(acc.must_change_password, acc.temp_password_expires_at, new Date())) {
-      throw new Error("Your temporary password has expired. Please ask your admin for a new one.");
+      { await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your admin for a new one."); }
     }
     const { data: staffLogin } = await supabaseAdmin
       .from("staff_members")
@@ -64,14 +69,9 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
       .limit(1);
     const sl = staffLogin?.[0];
     if (sl && tempPasswordExpired(sl.must_change_password, sl.temp_password_expires_at, new Date())) {
-      throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
+      { await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your manager for a new one."); }
     }
 
-    const { data: auth, error } = await createPublicClient().auth.signInWithPassword({ email, password: data.password });
-    if (error || !auth.session) {
-      if (error?.message?.toLowerCase().includes("confirm")) throw new Error("Please confirm your email first, then sign in.");
-      throw new Error(WRONG);
-    }
     return { access_token: auth.session.access_token, refresh_token: auth.session.refresh_token };
   });
 

@@ -43,7 +43,7 @@ export function FinancePanel() {
 
   function exportCsv() {
     const header = ["Date", "Business", "Plan", "Months", "Amount (INR)", "Status", "Razorpay payment", "Paid until"];
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const lines = rows.map((r) => [r.created_at, r.business_name, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));

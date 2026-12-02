@@ -5,7 +5,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { ALL_MODULE_KEYS, canonicalPromotionCode, generatePromotionCodes } from "./promotion-engine";
+import { ALL_MODULE_KEYS, canonicalPromotionCode, generatePromotionCodes, randomCodeSuffix } from "./promotion-engine";
 import { businessPromotionAccess, platformPromotionAccess, requirePromotionWrite } from "./promotion-access";
 import { createPublicClient } from "./public-client.server";
 import { readAllPages } from "./complete-read";
@@ -106,13 +106,15 @@ export const createPromotionOffer = createServerFn({ method: "POST" })
       if (!biz?.vouchers_enabled || biz.deleted_at || biz.archived_at || biz.account_status !== "active") throw new Error("Voucher creation is currently paused for this business.");
     }
 
-    const codes =
-      data.codeMode === "single"
-        ? [data.codePrefix]
-        : generatePromotionCodes({ prefix: data.codePrefix, count: data.count, mode: data.codeMode });
-
-    const batchId = codes.length > 1 ? crypto.randomUUID() : null;
-    const rows = codes.map((code) => ({
+    // Codes are unique across live offers (promotion_offers_code_unique_idx). On a
+    // collision we regenerate fresh codes and retry; existing offers are never touched.
+    const codesFor = (attempt: number): string[] => {
+      if (data.codeMode === "single") return attempt === 0 ? [data.codePrefix] : [`${data.codePrefix.slice(0, 18)}-${randomCodeSuffix(5)}`];
+      if (data.codeMode === "sequential" && attempt > 0)
+        return generatePromotionCodes({ prefix: `${data.codePrefix.slice(0, 9)}-${randomCodeSuffix(4)}`, count: data.count, mode: "sequential" });
+      return generatePromotionCodes({ prefix: data.codePrefix, count: data.count, mode: data.codeMode });
+    };
+    const buildRows = (codes: string[], batchId: string | null) => codes.map((code) => ({
       scope: data.scope,
       business_id: data.scope === "business" ? data.businessId : null,
       kind: data.kind,
@@ -139,9 +141,15 @@ export const createPromotionOffer = createServerFn({ method: "POST" })
       created_by: context.userId,
     }));
 
-    const { error } = await db.from("promotion_offers").insert(rows);
-    if (error) throw new Error(error.message);
-    return { created: rows.length, batchId, firstCode: codes[0] ?? "" };
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const codes = codesFor(attempt);
+      const batchId = codes.length > 1 ? crypto.randomUUID() : null;
+      const rows = buildRows(codes, batchId);
+      const { error } = await db.from("promotion_offers").insert(rows);
+      if (!error) return { created: rows.length, batchId, firstCode: codes[0] ?? "", regenerated: attempt > 0 };
+      if (error.code !== "23505") throw new Error("Could not create the offer. Please try again.");
+    }
+    throw new Error("Could not generate a unique code. Please try a different code prefix.");
   });
 
 export const updatePromotionStatus = createServerFn({ method: "POST" })

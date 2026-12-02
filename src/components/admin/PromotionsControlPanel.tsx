@@ -97,7 +97,7 @@ export function PromotionsControlPanel() {
   const statusMut = useMutation({
     mutationFn: (p: { offerId: string; status?: "active" | "paused" | "revoked"; softDelete?: boolean }) =>
       updatePromotionStatus({ data: { ...p, businessId: null } }),
-    onSuccess: () => { toast.success("Promotion updated"); refresh(); },
+    onSuccess: (_r, p) => { toast.success(p.softDelete ? "Promotion deleted" : "Promotion updated"); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -215,6 +215,7 @@ export function PromotionsControlPanel() {
                         {data?.canWrite && o.status === "active" && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button>}
                         {(data.canWrite || data.canApprove) && (o.status === "paused" || o.status === "scheduled" || o.status === "draft") && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button>}
                         {data?.canWrite && o.status !== "revoked" && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "revoked" })}>Revoke</Button>}
+                        {data?.canWrite && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => { if (window.confirm(`Delete promotion ${o.code}? It can no longer be redeemed or shared. Past redemptions are kept.`)) statusMut.mutate({ offerId: o.id, softDelete: true }); }}>Delete</Button>}
                       </td>
                     </tr>
                   ))}

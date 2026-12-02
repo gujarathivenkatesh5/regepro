@@ -91,14 +91,14 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
           expiresAt: expires ? new Date(expires).toISOString() : null,
         },
       }),
-    onSuccess: (r) => { toast.success(`Created ${r.firstCode}`); setCode(""); setTitle(""); refresh(); },
+    onSuccess: (r) => { toast.success(r.regenerated ? `Code was taken — created ${r.firstCode}` : `Created ${r.firstCode}`); setCode(""); setTitle(""); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
   const statusMut = useMutation({
-    mutationFn: (p: { offerId: string; status: "active" | "paused" | "revoked" }) =>
+    mutationFn: (p: { offerId: string; status?: "active" | "paused" | "revoked"; softDelete?: boolean }) =>
       updatePromotionStatus({ data: { ...p, businessId } }),
-    onSuccess: () => { toast.success("Offer updated"); refresh(); },
+    onSuccess: (_r, p) => { toast.success(p.softDelete ? "Offer deleted" : "Offer updated"); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -163,6 +163,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
                     <PromotionShareActions offer={o} />
                     <Button size="sm" variant="outline" onClick={() => setDetails(o)}>Details &amp; history</Button>
                     {data.canManage && (o.status === "active" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button> : o.status === "paused" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button> : null)}
+                    {data.canManage && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => { if (window.confirm(`Delete offer ${o.code}? It can no longer be redeemed or shared. Past redemptions are kept.`)) statusMut.mutate({ offerId: o.id, softDelete: true }); }}>Delete</Button>}
                   </div>
                 </div>
               ))}

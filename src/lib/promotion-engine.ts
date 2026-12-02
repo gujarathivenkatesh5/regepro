@@ -136,6 +136,13 @@ export function promotionIsExhausted(offer: { max_uses: number | null; used_coun
 }
 
 /** Generates unique random or sequential promotion codes (up to 1,000 per batch). */
+/** Collision-resistant random suffix from an unambiguous alphabet (crypto RNG). */
+export function randomCodeSuffix(length: number): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length] ?? "A").join("");
+}
+
 export function generatePromotionCodes(opts: {
   prefix: string;
   count: number;
@@ -153,10 +160,7 @@ export function generatePromotionCodes(opts: {
   let guard = 0;
   while (out.size < count && guard < count * 10) {
     guard++;
-    let suffix = "";
-    for (let i = 0; i < len; i++) {
-      suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)] ?? "A";
-    }
+    const suffix = randomCodeSuffix(len);
     out.add(`${prefix}-${suffix}`);
   }
   return [...out];

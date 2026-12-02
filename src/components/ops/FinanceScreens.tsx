@@ -328,8 +328,12 @@ export function ExpensesScreen({ businessId, perms, myStaffId }: ModuleProps & {
     input.click();
   }
   async function viewReceipt(path: string) {
-    const { data, error } = await db.storage.from("finance-receipts").createSignedUrl(path, 120);
-    if (error || !data) toast.error(errorMessage(error)); else window.open(data.signedUrl, "_blank", "noopener");
+    // Download through the signed-in session so no reusable link is ever handed out.
+    const { data, error } = await db.storage.from("finance-receipts").download(path);
+    if (error || !data) { toast.error(errorMessage(error)); return; }
+    const url = URL.createObjectURL(data);
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
   async function decide(row: Row, status: string, reload: () => void) {
     const { error } = await db.from("expenses").update({ status }).eq("id", row.id);

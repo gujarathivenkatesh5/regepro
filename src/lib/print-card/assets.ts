@@ -24,10 +24,12 @@ export async function assetUrl(src: string): Promise<string> {
   const path = src.slice(ASSET_PREFIX.length);
   const hit = signed.get(path);
   if (hit && hit.until > Date.now()) return hit.url;
-  const { data, error } = await supabase.storage.from(DESIGN_ASSET_BUCKET).createSignedUrl(path, 3600);
-  if (error || !data?.signedUrl) return "";
-  signed.set(path, { url: data.signedUrl, until: Date.now() + 50 * 60_000 });
-  return data.signedUrl;
+  // Download through the signed-in session and keep a local copy, so no reusable storage link exists.
+  const { data, error } = await supabase.storage.from(DESIGN_ASSET_BUCKET).download(path);
+  if (error || !data) return "";
+  const url = URL.createObjectURL(data);
+  signed.set(path, { url, until: Date.now() + 10 * 60_000 });
+  return url;
 }
 
 async function shrink(file: File): Promise<{ blob: Blob; ext: string; type: string }> {

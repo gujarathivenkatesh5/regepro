@@ -181,7 +181,7 @@ function AdminPage() {
 
   function exportCsv() {
     const header = ["ID", "Name", "Location", "Type", "Account status", "Setup", "Subscription", "Demo ends", "Owner email", "Owner login", "Feedback", "Created", "Updated"];
-    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const esc = (v: string | number) => { const s = String(v); const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; return `"${safe.replace(/"/g, '""')}"`; };
     const lines = data.map((r) =>
       [r.id, r.name, r.location, getBusinessType(r.business_type).label, r.account_status, classifySetup(r), r.subscription_status, r.demo_end_date ?? "", r.owner_email, r.owner_account ? (r.owner_account.must_change_password ? "temporary password" : "active") : "none", r.feedback_count, r.created_at, r.updated_at].map(esc).join(","),
     );

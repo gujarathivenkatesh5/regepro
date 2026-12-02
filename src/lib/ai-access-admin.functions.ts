@@ -76,6 +76,11 @@ export const saveAiModeSwitch = createServerFn({ method: "POST" }).middleware([r
   .inputValidator((d: unknown) => z.object({ level: z.enum(ACCOUNT_LEVELS), mode: z.enum(ACCESS_MODES), enabled: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await aiAdmin(context);
+    if (data.level === "admin") {
+      // Only the main platform admin may change platform-funded AI for admin accounts, so AI admins can't grant it to themselves.
+      const { data: isMain } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_role", { _user_id: context.userId, _role: "admin" });
+      if (!isMain) throw new Error("Only the main admin can change AI modes for admin accounts.");
+    }
     ok(await db.from("ai_access_mode_policy").upsert({ account_level: data.level, mode: data.mode, enabled: data.enabled, updated_by: context.userId, updated_at: new Date().toISOString() }), "AI mode switch");
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_mode_policy.update", details: data });
     return { ok: true };

@@ -19,9 +19,14 @@ type Doc = Tables<"staff_documents">;
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function openFile(d: Doc) {
-  const { data, error } = await supabase.storage.from(HR_BUCKET).createSignedUrl(d.file_path, 60, { download: downloadName(d.file_name, d.title, d.mime_type) });
+  // Download through the signed-in session so no reusable link is ever handed out.
+  const { data, error } = await supabase.storage.from(HR_BUCKET).download(d.file_path);
   if (error || !data) { toast.error("Couldn't open this file — you may not have access"); return; }
-  window.location.assign(data.signedUrl);
+  const url = URL.createObjectURL(data);
+  const a = document.createElement("a");
+  a.href = url; a.download = downloadName(d.file_name, d.title, d.mime_type);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function ExpiryBadge({ d }: { d: Doc }) {

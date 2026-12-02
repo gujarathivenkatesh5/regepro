@@ -82,7 +82,7 @@ export const accountHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ kind: z.enum(["person", "organization", "business"]), ref: z.string().min(1).max(60) }).parse(d))
   .handler(async ({ data, context }) => {
-    if (!(await perm(context, "activity.view")) && !(await perm(context, "businesses.view"))) throw new Error("Your admin role can't see history.");
+    if (!(await perm(context, "activity.view"))) throw new Error("Your admin role can't see history.");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     let q = sa.from("audit_logs").select("action, details, created_at, actor_id, business_id").order("created_at", { ascending: false }).limit(100);
     if (data.kind === "business") q = q.eq("business_id", data.ref);

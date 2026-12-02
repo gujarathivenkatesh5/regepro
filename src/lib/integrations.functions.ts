@@ -12,6 +12,8 @@ export const createApiKey = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), label: z.string().trim().min(1).max(80), scopes: z.array(z.enum(API_SCOPES)).min(1) }).parse(d))
   .handler(async ({ data, context }) => {
     await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    // A key that can write leads needs the same authority as adding leads by hand.
+    if ((data.scopes as string[]).includes("leads.write")) await requirePermission(context.supabase, data.businessId, "crm.manage");
     const { key, prefix } = newApiKey();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("business_api_keys").insert({ business_id: data.businessId, label: data.label, prefix, key_hash: await hashKey(key), scopes: data.scopes, created_by: context.userId });

@@ -1037,6 +1037,13 @@
       "when": 1796180811523,
       "tag": "0147_security_selected_findings_dec2",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796193683206,
+      "tag": "0148_suspension_and_expiry_enforcement",
+      "breakpoints": true
     }
   ]
 }

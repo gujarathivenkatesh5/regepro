@@ -180,6 +180,11 @@ export function pctDelta(current: number, previous: number): { pct: number | nul
 }
 
 export function buildBiCsv(headers: string[], rows: (string | number | null | undefined)[][]): string {
-  const esc = (v: string | number | null | undefined) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const esc = (v: string | number | null | undefined) => {
+    let t = String(v ?? "");
+    // Neutralise spreadsheet formulas in text cells (numbers stay numeric).
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+    return `"${t.replace(/"/g, '""')}"`;
+  };
   return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
 }

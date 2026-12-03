@@ -3,7 +3,8 @@
 ## Full platform audit brief (file-44) — done in priority order
 - [x] Deleted review QR codes no longer appear in Vouchers, Discounts & Marketing or Smart Connect; Master Admin sees them under Deleted items (with Business ID).
 - [ ] Priority 1: Master Admin controls check while signed in (needs a Master Admin test login).
-- [ ] Priority 2: Vouchers "Manage" button — waiting on which screen/button fails.
+- [x] Settings search "Vouchers, discounts & marketing plans" → Manage now opens Vouchers, Discounts & Marketing (it opened Legacy Gift Credits).
+- [ ] Priority 2 follow-up: any other failing Manage button — needs a screenshot.
 - [ ] Priority 3: permanent delete for review QRs (paused until a retention period is chosen).
 - [ ] Priority 4: duplicate-save audit across modules.
 - [ ] Sections 3–9, 11+ (themes, AI writer/replies, Design Studio links, review platforms, Google Business Profile, billing, gift credits, module audit) — one at a time.

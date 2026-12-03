@@ -198,9 +198,11 @@ export const runStudioTool = createServerFn({ method: "POST" })
 // ---------- AI Chat (saved conversations) ----------
 // Conversations are private to the person and business (RLS: own rows + "ai.use"); every answer goes
 // through the central AI router (generateText) with the same rate limit and plan quota as AI Studio.
+const chatLanguage = z.string().trim().min(2).max(40).regex(/^[\p{L}\p{M} ()-]+$/u, "Choose a valid language name.");
 const assistantId = z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]);
 
 async function answerChat(sb: Sb, businessId: string, conversationId: string, message: string, history: { role: "user" | "assistant"; content: string }[], assistant: StudioAssistant, language: string, supabase: unknown) {
+  language = chatLanguage.safeParse(language).success ? language.trim() : "English";
   await gate(sb, businessId);
   const b = await biz(sb, businessId);
   const f = await facts(sb, businessId, assistant);
@@ -224,7 +226,7 @@ async function loadConversation(sb: Sb, businessId: string, conversationId: stri
 /** Sends a message. Creates the conversation when conversationId is missing. */
 export const sendChatMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid().optional(), assistant: assistantId.default("business"), language: z.string().trim().min(2).max(40).default("English"), message: z.string().trim().min(1).max(4000) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid().optional(), assistant: assistantId.default("business"), language: chatLanguage.default("English"), message: z.string().trim().min(1).max(4000) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     const { chatTitleFrom } = await import("./studio-prompts");
@@ -255,7 +257,7 @@ export const sendChatMessage = createServerFn({ method: "POST" })
 /** Regenerates the last answer, or — with editMessageId — edits that message, drops everything after it and answers again. */
 export const regenerateChatReply = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid(), editMessageId: z.string().uuid().optional(), newText: z.string().trim().min(1).max(4000).optional(), language: z.string().trim().min(2).max(40).optional() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, conversationId: z.string().uuid(), editMessageId: z.string().uuid().optional(), newText: z.string().trim().min(1).max(4000).optional(), language: chatLanguage.optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     const { conv, msgs } = await loadConversation(sb, data.businessId, data.conversationId);

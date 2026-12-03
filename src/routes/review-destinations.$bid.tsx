@@ -1,4 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { ExternalLink } from "lucide-react";
@@ -101,6 +102,7 @@ export const Route = createFileRoute("/review-destinations/$bid")({
 });
 
 function ReviewDestinationsPage() {
+  useBusinessPageTheme(Route.useParams().bid);
   const data = Route.useLoaderData();
   const openClick = useServerFn(trackEvent);
   const business = data.business;

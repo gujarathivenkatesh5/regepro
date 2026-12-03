@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE, PALETTES, contrastRatio, contrastWarning, customColorVars, hexToOklch, parseAppearance, resolveMode } from "@/lib/theme";
+import { resolveBusinessTheme } from "@/lib/theme";
 
 describe("appearance rules", () => {
   it("keeps the original dark look as the default", () => {
@@ -48,5 +49,21 @@ describe("appearance rules", () => {
     expect(contrastRatio("#ffffff", "#000000")).toBeCloseTo(21, 0);
     expect(contrastWarning({ foreground: "#777777", background: "#888888" })).toMatch(/hard to read/);
     expect(contrastWarning({ foreground: "#111111", background: "#ffffff" })).toBeNull();
+  });
+});
+
+describe("resolveBusinessTheme", () => {
+  it("uses the business's own saved theme when not enforced", () => {
+    expect(resolveBusinessTheme({ policy: { palette: "blue", mode: "dark", enforce: false }, business: { palette: "rose", mode: "light" } })).toEqual({ palette: "rose", mode: "light" });
+  });
+  it("Master Admin enforcement overrides the business theme", () => {
+    expect(resolveBusinessTheme({ policy: { palette: "blue", mode: "dark", enforce: true }, business: { palette: "rose", mode: "light" } })).toEqual({ palette: "blue", mode: "dark" });
+  });
+  it("falls back to the platform default when the business has not chosen", () => {
+    expect(resolveBusinessTheme({ policy: { palette: "teal", mode: "light", enforce: false }, business: null })).toEqual({ palette: "teal", mode: "light" });
+  });
+  it("unknown values fall back safely", () => {
+    expect(resolveBusinessTheme(null)).toEqual({ palette: "default", mode: "dark" });
+    expect(resolveBusinessTheme({ business: { palette: "hacker", mode: "x" } })).toEqual({ palette: "default", mode: "dark" });
   });
 });

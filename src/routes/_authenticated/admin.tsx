@@ -33,6 +33,7 @@ import { MasterBiDashboard } from "@/components/admin/MasterBiDashboard";
 import { FinancePanel } from "@/components/admin/FinancePanel";
 import { DeletedItemsPanel } from "@/components/admin/DeletedItemsPanel";
 import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
+import { PlatformThemePolicyCard } from "@/components/admin/PlatformThemePolicyCard";
 import { DataManagementPanel } from "@/components/admin/DataManagementPanels";
 import { SvgRegistryPanel } from "@/components/admin/SvgRegistryPanel";
 import { DeleteBusinessDialog } from "@/components/admin/DeleteBusinessDialog";
@@ -311,7 +312,7 @@ function AdminPage() {
           <TabsContent value="templates"><TemplatesPanel /></TabsContent>
           <TabsContent value="qr_templates"><QrTemplatesPanel /></TabsContent>
           <TabsContent value="activity"><ActivityPanel /></TabsContent>
-          <TabsContent value="brand"><BrandPanel /></TabsContent>
+          <TabsContent value="brand"><div className="grid grid-cols-1 gap-4"><BrandPanel /><PlatformThemePolicyCard /></div></TabsContent>
           <TabsContent value="marketplace"><MarketplaceAdminPanel /></TabsContent>
           <TabsContent value="billing"><BillingAdminPanel /></TabsContent>
           <TabsContent value="plans"><PlansAdminPanel /></TabsContent>

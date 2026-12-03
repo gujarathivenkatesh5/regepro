@@ -4669,6 +4669,39 @@ export type Database = {
           },
         ]
       }
+      business_themes: {
+        Row: {
+          business_id: string
+          mode: string
+          palette: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          mode?: string
+          palette?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          business_id?: string
+          mode?: string
+          palette?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_themes_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: true
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       businesses: {
         Row: {
           account_status: string
@@ -9580,6 +9613,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      platform_theme_policy: {
+        Row: {
+          enforce: boolean
+          id: boolean
+          mode: string
+          palette: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          enforce?: boolean
+          id?: boolean
+          mode?: string
+          palette?: string
+          updated_at?: string
+        }
+        Update: {
+          enforce?: boolean
+          id?: boolean
+          mode?: string
+          palette?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       platform_vouchers: {
         Row: {
@@ -16458,6 +16516,7 @@ export type Database = {
         Args: { _business_id: string }
         Returns: boolean
       }
+      public_business_theme: { Args: { _key: string }; Returns: Json }
       public_catalog: {
         Args: { _business_id: string }
         Returns: {

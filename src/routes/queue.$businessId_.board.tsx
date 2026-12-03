@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { publicHead } from "@/components/public/PublicShell";
 import { getQueueBoard } from "@/lib/ops-public.functions";
@@ -12,6 +13,7 @@ export const Route = createFileRoute("/queue/$businessId_/board")({
 
 function Board() {
   const data = Route.useLoaderData();
+  useBusinessPageTheme(Route.useParams().businessId);
   const router = useRouter();
   useEffect(() => { const t = setInterval(() => void router.invalidate(), 5000); return () => clearInterval(t); }, [router]);
   return (

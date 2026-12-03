@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -27,6 +28,7 @@ function addDays(d: string, n: number) { return new Date(Date.parse(`${d}T12:00:
 function BookPage() {
   const page = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const busyFn = useServerFn(getBookingBusy);
   const bookFn = useServerFn(bookAppointment);
   const loadFn = useServerFn(getBookingLoad);

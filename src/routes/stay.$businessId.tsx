@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -34,6 +35,7 @@ const iso = (offset: number) => new Date(Date.now() + offset * 86400000).toISOSt
 function StayPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const availFn = useServerFn(getRoomAvailability);
   const send = useServerFn(requestStay);
   const [checkIn, setCheckIn] = useState(iso(1));

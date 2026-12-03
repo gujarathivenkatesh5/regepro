@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -84,6 +85,7 @@ function Avatar({ staff, size = "lg" }: { staff: AppreciationStaff; size?: "lg" 
 
 function AppreciatePage() {
   const page = Route.useLoaderData();
+  useBusinessPageTheme(page && "business_id" in page ? String(page.business_id ?? "") : null);
   const { code } = Route.useParams();
   const submit = useServerFn(submitAppreciation);
   const polish = useServerFn(polishAppreciation);

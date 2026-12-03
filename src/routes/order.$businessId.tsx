@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useMemo, useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -38,6 +39,7 @@ export const Route = createFileRoute("/order/$businessId")({
 function OrderPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const { table, order, t: orderToken = "" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);

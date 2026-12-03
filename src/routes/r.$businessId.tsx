@@ -1,4 +1,5 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { z } from "zod";
@@ -107,6 +108,7 @@ export const Route = createFileRoute("/r/$businessId")({
 
 function ReviewPage() {
   const { business: b, team, services, checklist, settings, journey, qrStaff, destinations } = Route.useLoaderData();
+  useBusinessPageTheme(Route.useParams().businessId);
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
   if (!b) throw new Error("Business not found");
   const business = b;

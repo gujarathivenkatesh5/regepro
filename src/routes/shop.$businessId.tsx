@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
@@ -21,6 +22,7 @@ export const Route = createFileRoute("/shop/$businessId")({
 function ShopPage() {
   const shop = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const place = useServerFn(placeShopOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [f, setF] = useState({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });

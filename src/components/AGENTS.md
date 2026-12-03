@@ -1,1 +1,2 @@
 - Deleted review QR lists live only in review-QR screens (owner Invite tab, admin Deleted items), never Vouchers or Smart Connect, so lifecycle actions never cross QR types.
+- Customer-facing business pages call `useBusinessPageTheme(<business id or BID>)` (components/theme/BusinessTheme.tsx); theme comes from `public_business_theme` + `resolveBusinessTheme` (Master Admin enforce > business's own > platform default), never from the visitor's or another business's state.

@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, notFound } from "@tanstack/react-router";
@@ -64,6 +65,7 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
 
 function LandingRoute() {
   const { page, business, customLinks } = Route.useLoaderData();
+  useBusinessPageTheme(Route.useParams().businessId);
   const { src } = Route.useSearch();
   const track = useServerFn(trackEvent);
   const lead = useServerFn(submitLead);

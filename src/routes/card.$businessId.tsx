@@ -1,4 +1,5 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect, useState, type FormEvent } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
@@ -59,6 +60,7 @@ function vcardEscape(v: string) {
 function CardPage() {
   const { business, services, customLinks, bookingEnabled } = Route.useLoaderData();
   const { businessId: pageAddress } = Route.useParams();
+  useBusinessPageTheme(pageAddress);
   if (!business) throw new Error("Business not found");
   const b = business;
   const t = getBusinessType(b.business_type);

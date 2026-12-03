@@ -178,3 +178,24 @@ export function contrastWarning(custom: CustomColors): string | null {
 
 /** Tiny script run in <head> before the page paints, so a saved theme never flashes the wrong colours. */
 export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);for(var v in s.vars)d.style.setProperty(v,s.vars[v]);}}catch(e){}})();`;
+
+export type BusinessThemeChoice = { palette: PaletteId; mode: "light" | "dark" };
+/**
+ * Theme for a business's customer pages. Master Admin enforcement wins; otherwise the business's own saved theme;
+ * otherwise the platform default. Never another business's theme (each call is for one business's data only).
+ */
+export function resolveBusinessTheme(raw: unknown): BusinessThemeChoice {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const clean = (v: unknown): BusinessThemeChoice | null => {
+    if (!v || typeof v !== "object") return null;
+    const r = v as Record<string, unknown>;
+    return {
+      palette: pick(r["palette"], PALETTES.map((p) => p.id), DEFAULT_APPEARANCE.palette),
+      mode: pick(r["mode"], ["light", "dark"] as const, "dark"),
+    };
+  };
+  const policy = clean(o["policy"]);
+  const enforce = !!(o["policy"] && typeof o["policy"] === "object" && (o["policy"] as Record<string, unknown>)["enforce"] === true);
+  if (policy && enforce) return policy;
+  return clean(o["business"]) ?? policy ?? { palette: DEFAULT_APPEARANCE.palette, mode: "dark" };
+}

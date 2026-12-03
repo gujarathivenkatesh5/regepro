@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LifeBuoy, Loader2 } from "lucide-react";
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/support/$businessId")({
 function SupportPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const create = useServerFn(createSupportTicket);
   const [f, setF] = useState({ name: "", email: "", phone: "", subject: "", description: "" });
   const [busy, setBusy] = useState(false);

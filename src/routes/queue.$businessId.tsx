@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Ticket } from "lucide-react";
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/queue/$businessId")({
 function QueuePage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const take = useServerFn(takeQueueToken);
   const [f, setF] = useState({ name: "", phone: "" });
   const [busy, setBusy] = useState<string | null>(null);

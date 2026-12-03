@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, HeartHandshake, Link2, Star } from "lucide-react";
@@ -31,6 +32,7 @@ type Stored = {
 
 function ThanksPage() {
   const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
   const [info, setInfo] = useState<Stored | null>(null);
   useEffect(() => {
     try {

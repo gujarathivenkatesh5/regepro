@@ -24,6 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
 import { cleanPhone } from "@/lib/public-review-links";
 import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
+import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -521,6 +522,10 @@ export function SetupTab({
           placeId={business.google_place_id ?? ""}
           phones={[business.phone ?? "", business.phone2 ?? "", business.phone3 ?? ""]}
         />
+      </Section>
+
+      <Section title="Customer page theme">
+        <BusinessThemeSettings businessId={b.id} />
       </Section>
 
       <Section title="Danger zone">

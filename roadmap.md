@@ -1,5 +1,13 @@
 # Roadmap
 
+## Full platform audit brief (file-44) — done in priority order
+- [x] Deleted review QR codes no longer appear in Vouchers, Discounts & Marketing or Smart Connect; Master Admin sees them under Deleted items (with Business ID).
+- [ ] Priority 1: Master Admin controls check while signed in (needs a Master Admin test login).
+- [ ] Priority 2: Vouchers "Manage" button — waiting on which screen/button fails.
+- [ ] Priority 3: permanent delete for review QRs (paused until a retention period is chosen).
+- [ ] Priority 4: duplicate-save audit across modules.
+- [ ] Sections 3–9, 11+ (themes, AI writer/replies, Design Studio links, review platforms, Google Business Profile, billing, gift credits, module audit) — one at a time.
+
 ## Universal Design Studio (file-33)
 - [x] "Design Studio" (was NFC & print cards): design types managed by Master Admin (add/hide/remove; in-use types can't be removed), grouped list, suggested size per type.
 - [x] Any size in mm/cm/in/px/pt from 5 mm to 6 m, exact entered value kept, DPI choice, saved size presets (business + global), swap/lock ratio.

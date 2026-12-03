@@ -39,7 +39,6 @@ import { SheetColorsPanel, useSheetColors } from "./sheet-colors";
 import { BulkLifecycleDialog } from "./BulkLifecycleDialog";
 import { MasterQrControl } from "@/components/admin/MasterQrControl";
 import { operationalQr } from "@/lib/qr-lifecycle";
-import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
 
 type Code = Database["public"]["Tables"]["smart_codes"]["Row"];
 
@@ -204,7 +203,6 @@ export function ActivationPanel() {
       </div>
 
 
-      {view === "deleted" && <DeletedQrCodes />}
       {edit && <CodeDialog code={edit} onClose={() => setEdit(null)} />}
       {bulkOpen && <CodeDialog bulkIds={[...selected]} onClose={() => { setBulkOpen(false); setSelected(new Set()); }} />}
       {lifecycle && <BulkLifecycleDialog ids={[...selected]} action={lifecycle} onClose={() => { setLifecycle(null); setSelected(new Set()); }} />}

@@ -32,6 +32,7 @@ import { DirectoryPanel } from "@/components/admin/DirectoryPanel";
 import { MasterBiDashboard } from "@/components/admin/MasterBiDashboard";
 import { FinancePanel } from "@/components/admin/FinancePanel";
 import { DeletedItemsPanel } from "@/components/admin/DeletedItemsPanel";
+import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
 import { DataManagementPanel } from "@/components/admin/DataManagementPanels";
 import { SvgRegistryPanel } from "@/components/admin/SvgRegistryPanel";
 import { DeleteBusinessDialog } from "@/components/admin/DeleteBusinessDialog";
@@ -302,7 +303,7 @@ function AdminPage() {
             )}
           <TabsContent value="overview"><MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} /></TabsContent>
           <TabsContent value="directory"><DirectoryPanel access={access} /></TabsContent>
-          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletedItemsPanel /><DataManagementPanel /></div></TabsContent>
+          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletedItemsPanel /><DeletedQrCodes /><DataManagementPanel /></div></TabsContent>
           <TabsContent value="svg"><SvgRegistryPanel /></TabsContent>
           <TabsContent value="finance"><div className="grid grid-cols-1 gap-4"><PaymentsMonitorPanel /><FinancePanel /></div></TabsContent>
           <TabsContent value="viewas">{user && <ViewAsSessionsPanel access={access} userId={user.id} />}</TabsContent>

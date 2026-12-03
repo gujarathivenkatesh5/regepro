@@ -1,0 +1,1 @@
+- Deleted review QR lists live only in review-QR screens (owner Invite tab, admin Deleted items), never Vouchers or Smart Connect, so lifecycle actions never cross QR types.

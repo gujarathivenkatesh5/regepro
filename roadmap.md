@@ -5,7 +5,8 @@
 - [ ] Priority 1: Master Admin controls check while signed in (needs a Master Admin test login).
 - [x] Settings search "Vouchers, discounts & marketing plans" → Manage now opens Vouchers, Discounts & Marketing (it opened Legacy Gift Credits).
 - [ ] Priority 2 follow-up: any other failing Manage button — needs a screenshot.
-- [ ] Priority 3: permanent delete for review QRs (paused until a retention period is chosen).
+- [x] Review QR retention (file-53): 90-day recovery (Master Admin can change), restore only within it, permanent delete when it ends (Master Admin early with reason), daily automatic clean-up, IDs reserved forever.
+- [ ] file-53 remaining: Master Admin signed-in audit (needs login), Manage button register, Google Business Profile, social media, automation centre, integration centre — one at a time.
 - [x] Priority 4: duplicate-save audit — database logs show no duplicate-key or "already exists" errors; needs the exact screen if one still appears.
 - [x] Per-business customer page theme (file-47): saved per business in Business Setup, Master Admin default + "use for every business" in Admin → Brand; applied on review, review options, card, landing, booking, shop, order, stay, queue, support, thanks and staff appreciation pages.
 - [x] Theme now on public offer pages and Smart bulk-QR business pages.

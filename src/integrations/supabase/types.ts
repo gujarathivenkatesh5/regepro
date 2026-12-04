@@ -11930,6 +11930,28 @@ export type Database = {
           },
         ]
       }
+      review_qr_retention_settings: {
+        Row: {
+          id: boolean
+          retention_days: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          retention_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          retention_days?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       review_response_history: {
         Row: {
           business_id: string
@@ -16771,6 +16793,22 @@ export type Database = {
       review_qr_lifecycle: {
         Args: { _action: string; _ids: string[]; _reason?: string }
         Returns: Json
+      }
+      review_qr_purge: {
+        Args: { _ids: string[]; _override?: boolean; _reason?: string }
+        Returns: Json
+      }
+      review_qr_purge_expired: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      review_qr_purge_row: {
+        Args: { _actor: string; _id: string; _mode: string; _reason: string }
+        Returns: boolean
+      }
+      review_qr_retention_days: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       review_qr_retire_for_business: {
         Args: { _business_id: string; _reason: string }

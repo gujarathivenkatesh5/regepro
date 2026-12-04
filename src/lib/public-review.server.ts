@@ -250,6 +250,14 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       console.warn("review_script_check", JSON.stringify({ language: choice.language, changed: scriptCheck.changed, problem: scriptCheck.problem }));
     }
     if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
+    const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE } = await import("./review-safety");
+    const unsafe = unsafeContentReason(review);
+    if (unsafe) {
+      // Never show or save it; close the job so recovery cannot bring it back.
+      console.warn("ai_output_blocked", JSON.stringify({ where: "review", reason: unsafe }));
+      await claim.db.from("review_generation_jobs").update({ status: "failed", error: UNSAFE_CONTENT_MESSAGE, updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+      throw new Error(UNSAFE_CONTENT_MESSAGE);
+    }
     const similarityStarted = Date.now();
     const similarity = await similarityOf(sb, business.id, review);
     similarityMs = Date.now() - similarityStarted;

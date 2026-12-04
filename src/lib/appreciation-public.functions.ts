@@ -144,5 +144,7 @@ export const polishAppreciation = createServerFn({ method: "POST" })
     const tidy = (t: string) => t.replace(/^["“]|["”]$/g, "").trim();
     const out = tidy(await generateText(prompt, "low", "default", { businessId: page.business_id, feature: "staff" }));
     if (!out || Array.from(out).length > 2000) throw new Error("The revised message must be between 1 and 2,000 characters. Please try again.");
+    const { assertSafeContent } = await import("./review-safety");
+    assertSafeContent(out, "appreciation_polish");
     return { text: out };
   });

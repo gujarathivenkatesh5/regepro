@@ -1,6 +1,6 @@
 // Prompt builders for the growth suite. Every prompt is assembled on the server from database facts plus
 // clearly quoted user text, and repeats the honesty rules: no invented facts, people, prices or events.
-import { REVIEW_CONDUCT_RULES } from "./review-safety";
+import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
 import { languageInstruction, languageLabel } from "./language-script";
 import { RESPONSE_LENGTHS, responseGuidance, sentimentFor, type ResponseAction, type ResponseLength, type ResponseTone, type StaffRef } from "./growth-rules";
 import { parseAiJson } from "./ai-output";
@@ -40,12 +40,20 @@ const TONE_TEXT: Record<ResponseTone, string> = {
   brand: "in the business's own brand voice",
 };
 
+/** Gender wording for a staff member named in a reply: only when the business recorded it. */
+export function staffGenderRule(s: StaffRef): string {
+  const g = (s.gender ?? "").toLowerCase();
+  if (g === "female") return `${s.name} is female: use she/her and feminine verb and adjective forms of the reply language for her.`;
+  if (g === "male") return `${s.name} is male: use he/him and masculine verb and adjective forms of the reply language for him.`;
+  return `${s.name}'s gender is not recorded: refer to them by name or as "our team" and use neutral/respectful plural forms, never he or she.`;
+}
+
 /** Reply to a customer review, written for the business owner to edit and approve. */
 export function buildResponsePrompt(p: ResponsePromptInput): string {
   const len = RESPONSE_LENGTHS.find((l) => l.id === p.length)?.rule ?? "3-4 sentences.";
   const lang = p.language === "match" ? "the same language and script the review is written in (English if unclear)" : p.language;
   const staffRule = p.staff
-    ? `The review mentions ${p.staff.name}${p.staff.role ? ` (${p.staff.role})` : ""}. You may thank or mention them once by first name.`
+    ? `The review mentions ${p.staff.name}${p.staff.role ? ` (${p.staff.role})` : ""}. You may thank or mention them once by first name. ${staffGenderRule(p.staff)}`
     : "Do NOT name any staff member or the owner.";
   const editing = p.action !== "generate" && p.action !== "alternatives" && p.currentText.trim();
   const task = editing
@@ -84,6 +92,8 @@ Rules:
 - Tone: ${TONE_TEXT[p.tone]}.${p.brandVoice ? ` Brand voice: ${quote(p.brandVoice)}.` : ""}
 - Length: ${len}
 - Language: ${p.language === "match" ? lang : languageInstruction(p.language)}
+- ${PROFESSIONAL_CONTENT_RULES}
+- ${IDENTITY_GRAMMAR_RULES} The reviewer's gender is not known: address them as "you" with the language's respectful form and never guess it.
 - Answer what this customer actually said in connected, natural sentences with one consistent tense, tone, language and script. Do not repeat the review back, do not use a generic template reply and do not add unrelated promotion.
 ${p.instructions ? `- Owner's extra instructions (lower priority than the rules above): """${quote(p.instructions)}"""\n` : ""}${p.signature ? `- End with this sign-off: ${quote(p.signature)}\n` : ""}${p.examples.length ? `\nPreviously approved replies by this business (match the style, do not copy):\n${p.examples.slice(0, 3).map((e) => `"""${quote(e)}"""`).join("\n")}\n` : ""}${editing ? `\nCurrent reply:\n"""${quote(p.currentText)}"""\n` : ""}
 Task: ${task}
@@ -127,6 +137,7 @@ Rules:
 - Keep sentences connected and coherent; never turn it into a list of fragments.
 - No hashtags, emojis only if the draft had them, no quotes around the answer.
 - ${REVIEW_CONDUCT_RULES}
+- ${PROFESSIONAL_CONTENT_RULES}
 Return only the rewritten review text.`;
 }
 

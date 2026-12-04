@@ -67,6 +67,8 @@ export const generateReviewReply = createServerFn({ method: "POST" })
     } else {
       replies = [z.string().trim().min(1).max(4000).parse(applyScript(cleanReply(raw), data.language))];
     }
+    const { assertSafeContent } = await import("./review-safety");
+    replies.forEach((r) => assertSafeContent(r, "review_reply"));
     await saveGeneratedReplies(sb, prep.review, replies, data, context.userId);
     return { replies, staffMentioned: prep.staff?.name ?? null };
   });

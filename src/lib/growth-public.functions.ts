@@ -46,6 +46,8 @@ export const refineReviewDraft = createServerFn({ method: "POST" })
     const tidy = (t: string) => t.replace(/^["“]|["”]$/g, "").trim();
     const out = applyScript(tidy(await generateText(prompt, "low", "review", { businessId: b.id, feature: "review" })), data.language);
     if (!out || !reviewDraftTextFits(out)) throw new Error("The revised review must be between 1 and 4,000 characters. Please try again.");
+    const { assertSafeContent } = await import("./review-safety");
+    assertSafeContent(out, "review_refine");
     return { text: out };
   });
 

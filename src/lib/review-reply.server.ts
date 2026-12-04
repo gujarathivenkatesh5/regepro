@@ -30,13 +30,13 @@ export async function prepareReviewReply(sb: Sb, data: ReviewReplyInput) {
   const [b, services, team, settings, examples] = await Promise.all([
     sb.from("businesses").select("id, name, location, business_type, custom_business_type_name, owner_name").eq("id", review.business_id).maybeSingle(),
     sb.from("business_services").select("name").eq("business_id", review.business_id).order("position"),
-    sb.from("business_team").select("name, role").eq("business_id", review.business_id).order("position"),
+    sb.from("business_team").select("name, role, gender").eq("business_id", review.business_id).order("position"),
     sb.from("business_review_settings").select("response_instructions, brand_voice, response_signature").eq("business_id", review.business_id).maybeSingle(),
     sb.from("review_inbox").select("reply_text").eq("business_id", review.business_id).in("reply_status", ["approved", "posted"]).neq("id", review.id).order("updated_at", { ascending: false }).limit(3),
   ]);
   if (!b.data) throw new Error("Business not found");
   const business = b.data;
-  const teamList = (team.data ?? []).map((t) => ({ name: t.name, role: t.role }));
+  const teamList = (team.data ?? []).map((t) => ({ name: t.name, role: t.role, gender: t.gender ?? "" }));
   const owner = business.owner_name ? [{ name: business.owner_name, role: "Owner" }] : [];
   const staff = staffForResponse([...teamList, ...owner].filter((s) => s.role !== "Owner"), review.review_text, review.staff_mentioned);
   const editing = data.action !== "generate" && data.action !== "alternatives";

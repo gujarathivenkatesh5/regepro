@@ -93,7 +93,7 @@ export function needsEscalation(rating: number, text: string): boolean {
   return rating <= 1 || SENSITIVE.test(text);
 }
 
-export type StaffRef = { name: string; role: string };
+export type StaffRef = { name: string; role: string; gender?: string };
 
 /**
  * A staff member may be named in a reply only when the review names them (or the owner tagged the review

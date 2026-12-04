@@ -6,7 +6,7 @@ import { languageInstruction } from "./language-script";
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
 import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
 import { OVERUSED_PHRASES, pickDiversity, type DiversityPlan } from "./review-diversity";
-import { REVIEW_CONDUCT_RULES } from "./review-safety";
+import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
 
 export type ReviewAngle = { id: string; title: string; instruction: string; needsStaff?: boolean; needs?: RegExp };
 
@@ -193,7 +193,8 @@ ${ownerInstruction}
 10. **Strictly Professional Tone:** The review must maintain a professional tone. AVOID generating descriptions of overly personal gestures that are not part of the professional service. For example, DO NOT mention staff carrying a customer's bag, offering a ride, giving a personal gift, or any similar non-professional help. Focus ONLY on the quality of the service, the professionalism of the staff, and the customer's satisfaction with the outcome.
 11. **Facts Only:** Use ONLY the facts in the Review Context and the customer's own words. Do NOT invent dishes, ingredients, products, services, sub-services, prices, results, people, events or staff names. Do not add services the customer did not choose.
 12. **Little Information:** If the facts are few, still keep to the chosen length by describing the chosen services, the ticked experiences and the customer's overall feeling more fully. Never invent details or turn missing information into assumed facts.
-13. **Clean, Respectful & Family-Friendly:** ${REVIEW_CONDUCT_RULES}
+13. **Clean, Respectful & Family-Friendly:** ${REVIEW_CONDUCT_RULES} ${PROFESSIONAL_CONTENT_RULES}
+    **Who Is Who & Grammar:** ${IDENTITY_GRAMMAR_RULES} The writer is the customer (first person); the staff member and owner are other people.
 14. **Connected, Coherent Writing:** Write complete, connected sentences that flow logically from one to the next, in one consistent tense, tone, language and script. Never write a list of fragments like "Service very good. Staff nice. Fast delivery." Use the customer's chosen points naturally; it is fine to leave one out rather than force every point into the review. No keyword stuffing, no repeated phrases, no unrelated statements and no word-for-word translation.
 ${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-14, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
 Write the review now:`;

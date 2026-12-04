@@ -32,7 +32,12 @@ export async function readReviewJob(businessId: string, requestId: string) {
       const language = payload && typeof payload === 'object' && !Array.isArray(payload) && typeof payload['language'] === 'string' ? payload['language'] : null;
       // Recovered drafts get the same script check as live ones (no new AI call).
       const draft = applyScript(cleanReviewText(answer.data.result), language);
-      if (draft && reviewDraftTextFits(draft) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE } = await import('./review-safety');
+      if (draft && unsafeContentReason(draft)) {
+        const closed = await db.from('review_generation_jobs').update({ status: 'failed', error: UNSAFE_CONTENT_MESSAGE, updated_at: new Date().toISOString() }).eq('request_id', requestId).in('status', ['running','unknown']);
+        if (!closed.error) return { status: 'failed', result: null, error: UNSAFE_CONTENT_MESSAGE };
+      }
+      if (draft && !unsafeContentReason(draft) && reviewDraftTextFits(draft) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
         const logs = await db.from('ai_call_logs').select('provider').eq('request_id', requestId).eq('business_id', businessId).eq('ok', true).limit(1).maybeSingle();
         const staged = await db.from('review_generation_jobs').update({ status: 'generated', draft_payload: { ...payload, draft }, provider: logs.data?.provider ?? '', updated_at: new Date().toISOString() }).eq('request_id', requestId).in('status', ['running','unknown']);
         if (!staged.error) row.data.status = 'generated';

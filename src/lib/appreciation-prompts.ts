@@ -1,5 +1,5 @@
 // AI prompts for staff appreciation. Customer text is passed only as quoted data; nothing is invented.
-import { REVIEW_CONDUCT_RULES } from "./review-safety";
+import { PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
 
 const quote = (s: string) => s.replace(/"""/g, '"').slice(0, 4000);
 
@@ -29,6 +29,7 @@ Rules:
 - Keep the same language and script (mixed language stays mixed).
 - No hashtags, no quotes around the answer.
 - ${REVIEW_CONDUCT_RULES}
+- ${PROFESSIONAL_CONTENT_RULES}
 Return only the rewritten message.`;
 }
 

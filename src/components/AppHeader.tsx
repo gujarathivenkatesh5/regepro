@@ -1,4 +1,7 @@
 import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { dashboardHome } from "@/lib/dashboard-home";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Briefcase, Cable, LogOut, Shield, Store, UserCog } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +23,12 @@ export function AppHeader() {
   const { data: account } = useOwnerAccount(user?.id);
   const { data: workplaces = [] } = useWorkplaces();
   const mustChange = !!account?.must_change_password || workplaces.some((w) => w.must_change_password);
+  const { data: orgs = [] } = useQuery({
+    queryKey: ["my-orgs"],
+    enabled: !!user,
+    queryFn: async () => { const { data, error } = await supabase.rpc("my_organizations"); if (error) throw error; return data ?? []; },
+  });
+  const home = dashboardHome({ master: !!access?.master, orgs });
   const signOut = useSignOut();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -35,7 +44,7 @@ export function AppHeader() {
     <AdminAccessBanner />
     <header className="border-b border-border bg-background/80 backdrop-blur">
       <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-1 px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0">
-        <Brand small />
+        <Brand small home={home} />
         <nav className="flex items-center gap-0 [&>a]:px-2 [&>button]:px-2 sm:gap-1 sm:[&>a]:px-3 sm:[&>button]:px-3">
           {user && <QuickNav isAdmin={!!access?.master} />}
           <Button asChild variant="ghost" size="sm">

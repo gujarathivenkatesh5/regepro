@@ -155,3 +155,9 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Fix StrictMode stream lifecycle, immediate saved-result display, prior-result preservation and history updates.
 - [x] Verify explicit-click, duplicate-click, interrupted-browser recovery, persistence and mobile/desktop customer flows.
 - [ ] Full provider/production termination certification: requires callable configured providers and production timeout testing; reply-specific durable recovery and authorized owner browser checks remain unverified (details in docs/audits/review-writer-file-24.md).
+
+## From brief file-56 (Integrations + My QR navigation)
+- [x] My Business QR: Back to dashboard button, "Dashboard / My Business QR" breadcrumb, app top bar
+- [x] Logo goes to the signed-in user's dashboard (Master Admin → Admin, agency/enterprise → organisation, owner → My businesses)
+- [ ] Google Business Profile self-service connect — waits on owner's answer about their own Google app approved for Business Profile access
+- [ ] Social media management, Integration Centre, Automation Centre — after Google decision

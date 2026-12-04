@@ -12,6 +12,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { recordPromotionView } from "@/lib/promotion-sharing.functions";
 import { z } from "zod";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
+import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 
 export const Route = createFileRoute("/offer/$code")({
   staticData: { sitemap: false },
@@ -43,6 +44,7 @@ function PublicOfferPage() {
     queryKey: ["public-offer", code],
     queryFn: () => getPublicOffer({ data: { code } }),
   });
+  useBusinessPageTheme(offer?.business_id ?? null);
   const exhausted = offer ? promotionIsExhausted(offer) : false;
 
   const claimMut = useMutation({

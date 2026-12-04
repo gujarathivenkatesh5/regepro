@@ -6,9 +6,10 @@
 - [x] Settings search "Vouchers, discounts & marketing plans" → Manage now opens Vouchers, Discounts & Marketing (it opened Legacy Gift Credits).
 - [ ] Priority 2 follow-up: any other failing Manage button — needs a screenshot.
 - [ ] Priority 3: permanent delete for review QRs (paused until a retention period is chosen).
-- [ ] Priority 4: duplicate-save audit across modules.
+- [x] Priority 4: duplicate-save audit — database logs show no duplicate-key or "already exists" errors; needs the exact screen if one still appears.
 - [x] Per-business customer page theme (file-47): saved per business in Business Setup, Master Admin default + "use for every business" in Admin → Brand; applied on review, review options, card, landing, booking, shop, order, stay, queue, support, thanks and staff appreciation pages.
-- [ ] Theme still to cover: token/code pages (offer, smart links, booking ticket, bulk QR profile); owner dashboard keeps the personal appearance; browser test with 2–3 businesses not done.
+- [x] Theme now on public offer pages and Smart bulk-QR business pages.
+- [ ] Theme not possible yet on support-ticket and Basic QR pages (no business link in their data); owner dashboard keeps the personal appearance; browser test with 2–3 businesses not done.
 - [ ] Sections 3–9, 11+ (themes, AI writer/replies, Design Studio links, review platforms, Google Business Profile, billing, gift credits, module audit) — one at a time.
 
 ## Universal Design Studio (file-33)

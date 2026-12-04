@@ -161,3 +161,9 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Logo goes to the signed-in user's dashboard (Master Admin → Admin, agency/enterprise → organisation, owner → My businesses)
 - [ ] Google Business Profile self-service connect — waits on owner's answer about their own Google app approved for Business Profile access
 - [ ] Social media management, Integration Centre, Automation Centre — after Google decision
+
+## From brief file-58 (Local SEO engine, 19 modules)
+- [x] Module 2–3 (review writer / reply rules) — done in previous turn
+- [x] Module 4 first part: service + place keyword combinations, bulk import, service / place type / primary-secondary-competitor / language on keywords
+- [ ] Next module — waits on owner's pick (review analytics, location pages, competitors, reports)
+- [ ] Rank tracking / geo-grid — needs a paid ranking-data provider

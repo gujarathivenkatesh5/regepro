@@ -18,6 +18,8 @@ import { explainAudit, suggestKeywords, writeCaptions } from "@/lib/studio.funct
 import { getGbpPerformance, getGbpProfile, updateGbpProfile } from "@/lib/gbp.functions";
 import { GBP_DAYS, listingMismatches, periodsToDays, type DayHours } from "@/lib/gbp-rules";
 import type { Finding } from "@/lib/seo-audit";
+import { KeywordPlanner, loadExistingKeywords } from "@/components/seo/KeywordPlanner";
+import { keywordKey, LOCATION_TYPES } from "@/lib/keyword-combos";
 
 const SEV = { high: "Serious", medium: "Worth fixing", low: "Minor" } as const;
 
@@ -212,6 +214,10 @@ export function KeywordsScreen({ businessId, perms }: ModuleProps) {
   const [ideas, setIdeas] = useState<{ keyword: string; intent: string }[]>([]); const [busy, setBusy] = useState(false);
   const write = has(perms, "seo.manage");
   async function add(k: { keyword: string; intent: string }) {
+    try {
+      const have = await loadExistingKeywords(businessId);
+      if (have.some((e) => keywordKey(e.keyword, e.location) === keywordKey(k.keyword, ""))) { toast.info("That keyword is already saved."); setIdeas((x) => x.filter((y) => y.keyword !== k.keyword)); return; }
+    } catch (e) { toast.error(errorMessage(e)); return; }
     const { error } = await db.from("seo_keywords").insert({ business_id: businessId, keyword: k.keyword, intent: k.intent, source: "ai" });
     if (error) toast.error(errorMessage(error)); else { setIdeas((x) => x.filter((y) => y.keyword !== k.keyword)); qc.invalidateQueries({ queryKey: ["records", "seo_keywords", businessId] }); }
   }
@@ -223,15 +229,21 @@ export function KeywordsScreen({ businessId, perms }: ModuleProps) {
           {ideas.length === 0 ? <p className="text-sm text-muted-foreground">Press “Suggest keywords”.</p> : <div className="flex flex-wrap gap-2">{ideas.map((k) => <Button key={k.keyword} size="sm" variant="glass" onClick={() => add(k)}><Plus /> {k.keyword}</Button>)}</div>}
         </SectionCard>
       )}
+      {write && <KeywordPlanner businessId={businessId} />}
       <RecordTable businessId={businessId} table="seo_keywords" title="Target keywords" canWrite={write} order={{ column: "created_at" }} search={["keyword", "location"]}
         fields={[
           { key: "keyword", label: "Keyword", required: true, list: true },
+          { key: "service", label: "Service", list: true },
           { key: "location", label: "Town / area", list: true },
+          { key: "location_type", label: "Place type", type: "select", options: opts([...LOCATION_TYPES.map(([k, l]) => [k, l] as [string, string]), ["near_me", "Near me"]]), default: "" },
+          { key: "keyword_role", label: "Keyword type", type: "select", options: opts([["primary", "Primary"], ["secondary", "Secondary"], ["competitor", "Competitor (for analysis)"]]), default: "secondary", list: true },
+          { key: "language", label: "Language" },
           { key: "intent", label: "Intent", list: true },
           { key: "priority", label: "Priority", type: "select", options: opts([["high", "High"], ["medium", "Medium"], ["low", "Low"]]), default: "medium", list: true },
           { key: "source", label: "Source", list: true, form: false },
           { key: "notes", label: "Notes" },
-        ]} />
+        ]}
+        transform={(v) => ({ ...v, location_type: v["location_type"] ?? "", keyword_role: v["keyword_role"] ?? "secondary", priority: v["priority"] ?? "medium" })} />
       <NeedsSetup title="Rank tracker and map grid">Daily Google rank positions and the map grid need a paid ranking-data provider. Your keywords are saved and will be tracked as soon as one is connected. Until then, use “Searches that showed your profile” on the Google profile page — those are Google's own numbers.</NeedsSetup>
     </div>
   );

@@ -1086,6 +1086,13 @@
       "when": 1796363222930,
       "tag": "0154_qr_retention_admin_read",
       "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1796365361614,
+      "tag": "0155_seo_keyword_targeting",
+      "breakpoints": true
     }
   ]
 }

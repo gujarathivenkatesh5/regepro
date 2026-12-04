@@ -12284,9 +12284,13 @@ export type Database = {
           id: string
           intent: string
           keyword: string
+          keyword_role: string
+          language: string
           location: string
+          location_type: string
           notes: string
           priority: string
+          service: string
           source: string
           tracked: boolean
           updated_at: string
@@ -12299,9 +12303,13 @@ export type Database = {
           id?: string
           intent?: string
           keyword: string
+          keyword_role?: string
+          language?: string
           location?: string
+          location_type?: string
           notes?: string
           priority?: string
+          service?: string
           source?: string
           tracked?: boolean
           updated_at?: string
@@ -12313,9 +12321,13 @@ export type Database = {
           id?: string
           intent?: string
           keyword?: string
+          keyword_role?: string
+          language?: string
           location?: string
+          location_type?: string
           notes?: string
           priority?: string
+          service?: string
           source?: string
           tracked?: boolean
           updated_at?: string

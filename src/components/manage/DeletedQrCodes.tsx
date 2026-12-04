@@ -23,9 +23,9 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
   const retention = useQuery({
     queryKey: ["review-qr-retention"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("review_qr_retention_settings").select("retention_days").maybeSingle();
+      const { data, error } = await supabase.rpc("review_qr_retention_days");
       if (error) throw error;
-      return data?.retention_days ?? DEFAULT_QR_RETENTION_DAYS;
+      return typeof data === "number" ? data : DEFAULT_QR_RETENTION_DAYS;
     },
   });
   const days = retention.data ?? DEFAULT_QR_RETENTION_DAYS;

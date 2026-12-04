@@ -1,0 +1,2 @@
+DROP POLICY IF EXISTS "Signed-in users read QR retention" ON public.review_qr_retention_settings;
+CREATE POLICY "Main admin reads QR retention" ON public.review_qr_retention_settings FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));

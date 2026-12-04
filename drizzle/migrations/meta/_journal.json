@@ -1079,6 +1079,13 @@
       "when": 1796362972249,
       "tag": "0153_review_qr_retention_and_purge",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796363222930,
+      "tag": "0154_qr_retention_admin_read",
+      "breakpoints": true
     }
   ]
 }

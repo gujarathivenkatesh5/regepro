@@ -119,20 +119,38 @@ export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:u
   const {visitorHash}=await import("../visitor.server");const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
   const r=await supabaseAdmin.rpc("bulk_qr_visit",{_qr:data.qrId,_hash:tokenHash,_visitor:await visitorHash(`bulk:${data.qrId}`)});if(r.error)throw r.error;return {recorded:r.data};
 });
+// "My QR" = activated codes the signed-in user owns directly OR that point at a business they may manage
+// (login-free activation leaves owner_id empty, so ownership comes from the business).
+async function managedBusinessIds(supabase:any):Promise<string[]>{
+  const rows=await readAllPages((a,b)=>supabase.from("businesses").select("id").is("deleted_at",null).order("id").range(a,b));
+  return (rows as {id:string}[]).map(r=>r.id);
+}
+async function ownedQr(context:{supabase:any;userId:string},id:string){
+  const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");
+  const own=await db.from("bulk_qr_inventory").select("business_id,owner_id").eq("id",id).is("deleted_at",null).eq("status","activated").maybeSingle();
+  if(own.error||!own.data?.business_id)throw new Error("Owned QR unavailable");
+  if(own.data.owner_id!==context.userId){const ok=await context.supabase.rpc("can_manage_business",{_business_id:own.data.business_id});if(ok.error||ok.data!==true)throw new Error("Owned QR unavailable");}
+  return {db,businessId:own.data.business_id as string};
+}
 export const getMyBulkQrs=createServerFn({method:"GET"}).middleware([requireSupabaseAuth]).handler(async({context})=>{
   const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");
-  const rows=await readAllPages((a,b)=>db.from("bulk_qr_inventory").select("id,qr_id,product,destination,google_url,status,business_id,trial_started_at,activated_at,draft").eq("owner_id",context.userId).is("deleted_at",null).order("created_at",{ascending:false}).order("id").range(a,b));
-  const ids=rows.map(r=>r.business_id).filter((v):v is string=>!!v);
+  const cols="id,qr_id,product,destination,google_url,status,business_id,trial_started_at,activated_at,draft";
+  const managed=await managedBusinessIds(context.supabase);
+  const byOwner=await readAllPages((a,b)=>db.from("bulk_qr_inventory").select(cols).eq("owner_id",context.userId).is("deleted_at",null).eq("status","activated").order("id").range(a,b));
+  const byBusiness:typeof byOwner=[];
+  for(let i=0;i<managed.length;i+=200){const chunk=managed.slice(i,i+200);byBusiness.push(...await readAllPages((a,b)=>db.from("bulk_qr_inventory").select(cols).in("business_id",chunk).is("deleted_at",null).eq("status","activated").order("id").range(a,b)));}
+  const seen=new Set<string>();const rows=[...byOwner,...byBusiness].filter(r=>!seen.has(r.id)&&(seen.add(r.id),true)).sort((x,y)=>String(y.activated_at??"").localeCompare(String(x.activated_at??"")));
+  const ids=[...new Set(rows.map(r=>r.business_id).filter((v):v is string=>!!v))];
   const businesses=ids.length?await db.from("businesses").select("id,bid,name,subscription_status,demo_end_date,description,address,city,state,phone,whatsapp,website,maps_direction_link,logo_url").in("id",ids):{data:[],error:null};if(businesses.error)throw businesses.error;
   return {rows,businesses:businesses.data??[]};
 });
 export const requestBulkAddon=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),kind:z.enum(["nfc","custom_plan"]),quantity:z.number().int().min(1).max(5000),note:z.string().max(1000)}).parse(d)).handler(async({data,context})=>{
-  const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");const own=await db.from("bulk_qr_inventory").select("business_id").eq("id",data.id).eq("owner_id",context.userId).single();if(own.error||!own.data.business_id)throw new Error("Owned QR unavailable");
-  const r=await db.from("bulk_qr_requests").insert({inventory_id:data.id,business_id:own.data.business_id,kind:data.kind,quantity:data.quantity,note:data.note,created_by:context.userId});if(r.error)throw r.error;return {ok:true};
+  const {db,businessId}=await ownedQr(context,data.id);
+  const r=await db.from("bulk_qr_requests").insert({inventory_id:data.id,business_id:businessId,kind:data.kind,quantity:data.quantity,note:data.note,created_by:context.userId});if(r.error)throw r.error;return {ok:true};
 });
 export const saveBulkBusiness=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(200),description:z.string().max(1000),phone:z.string().regex(/^[6-9]\d{9}$/),address:z.string().min(5).max(300),website:z.string().max(500).refine(v=>!v||/^https:\/\//.test(v)),whatsapp:z.string().max(15)}).parse(d)).handler(async({data,context})=>{
-  const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");const own=await db.from("bulk_qr_inventory").select("business_id").eq("id",data.id).eq("owner_id",context.userId).single();if(own.error||!own.data.business_id)throw new Error("Owned QR unavailable");
-  const r=await context.supabase.from("businesses").update({name:data.name,description:data.description,phone:data.phone,address:data.address,website:data.website,whatsapp:data.whatsapp}).eq("id",own.data.business_id).select("id");if(r.error)throw r.error;if(r.data.length!==1)throw new Error("Business could not be updated");return {ok:true};
+  const {db,businessId}=await ownedQr(context,data.id);
+  const r=await context.supabase.from("businesses").update({name:data.name,description:data.description,phone:data.phone,address:data.address,website:data.website,whatsapp:data.whatsapp}).eq("id",businessId).select("id");if(r.error)throw r.error;if(r.data.length!==1)throw new Error("Business could not be updated");return {ok:true};
 });
 
 // ---------- Login-free activation and private management links ----------

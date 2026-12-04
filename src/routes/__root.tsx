@@ -9,11 +9,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
+import { useSession } from "@/hooks/use-auth";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
+  const { user } = useSession();
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
@@ -24,10 +26,10 @@ function NotFoundComponent() {
         </p>
         <div className="mt-6">
           <Link
-            to="/"
+            to={user ? "/dashboard" : "/"}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            {user ? "Go to dashboard" : "Go home"}
           </Link>
           <Link to="/contact" className="ml-2 inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent">
             Contact Our Team
@@ -41,6 +43,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const { user } = useSession();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
@@ -65,10 +68,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             Try again
           </button>
           <a
-            href="/"
+            href={user ? "/dashboard" : "/"}
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
-            Go home
+            {user ? "Go to dashboard" : "Go home"}
           </a>
         </div>
       </div>

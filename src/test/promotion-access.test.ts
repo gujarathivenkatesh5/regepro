@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessPromotionAccess, platformPromotionAccess, requirePromotionWrite, type PermissionClient } from "@/lib/promotion-access";
+import { businessPromotionAccess, platformPromotionAccess, promotionStatusAllowed, requirePromotionWrite, type PermissionClient } from "@/lib/promotion-access";
 
 function clientWith(permissions: string[]): PermissionClient {
   const client = {
@@ -31,7 +31,17 @@ describe("Promotion action authorization", () => {
     expect(access.canRedeem).toBe(false);
   });
   it("redeem-only staff have no creation, management or report access", async () => {
-    expect(await businessPromotionAccess(clientWith(["promotions.redeem"]), "123456")).toEqual({ canCreate: false, canManage: false, canRedeem: true, canExport: false });
+    expect(await businessPromotionAccess(clientWith(["promotions.redeem"]), "123456")).toEqual({ canCreate: false, canManage: false, canRedeem: true, canExport: false, canApprove: false });
+  });
+  it("approval-only staff can approve without creation, editing or redemption access", async () => {
+    expect(await businessPromotionAccess(clientWith(["promotions.approve"]), "123456")).toEqual({ canCreate: false, canManage: false, canRedeem: false, canExport: false, canApprove: true });
+  });
+  it("approval permission only activates pending or paused promotions", () => {
+    expect(promotionStatusAllowed(false, true, "active", false, "paused", false)).toBe(true);
+    for (const current of ["revoked", "expired", "archived"]) expect(promotionStatusAllowed(false, true, "active", false, current, false)).toBe(false);
+    expect(promotionStatusAllowed(false, true, "active", true, "paused", false)).toBe(false);
+    expect(promotionStatusAllowed(false, true, "paused", false, "active", false)).toBe(false);
+    expect(promotionStatusAllowed(false, true, "active", false, "paused", true)).toBe(false);
   });
   it("unrelated users cannot open another business's promotions", async () => {
     await expect(businessPromotionAccess(clientWith([]), "123456")).rejects.toThrow("Not authorized");

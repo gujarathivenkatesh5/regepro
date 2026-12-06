@@ -163,6 +163,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
                     <PromotionShareActions offer={o} />
                     <Button size="sm" variant="outline" onClick={() => setDetails(o)}>Details &amp; history</Button>
                     {data.canManage && (o.status === "active" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button> : o.status === "paused" ? <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button> : null)}
+                    {!data.canManage && data.canApprove && ["draft", "pending", "scheduled", "paused"].includes(o.status) && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Approve activation</Button>}
                     {data.canManage && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => { if (window.confirm(`Delete offer ${o.code}? It can no longer be redeemed or shared. Past redemptions are kept.`)) statusMut.mutate({ offerId: o.id, softDelete: true }); }}>Delete</Button>}
                   </div>
                 </div>

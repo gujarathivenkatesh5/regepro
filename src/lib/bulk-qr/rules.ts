@@ -10,7 +10,8 @@ const optionalUrl = z.string().max(500).refine((v) => !v || /^https:\/\//.test(v
 export const registrationSchema = z.object({
   product: z.enum(PRIMARY_PRODUCTS), destination: z.enum(["webpage", "google"]),
   name: z.string().trim().min(2).max(200), category: z.string().regex(/^[a-z0-9_-]{1,60}$/), owner: z.string().trim().min(2).max(100),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), state: z.string().trim().min(2).max(100), district: z.string().trim().min(2).max(100), city: z.string().trim().min(2).max(100), locality: z.string().trim().min(2).max(100), address: z.string().trim().min(5).max(300),
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), state: z.string().trim().max(100), district: z.string().trim().max(100), city: z.string().trim().min(2).max(100), locality: z.string().trim().max(100), address: z.string().trim().max(300),
+  country: z.string().trim().min(2).max(100).default("India"), postalCode: z.string().trim().max(30).default(""), latitude: z.number().min(-90).max(90).nullable().default(null), longitude: z.number().min(-180).max(180).nullable().default(null),
   whatsapp: z.string().max(15).default(""), email: z.string().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
   description: z.string().max(1000).default(""), website: optionalUrl.default(""), maps: optionalUrl.default(""), googleReview: z.string().max(500).default(""),
   logo: z.string().max(700000).refine((v) => !v || /^data:image\/(png|jpeg|webp);base64,/.test(v) || /^https:\/\//.test(v), "Use a PNG, JPEG or WebP logo").default(""),

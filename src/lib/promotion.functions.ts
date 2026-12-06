@@ -6,7 +6,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { ALL_MODULE_KEYS, canonicalPromotionCode, generatePromotionCodes, randomCodeSuffix } from "./promotion-engine";
-import { businessPromotionAccess, platformPromotionAccess, requirePromotionWrite } from "./promotion-access";
+import { businessPromotionAccess, platformPromotionAccess, promotionStatusAllowed, requirePromotionWrite } from "./promotion-access";
 import { createPublicClient } from "./public-client.server";
 import { readAllPages } from "./complete-read";
 
@@ -161,17 +161,29 @@ export const updatePromotionStatus = createServerFn({ method: "POST" })
     softDelete: z.boolean().optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
+    let canManage = false;
+    let canApprove = false;
     if (data.businessId) {
-      requirePromotionWrite((await businessPromotionAccess(context.supabase, data.businessId)).canManage);
+      const access = await businessPromotionAccess(context.supabase, data.businessId);
+      canManage = access.canManage;
+      canApprove = access.canApprove;
     } else {
       const access = await platformPromotionAccess(context.supabase, context.userId);
-      requirePromotionWrite(access.canWrite || (access.canApprove && data.status === "active" && !data.softDelete));
+      canManage = access.canWrite;
+      canApprove = access.canApprove;
     }
+    requirePromotionWrite(canManage || (canApprove && data.status === "active" && !data.softDelete));
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    let currentQuery = db.from("promotion_offers").select("status,deleted_at").eq("id", data.offerId);
+    if (data.businessId) currentQuery = currentQuery.eq("business_id", data.businessId);
+    const current = await currentQuery.maybeSingle();
+    if (current.error || !current.data) throw new Error("Offer not found or no longer available.");
+    requirePromotionWrite(promotionStatusAllowed(canManage, canApprove, data.status, data.softDelete, current.data.status, current.data.deleted_at !== null));
     const patch: { updated_at: string; status?: string; deleted_at?: string } = { updated_at: new Date().toISOString() };
     if (data.status) patch.status = data.status;
     if (data.softDelete) patch.deleted_at = new Date().toISOString();
-    const q = db.from("promotion_offers").update(patch).eq("id", data.offerId);
+    let q = db.from("promotion_offers").update(patch).eq("id", data.offerId);
+    if (!canManage) q = q.in("status", ["draft", "pending", "scheduled", "paused"]).is("deleted_at", null);
     const { data: saved, error } = data.businessId ? await q.eq("business_id", data.businessId).select("id") : await q.select("id");
     if (error) throw new Error(error.message);
     if (saved.length !== 1) throw new Error("Offer not found or no longer available.");

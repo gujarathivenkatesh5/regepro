@@ -113,7 +113,12 @@ function AdminPage() {
   const qc = useQueryClient();
   const urlSearch = Route.useSearch();
   const navigate = Route.useNavigate();
-  const [tab, setTab] = useState<string | undefined>(urlSearch.tab);
+  const tab = urlSearch.tab;
+  const setTab = (next: string | undefined) => {
+    const target = canonicalGrowthTarget(next);
+    const { tab: _oldTab, section: _oldSection, ...rest } = urlSearch;
+    void navigate({ search: { ...rest, ...(target.tab ? { tab: target.tab } : {}), ...(target.section ? { section: target.section } : {}) } });
+  };
   const [bulkFocus, setBulkFocus] = useState<HubFocus | undefined>();
   const [accessTarget, setAccessTarget] = useState<{ type: "business" | "organization"; id: string; label: string } | undefined>(urlSearch.business ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` } : undefined);
   const [search, setSearch] = useState("");

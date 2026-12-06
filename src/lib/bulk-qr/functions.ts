@@ -6,6 +6,7 @@ import { registrationSchema, type Invitation, type BulkBrand, type BulkProfile }
 import { CATALOG } from "../catalog";
 import { requirePerm } from "../admin-perms.server";
 import type { PlatformPermission } from "../platform-admin";
+import { geoapifyLocations, type LocationSearchResult } from "../business-location";
 
 const invitationInput = z.object({ qrId: z.string().regex(/^BGOS-[A-F0-9]{16}$/), token: z.string().regex(/^[a-f0-9]{64}$/) });
 async function hash(token: string) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))).map((v) => v.toString(16).padStart(2, "0")).join(""); }
@@ -164,6 +165,30 @@ async function allow(action: string, limit: number, minutes: number) {
   if (r.error) throw new Error("Please try again in a moment");
   if (!r.data) throw new Error("Too many attempts. Please wait a few minutes and try again.");
 }
+/** An unclaimed invitation is required; searches are never persisted or sent to public Nominatim. */
+export const findBulkLocation = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.discriminatedUnion("mode", [
+    invitationInput.extend({ mode: z.literal("search"), query: z.string().trim().min(3).max(500) }),
+    invitationInput.extend({ mode: z.literal("reverse"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }),
+  ]).parse(input))
+  .handler(async ({ data }): Promise<LocationSearchResult> => {
+    const key = process.env["GEOAPIFY_API_KEY"];
+    if (!key) return { locations: [], status: "not_configured" };
+    const { createPublicClient } = await import("../public-client.server");
+    const invitation = await createPublicClient().rpc("bulk_qr_page", { _qr: data.qrId, _hash: await hash(data.token) });
+    if (invitation.error || !(invitation.data as unknown as Invitation)?.available) return { locations: [], status: "unavailable" };
+    try { await allow("location", 30, 1); } catch { return { locations: [], status: "limited" }; }
+    const url = new URL(data.mode === "search" ? "https://api.geoapify.com/v1/geocode/autocomplete" : "https://api.geoapify.com/v1/geocode/reverse");
+    url.searchParams.set("apiKey", key);
+    url.searchParams.set("limit", "6");
+    if (data.mode === "search") url.searchParams.set("text", data.query);
+    else { url.searchParams.set("lat", String(data.latitude)); url.searchParams.set("lon", String(data.longitude)); }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error" });
+      if (!response.ok) return { locations: [], status: response.status === 429 ? "limited" : "unavailable" };
+      return { locations: geoapifyLocations(await response.json()), status: "ok" };
+    } catch { return { locations: [], status: "unavailable" }; }
+  });
 export type PublicActivation = { qrId: string; businessBid: string; product: "basic" | "smart"; destination: "webpage" | "google"; googleUrl: string; trial: boolean; trialEnds: string | null; manageExpires: string; manageKey: string };
 export const activateBulkQrPublic = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.extend({ registration: registrationSchema }).parse(d)).handler(async ({ data }) => {
   await allow("activate", 10, 60);

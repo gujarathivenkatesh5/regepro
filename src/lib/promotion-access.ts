@@ -32,10 +32,16 @@ export async function businessPromotionAccess(rawClient: unknown, businessId: st
     ["promotions.manage", "loyalty.manage"],
     ["promotions.redeem", "loyalty.manage"],
     ["promotions.reports", "loyalty.manage"],
+    ["promotions.approve", "promotions.manage", "loyalty.manage"],
   ].map((permissions) => allowed(client, "has_any_business_permission", { _business_id: businessId, _permissions: permissions })));
-  const [canView, canCreate, canManage, canRedeem, canExport] = checks;
+  const [canView, canCreate, canManage, canRedeem, canExport, canApprove] = checks;
   if (!canView) throw new Error("Not authorized for this business's promotions.");
-  return { canCreate: Boolean(canCreate), canManage: Boolean(canManage), canRedeem: Boolean(canRedeem), canExport: Boolean(canExport) };
+  return { canCreate: Boolean(canCreate), canManage: Boolean(canManage), canRedeem: Boolean(canRedeem), canExport: Boolean(canExport), canApprove: Boolean(canApprove) };
+}
+
+/** Approvers may activate pending/paused offers, never revive revoked, expired or deleted records. */
+export function promotionStatusAllowed(canManage: boolean, canApprove: boolean, status: string | undefined, softDelete: boolean | undefined, currentStatus: string, deleted: boolean) {
+  return canManage || Boolean(canApprove && status === "active" && !softDelete && !deleted && ["draft", "pending", "scheduled", "paused"].includes(currentStatus));
 }
 
 export function requirePromotionWrite(canWrite: boolean) {

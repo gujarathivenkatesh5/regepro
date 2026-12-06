@@ -1093,6 +1093,13 @@
       "when": 1796365361614,
       "tag": "0155_seo_keyword_targeting",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1796526893305,
+      "tag": "0156_bulk_qr_confirmed_location",
+      "breakpoints": true
     }
   ]
 }

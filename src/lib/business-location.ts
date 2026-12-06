@@ -1,0 +1,37 @@
+import { z } from "zod";
+
+export const locationSchema = z.object({
+  label: z.string().max(500), country: z.string().max(100).default(""), state: z.string().max(100).default(""),
+  district: z.string().max(100).default(""), city: z.string().max(100).default(""), locality: z.string().max(100).default(""),
+  postalCode: z.string().max(30).default(""), address: z.string().max(300).default(""),
+  latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
+});
+export type BusinessLocation = z.infer<typeof locationSchema>;
+export type LocationSearchResult = { locations: BusinessLocation[]; status: "ok" | "not_configured" | "limited" | "unavailable" };
+
+const propertySchema = z.object({
+  formatted: z.string().optional(), country: z.string().optional(), state: z.string().optional(), county: z.string().optional(),
+  city: z.string().optional(), town: z.string().optional(), village: z.string().optional(), suburb: z.string().optional(),
+  district: z.string().optional(), postcode: z.string().optional(), address_line1: z.string().optional(),
+  street: z.string().optional(), housenumber: z.string().optional(), lat: z.number(), lon: z.number(),
+});
+export function geoapifyLocations(value: unknown): BusinessLocation[] {
+  const parsed = z.object({ features: z.array(z.object({ properties: propertySchema })) }).safeParse(value);
+  if (!parsed.success) return [];
+  const seen = new Set<string>();
+  return parsed.data.features.slice(0, 6).flatMap(({ properties: p }) => {
+    const key = `${p.lat}:${p.lon}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const location = locationSchema.safeParse({
+      label: (p.formatted ?? [p.city, p.state, p.country].filter(Boolean).join(", ")).slice(0, 500),
+      country: (p.country ?? "").slice(0, 100), state: (p.state ?? "").slice(0, 100), district: (p.county ?? "").slice(0, 100),
+      city: (p.city ?? p.town ?? p.village ?? "").slice(0, 100), locality: (p.suburb ?? p.district ?? "").slice(0, 100),
+      postalCode: (p.postcode ?? "").slice(0, 30),
+      // A city or country suggestion is not a street address.
+      address: (p.street ? p.address_line1 ?? [p.housenumber, p.street].filter(Boolean).join(" ") : "").slice(0, 300),
+      latitude: p.lat, longitude: p.lon,
+    });
+    return location.success && location.data.label ? [location.data] : [];
+  });
+}

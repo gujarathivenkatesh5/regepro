@@ -187,3 +187,8 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Module 4 first part: service + place keyword combinations, bulk import, service / place type / primary-secondary-competitor / language on keywords
 - [ ] Next module — waits on owner's pick (review analytics, location pages, competitors, reports)
 - [ ] Rank tracking / geo-grid — needs a paid ranking-data provider
+
+## Worldwide support brief (file-64) + integrations brief (file-63)
+- [x] Shared country → currency/locale, business time-zone date formatting and international phone (E.164) rules in `world-locale.ts` with tests; money now formats natively per currency.
+- [ ] Use each business's country currency on shop/service/quote pages (public read functions must also return the country), international phone inputs, multilingual dashboard, multi-currency billing.
+- [ ] Social posting/scheduling, inbox and metrics: wait on approved Meta/YouTube/Pinterest apps and LinkedIn/TikTok/X connector clients (see owner-owned integrations section).

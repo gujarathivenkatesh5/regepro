@@ -1,3 +1,4 @@
+import { formatMoneyIntl } from "./world-locale";
 // Stage 3 CRM rules: pipeline stages, lead score, duplicates, quotation totals, follow-up buckets and sales reports.
 // The database applies the same quotation maths (quotations_calc) — change both together.
 // Covered by src/test/crm-rules.test.ts.
@@ -114,11 +115,7 @@ export function quoteTotals(items: QuoteItem[], discount: number) {
 }
 
 export function formatMoney(n: number, currency = "INR"): string {
-  try {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(n);
-  } catch {
-    return `${currency} ${n.toFixed(2)}`;
-  }
+  return formatMoneyIntl(n, currency);
 }
 
 // ---------- Follow-ups ----------

@@ -14,3 +14,4 @@
 - Admin actions map to granular permissions in `permissions.ts` (tests `src/test/revoked-permissions.test.ts`), checked server-side by `requirePerm` (`src/lib/admin-perms.server.ts`) and again in SQL; every sensitive result goes to append-only `admin_action_audit` — default-deny, UI hiding is cosmetic only.
 
 - The bulk QR distribution screens live in `src/components/bulk-qr/distribution/` (never a folder named `dist`, which `.gitignore` excludes and breaks the published build).
+- Campaign/batch names and contact-import rows are validated by `src/lib/bulk-qr/batch-input.ts` (tests `src/test/bulk-qr-batch-input.test.ts`), used by both the form and `startBulkBatch`; batch name is optional and derived from the campaign. `bulk_qr_recipients.contact` is "" when a QR is shared without a known recipient (never a placeholder number) — sharing before assignment is a supported flow.

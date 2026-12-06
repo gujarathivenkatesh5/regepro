@@ -1,3 +1,4 @@
+import { parseBatchInput } from "./batch-input";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -45,7 +46,7 @@ export const bulkFeatureCatalog = createServerFn({ method: "GET" }).handler(asyn
   };
 });
 
-export const startBulkBatch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => z.object({ campaign: z.string().trim().min(2).max(100), batch: z.string().trim().min(2).max(100), quantity: z.number().int().min(1).max(5000), source: z.string().max(100).default(""), notes: z.string().max(500).default(""), expiresAt: z.string().datetime().nullable().default(null) }).parse(d)).handler(async ({ data, context }) => {
+export const startBulkBatch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator((d: unknown) => parseBatchInput(d)).handler(async ({ data, context }) => {
   const db = await permDb(context, "bulk.generate", "generate");
   if (data.expiresAt && Date.parse(data.expiresAt) <= Date.now()) throw new Error("Expiry must be in the future");
   const c = await db.from("bulk_qr_campaigns").insert({ name: data.campaign, source: data.source, notes: data.notes, expires_at: data.expiresAt, created_by: context.userId }).select("id").single(); if (c.error) throw c.error;

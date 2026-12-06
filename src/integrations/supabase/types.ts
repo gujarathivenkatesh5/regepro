@@ -3576,8 +3576,8 @@ export type Database = {
           archived_at?: string | null
           assigned_to?: string | null
           campaign_id?: string | null
-          channel: string
-          contact: string
+          channel?: string
+          contact?: string
           contact_id?: string | null
           created_at?: string
           created_by?: string | null

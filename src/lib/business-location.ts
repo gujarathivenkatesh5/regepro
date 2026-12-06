@@ -47,6 +47,38 @@ export function geoapifyLocations(value: unknown): BusinessLocation[] {
     return location.success && location.data.label ? [location.data] : [];
   });
 }
+const nominatimSchema = z.object({
+  lat: z.coerce.number(), lon: z.coerce.number(), display_name: z.string().optional(),
+  address: z.record(z.string(), z.string()).optional(),
+});
+/** Same shape as geoapifyLocations, for the OpenStreetMap Nominatim fallback (no time zone available). */
+export function nominatimLocations(value: unknown[]): BusinessLocation[] {
+  const seen = new Set<string>();
+  return value.slice(0, 6).flatMap((item) => {
+    const parsed = nominatimSchema.safeParse(item);
+    if (!parsed.success) return [];
+    const { lat, lon, display_name, address: a = {} } = parsed.data;
+    const key = `${lat}:${lon}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const iso = a["ISO3166-2-lvl4"] ?? a["ISO3166-2-lvl3"] ?? "";
+    const road = a["road"] ?? "";
+    const location = locationSchema.safeParse({
+      label: (display_name ?? [a["city"], a["state"], a["country"]].filter(Boolean).join(", ")).slice(0, 500),
+      country: (a["country"] ?? "").slice(0, 100), state: (a["state"] ?? "").slice(0, 100),
+      district: (a["state_district"] ?? a["county"] ?? "").slice(0, 100),
+      city: (a["city"] ?? a["town"] ?? a["village"] ?? a["municipality"] ?? "").slice(0, 100),
+      locality: (a["suburb"] ?? a["neighbourhood"] ?? a["hamlet"] ?? "").slice(0, 100),
+      postalCode: (a["postcode"] ?? "").slice(0, 30),
+      address: (road ? [a["house_number"], road].filter(Boolean).join(" ") : "").slice(0, 300),
+      latitude: lat, longitude: lon,
+      countryCode: /^[a-z]{2}$/i.test(a["country_code"] ?? "") ? (a["country_code"] ?? "").toUpperCase() : "",
+      stateCode: iso.includes("-") ? (iso.split("-")[1] ?? "").slice(0, 10).toUpperCase() : "",
+      timezone: "",
+    });
+    return location.success && location.data.label ? [location.data] : [];
+  });
+}
 /** Short place name for one-line location fields, e.g. "Kurnool, Andhra Pradesh, India". */
 export function shortPlace(l: BusinessLocation, max = 120): string {
   const parts = [l.locality, l.city, l.district, l.state, l.country].filter((v, i, a) => v && a.indexOf(v) === i);

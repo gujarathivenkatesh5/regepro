@@ -84,3 +84,4 @@ use the editor.
 - Smart Connect reads use complete-read pagination and supporting-read gates; printing reserves its window before async work; bulk changes report only confirmed rows.
 - Smart Connect assignment references use a permission-checked server function with narrow projections so delegated QR/NFC administrators can assign targets without gaining general business-data access.
 - AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).
+- Server `fetch` never uses `redirect: "error"` (the published Worker runtime rejects it; use "manual"). Geocoding: Geoapify first, Nominatim (1 req/s, identifying User-Agent) only as fallback, both in `geocode.server.ts`.

@@ -1107,6 +1107,13 @@
       "when": 1796528623629,
       "tag": "0157_business_owned_oauth_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1796533705960,
+      "tag": "0158_pin_function_search_paths",
+      "breakpoints": true
     }
   ]
 }

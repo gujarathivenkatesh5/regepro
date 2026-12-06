@@ -25,6 +25,7 @@ import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { INTEGRATION_CATEGORIES, integrationStatus, searchIntegrations } from "@/lib/integration-directory";
 import { WEBHOOK_EVENT_IDS, type WebhookEventId } from "@/lib/webhook-rules";
 import { publicOrigin } from "@/lib/public-origin";
+import { OwnerConnections } from "@/components/social/OwnerConnections";
 
 export function AiStudioScreen({ businessId, perms }: ModuleProps) {
   const ask = useServerFn(askStudio);
@@ -287,6 +288,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   };
   return (
     <div className="grid gap-4">
+      {write && <OwnerConnections key={businessId} businessId={businessId} />}
       <SectionCard title="Integration directory" description="Only working connections are marked connected. Account-specific services stay off until the business authorizes them.">
         <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(220px,1fr)_240px]">
           <Input aria-label="Search integrations" placeholder="Search a service or capability" value={search} onChange={(e) => setSearch(e.target.value)} />

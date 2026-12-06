@@ -4328,6 +4328,67 @@ export type Database = {
           },
         ]
       }
+      business_oauth_sessions: {
+        Row: {
+          app_id: string
+          app_updated_at: string
+          business_id: string
+          consumed_at: string | null
+          created_at: string
+          expires_at: string
+          id: string
+          provider: string
+          state_hash: string
+          user_id: string
+          verifier_ciphertext: string
+          verifier_iv: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_id: string
+          app_updated_at: string
+          business_id: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          provider: string
+          state_hash: string
+          user_id: string
+          verifier_ciphertext: string
+          verifier_iv: string
+        }
+        Update: {
+          app_id?: string
+          app_updated_at?: string
+          business_id?: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          provider?: string
+          state_hash?: string
+          user_id?: string
+          verifier_ciphertext?: string
+          verifier_iv?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_oauth_sessions_app_id_fkey"
+            columns: ["app_id"]
+            isOneToOne: false
+            referencedRelation: "integration_credentials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "business_oauth_sessions_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       business_overrides: {
         Row: {
           business_id: string
@@ -7040,6 +7101,8 @@ export type Database = {
           last_error: string
           last_success_at: string | null
           last_test_at: string | null
+          oauth_config: NonNullable<Json>
+          oauth_refresh_lease_until: string | null
           project_id: string
           provider: string
           quota_limit: number | null
@@ -7072,6 +7135,8 @@ export type Database = {
           last_error?: string
           last_success_at?: string | null
           last_test_at?: string | null
+          oauth_config?: NonNullable<Json>
+          oauth_refresh_lease_until?: string | null
           project_id?: string
           provider: string
           quota_limit?: number | null
@@ -7103,6 +7168,8 @@ export type Database = {
           last_error?: string
           last_success_at?: string | null
           last_test_at?: string | null
+          oauth_config?: NonNullable<Json>
+          oauth_refresh_lease_until?: string | null
           project_id?: string
           provider?: string
           quota_limit?: number | null

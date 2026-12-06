@@ -5,30 +5,10 @@ import type { Database } from "@/integrations/supabase/types";
 import { GOOGLE_LOCATION_RE, SYNC_MAX_PAGES, mapGoogleReview, syncPatch, type GoogleReview } from "./google-reviews";
 
 type Sb = SupabaseClient<Database>;
-const GATEWAY_URL = "https://connector-gateway.lovable.dev/google_business_profile";
-
-export function googleConnected(): boolean {
-  return Boolean(process.env["LOVABLE_API_KEY"] && process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"]);
-}
-
-export async function gbpFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const connKey = process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"];
-  if (!lovableKey || !connKey) throw new Error("Google Business Profile is not connected yet");
-  const res = await fetch(`${GATEWAY_URL}${path}`, {
-    method: init.method ?? "GET",
-    headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connKey, "Content-Type": "application/json" },
-    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    console.error(`Google Business Profile request failed [${res.status}] ${path}: ${text.slice(0, 500)}`);
-    let msg = text;
-    try { msg = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text; } catch { /* keep text */ }
-    throw new Error(`Google said (${res.status}): ${msg.slice(0, 300)}`);
-  }
-  const t = await res.text();
-  return (t ? JSON.parse(t) : {}) as T;
+/** Shared workspace Google accounts must never act for customer businesses. */
+export function googleConnected(): boolean { return false; }
+export async function gbpFetch<T>(_path: string, _init: { method?: string; body?: unknown } = {}): Promise<T> {
+  throw new Error("Business-owned Google authorization is required. Shared platform Google accounts are disabled for business operations.");
 }
 
 export type GoogleLocation = { ref: string; title: string; address: string };
@@ -59,6 +39,7 @@ export async function listGoogleLocations(): Promise<GoogleLocation[]> {
 
 /** Pulls Google reviews into review_inbox for one business. Works with the owner's client or the admin client. */
 export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ added: number; updated: number }> {
+  if (!googleConnected()) throw new Error("Business-owned Google authorization is required; shared-account sync is disabled.");
   const { data: platform } = await sb.from("review_platforms").select("id, external_ref").eq("business_id", businessId).eq("platform_key", "google").is("branch_id", null).maybeSingle();
   if (!platform?.external_ref || !GOOGLE_LOCATION_RE.test(platform.external_ref)) throw new Error("This business isn't linked to a Google profile yet");
   let added = 0, updated = 0;

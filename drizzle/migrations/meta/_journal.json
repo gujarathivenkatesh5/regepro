@@ -1100,6 +1100,13 @@
       "when": 1796526893305,
       "tag": "0156_bulk_qr_confirmed_location",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796528623629,
+      "tag": "0157_business_owned_oauth_sessions",
+      "breakpoints": true
     }
   ]
 }

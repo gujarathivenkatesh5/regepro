@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { integrationStatus, searchIntegrations } from "@/lib/integration-directory";
 
 describe("integration directory status", () => {
-  it("only marks a Google profile connected when this business is actually linked", () => {
+  it("does not certify legacy shared Google profiles as business-owned connections", () => {
     const google = searchIntegrations("Google Business Profile", "All categories")[0];
     expect(google).toBeDefined();
     if (!google) return;
-    expect(integrationStatus(google, { googleAvailable: true, googleLinked: false }).label).toBe("Platform account available");
-    expect(integrationStatus(google, { googleAvailable: true, googleLinked: true }).label).toBe("Connected for this business");
+    expect(integrationStatus(google, { googleAvailable: true, googleLinked: false }).tone).not.toBe("success");
+    expect(integrationStatus(google, { googleAvailable: true, googleLinked: true }).tone).not.toBe("success");
   });
 
   it("separates manual review links from business APIs and unsupported adapters", () => {

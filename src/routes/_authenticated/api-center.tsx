@@ -15,10 +15,12 @@ import { ShortcutsPanel } from "@/components/api-center/ShortcutsPanel";
 import { PlaceIdManager } from "@/components/api-center/PlaceIdManager";
 import { CredentialsPanel } from "@/components/api-center/CredentialsPanel";
 import { HealthPanel } from "@/components/api-center/HealthPanel";
+import { OAuthApplications } from "@/components/social/OAuthApplications";
+import { OwnerConnections } from "@/components/social/OwnerConnections";
 import { IdToolsPanel } from "@/components/api-center/IdToolsPanel";
 import type { CenterBusiness, CenterOrg } from "@/components/api-center/shared";
 
-const TABS = ["categories", "shortcuts", "places", "credentials", "health", "tools"] as const;
+const TABS = ["categories", "shortcuts", "places", "credentials", "health", "tools", "accounts", "oauth"] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/_authenticated/api-center")({
@@ -95,6 +97,8 @@ function ApiCenterPage() {
         <Tabs value={active} onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}>
           <TabsList className="flex h-auto flex-wrap justify-start">
             <TabsTrigger value="categories">Integrations</TabsTrigger>
+            {!isAdmin && <TabsTrigger value="accounts">Connected accounts</TabsTrigger>}
+            {isAdmin && <TabsTrigger value="oauth">Developer applications</TabsTrigger>}
             <TabsTrigger value="shortcuts">Developer shortcuts</TabsTrigger>
             <TabsTrigger value="places">Place IDs</TabsTrigger>
             <TabsTrigger value="credentials">API credentials</TabsTrigger>
@@ -102,6 +106,8 @@ function ApiCenterPage() {
             <TabsTrigger value="tools">ID lookup & routes</TabsTrigger>
           </TabsList>
           <TabsContent value="categories"><CategoriesPanel businessId={businessId} credentials={credentials} onChanged={refresh} /></TabsContent>
+          {!isAdmin && <TabsContent value="accounts">{businessId ? <OwnerConnections key={businessId} businessId={businessId} /> : <p className="text-sm text-muted-foreground">No business is available for this account.</p>}</TabsContent>}
+          {isAdmin && <TabsContent value="oauth"><OAuthApplications /></TabsContent>}
           <TabsContent value="shortcuts"><ShortcutsPanel isAdmin={isAdmin} /></TabsContent>
           {business && businesses.length > 0 && !businesses.some((b) => b.id === business) && (
             <p className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">This business is archived, deleted or not one you manage. Restore it from the Recovery Center to change its settings.</p>

@@ -1,0 +1,72 @@
+import type { SocialProvider, SocialAsset } from './providers';
+import { socialProvider, pkceChallenge } from './providers';
+export type TokenBag = { access_token: string; refresh_token?: string; expires_in?: number; scope?: string; page_tokens?: Record<string,string> };
+export function authEndpoints(provider: SocialProvider, version='v25.0') {
+ if (provider === 'youtube') return { authorize:'https://accounts.google.com/o/oauth2/v2/auth', token:'https://oauth2.googleapis.com/token', api:'https://www.googleapis.com/youtube/v3' };
+ if (provider === 'meta' && /^v\d{2}\.0$/.test(version)) return { authorize:`https://www.facebook.com/${version}/dialog/oauth`, token:`https://graph.facebook.com/${version}/oauth/access_token`, api:`https://graph.facebook.com/${version}` };
+ if (provider === 'pinterest') return { authorize:'https://www.pinterest.com/oauth/', token:'https://api.pinterest.com/v5/oauth/token', api:'https://api.pinterest.com/v5' };
+ throw new Error('This provider does not yet have an owner-scoped transport.');
+}
+export async function authorizationUrl(provider: SocialProvider, app: {client_id: string;redirect_uri: string}, state: string, verifier: string, version: string) {
+ const url = new URL(authEndpoints(provider,version).authorize);
+ url.search = new URLSearchParams({client_id:app.client_id,redirect_uri:app.redirect_uri,response_type:'code',scope:socialProvider(provider).scopes.join(provider === 'youtube' ? ' ' : ','),state}).toString();
+ if (provider === 'youtube') { url.searchParams.set('access_type','offline'); url.searchParams.set('prompt','consent'); url.searchParams.set('code_challenge',await pkceChallenge(verifier)); url.searchParams.set('code_challenge_method','S256'); }
+ return url.toString();
+}
+async function safeJson(response: Response, secrets: string[] = []): Promise<Record<string,unknown>> {
+ const raw = await response.text(); let body: Record<string,unknown> = {};
+ try { body = JSON.parse(raw) as Record<string,unknown>; } catch { if(response.ok) throw new Error('Provider returned an unreadable response.'); }
+ if(!response.ok || body['error']) {
+  // Never log raw provider responses: they may contain credential material.
+  const error = body['error']; const message = typeof error === 'object' && error ? (error as Record<string,unknown>)['message'] : body['error_description'];
+  let safe = typeof message === 'string' ? message : 'Provider access failed. Check approval and granted permissions.';
+  for(const secret of secrets) if(secret) safe = safe.split(secret).join('[redacted]');
+  safe = safe.replace(/(access_token|refresh_token|client_secret|code)\s*[=:]\s*[^\s&,]+/gi,'$1=[redacted]');
+  throw new Error(`Provider request failed (${response.status}): ${safe.slice(0,300)}`);
+ }
+ return body;
+}
+export async function exchangeToken(provider: SocialProvider, app: {client_id:string;redirect_uri:string}, secret: string, code: string, verifier: string, version:string): Promise<TokenBag> {
+ const body = new URLSearchParams({grant_type:'authorization_code',code,redirect_uri:app.redirect_uri});
+ const headers: Record<string,string> = {'Content-Type':'application/x-www-form-urlencoded'};
+ if(provider === 'pinterest') headers['Authorization'] = `Basic ${btoa(`${app.client_id}:${secret}`)}`;
+ else { body.set('client_id',app.client_id); body.set('client_secret',secret); }
+ if(provider === 'youtube') body.set('code_verifier',verifier);
+ const result = await safeJson(await fetch(authEndpoints(provider,version).token,{method:'POST',headers,body,signal:AbortSignal.timeout(20_000)}),[secret,code]);
+ if(typeof result['access_token'] !== 'string' || !result['access_token']) throw new Error('Provider returned no access token.');
+ return {access_token:result['access_token'], ...(typeof result['refresh_token'] === 'string' ? {refresh_token:result['refresh_token']} : {}), ...(typeof result['expires_in'] === 'number' ? {expires_in:result['expires_in']} : {}), ...(typeof result['scope'] === 'string' ? {scope:result['scope']} : {})};
+}
+export async function refreshToken(provider: SocialProvider, app: {client_id:string}, secret:string, bag:TokenBag, version:string): Promise<TokenBag> {
+ if(!bag.refresh_token || provider === 'meta') throw new Error('Reconnect this account to renew access.');
+ const body = new URLSearchParams({grant_type:'refresh_token',refresh_token:bag.refresh_token});
+ const headers:Record<string,string> = {'Content-Type':'application/x-www-form-urlencoded'};
+ if(provider === 'pinterest') headers['Authorization'] = `Basic ${btoa(`${app.client_id}:${secret}`)}`;
+ else {body.set('client_id',app.client_id);body.set('client_secret',secret);}
+ const response = await safeJson(await fetch(authEndpoints(provider,version).token,{method:'POST',headers,body,signal:AbortSignal.timeout(20_000)}),[secret,bag.refresh_token]);
+ if(typeof response['access_token'] !== 'string') throw new Error('Reconnect this account to renew access.');
+ return {...bag,access_token:response['access_token'],...(typeof response['refresh_token'] === 'string' ? {refresh_token:response['refresh_token']} : {}),...(typeof response['expires_in'] === 'number' ? {expires_in:response['expires_in']} : {})};
+}
+export async function discoverAssets(provider: SocialProvider, bag:TokenBag, version:string): Promise<SocialAsset[]> {
+ const base = authEndpoints(provider,version).api;
+ const get = async (path:string) => safeJson(await fetch(`${base}${path}`,{headers:{Authorization:`Bearer ${bag.access_token}`},signal:AbortSignal.timeout(20_000)}),[bag.access_token]);
+ const out:SocialAsset[]=[];
+ if(provider === 'youtube') {
+  let page=''; for(let i=0;i<20;i++) { const result = await get(`/channels?part=snippet&mine=true&maxResults=50${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`);
+   for(const item of Array.isArray(result['items']) ? result['items'] : []) { const row=item as Record<string,unknown>; const snippet=row['snippet'] as Record<string,unknown> | undefined; if(typeof row['id']==='string') out.push({id:row['id'],name:String(snippet?.['title'] ?? row['id']),kind:'channel'}); }
+   page=typeof result['nextPageToken']==='string' ? result['nextPageToken'] : ''; if(!page)return out;
+  }
+ } else if(provider === 'meta') {
+  let after=''; const tokens:Record<string,string>={};
+  for(let i=0;i<20;i++) { const result=await get(`/me/accounts?fields=id,name,access_token,tasks,instagram_business_account{id,username}&limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+   for(const item of Array.isArray(result['data']) ? result['data'] : []) { const row=item as Record<string,unknown>; if(typeof row['id']!=='string')continue; out.push({id:row['id'],name:String(row['name'] ?? row['id']),kind:'page'}); if(typeof row['access_token']==='string')tokens[row['id']]=row['access_token']; const ig=row['instagram_business_account'] as Record<string,unknown> | undefined; if(typeof ig?.['id']==='string')out.push({id:ig['id'],name:String(ig['username'] ?? ig['id']),kind:'instagram',parentId:row['id']}); }
+   const paging=result['paging'] as {next?:string;cursors?:{after?:string}}|undefined;
+   if(!paging?.next){bag.page_tokens=tokens;return out;} after=paging.cursors?.after ?? ''; if(!after)throw new Error('Provider pagination was incomplete.');
+  }
+ } else if(provider === 'pinterest') {
+  let bookmark=''; for(let i=0;i<20;i++){const result=await get(`/boards?page_size=100${bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ''}`);
+   for(const item of Array.isArray(result['items']) ? result['items'] : []){const row=item as Record<string,unknown>;if(typeof row['id']==='string')out.push({id:row['id'],name:String(row['name'] ?? row['id']),kind:'board'});}
+   bookmark=typeof result['bookmark']==='string' ? result['bookmark'] : ''; if(!bookmark)return out;
+  }
+ }
+ throw new Error('Account discovery exceeded its safe page limit; no partial account list was saved.');
+}

@@ -1,5 +1,16 @@
 # Roadmap
 
+## Owner-owned integrations brief (file-62)
+- [x] Audited existing credential vault, owner/API screens, Google profile reads/edits/performance, review sync/replies, admin linking and scheduled sync. Shared Google calls are blocked centrally, admin assignment is disabled and customer review links/history are unchanged.
+- [x] Reused encrypted integration_credentials for developer applications and business grants; server-only vault policies, single-use user/business/provider/app-revision-bound state and encrypted PKCE verifier added in 0157.
+- [x] Added direct consent/code exchange and authorized account discovery for Facebook Pages, YouTube and Pinterest; business-scoped selection, refresh leases/rotation, and explicit local disconnect (provider grant revocation is not implemented).
+- [x] Added existing API Center developer-application tab and owner connected-accounts tab; renamed existing module to Integrations & Social Media without changing its saved navigation key. Ten provider statuses reflect real setup/adapter availability, never shared credentials or fabricated connections.
+- [x] Twenty-three mobile/OAuth/directory/Google-rule tests pass; signed-in temporary owner saw setup-required states, no Connect buttons with missing applications, cross-business read denied, phone had no overflow/runtime errors. Admin application screen showed empty secret inputs and no customer Connect controls. Invalid callback rejected; live provider consent was not exercised.
+- [ ] Direct Google Business Profile: owner-scoped transport unavailable in current connector support; do not fall back to workspace Google tokens or prohibited direct endpoints. Google application/API approval alone does not unblock that transport.
+- [ ] LinkedIn/TikTok/X: workspace owner-consent clients must be created/linked before implementing their managed calls. None were configured at discovery.
+- [ ] Meta/YouTube/Pinterest: registered application IDs/secrets and approved provider access required to verify actual consent, token renewal and real account readback. Apps can be configured through API Center → Developer applications; use the published callback addresses shown there.
+- [ ] Publishing, durable scheduling, inbox/comments/messages, metrics, platform media adapters, provider-level grant revocation, independent Instagram/Threads/WhatsApp adapters and expanded subscription/granular permissions remain unimplemented. Complete provider-specific operations once approved application capabilities and authorized test accounts are available; do not describe this setup work as a production-complete integration platform.
+
 ## Current error report and implementation briefs file-60 / file-61
 - [x] Reported use-mobile TS2686 not reproducible: current hook imports React functions explicitly, preview opens without errors, build OK; three viewport/resize/cleanup regression tests pass.
 - [x] Consolidate the three Master Admin entries into Growth & Revenue; preserve gift-credit, business-voucher, subscription-coupon, campaign, marketing-plan, custom-deal, referral, wallet, affiliate and fraud tools. Legacy URLs redirect to their matching subsections; verified as a temporary test admin on desktop/phone.

@@ -29,7 +29,7 @@ export const getGoogleStatus = createServerFn({ method: "POST" })
       connected: googleConnected(),
       isAdmin: Boolean(isAdmin),
       linkedTitle: row?.external_ref ? row.external_title || "Google profile" : "",
-      linked: Boolean(row?.external_ref),
+      linked: false,
       lastSynced: row?.last_synced_at ?? null,
       error: row?.sync_error ?? "",
     };
@@ -37,28 +37,14 @@ export const getGoogleStatus = createServerFn({ method: "POST" })
 
 export const listGoogleProfiles = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-    if (!isAdmin) throw new Error("Only the platform admin can see the connected Google profiles");
-    const { listGoogleLocations } = await import("./google.server");
-    return listGoogleLocations();
+  .handler(async (): Promise<{ref: string; title: string; address: string}[]> => {
+    throw new Error("Master Admin cannot discover or assign customer Google accounts. Owner-scoped Google authorization is required.");
   });
 
 export const linkGoogleProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { businessId: string; ref: string; title: string }) =>
-    z.object({ businessId, ref: z.string().regex(GOOGLE_LOCATION_RE).or(z.literal("")), title: z.string().max(200) }).parse(d))
-  .handler(async ({ data, context }) => {
-    const sb = context.supabase;
-    const { data: isAdmin } = await sb.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-    if (!isAdmin) throw new Error("Only the platform admin can link a Google profile");
-    const { error } = await sb.from("review_platforms").upsert(
-      { business_id: data.businessId, branch_id: null, platform_key: "google", name: "Google", is_custom: false, external_ref: data.ref, external_title: data.ref ? data.title : "", sync_error: "" },
-      { onConflict: "business_id,platform_key,branch_id" },
-    );
-    if (error) throw new Error(error.message);
-    return { ok: true };
-  });
+  .inputValidator((d: { businessId: string; ref: string; title: string }) => z.object({ businessId, ref: z.string().max(300), title: z.string().max(200) }).parse(d))
+  .handler(async () => { throw new Error("Business owners must authorize and select their own Google locations; admin linking is disabled."); });
 
 export const syncGoogleReviews = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

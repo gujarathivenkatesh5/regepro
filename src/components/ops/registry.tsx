@@ -68,7 +68,7 @@ export const MODULES: ModuleDef[] = [
   { id: "attendance_insights", label: "Attendance insights", group: "AI & automation", view: ["attendance.approve", "attendance.view"], screen: load(ai, "AttendanceInsightsScreen") },
   { id: "automations", label: "Automations", group: "AI & automation", view: ["automation.manage"], screen: load(ai, "AutomationsScreen") },
   { id: "reports", label: "Report builder", group: "Reports & integrations", view: ["reports.view"], screen: load(ai, "ReportsScreen") },
-  { id: "integrations", label: "Integrations & API", group: "Reports & integrations", view: ["integrations.manage"], screen: load(ai, "IntegrationsScreen") },
+  { id: "integrations", label: "Integrations & Social Media", group: "Reports & integrations", view: ["integrations.manage"], screen: load(ai, "IntegrationsScreen") },
   { id: "marketplace", label: "Professional services", group: "Services & agency", view: [], screen: load(sv, "MarketplaceScreen") },
   { id: "client_approvals", label: "Client approvals", group: "Services & agency", view: ["marketing.manage"], screen: load(sv, "ClientApprovalsScreen") },
   { id: "agency", label: "Agency & franchise", group: "Services & agency", view: [], screen: load(sv, "AgencyScreen") },

@@ -33,6 +33,7 @@ async function loadRow(id: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin.from("integration_credentials").select("*").eq("id", id).maybeSingle();
   if (error || !data) throw new Error("Credential not found");
+  if (data.provider.startsWith("owner_oauth_") || data.provider.startsWith("oauth_app_")) throw new Error("OAuth records are managed only through their dedicated account controls; tokens cannot be revealed.");
   return { admin: supabaseAdmin, row: data };
 }
 

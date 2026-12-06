@@ -98,6 +98,7 @@ import { Route as IndiaStateDistrictDistrictRouteImport } from './routes/india.$
 import { Route as LangIndiaStateCityProductRouteImport } from './routes/$lang.india.$state_.$city_.$product'
 import { Route as LangIndiaStateDistrictDistrictRouteImport } from './routes/$lang.india.$state_.district.$district'
 import { Route as AuthenticatedDashboardCollectionRecordIdSectionRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId_.$section'
+import { Route as ApiPublicOauthProviderReturnRouteImport } from './routes/api/public/oauth/$provider.return'
 import { Route as IndiaStateDistrictDistrictMandalRouteImport } from './routes/india.$state_.district.$district_.$mandal'
 import { Route as LangIndiaStateDistrictDistrictMandalRouteImport } from './routes/$lang.india.$state_.district.$district_.$mandal'
 import { Route as IndiaStateDistrictDistrictMandalPlaceRouteImport } from './routes/india.$state_.district.$district_.$mandal_.$place'
@@ -566,6 +567,12 @@ const AuthenticatedDashboardCollectionRecordIdSectionRoute =
     path: '/dashboard/$collection/$recordId/$section',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicOauthProviderReturnRoute =
+  ApiPublicOauthProviderReturnRouteImport.update({
+    id: '/api/public/oauth/$provider/return',
+    path: '/api/public/oauth/$provider/return',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const IndiaStateDistrictDistrictMandalRoute =
   IndiaStateDistrictDistrictMandalRouteImport.update({
     id: '/india/$state_/district/$district_/$mandal',
@@ -680,6 +687,7 @@ export interface FileRoutesByFullPath {
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
   '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -774,6 +782,7 @@ export interface FileRoutesByTo {
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
   '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -870,6 +879,7 @@ export interface FileRoutesById {
   '/$lang/india/$state_/$city_/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state_/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/_authenticated/dashboard_/$collection/$recordId_/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
+  '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
   '/india/$state_/district/$district_/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state_/district/$district_/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state_/district/$district_/$mandal_/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -966,6 +976,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
+    | '/api/public/oauth/$provider/return'
     | '/india/$state/district/$district/$mandal'
     | '/$lang/india/$state/district/$district/$mandal'
     | '/india/$state/district/$district/$mandal/$place'
@@ -1060,6 +1071,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
+    | '/api/public/oauth/$provider/return'
     | '/india/$state/district/$district/$mandal'
     | '/$lang/india/$state/district/$district/$mandal'
     | '/india/$state/district/$district/$mandal/$place'
@@ -1155,6 +1167,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state_/$city_/$product'
     | '/$lang/india/$state_/district/$district'
     | '/_authenticated/dashboard_/$collection/$recordId_/$section'
+    | '/api/public/oauth/$provider/return'
     | '/india/$state_/district/$district_/$mandal'
     | '/$lang/india/$state_/district/$district_/$mandal'
     | '/india/$state_/district/$district_/$mandal_/$place'
@@ -1232,6 +1245,7 @@ export interface RootRouteChildren {
   IndiaStateDistrictDistrictRoute: typeof IndiaStateDistrictDistrictRoute
   LangIndiaStateCityProductRoute: typeof LangIndiaStateCityProductRoute
   LangIndiaStateDistrictDistrictRoute: typeof LangIndiaStateDistrictDistrictRoute
+  ApiPublicOauthProviderReturnRoute: typeof ApiPublicOauthProviderReturnRoute
   IndiaStateDistrictDistrictMandalRoute: typeof IndiaStateDistrictDistrictMandalRoute
   LangIndiaStateDistrictDistrictMandalRoute: typeof LangIndiaStateDistrictDistrictMandalRoute
   IndiaStateDistrictDistrictMandalPlaceRoute: typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -1863,6 +1877,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardCollectionRecordIdSectionRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/oauth/$provider/return': {
+      id: '/api/public/oauth/$provider/return'
+      path: '/api/public/oauth/$provider/return'
+      fullPath: '/api/public/oauth/$provider/return'
+      preLoaderRoute: typeof ApiPublicOauthProviderReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/india/$state_/district/$district_/$mandal': {
       id: '/india/$state_/district/$district_/$mandal'
       path: '/india/$state/district/$district/$mandal'
@@ -2015,6 +2036,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndiaStateDistrictDistrictRoute: IndiaStateDistrictDistrictRoute,
   LangIndiaStateCityProductRoute: LangIndiaStateCityProductRoute,
   LangIndiaStateDistrictDistrictRoute: LangIndiaStateDistrictDistrictRoute,
+  ApiPublicOauthProviderReturnRoute: ApiPublicOauthProviderReturnRoute,
   IndiaStateDistrictDistrictMandalRoute: IndiaStateDistrictDistrictMandalRoute,
   LangIndiaStateDistrictDistrictMandalRoute:
     LangIndiaStateDistrictDistrictMandalRoute,

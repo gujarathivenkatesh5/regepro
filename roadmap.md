@@ -1,5 +1,12 @@
 # Roadmap
 
+## Worldwide location autofetch brief (file-67/68)
+- [x] One shared location lookup used by free QR registration and the owner Business profile; results now include ISO country/region codes and the IANA time zone; repeated lookups cached.
+- [x] Business profile: search once to fill address, city, district, state, country and postal code; map with movable pin (click/drag re-fills fields); coordinates, time zone with live UTC offset, today's sunrise/sunset; nothing saved until Save; empty results never wipe typed fields.
+- [ ] Connect the same search to Business setup, staff, CRM/leads, landing enquiry forms and bulk QR campaign targeting (one form at a time, each needs its own columns checked).
+- [ ] Panchanga (tithi, nakshatra, yoga, karana, Rahu Kalam etc.): needs an accurate moon-position calculation; not started, never AI-guessed.
+- [ ] Admin geocoding controls (provider priority, usage, failed lookups) and location change history.
+
 ## Owner-owned integrations brief (file-62)
 - [x] Audited existing credential vault, owner/API screens, Google profile reads/edits/performance, review sync/replies, admin linking and scheduled sync. Shared Google calls are blocked centrally, admin assignment is disabled and customer review links/history are unchanged.
 - [x] Reused encrypted integration_credentials for developer applications and business grants; server-only vault policies, single-use user/business/provider/app-revision-bound state and encrypted PKCE verifier added in 0157.

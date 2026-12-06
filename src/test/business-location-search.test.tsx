@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import type { BusinessLocation, LocationSearchResult } from "@/lib/business-location";
 
-const location = (label: string, latitude: number): BusinessLocation => ({ label, latitude, longitude: 78, country: "India", state: "Andhra Pradesh", district: "Kurnool", city: label, locality: "", postalCode: "", address: "" });
+const location = (label: string, latitude: number): BusinessLocation => ({ label, latitude, longitude: 78, country: "India", state: "Andhra Pradesh", district: "Kurnool", city: label, locality: "", postalCode: "", address: "", countryCode: "", stateCode: "", timezone: "" });
 const advance = async () => { await act(async () => { vi.advanceTimersByTime(400); await Promise.resolve(); }); };
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 

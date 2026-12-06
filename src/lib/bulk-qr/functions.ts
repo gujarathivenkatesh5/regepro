@@ -173,8 +173,6 @@ export const findBulkLocation = createServerFn({ method: "POST" })
     invitationInput.extend({ mode: z.literal("reverse"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }),
   ]).parse(input))
   .handler(async ({ data }): Promise<LocationSearchResult> => {
-    const key = process.env["GEOAPIFY_API_KEY"];
-    if (!key) return { locations: [], status: "not_configured" };
     const { createPublicClient } = await import("../public-client.server");
     const invitation = await createPublicClient().rpc("bulk_qr_page", { _qr: data.qrId, _hash: await hash(data.token) });
     if (invitation.error || !(invitation.data as unknown as Invitation)?.available) return { locations: [], status: "unavailable" };

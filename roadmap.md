@@ -1,5 +1,9 @@
 # Roadmap
 
+## Current error report and attachment file-60
+- [x] Reported use-mobile TS2686 not reproducible: current hook imports React functions explicitly, preview opens without errors, build OK; three viewport/resize/cleanup regression tests pass.
+- [ ] Attachment: worldwide location, landing-page and dynamic-form upgrades — awaiting scope answer; no feature changes made while handling the error report.
+
 ## Full platform audit brief (file-44) — done in priority order
 - [x] Deleted review QR codes no longer appear in Vouchers, Discounts & Marketing or Smart Connect; Master Admin sees them under Deleted items (with Business ID).
 - [ ] Priority 1: Master Admin controls check while signed in (needs a Master Admin test login).

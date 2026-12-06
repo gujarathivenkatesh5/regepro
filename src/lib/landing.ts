@@ -109,8 +109,28 @@ export function moveSection(list: Section[], id: string, dir: -1 | 1): Section[]
   const j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return list;
   const next = [...list];
-  [next[i], next[j]] = [next[j]!, next[i]!];
+  const from = next[i], to = next[j];
+  if (!from || !to) return list;
+  [next[i], next[j]] = [to, from];
   return next;
+}
+
+export function moveSectionTo(list: Section[], id: string, targetId: string): Section[] {
+  const source = list.findIndex((section) => section.id === id);
+  const target = list.findIndex((section) => section.id === targetId);
+  const moving = list[source];
+  if (!moving || target < 0 || source === target) return list;
+  const next = list.filter((section) => section.id !== id);
+  next.splice(target, 0, moving);
+  return next;
+}
+
+export function duplicateSection(list: Section[], id: string): Section[] {
+  const index = list.findIndex((section) => section.id === id);
+  const original = list[index];
+  if (!original || list.length >= 30) return list;
+  const copy = newSection(original.type, { ...original, items: original.items.map((item) => ({ ...item })), settings: { ...original.settings } });
+  return [...list.slice(0, index + 1), copy, ...list.slice(index + 1)];
 }
 
 /** YouTube embed URL from a normal link, or "" if it isn't YouTube. */

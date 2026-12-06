@@ -58,7 +58,7 @@ export function BusinessLocationSearch({ search, reverse, onSelect, onClear }: P
   return <div className="relative grid gap-1.5">
     <Label htmlFor={id}>Business Location</Label>
     <div className="flex gap-1">
-      <Input id={id} role="combobox" aria-autocomplete="list" aria-expanded={open && locations.length > 0} aria-controls={`${id}-results`} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined} autoComplete="off" placeholder="Search city, village, locality, postal code or address..." value={query} maxLength={500} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(-1); }} onKeyDown={(event) => {
+      <Input id={id} role="combobox" aria-autocomplete="list" aria-expanded={open && locations.length > 0} aria-controls={`${id}-results`} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined} autoComplete="off" placeholder="Search city, village, locality, postal code or address..." value={query} maxLength={500} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={(event) => { setQuery(event.target.value); setLocations([]); setMessage(""); setOpen(true); setActive(-1); }} onKeyDown={(event) => {
         if (event.key === "Escape") { setOpen(false); event.preventDefault(); }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); setActive((index) => locations.length ? (index + (event.key === "ArrowDown" ? 1 : -1) + locations.length) % locations.length : -1); }
         if (event.key === "Enter" && open && locations.length) { event.preventDefault(); const value = locations[active >= 0 ? active : 0]; if (value) choose(value); }

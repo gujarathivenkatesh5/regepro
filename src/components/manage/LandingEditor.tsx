@@ -3,7 +3,7 @@ import { languageLabel } from "@/lib/language-script";
 import { friendlyDbError } from "@/lib/db-errors";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Globe, Loader2, Monitor, Plus, Save, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, Eye, EyeOff, Globe, GripVertical, Loader2, Monitor, Plus, Save, Smartphone, Sparkles, Tablet, Trash2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { CTA_KINDS, slugify, SLUG_RE, type Cta, type CtaKind } from "@/lib/growth-rules";
-import { moveSection, newSection, parseCta, parseSections, SECTION_META, SECTION_TYPES, type Section, type SectionType } from "@/lib/landing";
+import { duplicateSection, moveSection, moveSectionTo, newSection, parseCta, parseSections, sectionsSchema, SECTION_META, SECTION_TYPES, type Section, type SectionType } from "@/lib/landing";
 import { generateLandingContent, type LandingContent } from "@/lib/growth.functions";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { LandingView } from "@/components/landing/LandingView";
@@ -36,7 +36,7 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
   const [noindex, setNoindex] = useState(page.noindex);
   const [openId, setOpenId] = useState<string | null>(sections[0]?.id ?? null);
   const [addType, setAddType] = useState<SectionType>("services");
-  const [device, setDevice] = useState<"phone" | "desktop">("phone");
+  const [device, setDevice] = useState<"phone" | "tablet" | "desktop">("phone");
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -44,6 +44,8 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
   const updateSection = (id: string, patch: Partial<Section>) => { setSections((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s))); setDirty(true); };
 
   async function save(nextStatus = status) {
+    const validSections = sectionsSchema.safeParse(sections);
+    if (!validSections.success) { toast.error("Check your sections before saving. A page can contain up to 30 sections."); return false; }
     if (!SLUG_RE.test(slug)) { toast.error("Web address: small letters, numbers and dashes only."); return false; }
     if (ogImage && !/^https:\/\//.test(ogImage)) { toast.error("Share image must be an https:// link."); return false; }
     if (nextStatus === "published" && !sections.some((s) => s.visible)) { toast.error("Add at least one visible section before publishing."); return false; }
@@ -70,7 +72,7 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
       slug,
       status: nextStatus,
       language,
-      sections: sections as unknown as NonNullable<Json>,
+      sections: validSections.data as unknown as NonNullable<Json>,
       primary_cta: primary as unknown as NonNullable<Json>,
       secondary_cta: secondary as unknown as NonNullable<Json>,
       seo_title: seoTitle.slice(0, 70),
@@ -113,7 +115,7 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
   const previewPage = useMemo(() => ({ title, sections, primary_cta: primary, secondary_cta: secondary }), [title, sections, primary, secondary]);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="glass sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl p-3">
         <Button variant="ghost" size="sm" onClick={() => { if (!dirty || window.confirm("Leave without saving changes?")) onClose(); }}><ArrowLeft /> Pages</Button>
         <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
@@ -129,14 +131,14 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
         )}
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="grid content-start gap-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
           <AiAssistant businessId={business.id} language={language} onApply={applyAi} />
 
           <SectionCard title="Page settings">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5"><Label htmlFor="le-title">Page name</Label><Input id="le-title" maxLength={120} value={title} onChange={(e) => touch(setTitle)(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="le-slug">Web address</Label><Input id="le-slug" maxLength={60} value={slug} onChange={(e) => touch(setSlug)(slugify(e.target.value))} /><p className="font-mono text-[11px] text-muted-foreground">/p/{business.id}/{slug}</p></div>
+              <div className="grid gap-1.5"><Label htmlFor="le-slug">Web address</Label><Input id="le-slug" maxLength={60} value={slug} onChange={(e) => touch(setSlug)(slugify(e.target.value))} /><p className="break-all font-mono text-[11px] text-muted-foreground">/p/{business.id}/{slug}</p></div>
               <SimpleSelect id="le-lang" label="Page language" value={language} onChange={touch(setLanguage)} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
               <div />
               <CtaEditor id="le-cta1" label="Main button" value={primary} onChange={touch(setPrimary)} />
@@ -147,18 +149,20 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
           <SectionCard title="Sections" description="Add, reorder, hide or edit. Header and footer come from your business profile.">
             <div className="mb-3 flex gap-2">
               <SimpleSelect id="le-add" value={addType} onChange={(v) => setAddType(v as SectionType)} options={SECTION_TYPES.map((t) => ({ value: t, label: SECTION_META[t].label }))} className="flex-1" />
-              <Button variant="glass" onClick={() => { const s = newSection(addType); setSections((l) => [...l, s]); setOpenId(s.id); setDirty(true); }}><Plus /> Add</Button>
+              <Button variant="glass" disabled={sections.length >= 30} onClick={() => { const s = newSection(addType); setSections((l) => [...l, s]); setOpenId(s.id); setDirty(true); }}><Plus /> Add</Button>
             </div>
-            <ul className="grid gap-2">
+            <ul className="grid min-w-0 grid-cols-1 gap-2">
               {sections.map((s, i) => (
-                <li key={s.id} className={cn("rounded-xl border", openId === s.id ? "border-primary/60" : "border-border")}>
+                <li key={s.id} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); setSections((list) => moveSectionTo(list, event.dataTransfer.getData("text/plain"), s.id)); setDirty(true); }} className={cn("min-w-0 rounded-xl border", openId === s.id ? "border-primary/60" : "border-border")}>
                   <div className="flex items-center gap-1 p-2">
-                    <button type="button" className="min-w-0 flex-1 truncate px-1 text-left text-sm" onClick={() => setOpenId(openId === s.id ? null : s.id)} aria-expanded={openId === s.id}>
+                    <Button type="button" variant="ghost" size="icon" draggable title="Drag to reorder" aria-label="Drag section to reorder" className="cursor-grab shrink-0" onDragStart={(event) => { event.dataTransfer.setData("text/plain", s.id); event.dataTransfer.effectAllowed = "move"; }}><GripVertical /></Button>
+                    <Button type="button" variant="ghost" className="min-w-0 flex-1 justify-start truncate px-1 text-left text-sm" onClick={() => setOpenId(openId === s.id ? null : s.id)} aria-expanded={openId === s.id}>
                       <span className="text-xs text-muted-foreground">{SECTION_META[s.type].label} · </span>{s.title || "(no title)"}
-                    </button>
+                    </Button>
                     <Button variant="ghost" size="icon" aria-label="Move up" disabled={i === 0} onClick={() => { setSections((l) => moveSection(l, s.id, -1)); setDirty(true); }}><ArrowUp /></Button>
                     <Button variant="ghost" size="icon" aria-label="Move down" disabled={i === sections.length - 1} onClick={() => { setSections((l) => moveSection(l, s.id, 1)); setDirty(true); }}><ArrowDown /></Button>
                     <Button variant="ghost" size="icon" aria-label={s.visible ? "Hide section" : "Show section"} onClick={() => updateSection(s.id, { visible: !s.visible })}>{s.visible ? <Eye /> : <EyeOff />}</Button>
+                    <Button variant="ghost" size="icon" aria-label="Duplicate section" title="Duplicate section" disabled={sections.length >= 30} onClick={() => { setSections((list) => duplicateSection(list, s.id)); setDirty(true); }}><Copy /></Button>
                     <Button variant="ghost" size="icon" aria-label="Remove section" onClick={() => { setSections((l) => l.filter((x) => x.id !== s.id)); setDirty(true); }}><Trash2 /></Button>
                   </div>
                   {openId === s.id && <SectionFields section={s} onChange={(p) => updateSection(s.id, p)} />}
@@ -177,15 +181,16 @@ export function LandingEditor({ page, business, onClose, onSaved }: { page: Page
           </SectionCard>
         </div>
 
-        <div className="2xl:sticky 2xl:top-20 2xl:self-start">
+        <div className="min-w-0 2xl:sticky 2xl:top-20 2xl:self-start">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm text-muted-foreground">Live preview</p>
             <div className="flex gap-1">
               <Button variant={device === "phone" ? "glass" : "ghost"} size="icon" aria-label="Phone preview" onClick={() => setDevice("phone")}><Smartphone /></Button>
+              <Button variant={device === "tablet" ? "glass" : "ghost"} size="icon" aria-label="Tablet preview" onClick={() => setDevice("tablet")}><Tablet /></Button>
               <Button variant={device === "desktop" ? "glass" : "ghost"} size="icon" aria-label="Desktop preview" onClick={() => setDevice("desktop")}><Monitor /></Button>
             </div>
           </div>
-          <div className={cn("mx-auto max-h-[80vh] overflow-y-auto rounded-2xl border border-border bg-background", device === "phone" ? "max-w-[400px]" : "w-full")}>
+          <div className={cn("mx-auto max-h-[80vh] w-full min-w-0 overflow-y-auto rounded-2xl border border-border bg-background", device === "phone" ? "max-w-[400px]" : device === "tablet" ? "max-w-[768px]" : "w-full")}>
             <LandingView business={business} page={previewPage} preview />
           </div>
         </div>
@@ -206,9 +211,10 @@ function CtaEditor({ id, label, value, onChange }: { id: string; label: string; 
 
 function SectionFields({ section: s, onChange }: { section: Section; onChange: (p: Partial<Section>) => void }) {
   const meta = SECTION_META[s.type];
+  const items = meta.items;
   const id = (k: string) => `sf-${s.id}-${k}`;
   return (
-    <div className="grid gap-3 border-t border-border p-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-border p-3">
       <p className="text-xs text-muted-foreground">{meta.hint}</p>
       <div className="grid gap-1.5"><Label htmlFor={id("t")}>{s.type === "announcement" ? "Text" : "Title"}</Label><Input id={id("t")} maxLength={200} value={s.title} onChange={(e) => onChange({ title: e.target.value })} /></div>
       {s.type !== "announcement" && !meta.noBody && (
@@ -220,19 +226,19 @@ function SectionFields({ section: s, onChange }: { section: Section; onChange: (
       {meta.settings?.map((f) => (
         <div key={f.key} className="grid gap-1.5"><Label htmlFor={id(f.key)}>{f.label}</Label><Input id={id(f.key)} maxLength={s.type === "lead_form" && f.key === "question" ? 200 : 500} placeholder={f.placeholder} value={s.settings[f.key] ?? ""} onChange={(e) => onChange({ settings: { ...s.settings, [f.key]: e.target.value } })} /></div>
       ))}
-      {meta.items && (
+      {items && (
         <div className="grid gap-2">
           {s.items.map((it, i) => (
             <div key={i} className="grid gap-2 rounded-lg bg-secondary/30 p-2">
               <div className="flex gap-2">
-                <Input aria-label={meta.items!.title} placeholder={meta.items!.title} maxLength={200} value={it.title} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
+                <Input aria-label={items.title} placeholder={items.title} maxLength={200} value={it.title} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
                 <Button variant="ghost" size="icon" aria-label="Remove item" onClick={() => onChange({ items: s.items.filter((_, j) => j !== i) })}><Trash2 /></Button>
               </div>
-              {meta.items!.text && <Textarea aria-label={meta.items!.text} placeholder={meta.items!.text} rows={2} maxLength={1500} value={it.text} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />}
-              {meta.items!.extra && <Input aria-label={meta.items!.extra} placeholder={meta.items!.extra} maxLength={500} value={it.extra} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, extra: e.target.value } : x)) })} />}
+              {items.text && <Textarea aria-label={items.text} placeholder={items.text} rows={2} maxLength={1500} value={it.text} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />}
+              {items.extra && <Input aria-label={items.extra} placeholder={items.extra} maxLength={500} value={it.extra} onChange={(e) => onChange({ items: s.items.map((x, j) => (j === i ? { ...x, extra: e.target.value } : x)) })} />}
             </div>
           ))}
-          <Button variant="glass" size="sm" className="justify-self-start" disabled={s.items.length >= (meta.items.max ?? 40)} onClick={() => onChange({ items: [...s.items, { title: "", text: "", extra: "" }] })}><Plus /> Add {meta.items.title.toLowerCase()}</Button>
+          <Button variant="glass" size="sm" className="justify-self-start" disabled={s.items.length >= (items.max ?? 40)} onClick={() => onChange({ items: [...s.items, { title: "", text: "", extra: "" }] })}><Plus /> Add {items.title.toLowerCase()}</Button>
         </div>
       )}
     </div>
@@ -263,7 +269,7 @@ function AiAssistant({ businessId, language, onApply }: { businessId: string; la
         <div className="grid gap-1.5"><Label htmlFor="ai-o">Campaign goal</Label><Input id="ai-o" maxLength={200} value={f.objective} onChange={(e) => setF({ ...f, objective: e.target.value })} placeholder="e.g. get booking enquiries" /></div>
         <div className="grid gap-1.5"><Label htmlFor="ai-of">Special offer (optional)</Label><Input id="ai-of" maxLength={300} value={f.offer} onChange={(e) => setF({ ...f, offer: e.target.value })} /></div>
         <SimpleSelect id="ai-lang" label="Language" value={lang} onChange={setLang} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
-        <SimpleSelect id="ai-tone" label="Brand tone" value={f.tone} onChange={(v) => setF({ ...f, tone: v })} options={["friendly", "professional", "premium", "festive", "simple"].map((t) => ({ value: t, label: t[0]!.toUpperCase() + t.slice(1) }))} />
+        <SimpleSelect id="ai-tone" label="Brand tone" value={f.tone} onChange={(v) => setF({ ...f, tone: v })} options={["friendly", "professional", "premium", "festive", "simple"].map((t) => ({ value: t, label: t.charAt(0).toUpperCase() + t.slice(1) }))} />
         <Button variant="hero" className="sm:col-span-2" disabled={busy} onClick={run}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Write headline, text, FAQs & SEO</Button>
         <p className="text-xs text-muted-foreground sm:col-span-2">Fills the hero, about, services, FAQ and SEO fields. You can edit everything before publishing.</p>
       </div>

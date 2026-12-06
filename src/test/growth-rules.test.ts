@@ -19,7 +19,7 @@ import {
   leadPreferredContact,
 } from "@/lib/growth-rules";
 import { buildRefinePrompt, buildResponsePrompt, parseJsonAnswer } from "@/lib/growth-prompts";
-import { getTemplate, moveSection, newSection, parseSections, templatesFor, youtubeEmbed } from "@/lib/landing";
+import { duplicateSection, getTemplate, moveSection, moveSectionTo, newSection, parseSections, templatesFor, youtubeEmbed } from "@/lib/landing";
 
 const biz = { id: "123456", phone: "98765 43210", whatsapp: "", maps_direction_link: "", name: "Annapurna", location: "Kurnool" };
 
@@ -96,6 +96,19 @@ describe("landing pages and buttons", () => {
     const a = newSection("hero"), b = newSection("faq");
     expect(moveSection([a, b], b.id, -1).map((x) => x.type)).toEqual(["faq", "hero"]);
     expect(parseSections([a, { type: "nope" }, null])).toHaveLength(1);
+  });
+  it("drag ordering preserves every section and handles invalid targets safely", () => {
+    const a = newSection("hero"), b = newSection("faq"), c = newSection("contact");
+    expect(moveSectionTo([a, b, c], a.id, c.id).map((section) => section.id)).toEqual([b.id, c.id, a.id]);
+    expect(moveSectionTo([a, b, c], "missing", c.id)).toEqual([a, b, c]);
+  });
+  it("duplicates section content with a new ID and independent editable values", () => {
+    const original = newSection("services", { items: [{ title: "Cleaning", text: "Deep clean", extra: "100" }], settings: { button: "Book" } });
+    const copy = duplicateSection([original], original.id)[1];
+    expect(copy?.id).not.toBe(original.id);
+    expect(copy?.items).toEqual(original.items);
+    expect(copy?.items).not.toBe(original.items);
+    expect(copy?.settings).not.toBe(original.settings);
   });
   it("only embeds YouTube videos", () => {
     expect(youtubeEmbed("https://youtu.be/dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");

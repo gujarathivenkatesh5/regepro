@@ -8,6 +8,7 @@ import { z } from "zod";
 import { LandingView } from "@/components/landing/LandingView";
 import { getLandingPage, submitLead, trackEvent } from "@/lib/growth-public.functions";
 import { cleanSource } from "@/lib/growth-rules";
+import { canonical } from "@/lib/seo";
 
 export const Route = createFileRoute("/p/$businessId/$slug")({
   staticData: { sitemap: true },
@@ -43,11 +44,11 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
       email: b.business_email || undefined,
       url: b.website || undefined,
       image: b.logo_url?.startsWith("https://") ? b.logo_url : undefined,
-      address: address ? { "@type": "PostalAddress", streetAddress: b.address || undefined, addressLocality: b.city || b.location || undefined, addressRegion: b.state || undefined, postalCode: b.postal_code || undefined, addressCountry: "IN" } : undefined,
+      address: address ? { "@type": "PostalAddress", streetAddress: b.address || undefined, addressLocality: b.city || b.location || undefined, addressRegion: b.state || undefined, postalCode: b.postal_code || undefined } : undefined,
     };
     return {
       meta,
-      links: [{ rel: "canonical", href: `/p/${params.businessId}/${params.slug}` }],
+      links: [canonical(`/p/${params.businessId}/${params.slug}`)],
       scripts: [{ type: "application/ld+json", children: JSON.stringify(ld).replace(/</g, "\\u003c") }],
     };
   },

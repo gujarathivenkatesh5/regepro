@@ -2,11 +2,12 @@
 
 ## Current error report and implementation briefs file-60 / file-61
 - [x] Reported use-mobile TS2686 not reproducible: current hook imports React functions explicitly, preview opens without errors, build OK; three viewport/resize/cleanup regression tests pass.
-- [ ] Consolidate Growth & Revenue, legacy credits and promotions into one canonical management center, preserving old links and all existing tools.
-- [ ] Audit and repair promotion permissions, voucher/coupon services, credit history and plan controls without destructive merges.
-- [ ] Add secure worldwide location autocomplete with editable manual fallback; retain Leaflet and existing business records.
-- [ ] Upgrade landing editor and dynamic forms, validate submitted values server-side, connect to existing CRM and subscription limits.
-- [ ] Verify signed-in management, public submissions, old links, tenant isolation and existing mobile behavior; report external and unverified gaps.
+- [x] Consolidate the three Master Admin entries into Growth & Revenue; preserve gift-credit, business-voucher, subscription-coupon, campaign, marketing-plan, custom-deal, referral, wallet, affiliate and fraud tools. Legacy URLs redirect to their matching subsections; verified as a temporary test admin on desktop/phone.
+- [x] Repair business approval-only promotion access; both platform and business approvers may activate pending/paused offers but cannot revive deleted/revoked/expired records or gain editing/redemption access. Existing transactional engines and financial tables remain intact.
+- [x] Free QR registration: live Geoapify autocomplete, 400ms debounce, cancellation, keyboard selection, explicit geolocation/reverse lookup, attribution, editable country/postal/coordinate mapping, optional street address and manual failure fallback. Save into existing business columns only for new registrations; migration 0156. Verified city/village/locality/postal searches, real login-free activation and coordinate readback; existing Leaflet code unchanged.
+- [x] Landing editor: drag ordering, independent section duplication, tablet-width preview, mobile overflow repair and validated section saves. Multiple enquiry forms have independent fields; real second-form submission saved to existing Leads. Published page uses an absolute canonical and one primary heading; save/reload/public phone checks passed.
+- [ ] Full master brief remains incomplete: configurable dynamic field/form builder, conditional server/database validation, secure uploads, standalone/embed forms, scheduling/version rollback/custom domains, expanded plan limits/admin field controls, complete independent commercial permissions and full owner/agency/enterprise/staff isolation audit. These require further implementation and verification, not just external credentials.
+- [ ] Existing map rendering and approval-only live staff flows were not browser-certified; current tests cover navigation, approval decisions, location/registration rules and landing ordering. Verification used temporary test accounts, not the requesting user's account. Test businesses suspended, campaigns paused, test landing archived and temporary grants removed; existing customer records untouched.
 
 ## Full platform audit brief (file-44) — done in priority order
 - [x] Deleted review QR codes no longer appear in Vouchers, Discounts & Marketing or Smart Connect; Master Admin sees them under Deleted items (with Business ID).

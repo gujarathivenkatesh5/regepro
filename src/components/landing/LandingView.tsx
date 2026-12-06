@@ -66,6 +66,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
   );
 
   function render(s: Section) {
+    const HeroHeading = visible.find((section) => section.type === "hero")?.id === s.id ? "h1" : "h2";
     const heading = s.title ? <h2 className="text-2xl font-bold md:text-3xl">{s.title}</h2> : null;
     const sub = s.subtitle ? <p className="mt-2 text-muted-foreground">{s.subtitle}</p> : null;
     const body = s.body ? <p className="mt-3 whitespace-pre-line leading-relaxed">{s.body}</p> : null;
@@ -75,7 +76,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       case "hero":
         return (
           <div className="py-8 text-center md:py-14">
-            <h1 className="text-4xl font-extrabold leading-tight md:text-5xl">{s.title || business.name}</h1>
+            <HeroHeading className="text-4xl font-extrabold leading-tight md:text-5xl">{s.title || business.name}</HeroHeading>
             {s.subtitle && <p className="mx-auto mt-4 max-w-2xl text-lg text-muted-foreground">{s.subtitle}</p>}
             {s.body && <p className="mx-auto mt-3 max-w-2xl">{s.body}</p>}
             <div className="mt-6">{ctas}</div>
@@ -211,7 +212,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       <main className="mx-auto grid max-w-5xl gap-12 px-4 pb-24">
         {visible.map((s) => {
           const node = render(s);
-          return node ? <section key={s.id} id={s.type === "lead_form" ? "enquiry" : undefined} className="animate-rise scroll-mt-6">{node}</section> : null;
+          return node ? <section key={s.id} id={s.type === "lead_form" ? (visible.find((section) => section.type === "lead_form")?.id === s.id ? "enquiry" : `enquiry-${s.id}`) : undefined} className="animate-rise scroll-mt-6">{node}</section> : null;
         })}
         {customLinks.length > 0 && (
           <section className="mx-auto w-full max-w-2xl">
@@ -228,6 +229,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
 }
 
 function LeadForm({ section, preview, onLead }: { section: Section; preview?: boolean; onLead?: (v: LeadInput) => Promise<void> }) {
+  const fieldId = (key: string) => `lf-${section.id}-${key}`;
   const interests = (section.settings["interests"] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   const askTime = /^y/i.test(section.settings["askTime"] ?? "");
   const question = (section.settings["question"] ?? "").trim();
@@ -271,9 +273,9 @@ function LeadForm({ section, preview, onLead }: { section: Section; preview?: bo
         {section.subtitle && <p className="text-sm text-muted-foreground">{section.subtitle}</p>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="lf-name">Name</Label><Input id="lf-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="lf-phone">Phone</Label><Input id="lf-phone" type="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="lf-email">Email</Label><Input id="lf-email" type="email" maxLength={255} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+        <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor={fieldId("name")}>Name</Label><Input id={fieldId("name")} required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+        <div className="grid gap-1.5"><Label htmlFor={fieldId("phone")}>Phone</Label><Input id={fieldId("phone")} type="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+        <div className="grid gap-1.5"><Label htmlFor={fieldId("email")}>Email</Label><Input id={fieldId("email")} type="email" maxLength={255} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
         {interests.length > 0 && (
           <div className="grid gap-1.5 sm:col-span-2">
             <span className="text-sm font-medium">Interested in</span>
@@ -284,7 +286,7 @@ function LeadForm({ section, preview, onLead }: { section: Section; preview?: bo
             </div>
           </div>
         )}
-        {askTime && <div className="grid gap-1.5"><Label htmlFor="lf-time">Preferred date / time</Label><Input id="lf-time" maxLength={80} value={f.preferredTime} onChange={(e) => setF({ ...f, preferredTime: e.target.value })} placeholder="e.g. Saturday morning" /></div>}
+        {askTime && <div className="grid gap-1.5"><Label htmlFor={fieldId("time")}>Preferred date / time</Label><Input id={fieldId("time")} maxLength={80} value={f.preferredTime} onChange={(e) => setF({ ...f, preferredTime: e.target.value })} placeholder="e.g. Saturday morning" /></div>}
         <div className="grid gap-1.5">
           <span className="text-sm font-medium">Contact me by</span>
           <div className="flex gap-2">
@@ -293,8 +295,8 @@ function LeadForm({ section, preview, onLead }: { section: Section; preview?: bo
             ))}
           </div>
         </div>
-        {question && <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="lf-q">{question}</Label><Input id="lf-q" maxLength={500} value={f.answer} onChange={(e) => setF({ ...f, answer: e.target.value })} /></div>}
-        <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="lf-msg">Message (optional)</Label><Textarea id="lf-msg" rows={3} maxLength={2000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></div>
+        {question && <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor={fieldId("question")}>{question}</Label><Input id={fieldId("question")} maxLength={500} value={f.answer} onChange={(e) => setF({ ...f, answer: e.target.value })} /></div>}
+        <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor={fieldId("message")}>Message (optional)</Label><Textarea id={fieldId("message")} rows={3} maxLength={2000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></div>
       </div>
       <label className="flex items-start gap-3 text-sm">
         <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" />

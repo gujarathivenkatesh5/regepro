@@ -10,4 +10,15 @@ describe("independent bulk QR rules", () => {
     expect(registrationSchema.safeParse({...registration,trialConsent:false}).success).toBe(true);
     expect(registrationSchema.safeParse({...registration,trialConsent:true}).success).toBe(false);
   });
+  it("allows manual registration without a full street address or a district hierarchy", () => {
+    const registration = { product: "basic", destination: "webpage", name: "Test Business", category: "other", owner: "Test Owner", mobile: "8885288817", country: "Singapore", state: "", district: "", city: "Singapore", locality: "", address: "", consent: true };
+    const parsed = registrationSchema.safeParse(registration);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.address).toBe("");
+  });
+  it("rejects invalid confirmed coordinates", () => {
+    const registration = { product: "basic", destination: "webpage", name: "Test Business", category: "other", owner: "Test Owner", mobile: "8885288817", state: "", district: "", city: "London", locality: "", address: "", consent: true };
+    expect(registrationSchema.safeParse({ ...registration, latitude: 91 }).success).toBe(false);
+    expect(registrationSchema.safeParse({ ...registration, longitude: -181 }).success).toBe(false);
+  });
 });

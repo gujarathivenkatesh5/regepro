@@ -1,8 +1,12 @@
 # Roadmap
 
-## Current error report and attachment file-60
+## Current error report and implementation briefs file-60 / file-61
 - [x] Reported use-mobile TS2686 not reproducible: current hook imports React functions explicitly, preview opens without errors, build OK; three viewport/resize/cleanup regression tests pass.
-- [ ] Attachment: worldwide location, landing-page and dynamic-form upgrades — awaiting scope answer; no feature changes made while handling the error report.
+- [ ] Consolidate Growth & Revenue, legacy credits and promotions into one canonical management center, preserving old links and all existing tools.
+- [ ] Audit and repair promotion permissions, voucher/coupon services, credit history and plan controls without destructive merges.
+- [ ] Add secure worldwide location autocomplete with editable manual fallback; retain Leaflet and existing business records.
+- [ ] Upgrade landing editor and dynamic forms, validate submitted values server-side, connect to existing CRM and subscription limits.
+- [ ] Verify signed-in management, public submissions, old links, tenant isolation and existing mobile behavior; report external and unverified gaps.
 
 ## Full platform audit brief (file-44) — done in priority order
 - [x] Deleted review QR codes no longer appear in Vouchers, Discounts & Marketing or Smart Connect; Master Admin sees them under Deleted items (with Business ID).

@@ -2,19 +2,28 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommercialHubPanel } from "./CommercialHubPanel";
 import { GrowthRevenuePanel } from "./GrowthRevenuePanel";
 import { PromotionsControlPanel } from "./PromotionsControlPanel";
+import { PlansAdminPanel } from "@/components/plans/PlansAdminPanel";
+import { growthSectionsFor, isGrowthSection, type GrowthSection } from "@/lib/growth-center";
+import { useState } from "react";
 
-export function PromotionSuitePanel({ permissions }: { permissions: string[] }) {
-  const commercial = permissions.includes("growth.manage") || permissions.includes("payments.manage");
-  const growth = permissions.includes("growth.manage");
-  return <Tabs defaultValue="offers" className="space-y-4">
-    <h2 className="text-xl font-semibold">Vouchers, Discounts &amp; Marketing</h2>
+export function PromotionSuitePanel({ permissions, section, onSectionChange }: { permissions: string[]; section?: GrowthSection; onSectionChange?: (section: GrowthSection) => void }) {
+  const available = growthSectionsFor(permissions);
+  const [chosen, setChosen] = useState<GrowthSection | undefined>(section);
+  const requested = section ?? chosen;
+  const active = available.find((item) => item.id === requested)?.id ?? available[0]?.id;
+  if (!active) return <p className="text-sm text-muted-foreground">Your role does not have access to Growth &amp; Revenue.</p>;
+  const show = (id: GrowthSection) => available.some((item) => item.id === id);
+  return <Tabs value={active} onValueChange={(value) => { if (!isGrowthSection(value)) return; setChosen(value); onSectionChange?.(value); }} className="space-y-4">
+    <h2 className="text-xl font-semibold">Growth &amp; Revenue</h2>
     <div className="overflow-x-auto"><TabsList className="h-auto flex-wrap justify-start">
-      <TabsTrigger value="offers">Vouchers &amp; business coupons</TabsTrigger>
-      {commercial && <><TabsTrigger value="discounts">Discounts</TabsTrigger><TabsTrigger value="marketing">Marketing plans</TabsTrigger><TabsTrigger value="deals">Custom deals</TabsTrigger><TabsTrigger value="gifts">Gift credits</TabsTrigger></>}
-      {growth && <><TabsTrigger value="coupons">Subscription coupons</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="analytics">Paid-sales analytics</TabsTrigger></>}
+      {available.map((item) => <TabsTrigger key={item.id} value={item.id}>{item.label}</TabsTrigger>)}
     </TabsList></div>
-    <TabsContent value="offers"><PromotionsControlPanel /></TabsContent>
-    {commercial && <><TabsContent value="discounts"><CommercialHubPanel section="discounts" /></TabsContent><TabsContent value="marketing"><CommercialHubPanel section="marketing" /></TabsContent><TabsContent value="deals"><CommercialHubPanel section="deals" /></TabsContent><TabsContent value="gifts"><CommercialHubPanel section="vouchers" /></TabsContent></>}
-    {growth && <><TabsContent value="coupons"><GrowthRevenuePanel section="coupons" /></TabsContent><TabsContent value="wallet"><GrowthRevenuePanel section="wallet" /></TabsContent><TabsContent value="campaigns"><GrowthRevenuePanel section="campaigns" /></TabsContent><TabsContent value="analytics"><GrowthRevenuePanel section="overview" /></TabsContent></>}
+    {show("offers") && <TabsContent value="offers"><PromotionsControlPanel /></TabsContent>}
+    {show("discounts") && <TabsContent value="discounts"><CommercialHubPanel section="discounts" /></TabsContent>}
+    {show("marketing") && <TabsContent value="marketing"><CommercialHubPanel section="marketing" /></TabsContent>}
+    {show("deals") && <TabsContent value="deals"><CommercialHubPanel section="deals" /></TabsContent>}
+    {show("gifts") && <TabsContent value="gifts"><CommercialHubPanel section="vouchers" /></TabsContent>}
+    {show("plans") && <TabsContent value="plans"><PlansAdminPanel /></TabsContent>}
+    {(["overview", "coupons", "wallet", "campaigns", "referrals", "affiliates", "fraud"] as const).filter(show).map((id) => <TabsContent key={id} value={id}><GrowthRevenuePanel section={id} /></TabsContent>)}
   </Tabs>;
 }

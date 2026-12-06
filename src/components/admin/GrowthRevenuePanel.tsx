@@ -28,7 +28,7 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
-export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" } = {}) {
+export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" | "referrals" | "affiliates" | "fraud" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
   const [range, setRange] = useState({ from: "", to: "" });

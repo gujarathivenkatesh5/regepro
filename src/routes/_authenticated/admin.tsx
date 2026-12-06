@@ -1,6 +1,6 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Ban, CheckCircle2, Download, ExternalLink, KeyRound, Loader2, Pencil, Plus, Search, Settings2, Trash2 } from "lucide-react";
@@ -15,9 +15,8 @@ import { AccessControlPanel } from "@/components/admin/AccessControlPanel";
 import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsPanel";
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
-import { GrowthRevenuePanel } from "@/components/admin/GrowthRevenuePanel";
-import { CommercialHubPanel } from "@/components/admin/CommercialHubPanel";
 import { PromotionSuitePanel } from "@/components/admin/PromotionSuitePanel";
+import { canonicalGrowthTarget, isGrowthSection, type GrowthSection } from "@/lib/growth-center";
 import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
 import { AdminNotificationBell } from "@/components/bulk-qr/distribution/Notifications";
 import type { HubFocus } from "@/components/bulk-qr/distribution/DistributionHub";
@@ -58,10 +57,17 @@ import { publicOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   staticData: { sitemap: false },
-  validateSearch: (s: Record<string, unknown>): { tab?: string; business?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: string; business?: string; section?: GrowthSection } => ({
     ...(typeof s["tab"] === "string" ? { tab: s["tab"] } : {}),
     ...(typeof s["business"] === "string" && BUSINESS_ID_RE.test(s["business"]) ? { business: s["business"] } : {}),
+    ...(isGrowthSection(s["section"]) ? { section: s["section"] } : {}),
   }),
+  beforeLoad: ({ search }) => {
+    if (search.tab === "commercial" || search.tab === "promotions") {
+      const target = canonicalGrowthTarget(search.tab, search.section);
+      throw redirect({ to: "/admin", search: { ...search, ...target, tab: "growth" }, replace: true });
+    }
+  },
   head: () => ({
     meta: [
       { title: "Admin — Business Growth OS" },
@@ -106,6 +112,7 @@ function AdminPage() {
   const roleLoading = adminLoading || accessLoading;
   const qc = useQueryClient();
   const urlSearch = Route.useSearch();
+  const navigate = Route.useNavigate();
   const [tab, setTab] = useState<string | undefined>(urlSearch.tab);
   const [bulkFocus, setBulkFocus] = useState<HubFocus | undefined>();
   const [accessTarget, setAccessTarget] = useState<{ type: "business" | "organization"; id: string; label: string } | undefined>(urlSearch.business ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` } : undefined);
@@ -208,7 +215,8 @@ function AdminPage() {
   }
 
   const tabs: AdminTab[] = visibleAdminTabs(access);
-  const activeTab: AdminTab = tab && tabs.includes(tab as AdminTab) ? (tab as AdminTab) : tabs[0] ?? "overview";
+  const growthTarget = canonicalGrowthTarget(tab, urlSearch.section);
+  const activeTab: AdminTab = growthTarget.tab && tabs.includes(growthTarget.tab as AdminTab) ? (growthTarget.tab as AdminTab) : tabs[0] ?? "overview";
   const groupedTabs = (() => {
     const visible = ADMIN_TABS.filter((t) => tabs.includes(t.id));
     const map = new Map<string, typeof visible>();
@@ -321,9 +329,7 @@ function AdminPage() {
           <TabsContent value="accounts"><AccountsPanel access={access} /></TabsContent>
           <TabsContent value="access"><div className="grid grid-cols-1 gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
           <TabsContent value="requests"><PermissionRequestsPanel /></TabsContent>
-          <TabsContent value="growth"><GrowthRevenuePanel /></TabsContent>
-          <TabsContent value="commercial"><CommercialHubPanel /></TabsContent>
-          <TabsContent value="promotions"><PromotionSuitePanel permissions={access.permissions} /></TabsContent>
+          <TabsContent value="growth"><PromotionSuitePanel permissions={access.permissions} {...(growthTarget.section ? { section: growthTarget.section } : {})} onSectionChange={(section) => { setTab("growth"); void navigate({ search: { ...urlSearch, tab: "growth", section }, replace: true }); }} /></TabsContent>
           <TabsContent value="bulk"><BulkQrAdmin {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
           <TabsContent value="health"><PlatformHealthPanel /></TabsContent>

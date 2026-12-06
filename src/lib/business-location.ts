@@ -47,3 +47,9 @@ export function geoapifyLocations(value: unknown): BusinessLocation[] {
     return location.success && location.data.label ? [location.data] : [];
   });
 }
+/** Short place name for one-line location fields, e.g. "Kurnool, Andhra Pradesh, India". */
+export function shortPlace(l: BusinessLocation, max = 120): string {
+  const parts = [l.locality, l.city, l.district, l.state, l.country].filter((v, i, a) => v && a.indexOf(v) === i);
+  const text = parts.join(", ") || l.label;
+  return text.length <= max ? text : text.slice(0, max).replace(/,?\s*[^,]*$/, "") || text.slice(0, max);
+}

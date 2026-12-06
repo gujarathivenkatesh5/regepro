@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { attachReferral } from "@/lib/growth-owner.functions";
 import { clearReferral, storedReferral } from "@/lib/referral-capture";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { findLocation } from "@/lib/location.functions";
+import type { BusinessLocation } from "@/lib/business-location";
 
 /** Self sign-up: a signed-in owner registers their own business on the free trial. */
 export function RegisterBusinessDialog({ label = "Register a business", selectedPlan, selectedMonths }: { label?: string; selectedPlan?: string; selectedMonths?: 1 | 12 }) {
@@ -27,6 +30,10 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
   const navigate = useNavigate();
   const qc = useQueryClient();
   const attach = useServerFn(attachReferral);
+  const lookup = useServerFn(findLocation);
+  const [place, setPlace] = useState<BusinessLocation | null>(null);
+  const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
+  const reversePlace = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -38,6 +45,14 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
         _name: name.trim(), _city: city.trim(), _phone: phone.trim(), _business_type: type,
       });
       if (error || !id) throw new Error(error?.message ?? "Couldn't register the business");
+      if (place) {
+        // Picked location fills the rest of the address once; failure here never blocks registration.
+        const loc = await supabase.from("businesses").update({
+          country: place.country, state: place.state, district: place.district || null, postal_code: place.postalCode,
+          address: place.address, latitude: place.latitude, longitude: place.longitude, ...(place.timezone ? { timezone: place.timezone } : {}),
+        }).eq("id", id);
+        if (loc.error) console.error("Location details not saved", loc.error.message);
+      }
       const services = getDefaultServices(type).map((s, i) => ({ business_id: id, name: s.name, emoji: s.emoji, position: i }));
       if (services.length) {
         const sv = await supabase.from("business_services").insert(services);
@@ -90,6 +105,7 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
+              <BusinessLocationSearch search={searchPlace} reverse={reversePlace} onClear={() => setPlace(null)} onSelect={(l) => { setPlace(l); setCity((l.city || l.locality || l.district || l.state).slice(0, 100)); }} />
               <Label htmlFor="rb-city">City / area</Label>
               <Input id="rb-city" maxLength={100} value={city} onChange={(e) => setCity(e.target.value)} />
             </div>

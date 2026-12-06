@@ -46,3 +46,15 @@ describe("location time zone and codes", () => {
     expect(validTimeZone("Europe/Paris")).toBe("Europe/Paris");
   });
 });
+
+import { shortPlace } from "@/lib/business-location";
+describe("one-line place name from a picked location", () => {
+  const base = { label: "Full label", address: "", postalCode: "", latitude: 0, longitude: 0, countryCode: "", stateCode: "", timezone: "" };
+  it("joins the available parts without repeats", () => {
+    expect(shortPlace({ ...base, locality: "", city: "Kurnool", district: "Kurnool", state: "Andhra Pradesh", country: "India" })).toBe("Kurnool, Andhra Pradesh, India");
+  });
+  it("falls back to the provider label and respects the length limit", () => {
+    expect(shortPlace({ ...base, locality: "", city: "", district: "", state: "", country: "" })).toBe("Full label");
+    expect(shortPlace({ ...base, locality: "Area", city: "City", district: "", state: "State", country: "Country" }, 12).length).toBeLessThanOrEqual(12);
+  });
+});

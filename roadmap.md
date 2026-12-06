@@ -3,7 +3,8 @@
 ## Worldwide location autofetch brief (file-67/68)
 - [x] One shared location lookup used by free QR registration and the owner Business profile; results now include ISO country/region codes and the IANA time zone; repeated lookups cached.
 - [x] Business profile: search once to fill address, city, district, state, country and postal code; map with movable pin (click/drag re-fills fields); coordinates, time zone with live UTC offset, today's sunrise/sunset; nothing saved until Save; empty results never wipe typed fields.
-- [ ] Connect the same search to Business setup, staff, CRM/leads, landing enquiry forms and bulk QR campaign targeting (one form at a time, each needs its own columns checked).
+- [x] Business setup "Location" and Register business "City / area" now use the same search (register also saves country/state/postal/coordinates/time zone once picked).
+- [ ] Still free-text: CRM/leads, bulk QR distribution leads/targeting, shoots, staff addresses, landing enquiry forms (one form at a time, each needs its own columns checked).
 - [ ] Panchanga (tithi, nakshatra, yoga, karana, Rahu Kalam etc.): needs an accurate moon-position calculation; not started, never AI-guessed.
 - [ ] Admin geocoding controls (provider priority, usage, failed lookups) and location change history.
 

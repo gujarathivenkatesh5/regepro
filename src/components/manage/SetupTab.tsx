@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -25,6 +25,9 @@ import { validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
 import { cleanPhone } from "@/lib/public-review-links";
 import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
 import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings";
+import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { findLocation } from "@/lib/location.functions";
+import { shortPlace } from "@/lib/business-location";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -105,6 +108,9 @@ export function SetupTab({
   const qc = useQueryClient();
   const aiGenerate = useServerFn(generateBusinessConfig);
   const saveSetup = useServerFn(saveBusinessSetup);
+  const lookup = useServerFn(findLocation);
+  const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
+  const reversePlace = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
   const [b, setB] = useState<Business>(business);
   const [team, setTeam] = useState<Team[]>(initialTeam);
   const [services, setServices] = useState<Service[]>(initialServices);
@@ -345,6 +351,7 @@ export function SetupTab({
 
       <Section title="Business information" badge={aiFilled}>
         <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2"><BusinessLocationSearch search={searchPlace} reverse={reversePlace} onSelect={(l) => set("location", shortPlace(l))} /><p className="mt-1 text-xs text-muted-foreground">Fills “Location” below. Full address, map pin and time zone are in Business profile.</p></div>
           <Field label="Business name *"><Input value={b.name} maxLength={120} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Location *"><Input value={b.location} maxLength={120} onChange={(e) => set("location", e.target.value)} /></Field>
           <Field label="Owner name *"><Input value={b.owner_name} maxLength={100} onChange={(e) => set("owner_name", e.target.value)} /></Field>

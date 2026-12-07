@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { extendUntil, newPlanId } from "./entitlements";
+import { nextCopyName, parseUsage, planErrorMessage, type PlanUsage } from "./plan-rules";
 
 type Ctx = { supabase: unknown; userId: string };
 async function perm(context: Ctx, p: "businesses.view" | "businesses.manage") {
@@ -13,7 +14,8 @@ async function perm(context: Ctx, p: "businesses.view" | "businesses.manage") {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
 }
-function check<T>(r: { data: T; error: { message: string } | null }): T { if (r.error) throw new Error(r.error.message); return r.data; }
+function check<T>(r: { data: T; error: { message: string } | null }): T { if (r.error) throw new Error(planErrorMessage(r.error.message)); return r.data; }
+type Rpc = { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 const bid = z.string().regex(BUSINESS_ID_RE);
 const lim = z.number().int().min(0).max(10_000_000).nullable();
 const planSchema = z.object({
@@ -29,13 +31,14 @@ export type PlanInput = z.infer<typeof planSchema>;
 
 export const listPlansAdmin = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const db = await perm(context, "businesses.view");
-  const [plans, counts] = await Promise.all([
-    db.from("plans").select("*").order("is_custom").order("position"),
-    db.from("business_plans").select("plan_id"),
-  ]);
-  const used = new Map<string, number>();
-  for (const r of (counts.data ?? []) as { plan_id: string }[]) used.set(r.plan_id, (used.get(r.plan_id) ?? 0) + 1);
-  return ((check(plans) ?? []) as (PlanInput & { is_custom: boolean; custom_business_id: string | null })[]).map((p) => ({ ...p, businesses: used.get(p.id) ?? 0 }));
+  const plans = (check(await db.from("plans").select("*").order("is_custom").order("position")) ?? []) as (PlanInput & { is_custom: boolean; custom_business_id: string | null; created_at: string; currency: string; plan_category: string })[];
+  const usage = new Map<string, PlanUsage>();
+  if (plans.length) {
+    const u = await (context.supabase as Rpc).rpc("plan_usage", { _plan_ids: plans.map((p) => p.id) });
+    if (u.error) throw new Error(u.error.message);
+    for (const r of (u.data ?? []) as { plan_id: string; usage: unknown }[]) usage.set(r.plan_id, parseUsage(r.usage));
+  }
+  return plans.map((p) => { const us = usage.get(p.id) ?? parseUsage(null); return { ...p, usage: us, businesses: us.businesses }; });
 });
 
 export const savePlan = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -43,13 +46,19 @@ export const savePlan = createServerFn({ method: "POST" }).middleware([requireSu
   .handler(async ({ data, context }) => {
     const db = await perm(context, "businesses.manage");
     const row = { ...data.plan, updated_at: new Date().toISOString() };
+    let action = "plan.created";
     if (data.isNew) {
+      // Same id twice (double click / retry) hits the primary key; same name hits plans_active_name_uniq.
       check(await db.from("plans").insert({ ...row, is_custom: !!data.customBusinessId, custom_business_id: data.customBusinessId }));
     } else {
       if (data.plan.id === "trial" && data.plan.status !== "active") throw new Error("The trial plan must stay active (it is the fallback plan).");
+      const before = check(await db.from("plans").select("status").eq("id", data.plan.id).maybeSingle()) as { status: string } | null;
+      if (!before) throw new Error("That plan no longer exists. Refresh the list.");
       check(await db.from("plans").update(row).eq("id", data.plan.id));
+      action = before.status !== "archived" && data.plan.status === "archived" ? "plan.archived"
+        : before.status === "archived" && data.plan.status !== "archived" ? "plan.restored" : "plan.updated";
     }
-    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.customBusinessId, action: data.isNew ? "plan.created" : "plan.updated", details: { plan: data.plan.id, status: data.plan.status } });
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.customBusinessId, action, details: { plan: data.plan.id, status: data.plan.status } });
     return { ok: true, id: data.plan.id };
   });
 
@@ -61,10 +70,26 @@ export const duplicatePlan = createServerFn({ method: "POST" }).middleware([requ
     const id = newPlanId(data.customBusinessId ? `c_${data.customBusinessId}` : String(src["id"]));
     const { created_at: _c, ...rest } = src;
     void _c;
-    check(await db.from("plans").insert({ ...rest, id, name: data.name || `${String(src["name"])} (copy)`, status: data.customBusinessId ? "active" : "inactive",
+    const scope = { name: String(src["name"]), plan_category: src["plan_category"] as string, currency: src["currency"] as string, custom_business_id: data.customBusinessId };
+    const others = (check(await db.from("plans").select("name, plan_category, currency, custom_business_id")) ?? []) as { name: string; plan_category: string; currency: string; custom_business_id: string | null }[];
+    check(await db.from("plans").insert({ ...rest, id, name: data.name || nextCopyName(scope, others), status: data.customBusinessId ? "active" : "inactive",
       is_custom: !!data.customBusinessId, custom_business_id: data.customBusinessId, updated_at: new Date().toISOString() }));
     await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.customBusinessId, action: "plan.duplicated", details: { from: data.id, to: id } });
     return { id };
+  });
+
+export const canDeletePlans = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+  const r = await (context.supabase as Rpc).rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  return { canDelete: r.data === true };
+});
+
+export const deletePlan = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().min(1).max(30), confirmName: z.string().max(80), reason: z.string().max(300).default("") }).parse(d))
+  .handler(async ({ data, context }) => {
+    // Master Admin check, row lock, dependency check, delete and audit all run in one database transaction.
+    const r = await (context.supabase as Rpc).rpc("admin_delete_plan", { _plan_id: data.id, _confirm_name: data.confirmName, _reason: data.reason });
+    if (r.error) throw new Error(planErrorMessage(r.error.message));
+    return { ok: true, id: data.id };
   });
 
 export const businessPlanAdmin = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

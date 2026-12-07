@@ -1,5 +1,10 @@
 # Roadmap
 
+## Brief file-74 (subscription plans duplicates & delete; complete Master Admin module system)
+- [x] Duplicate plans: same name/type/currency/business blocked by the database (archived excluded); Copy now opens the editor with a free "(copy N)" name instead of instantly creating a record; double-click guarded; edits update the existing row only.
+- [x] Permanent Delete for Master Admin (type-the-name confirm, usage shown, blocked with reasons + Archive instead when linked to subscriptions/payments/history/deals/groups/coupons/discounts); Archived plans view with Restore and Delete; Possible duplicates review list; archive/restore/delete audit-logged.
+- [ ] Part 2 of the brief: Master Admin overview dashboard, Platform Modules list with per-module status/plan/business controls, plan-to-module matrix, add-on management, business entitlement overrides screen upgrade. Large; not started.
+
 ## Brief file-73 (WhatsApp numbers, ambassadors & field sales, landing pages & store) — user chose "make all"
 - [x] WhatsApp fields store phone numbers only (Business setup, QR registration, QR webpage edit, QR lead edit; database check on businesses + QR leads); buttons, review page, card contact file and QR webpage generate the chat link from the number. 2 businesses with saved group/channel links are listed for Master Admin review (not changed).
 - [ ] Master Admin screen for the WhatsApp review list (database list exists; no screen yet).

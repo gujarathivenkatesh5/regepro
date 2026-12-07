@@ -14260,6 +14260,13 @@ export type Database = {
             referencedRelation: "businesses"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "subscription_history_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
         ]
       }
       subscription_payments: {
@@ -14368,6 +14375,20 @@ export type Database = {
             referencedRelation: "coupons"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "subscription_payments_from_plan_id_fkey"
+            columns: ["from_plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscription_payments_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
         ]
       }
       subscription_plan_changes: {
@@ -14420,6 +14441,13 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscription_plan_changes_from_plan_fkey"
+            columns: ["from_plan"]
+            isOneToOne: false
+            referencedRelation: "plans"
             referencedColumns: ["id"]
           },
           {
@@ -15606,6 +15634,10 @@ export type Database = {
         }
         Returns: number
       }
+      admin_delete_plan: {
+        Args: { _confirm_name: string; _plan_id: string; _reason?: string }
+        Returns: Json
+      }
       admin_global_overview: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_notification_unread: { Args: { _user: string }; Returns: number }
       admin_people: {
@@ -16534,6 +16566,14 @@ export type Database = {
         }
         Returns: string
       }
+      plan_usage: {
+        Args: { _plan_ids: string[] }
+        Returns: {
+          plan_id: string
+          usage: Json
+        }[]
+      }
+      plan_usage_counts: { Args: { _plan_id: string }; Returns: Json }
       platform_admin_add: {
         Args: { _email: string; _note?: string; _role_id: string }
         Returns: string

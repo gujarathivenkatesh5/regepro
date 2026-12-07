@@ -84,4 +84,3 @@ use the editor.
 - Smart Connect reads use complete-read pagination and supporting-read gates; printing reserves its window before async work; bulk changes report only confirmed rows.
 - Smart Connect assignment references use a permission-checked server function with narrow projections so delegated QR/NFC administrators can assign targets without gaining general business-data access.
 - AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).
-- WhatsApp contact fields: parse/normalise/link only through `src/lib/whatsapp.ts` (tests `src/test/whatsapp.test.ts`), mirrored by `normalize_whatsapp_number` + `whatsapp_number_guard` triggers — one rule for forms, server and database.

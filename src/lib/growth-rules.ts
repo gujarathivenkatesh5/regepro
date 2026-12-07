@@ -1,3 +1,4 @@
+import { whatsappHref } from "./whatsapp";
 // Pure rules for the reputation & growth suite: reply logic by rating, staff mentions, landing pages,
 // calls-to-action, invitations, analytics maths and industry-relevant tool ordering. Covered by
 // src/test/growth-rules.test.ts.
@@ -159,8 +160,9 @@ export function ctaHref(cta: Cta, b: CtaBusiness): string {
       return d ? `tel:+${d}` : "";
     }
     case "whatsapp": {
-      if (/^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(b.whatsapp)) return b.whatsapp;
-      const d = phoneDigits(b.whatsapp) || phoneDigits(b.phone);
+      const fromNumber = whatsappHref(b.whatsapp);
+      if (fromNumber) return fromNumber;
+      const d = phoneDigits(b.phone);
       return d ? `https://wa.me/${d}` : "";
     }
     case "directions":

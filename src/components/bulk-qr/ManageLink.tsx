@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { parseWhatsAppNumber, whatsappFieldValue } from "@/lib/whatsapp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Copy, Download, ExternalLink, KeyRound, Save, ShieldOff } from "lucide-react";
@@ -35,9 +36,9 @@ function Managed({ keyValue, data, brand, onKey, onRevoked }: { keyValue: string
   const qc = useQueryClient();
   const save = useServerFn(saveManagedBusiness), rotate = useServerFn(rotateManageLink), revoke = useServerFn(revokeManageLink);
   const b = data.business;
-  const [d, setD] = useState({ name: b.name, description: b.description, phone: b.phone, address: b.address, website: b.website, whatsapp: b.whatsapp });
+  const [d, setD] = useState({ name: b.name, description: b.description, phone: b.phone, address: b.address, website: b.website, whatsapp: whatsappFieldValue(b.whatsapp) });
   const url = destinationPayload({ qrId: data.qrId, destination: data.destination, googleUrl: data.googleUrl }, publicOrigin());
-  const saveMut = useMutation({ mutationFn: () => save({ data: { key: keyValue, ...d } }), onSuccess: () => { toast.success("Business webpage updated"); void qc.invalidateQueries({ queryKey: ["bulk-manage", keyValue] }); }, onError: (e: Error) => toast.error(e.message) });
+  const saveMut = useMutation({ mutationFn: () => { const wa = parseWhatsAppNumber(d.whatsapp); if (!wa.ok) throw new Error(wa.error); return save({ data: { key: keyValue, ...d, whatsapp: wa.value } }); }, onSuccess: () => { toast.success("Business webpage updated"); void qc.invalidateQueries({ queryKey: ["bulk-manage", keyValue] }); }, onError: (e: Error) => toast.error(e.message) });
   const rotateMut = useMutation({ mutationFn: () => rotate({ data: { key: keyValue } }), onSuccess: (r) => { onKey(r.key); toast.success("New link created. The old link no longer works — save this page's new address."); }, onError: (e: Error) => toast.error(e.message) });
   const revokeMut = useMutation({ mutationFn: () => revoke({ data: { key: keyValue } }), onSuccess: () => { toast.success("This management link is switched off"); onRevoked(); }, onError: (e: Error) => toast.error(e.message) });
   const active = data.status === "activated" && b.accountStatus === "active";
@@ -58,7 +59,7 @@ function Managed({ keyValue, data, brand, onKey, onRevoked }: { keyValue: string
           {data.destination === "webpage" && active && (
             <form className="mt-6 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); saveMut.mutate(); }}>
               <h2 className="text-lg font-semibold sm:col-span-2">Edit business webpage</h2>
-              {([["name", "Business name"], ["phone", "Business mobile"], ["whatsapp", "Business WhatsApp"], ["website", "Website (https://)"]] as const).map(([k, label]) => <div key={k}><Label htmlFor={`manage-${k}`}>{label}</Label><Input id={`manage-${k}`} value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} /></div>)}
+              {([["name", "Business name"], ["phone", "Business mobile"], ["whatsapp", "Business WhatsApp"], ["website", "Website (https://)"]] as const).map(([k, label]) => <div key={k}><Label htmlFor={`manage-${k}`}>{label}</Label><Input id={`manage-${k}`} type={k === "phone" || k === "whatsapp" ? "tel" : "text"} inputMode={k === "phone" || k === "whatsapp" ? "tel" : undefined} placeholder={k === "whatsapp" ? "Phone number, e.g. +91 98765 43210" : undefined} value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} /></div>)}
               <div className="sm:col-span-2"><Label htmlFor="manage-address">Business address</Label><Textarea id="manage-address" value={d.address} onChange={(e) => setD({ ...d, address: e.target.value })} /></div>
               <div className="sm:col-span-2"><Label htmlFor="manage-description">Description</Label><Textarea id="manage-description" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></div>
               <Button type="submit" disabled={saveMut.isPending}><Save />{saveMut.isPending ? "Saving…" : "Save webpage"}</Button>

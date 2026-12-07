@@ -23,6 +23,7 @@ import { CustomLinksEditor } from "@/components/manage/CustomLinksEditor";
 import { supabase } from "@/integrations/supabase/client";
 import { validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
 import { cleanPhone } from "@/lib/public-review-links";
+import { parseWhatsAppNumber, whatsappFieldValue } from "@/lib/whatsapp";
 import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
 import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
@@ -45,7 +46,6 @@ const SOCIAL_FIELDS = [
   ["instagram", "Instagram"],
   ["youtube", "YouTube"],
   ["twitter", "X / Twitter"],
-  ["whatsapp", "WhatsApp link"],
   ["linkedin", "LinkedIn"],
   ["maps_direction_link", "Google Maps listing link"],
 ] as const;
@@ -111,7 +111,7 @@ export function SetupTab({
   const lookup = useServerFn(findLocation);
   const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
   const reversePlace = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
-  const [b, setB] = useState<Business>(business);
+  const [b, setB] = useState<Business>(() => ({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) }));
   const [team, setTeam] = useState<Team[]>(initialTeam);
   const [services, setServices] = useState<Service[]>(initialServices);
   const [description, setDescription] = useState("");
@@ -157,7 +157,7 @@ export function SetupTab({
     }
   }, [customLinksQuery.data, linksLoaded]);
 
-  useEffect(() => setB(business), [business]);
+  useEffect(() => setB({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) }), [business]);
 
   const set = <K extends keyof Business>(k: K, v: Business[K]) => setB((x) => ({ ...x, [k]: v }));
   const typeInfo = getBusinessType(b.business_type);
@@ -243,6 +243,8 @@ export function SetupTab({
     for (const [value, label] of [[b.phone, "Primary business phone"], [b.phone2, "Phone 2"], [b.phone3, "Phone 3"]] as const) {
       if (value.trim() && !cleanPhone(value)) { toast.error(`${label} must be a valid number (8–15 digits, + and country code allowed)`); return; }
     }
+    const wa = parseWhatsAppNumber(b.whatsapp);
+    if (!wa.ok) { toast.error(`${wa.error}${/^https?:|whatsapp\.com|wa\.me/i.test(b.whatsapp.trim()) ? " WhatsApp group or channel links can be added under Custom links." : ""}`); return; }
     const checkedLinks = validateCustomLinks(customLinks);
     if (!checkedLinks.ok) { toast.error(checkedLinks.error); return; }
     setSaving(true);
@@ -273,7 +275,7 @@ export function SetupTab({
           instagram: b.instagram.trim(),
           youtube: b.youtube.trim(),
           twitter: b.twitter.trim(),
-          whatsapp: b.whatsapp.trim(),
+          whatsapp: wa.value,
           linkedin: b.linkedin.trim(),
           maps_direction_link: b.maps_direction_link.trim(),
         },
@@ -510,6 +512,10 @@ export function SetupTab({
           <Field label="Primary business phone" hint="Shown on your review page with Copy and Call. Add +country code for numbers outside India."><Input type="tel" maxLength={20} value={b.phone} placeholder="+91 98765 43210" onChange={(e) => set("phone", e.target.value)} /></Field>
           <Field label="Phone 2"><Input type="tel" maxLength={20} value={b.phone2} onChange={(e) => set("phone2", e.target.value)} /></Field>
           <Field label="Phone 3"><Input type="tel" maxLength={20} value={b.phone3} onChange={(e) => set("phone3", e.target.value)} /></Field>
+          <Field label="WhatsApp number" hint="Phone number only, not a link. 10-digit Indian numbers get +91 automatically; add + and country code for other countries.">
+            <Input type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={b.whatsapp} placeholder="+91 98765 43210" aria-invalid={!parseWhatsAppNumber(b.whatsapp).ok} onChange={(e) => set("whatsapp", e.target.value)} />
+            {!parseWhatsAppNumber(b.whatsapp).ok && <p className="mt-1 text-xs text-destructive">Enter a valid WhatsApp phone number, not a URL.</p>}
+          </Field>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {SOCIAL_FIELDS.map(([k, label]) => (

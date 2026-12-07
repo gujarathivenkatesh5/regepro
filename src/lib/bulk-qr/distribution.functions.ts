@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { whatsappNumberField } from "../whatsapp";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
 import type { BulkOutcome, DistBatch, DistCampaign, DistQr, DistRecord, Lead } from "./distribution";
@@ -138,7 +139,7 @@ export const updateLead = auth.inputValidator((d: unknown) => z.object({
   id: uuid,
   patch: z.object({
     name: text(200).optional(), category: text(60).optional(), owner: text(100).optional(), mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number").optional(),
-    whatsapp: text(15).optional(), email: text(255).optional(), state: text(100).optional(), district: text(100).optional(), city: text(100).optional(), locality: text(100).optional(),
+    whatsapp: whatsappNumberField.optional(), email: text(255).optional(), state: text(100).optional(), district: text(100).optional(), city: text(100).optional(), locality: text(100).optional(),
     address: text(300).optional(), website: text(500).optional(),
     followStatus: z.enum(["new", "contacted", "follow_up", "interested", "not_interested", "converted", "lost"]).optional(),
     assignedTo: z.string().uuid().or(z.literal("")).optional(), followUpAt: z.string().datetime().or(z.literal("")).optional(),

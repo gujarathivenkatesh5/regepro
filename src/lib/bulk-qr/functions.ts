@@ -1,5 +1,6 @@
 import { parseBatchInput } from "./batch-input";
 import { createServerFn } from "@tanstack/react-start";
+import { whatsappNumberField } from "../whatsapp";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
@@ -150,7 +151,7 @@ export const requestBulkAddon=createServerFn({method:"POST"}).middleware([requir
   const {db,businessId}=await ownedQr(context,data.id);
   const r=await db.from("bulk_qr_requests").insert({inventory_id:data.id,business_id:businessId,kind:data.kind,quantity:data.quantity,note:data.note,created_by:context.userId});if(r.error)throw r.error;return {ok:true};
 });
-export const saveBulkBusiness=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(200),description:z.string().max(1000),phone:z.string().regex(/^[6-9]\d{9}$/),address:z.string().min(5).max(300),website:z.string().max(500).refine(v=>!v||/^https:\/\//.test(v)),whatsapp:z.string().max(15)}).parse(d)).handler(async({data,context})=>{
+export const saveBulkBusiness=createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(200),description:z.string().max(1000),phone:z.string().regex(/^[6-9]\d{9}$/),address:z.string().min(5).max(300),website:z.string().max(500).refine(v=>!v||/^https:\/\//.test(v)),whatsapp:whatsappNumberField}).parse(d)).handler(async({data,context})=>{
   const {db,businessId}=await ownedQr(context,data.id);
   const r=await context.supabase.from("businesses").update({name:data.name,description:data.description,phone:data.phone,address:data.address,website:data.website,whatsapp:data.whatsapp}).eq("id",businessId).select("id");if(r.error)throw r.error;if(r.data.length!==1)throw new Error("Business could not be updated");return {ok:true};
 });
@@ -198,7 +199,7 @@ export const getManagedQr = createServerFn({ method: "POST" }).inputValidator((d
   if (r.error) throw new Error("Management page unavailable");
   return (r.data as unknown as ManagedQr | null) ?? null;
 });
-export const saveManagedBusiness = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey, name: z.string().trim().min(2).max(200), description: z.string().max(1000), phone: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), address: z.string().trim().min(5).max(300), website: z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an https:// website link"), whatsapp: z.string().max(15) }).parse(d)).handler(async ({ data }) => {
+export const saveManagedBusiness = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey, name: z.string().trim().min(2).max(200), description: z.string().max(1000), phone: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), address: z.string().trim().min(5).max(300), website: z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an https:// website link"), whatsapp: whatsappNumberField }).parse(d)).handler(async ({ data }) => {
   await allow("manage-write", 20, 60);
   const { key, ...business } = data;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -241,7 +242,7 @@ export const recordBulkStart = createServerFn({ method: "POST" }).inputValidator
 });
 const leadInput = z.object({
   name: z.string().trim().min(2, "Enter your business or contact name").max(200), mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"),
-  owner: z.string().max(100).default(""), category: z.string().max(60).default(""), whatsapp: z.string().max(15).default(""),
+  owner: z.string().max(100).default(""), category: z.string().max(60).default(""), whatsapp: whatsappNumberField.default(""),
   email: z.string().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
   state: z.string().max(100).default(""), district: z.string().max(100).default(""), city: z.string().max(100).default(""), locality: z.string().max(100).default(""),
   address: z.string().max(300).default(""), website: z.string().max(500).default(""), product: z.enum(["basic", "smart", ""]).default(""),

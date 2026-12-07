@@ -1,5 +1,11 @@
 # Roadmap
 
+## Brief file-73 (WhatsApp numbers, ambassadors & field sales, landing pages & store) — user chose "make all"
+- [x] WhatsApp fields store phone numbers only (Business setup, QR registration, QR webpage edit, QR lead edit; database check on businesses + QR leads); buttons, review page, card contact file and QR webpage generate the chat link from the number. 2 businesses with saved group/channel links are listed for Master Admin review (not changed).
+- [ ] Master Admin screen for the WhatsApp review list (database list exists; no screen yet).
+- [ ] Student ambassador / field sales system run by Master Admin: applications, reps, territories, leads, visits, follow-ups, conversions, commissions, payouts, reports.
+- [ ] Landing pages & online store upgrade: image links, products/variants, orders, checkout incl. WhatsApp ordering, stock, coupons, themes, SEO.
+
 ## Worldwide location autofetch brief (file-67/68)
 - [x] One shared location lookup used by free QR registration and the owner Business profile; results now include ISO country/region codes and the IANA time zone; repeated lookups cached.
 - [x] Business profile: search once to fill address, city, district, state, country and postal code; map with movable pin (click/drag re-fills fields); coordinates, time zone with live UTC offset, today's sunrise/sunset; nothing saved until Save; empty results never wipe typed fields.

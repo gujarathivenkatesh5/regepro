@@ -1,5 +1,6 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { whatsappHref } from "@/lib/whatsapp";
 import { useEffect, useState, type FormEvent } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
@@ -86,7 +87,7 @@ function CardPage() {
       ...phones.map((p) => `TEL;TYPE=WORK,VOICE:${p}`),
       b.location ? `ADR;TYPE=WORK:;;${vcardEscape(b.location)};;;;` : "",
       b.maps_direction_link ? `URL:${b.maps_direction_link}` : "",
-      ...[b.instagram, b.facebook, b.youtube, b.twitter, b.linkedin, b.whatsapp].filter(Boolean).map((u) => `URL:${u}`),
+      ...[b.instagram, b.facebook, b.youtube, b.twitter, b.linkedin, whatsappHref(b.whatsapp)].filter(Boolean).map((u) => `URL:${u}`),
       b.logo_url.startsWith("https://") ? `PHOTO;VALUE=URI:${b.logo_url}` : "",
       "END:VCARD",
     ].filter(Boolean);

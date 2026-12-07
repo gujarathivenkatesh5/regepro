@@ -15627,6 +15627,15 @@ export type Database = {
         Args: { _business_id: string; _reason?: string }
         Returns: undefined
       }
+      admin_whatsapp_review: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          bid: string
+          business_id: string
+          name: string
+          whatsapp: string
+        }[]
+      }
       advance_ai_request_history: {
         Args: {
           _duration_ms?: number
@@ -16417,6 +16426,7 @@ export type Database = {
         Returns: number
       }
       normalise_public_id: { Args: { _q: string }; Returns: string }
+      normalize_whatsapp_number: { Args: { _v: string }; Returns: string }
       notify_users: {
         Args: {
           _body: string

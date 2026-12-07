@@ -1,5 +1,6 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
+import { whatsappNumberField } from "./whatsapp";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "./ai.server";
@@ -54,7 +55,7 @@ const saveSetupSchema = z.object({
     google_place_id: z.string().trim().max(200), manual_review_url: setupHttpsLink,
     owner_name: z.string().trim().min(1).max(100), owner_gender: z.string().trim().min(1).max(30), is_gender_specific: z.boolean(),
     logo_url: z.string().max(2_000_000), phone: z.string().trim().max(30), phone2: z.string().trim().max(30), phone3: z.string().trim().max(30),
-    facebook: setupLink, instagram: setupLink, youtube: setupLink, twitter: setupLink, whatsapp: setupLink, linkedin: setupLink, maps_direction_link: setupLink,
+    facebook: setupLink, instagram: setupLink, youtube: setupLink, twitter: setupLink, whatsapp: whatsappNumberField, linkedin: setupLink, maps_direction_link: setupLink,
   }),
   team: z.array(z.object({ name: z.string().trim().min(1).max(100), gender: z.string().max(30), role: z.string().max(100) })).max(500),
   services: z.array(z.object({

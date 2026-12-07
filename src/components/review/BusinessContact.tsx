@@ -1,5 +1,6 @@
 import { Facebook, Instagram, Linkedin, MapPin, MessageCircle, Phone, Twitter, Youtube } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { whatsappHref } from "@/lib/whatsapp";
 
 type Contact = {
   phone: string;
@@ -16,7 +17,7 @@ export function BusinessContact({ b, hidePhone = false }: { b: Contact; hidePhon
   const links = [
     { href: b.phone && !hidePhone ? `tel:${b.phone.replace(/\s/g, "")}` : "", label: "Call", icon: Phone },
     { href: b.maps_direction_link, label: "Directions", icon: MapPin },
-    { href: b.whatsapp, label: "WhatsApp", icon: MessageCircle },
+    { href: whatsappHref(b.whatsapp), label: "WhatsApp", icon: MessageCircle },
     { href: b.instagram, label: "Instagram", icon: Instagram },
     { href: b.facebook, label: "Facebook", icon: Facebook },
     { href: b.youtube, label: "YouTube", icon: Youtube },

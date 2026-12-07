@@ -1121,6 +1121,13 @@
       "when": 1796534509747,
       "tag": "0159_bulk_qr_recipient_contact_default",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796683923042,
+      "tag": "0160_whatsapp_numbers_only",
+      "breakpoints": true
     }
   ]
 }

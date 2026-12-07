@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { parseWhatsAppNumber, whatsappFieldValue } from "@/lib/whatsapp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -61,10 +62,12 @@ export function LeadsSection({ view, data, focus, onFocusDone }: { view: LeadVie
 function LeadDialog({ lead, data, onClose }: { lead: Lead; data: DistributionData; onClose: () => void }) {
   const update = useServerFn(updateLead), activity = useServerFn(getLeadActivity); const refresh = useRefreshDistribution(); const qc = useQueryClient();
   const hist = useQuery({ queryKey: ["bulk-lead-activity", lead.id], queryFn: () => activity({ data: { id: lead.id } }) });
-  const [f, setF] = useState({ name: lead.name, owner: lead.owner, mobile: lead.mobile, whatsapp: lead.whatsapp, email: lead.email, state: lead.state, district: lead.district, city: lead.city, locality: lead.locality, address: lead.address, website: lead.website });
+  const [f, setF] = useState({ name: lead.name, owner: lead.owner, mobile: lead.mobile, whatsapp: whatsappFieldValue(lead.whatsapp), email: lead.email, state: lead.state, district: lead.district, city: lead.city, locality: lead.locality, address: lead.address, website: lead.website });
   const [status, setStatus] = useState<FollowStatus>(lead.follow_status); const [assignee, setAssignee] = useState(lead.assigned_to ?? ""); const [followUp, setFollowUp] = useState(lead.follow_up_at ? lead.follow_up_at.slice(0, 16) : "");
   const [note, setNote] = useState(""); const [noteKind, setNoteKind] = useState<"note" | "call" | "whatsapp" | "sms" | "email" | "visit">("note"); const [busy, setBusy] = useState(false);
   async function save(extra: { archived?: boolean; duplicate?: boolean } = {}) {
+    const wa = parseWhatsAppNumber(f.whatsapp);
+    if (!wa.ok) { toast.error(wa.error); return; }
     setBusy(true);
     try {
       const patch: Record<string, string | boolean> = { ...extra };
@@ -85,7 +88,7 @@ function LeadDialog({ lead, data, onClose }: { lead: Lead; data: DistributionDat
       <div><dt className="text-muted-foreground">Business ID</dt><dd>{lead.business_id ? "Linked" : "—"}</dd></div><div><dt className="text-muted-foreground">Batch</dt><dd>{data.batches.find((b) => b.id === lead.batch_id)?.name ?? "—"}</dd></div><div><dt className="text-muted-foreground">Campaign</dt><dd>{data.campaigns.find((c) => c.id === lead.campaign_id)?.name ?? "—"}</dd></div><div><dt className="text-muted-foreground">Category</dt><dd>{lead.category || "—"}</dd></div></dl>
     {lead.google_url && <p className="break-all text-xs">Google review link: {lead.google_url}</p>}
     {lead.enquiry_notes && <p className="rounded bg-muted/40 p-2 text-sm">Enquiry: {lead.enquiry_notes}</p>}
-    <section className="grid gap-2 sm:grid-cols-3" aria-label="Lead details">{(Object.keys(f) as (keyof typeof f)[]).map((k) => <div key={k}><Label htmlFor={`lead-${k}`} className="text-xs capitalize">{k === "owner" ? "Owner / contact" : k}</Label><Input id={`lead-${k}`} className="h-9" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>)}</section>
+    <section className="grid gap-2 sm:grid-cols-3" aria-label="Lead details">{(Object.keys(f) as (keyof typeof f)[]).map((k) => <div key={k}><Label htmlFor={`lead-${k}`} className="text-xs capitalize">{k === "owner" ? "Owner / contact" : k}</Label><Input id={`lead-${k}`} className="h-9" type={k === "mobile" || k === "whatsapp" ? "tel" : "text"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>)}</section>
     <section className="grid gap-2 sm:grid-cols-3" aria-label="Follow-up">
       <NativeSelect id="lead-status" label="Follow-up status" value={status} onChange={(v) => setStatus(v as FollowStatus)}>{Object.entries(FOLLOW_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</NativeSelect>
       <NativeSelect id="lead-assignee" label="Salesperson" value={assignee} onChange={setAssignee}><option value="">Nobody</option>{data.salespeople.map((p) => <option key={p.id} value={p.id}>{p.email}</option>)}</NativeSelect>

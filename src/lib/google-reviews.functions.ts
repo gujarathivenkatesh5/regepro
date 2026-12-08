@@ -1,11 +1,11 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 // Google Business Profile review sync + reply publishing. Owners/managers act only on their own business
-// (can_manage_business with their session, RLS on every write); linking a business to a Google profile is
-// admin-only because the connected Google account can manage many clients' profiles.
+// (can_manage_business with their session, RLS on every write). Google calls use only the business's own
+// Google connection and the location its owner selected; Master Admin never links customer profiles.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { GOOGLE_LOCATION_RE, canPublishToGoogle } from "./google-reviews";
+import { canPublishToGoogle } from "./google-reviews";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 
@@ -20,18 +20,23 @@ export const getGoogleStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
     await assertManager(sb, data.businessId);
-    const { googleConnected } = await import("./google.server");
-    const [{ data: row }, { data: isAdmin }] = await Promise.all([
-      sb.from("review_platforms").select("external_ref, external_title, last_synced_at, sync_error").eq("business_id", data.businessId).eq("platform_key", "google").is("branch_id", null).maybeSingle(),
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { providerReady } = await import("./social/providers");
+    const [{ data: row }, { data: isAdmin }, { data: app }, { data: conn }] = await Promise.all([
+      sb.from("review_platforms").select("last_synced_at, sync_error").eq("business_id", data.businessId).eq("platform_key", "google").is("branch_id", null).maybeSingle(),
       sb.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+      supabaseAdmin.from("integration_credentials").select("client_id, secrets_ciphertext, secrets_iv, redirect_uri, revoked_at, oauth_config").eq("provider", "oauth_app_google_profile").eq("scope", "platform").is("revoked_at", null).maybeSingle(),
+      supabaseAdmin.from("integration_credentials").select("label, account_id, status, last_error, last_success_at").eq("business_id", data.businessId).eq("provider", "owner_oauth_google_profile").eq("scope", "business").is("revoked_at", null).maybeSingle(),
     ]);
+    const ready = providerReady("google_profile", app ? { ...app, oauth_config: (app.oauth_config ?? {}) as { enabled?: boolean; approved?: boolean } } : null);
     return {
-      connected: googleConnected(),
+      configured: ready,
+      connected: Boolean(conn),
       isAdmin: Boolean(isAdmin),
-      linkedTitle: row?.external_ref ? row.external_title || "Google profile" : "",
-      linked: false,
-      lastSynced: row?.last_synced_at ?? null,
-      error: row?.sync_error ?? "",
+      linked: Boolean(conn?.account_id),
+      linkedTitle: conn?.account_id ? conn.label || "Google location" : "",
+      lastSynced: row?.last_synced_at ?? conn?.last_success_at ?? null,
+      error: conn?.last_error || row?.sync_error || "",
     };
   });
 
@@ -65,12 +70,12 @@ export const publishGoogleReply = createServerFn({ method: "POST" })
     await assertManager(sb, review.business_id);
     const bad = canPublishToGoogle(review);
     if (bad) throw new Error(bad);
-    const { data: platform } = await sb.from("review_platforms").select("external_ref").eq("business_id", review.business_id).eq("platform_key", "google").is("branch_id", null).maybeSingle();
-    if (!platform?.external_ref || !GOOGLE_LOCATION_RE.test(platform.external_ref)) throw new Error("This business isn't linked to a Google profile yet");
-    const { gbpFetch } = await import("./google.server");
+    const { ownerGoogle } = await import("./social/owner-google.server");
+    const g = await ownerGoogle(review.business_id);
+    if (!g.locationRef) throw new Error("Choose your Google location under Integrations & Social Media → Connected accounts first.");
     const text = review.reply_text.trim();
     try {
-      await gbpFetch(`/my_business/v4/${platform.external_ref}/reviews/${encodeURIComponent(review.external_id!)}/reply`, { method: "PUT", body: { comment: text } });
+      await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(review.external_id!)}/reply`, { method: "PUT", body: { comment: text } });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Publishing failed";
       await sb.from("review_inbox").update({ publish_error: msg.slice(0, 500) }).eq("id", review.id);

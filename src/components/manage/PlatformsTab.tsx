@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ExternalLink, Link2, Loader2, MessageSquareReply, Plus, RefreshCw, Save, Trash2, Upload } from "lucide-react";
-import { getGoogleStatus, linkGoogleProfile, listGoogleProfiles, syncGoogleReviews } from "@/lib/google-reviews.functions";
+import { getGoogleStatus, syncGoogleReviews } from "@/lib/google-reviews.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -191,6 +192,45 @@ function ImportCard({ businessId, rows, onDone }: { businessId: string; rows: Pl
   );
 }
 
-function GoogleCard({ businessId: _businessId, onSynced: _onSynced }: { businessId: string; onSynced: () => void }) {
-  return <SectionCard title="Google Business Profile"><p className="text-sm text-muted-foreground">Business-owned Google authorization is not available yet. Shared platform accounts are disabled. Existing reviews and public Google review links remain available; reviews can still be imported from CSV.</p></SectionCard>;
+function GoogleCard({ businessId, onSynced }: { businessId: string; onSynced: () => void }) {
+  const status = useServerFn(getGoogleStatus);
+  const sync = useServerFn(syncGoogleReviews);
+  const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ["google-status", businessId], queryFn: () => status({ data: { businessId } }) });
+  const s = q.data;
+  const steps: { label: string; ok: boolean }[] = s ? [
+    { label: "Google set up by the platform administrator", ok: s.configured },
+    { label: "Your own Google account connected", ok: s.connected },
+    { label: "Your Google location chosen", ok: s.linked },
+  ] : [];
+  const runSync = async () => {
+    setBusy(true);
+    try {
+      const r = await sync({ data: { businessId } });
+      toast.success(`Google reviews synced: ${r.added} new, ${r.updated} updated`);
+      onSynced(); void q.refetch();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Sync failed"); void q.refetch(); }
+    finally { setBusy(false); }
+  };
+  return (
+    <SectionCard title="Google Business Profile" description="Your business connects its own Google account. Existing reviews, public Google review links and CSV import keep working either way.">
+      {q.isLoading ? <Loader2 className="animate-spin" /> : q.isError ? (
+        <p className="text-sm text-destructive">Could not check the Google connection. <button className="underline" onClick={() => void q.refetch()}>Try again</button></p>
+      ) : s && (
+        <div className="space-y-3">
+          <ul className="space-y-1 text-sm">
+            {steps.map((st) => <li key={st.label} className="flex items-center gap-2"><Badge variant={st.ok ? "default" : "outline"}>{st.ok ? "Done" : "Needed"}</Badge><span>{st.label}</span></li>)}
+          </ul>
+          {s.linked && <p className="text-sm">Location: <strong>{s.linkedTitle}</strong>{s.lastSynced ? ` · last synced ${new Date(s.lastSynced).toLocaleString()}` : ""}</p>}
+          {s.error && <p className="text-sm text-destructive">{s.error}</p>}
+          <div className="flex flex-wrap gap-2">
+            {!s.linked && s.configured && <Button asChild variant="hero"><Link to="/api-center" search={{ tab: "accounts", business: businessId }}><Link2 /> {s.connected ? "Choose your Google location" : "Connect your Google account"}</Link></Button>}
+            {s.linked && <Button variant="hero" disabled={busy} onClick={() => void runSync()}>{busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Sync Google reviews now</Button>}
+            {s.connected && <Button asChild variant="outline"><Link to="/api-center" search={{ tab: "accounts", business: businessId }}>Manage connection</Link></Button>}
+          </div>
+          {!s.configured && <p className="text-sm text-muted-foreground">The platform administrator still needs to add the Google developer application and turn it on. Until then, use public Google review links and CSV import.</p>}
+        </div>
+      )}
+    </SectionCard>
+  );
 }

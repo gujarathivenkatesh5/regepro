@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { BUSINESS_ID_RE } from '@/lib/business-id';
 import { requirePermission } from '@/lib/perm.server';
-import { SOCIAL_PROVIDER_IDS, SOCIAL_PROVIDERS, socialProvider, providerReady, validCallback, oauthHash, randomOAuthValue, canUseOwnerConnection, type OAuthAppConfig, type SocialAsset } from './providers';
+import { SOCIAL_PROVIDER_IDS, SOCIAL_PROVIDERS, socialProvider, providerReady, validCallback, oauthHash, randomOAuthValue, canUseOwnerConnection, autoRenews, type OAuthAppConfig, type SocialAsset, type SocialProvider } from './providers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 type Context = {supabase: SupabaseClient<Database>;userId:string};
@@ -50,7 +50,7 @@ export const listOwnerConnections=createServerFn({method:'POST'}).middleware([re
  await ownerGate(context,data.businessId);const db=await vault();const {data:rows,error}=await db.from('integration_credentials').select('id,provider,label,account_id,oauth_config,token_expires_at,status,last_success_at,last_error,scopes').eq('business_id',data.businessId).eq('scope','business').like('provider','owner_oauth_%').is('revoked_at',null);
  if(error)throw new Error('Could not load connected accounts.');
  const apps=await Promise.all(SOCIAL_PROVIDERS.map(async provider=>{const app=await getApp(provider.id);return {provider:provider.id,name:provider.name,transport:provider.transport,approval:provider.approval,docs:provider.docs,ready:providerReady(provider.id,app ? {...app,oauth_config:app.oauth_config as OAuthAppConfig} : null)};}));
- return {providers:apps,connections:(rows ?? []).map(row=>({id:row.id,provider:row.provider.replace('owner_oauth_',''),name:row.label,selectedAccount:row.account_id,assets:((row.oauth_config as {assets?:SocialAsset[]}).assets ?? []),expiresAt:row.token_expires_at,status:row.status,lastSuccess:row.last_success_at,error:row.last_error,scopes:row.scopes}))};
+ return {providers:apps,connections:(rows ?? []).map(row=>({id:row.id,provider:row.provider.replace('owner_oauth_',''),name:row.label,selectedAccount:row.account_id,assets:((row.oauth_config as {assets?:SocialAsset[]}).assets ?? []),expiresAt:autoRenews(row.provider.replace('owner_oauth_','') as SocialProvider) && row.status!=='error' ? null : row.token_expires_at,status:row.status,lastSuccess:row.last_success_at,error:row.last_error,scopes:row.scopes}))};
 });
 export const startOwnerOAuth=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((value:unknown)=>input.parse(value)).handler(async({data,context})=>{
  await ownerGate(context,data.businessId);const app=await getApp(data.provider);if(!app || !providerReady(data.provider,{...app,oauth_config:app.oauth_config as OAuthAppConfig}))throw new Error('This provider needs a configured, approved developer application and an owner-scoped adapter.');

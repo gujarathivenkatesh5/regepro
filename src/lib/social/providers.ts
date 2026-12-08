@@ -2,7 +2,7 @@ export const SOCIAL_PROVIDER_IDS = ['google_profile', 'meta', 'instagram', 'thre
 export type SocialProvider = typeof SOCIAL_PROVIDER_IDS[number];
 export type ProviderDefinition = { id: SocialProvider; name: string; transport: 'direct' | 'managed' | 'unavailable'; scopes: string[]; approval: string; docs: string };
 export const SOCIAL_PROVIDERS: ProviderDefinition[] = [
- { id: 'google_profile', name: 'Google Business Profile', transport: 'unavailable', scopes: ['https://www.googleapis.com/auth/business.manage'], approval: 'Owner-scoped Business Profile transport and Google API approval required. Shared platform accounts are not accepted.', docs: 'https://developers.google.com/my-business/content/prereqs' },
+ { id: 'google_profile', name: 'Google Business Profile', transport: 'direct', scopes: ['https://www.googleapis.com/auth/business.manage'], approval: 'Google web application client with the Business Profile APIs enabled, approved Business Profile API quota and OAuth consent verification for customer access. Shared platform accounts are not accepted.', docs: 'https://developers.google.com/my-business/content/prereqs' },
  { id: 'meta', name: 'Facebook Pages & linked Instagram', transport: 'direct', scopes: ['pages_show_list','pages_read_engagement'], approval: 'Meta business app, approved Page permissions and Advanced Access for customer businesses.', docs: 'https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business' },
  { id: 'instagram', name: 'Instagram Login', transport: 'unavailable', scopes: [], approval: 'Separate Instagram Login adapter and approved professional-account permissions required.', docs: 'https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login' },
  { id: 'threads', name: 'Threads', transport: 'unavailable', scopes: [], approval: 'Threads application and publishing adapter required.', docs: 'https://developers.facebook.com/docs/threads' },
@@ -25,6 +25,8 @@ export function providerReady(id: SocialProvider, app: {client_id: string; secre
 export function validCallback(value: string, provider: SocialProvider): boolean {
  try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && ['reviewgeniepro.in','www.reviewgeniepro.in','rudraads.lovable.app'].includes(u.hostname) && u.pathname === `/api/public/oauth/${provider}/return` && !u.search && !u.hash; } catch { return false; }
 }
+/** Google grants carry an offline refresh token, so a short-lived access token is renewed on use, not "expired". */
+export function autoRenews(id: SocialProvider): boolean { return id === 'google_profile' || id === 'youtube'; }
 export function canUseOwnerConnection(isMaster: boolean, permitted: boolean): boolean { return !isMaster && permitted; }
 export async function oauthHash(value: string): Promise<string> {
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),v=>v.toString(16).padStart(2,'0')).join('');

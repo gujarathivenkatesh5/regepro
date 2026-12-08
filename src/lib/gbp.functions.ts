@@ -10,12 +10,17 @@ import { daysToPeriods, profileCompleteness, type DayHours, type GLocation } fro
 const businessId = z.string().regex(BUSINESS_ID_RE);
 const READ_MASK = "name,title,phoneNumbers,categories,websiteUri,regularHours,specialHours,profile,storefrontAddress,serviceArea,metadata";
 
-async function linkedRef(sb: unknown, id: string): Promise<{ account: string; location: string } | null> {
-  const { data } = await (sb as { from: (t: string) => { select: (c: string) => { eq: (a: string, b: string) => { eq: (a: string, b: string) => { is: (a: string, b: null) => { maybeSingle: () => Promise<{ data: { external_ref: string } | null }> } } } } } })
-    .from("review_platforms").select("external_ref").eq("business_id", id).eq("platform_key", "google").is("branch_id", null).maybeSingle();
-  const ref = data?.external_ref ?? "";
-  const m = ref.match(/^(accounts\/[^/]+)\/(locations\/[^/]+)$/);
-  return m ? { account: m[1]!, location: m[2]! } : null;
+/** The business's own Google connection; null state when the owner hasn't connected or picked a location. */
+async function ownerAccess(id: string) {
+  const { ownerGoogle, OwnerGoogleUnavailable } = await import("./social/owner-google.server");
+  try { return { g: await ownerGoogle(id), state: "ok" as const }; }
+  catch (e) { if (e instanceof OwnerGoogleUnavailable) return { g: null, state: e.reason === "expired" ? ("expired" as const) : ("not_connected" as const), message: e.message }; throw e; }
+}
+async function requireLocation(id: string) {
+  const a = await ownerAccess(id);
+  if (!a.g) throw new Error(a.message ?? "Connect your own Google account first.");
+  if (!a.g.location) throw new Error("Choose your Google location under Integrations & Social Media → Connected accounts first.");
+  return { g: a.g, ref: a.g.location };
 }
 
 export const getGbpProfile = createServerFn({ method: "POST" })
@@ -23,10 +28,10 @@ export const getGbpProfile = createServerFn({ method: "POST" })
   .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }) => {
     await requirePermission(context.supabase, data.businessId, "seo.view");
-    const { googleConnected, gbpFetch } = await import("./google.server");
-    if (!googleConnected()) return { state: "not_connected" as const };
-    const ref = await linkedRef(context.supabase, data.businessId);
-    if (!ref) return { state: "not_linked" as const };
+    const access = await ownerAccess(data.businessId);
+    if (!access.g) return { state: "not_connected" as const, message: access.message };
+    if (!access.g.location) return { state: "not_linked" as const };
+    const ref = access.g.location; const gbpFetch = access.g.fetch;
     const loc = await gbpFetch<GLocation>(`/business_information/v1/${ref.location}?readMask=${READ_MASK}`);
     let voice: { hasVoiceOfMerchant?: boolean } = {};
     try { voice = await gbpFetch(`/verifications/v1/${ref.location}/VoiceOfMerchantState`); } catch { /* optional */ }
@@ -39,9 +44,7 @@ export const getGbpPerformance = createServerFn({ method: "POST" })
   .inputValidator((d: { businessId: string; days: number }) => z.object({ businessId, days: z.number().int().min(7).max(180) }).parse(d))
   .handler(async ({ data, context }) => {
     await requirePermission(context.supabase, data.businessId, "seo.view");
-    const { gbpFetch } = await import("./google.server");
-    const ref = await linkedRef(context.supabase, data.businessId);
-    if (!ref) throw new Error("This business isn't linked to a Google profile yet");
+    const { g, ref } = await requireLocation(data.businessId); const gbpFetch = g.fetch;
     const end = new Date(Date.now() - 3 * 86_400_000); const start = new Date(end.getTime() - data.days * 86_400_000);
     const d = (x: Date, p: string) => `${p}.year=${x.getUTCFullYear()}&${p}.month=${x.getUTCMonth() + 1}&${p}.day=${x.getUTCDate()}`;
     const metrics = ["BUSINESS_IMPRESSIONS_DESKTOP_MAPS", "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH", "BUSINESS_IMPRESSIONS_MOBILE_MAPS", "BUSINESS_IMPRESSIONS_MOBILE_SEARCH", "CALL_CLICKS", "WEBSITE_CLICKS", "BUSINESS_DIRECTION_REQUESTS", "BUSINESS_CONVERSATIONS", "BUSINESS_BOOKINGS"];
@@ -74,8 +77,7 @@ export const updateGbpProfile = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: owner } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
     if (!owner) throw new Error("Only the business owner or a manager can change the Google profile");
-    const ref = await linkedRef(context.supabase, data.businessId);
-    if (!ref) throw new Error("This business isn't linked to a Google profile yet");
+    const { g, ref } = await requireLocation(data.businessId);
     if (data.website && /(id-preview--|lovableproject\.com|gpt-eng\.com)/.test(data.website)) throw new Error("Use your own domain or the published site address, not a preview link");
     const body: Record<string, unknown> = { name: ref.location }; const mask: string[] = [];
     if (data.description !== undefined) { body["profile"] = { description: data.description }; mask.push("profile.description"); }
@@ -83,9 +85,8 @@ export const updateGbpProfile = createServerFn({ method: "POST" })
     if (data.website !== undefined) { body["websiteUri"] = data.website; mask.push("websiteUri"); }
     if (data.hours !== undefined) { body["regularHours"] = { periods: daysToPeriods(data.hours as DayHours[]) }; mask.push("regularHours"); }
     if (!mask.length) throw new Error("Nothing to change");
-    const { gbpFetch } = await import("./google.server");
     const path = `/business_information/v1/${ref.location}?updateMask=${mask.join(",")}${data.confirm ? "" : "&validateOnly=true"}`;
-    await gbpFetch(path, { method: "PATCH", body });
+    await g.fetch(path, { method: "PATCH", body });
     if (data.confirm) {
       await context.supabase.from("repair_items" as never).update({ status: "applied", applied_at: new Date().toISOString() } as never)
         .eq("business_id", data.businessId).eq("source", "gbp").eq("status", "approved");

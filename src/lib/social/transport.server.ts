@@ -1,7 +1,10 @@
 import type { SocialProvider, SocialAsset } from './providers';
 import { socialProvider, pkceChallenge } from './providers';
+import { googleApiUrl, googleAccessHint, locationAssets, type GoogleLocationRow } from './google-hosts';
+const isGoogle = (p: SocialProvider) => p === 'youtube' || p === 'google_profile';
 export type TokenBag = { access_token: string; refresh_token?: string; expires_in?: number; scope?: string; page_tokens?: Record<string,string> };
 export function authEndpoints(provider: SocialProvider, version='v25.0') {
+ if (provider === 'google_profile') return { authorize:'https://accounts.google.com/o/oauth2/v2/auth', token:'https://oauth2.googleapis.com/token', api:'https://mybusinessaccountmanagement.googleapis.com' };
  if (provider === 'youtube') return { authorize:'https://accounts.google.com/o/oauth2/v2/auth', token:'https://oauth2.googleapis.com/token', api:'https://www.googleapis.com/youtube/v3' };
  if (provider === 'meta' && /^v\d{2}\.0$/.test(version)) return { authorize:`https://www.facebook.com/${version}/dialog/oauth`, token:`https://graph.facebook.com/${version}/oauth/access_token`, api:`https://graph.facebook.com/${version}` };
  if (provider === 'pinterest') return { authorize:'https://www.pinterest.com/oauth/', token:'https://api.pinterest.com/v5/oauth/token', api:'https://api.pinterest.com/v5' };
@@ -9,8 +12,8 @@ export function authEndpoints(provider: SocialProvider, version='v25.0') {
 }
 export async function authorizationUrl(provider: SocialProvider, app: {client_id: string;redirect_uri: string}, state: string, verifier: string, version: string) {
  const url = new URL(authEndpoints(provider,version).authorize);
- url.search = new URLSearchParams({client_id:app.client_id,redirect_uri:app.redirect_uri,response_type:'code',scope:socialProvider(provider).scopes.join(provider === 'youtube' ? ' ' : ','),state}).toString();
- if (provider === 'youtube') { url.searchParams.set('access_type','offline'); url.searchParams.set('prompt','consent'); url.searchParams.set('code_challenge',await pkceChallenge(verifier)); url.searchParams.set('code_challenge_method','S256'); }
+ url.search = new URLSearchParams({client_id:app.client_id,redirect_uri:app.redirect_uri,response_type:'code',scope:socialProvider(provider).scopes.join(isGoogle(provider) ? ' ' : ','),state}).toString();
+ if (isGoogle(provider)) { url.searchParams.set('include_granted_scopes','true'); url.searchParams.set('access_type','offline'); url.searchParams.set('prompt','consent'); url.searchParams.set('code_challenge',await pkceChallenge(verifier)); url.searchParams.set('code_challenge_method','S256'); }
  return url.toString();
 }
 async function safeJson(response: Response, secrets: string[] = []): Promise<Record<string,unknown>> {
@@ -31,7 +34,7 @@ export async function exchangeToken(provider: SocialProvider, app: {client_id:st
  const headers: Record<string,string> = {'Content-Type':'application/x-www-form-urlencoded'};
  if(provider === 'pinterest') headers['Authorization'] = `Basic ${btoa(`${app.client_id}:${secret}`)}`;
  else { body.set('client_id',app.client_id); body.set('client_secret',secret); }
- if(provider === 'youtube') body.set('code_verifier',verifier);
+ if(isGoogle(provider)) body.set('code_verifier',verifier);
  const result = await safeJson(await fetch(authEndpoints(provider,version).token,{method:'POST',headers,body,signal:AbortSignal.timeout(20_000)}),[secret,code]);
  if(typeof result['access_token'] !== 'string' || !result['access_token']) throw new Error('Provider returned no access token.');
  return {access_token:result['access_token'], ...(typeof result['refresh_token'] === 'string' ? {refresh_token:result['refresh_token']} : {}), ...(typeof result['expires_in'] === 'number' ? {expires_in:result['expires_in']} : {}), ...(typeof result['scope'] === 'string' ? {scope:result['scope']} : {})};
@@ -50,6 +53,7 @@ export async function discoverAssets(provider: SocialProvider, bag:TokenBag, ver
  const base = authEndpoints(provider,version).api;
  const get = async (path:string) => safeJson(await fetch(`${base}${path}`,{headers:{Authorization:`Bearer ${bag.access_token}`},signal:AbortSignal.timeout(20_000)}),[bag.access_token]);
  const out:SocialAsset[]=[];
+ if(provider === 'google_profile') return discoverGoogleLocations(bag);
  if(provider === 'youtube') {
   let page=''; for(let i=0;i<20;i++) { const result = await get(`/channels?part=snippet&mine=true&maxResults=50${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`);
    for(const item of Array.isArray(result['items']) ? result['items'] : []) { const row=item as Record<string,unknown>; const snippet=row['snippet'] as Record<string,unknown> | undefined; if(typeof row['id']==='string') out.push({id:row['id'],name:String(snippet?.['title'] ?? row['id']),kind:'channel'}); }
@@ -67,6 +71,33 @@ export async function discoverAssets(provider: SocialProvider, bag:TokenBag, ver
    for(const item of Array.isArray(result['items']) ? result['items'] : []){const row=item as Record<string,unknown>;if(typeof row['id']==='string')out.push({id:row['id'],name:String(row['name'] ?? row['id']),kind:'board'});}
    bookmark=typeof result['bookmark']==='string' ? result['bookmark'] : ''; if(!bookmark)return out;
   }
+ }
+ throw new Error('Account discovery exceeded its safe page limit; no partial account list was saved.');
+}
+
+/** Calls a Business Profile API with the business's own Google token; adds a plain hint for approval/setup errors. */
+export async function ownerGoogleFetch<T>(accessToken: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+ const response = await fetch(googleApiUrl(path), { method: init.method ?? 'GET', headers: { Authorization: `Bearer ${accessToken}`, ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}), signal: AbortSignal.timeout(20_000) });
+ try { return await safeJson(response, [accessToken]) as T; }
+ catch (error) { const message = error instanceof Error ? error.message : ''; const hint = googleAccessHint(response.status, message); throw new Error(hint ? `${hint} (${message.slice(0, 200)})` : message); }
+}
+async function discoverGoogleLocations(bag: TokenBag): Promise<SocialAsset[]> {
+ const out: SocialAsset[] = []; const seen = new Set<string>(); let accPage = '';
+ for (let i = 0; i < 10; i++) {
+  const acc = await ownerGoogleFetch<{ accounts?: { name?: unknown }[]; nextPageToken?: unknown }>(bag.access_token, `/account_management/v1/accounts?pageSize=20${accPage ? `&pageToken=${encodeURIComponent(accPage)}` : ''}`);
+  for (const account of acc.accounts ?? []) {
+   if (typeof account.name !== 'string') continue;
+   let locPage = ''; let finished = false;
+   for (let j = 0; j < 20; j++) {
+    const loc = await ownerGoogleFetch<{ locations?: GoogleLocationRow[]; nextPageToken?: unknown }>(bag.access_token, `/business_information/v1/${account.name}/locations?readMask=name,title,storefrontAddress&pageSize=100${locPage ? `&pageToken=${encodeURIComponent(locPage)}` : ''}`);
+    out.push(...locationAssets(account, loc.locations ?? [], seen));
+    locPage = typeof loc.nextPageToken === 'string' ? loc.nextPageToken : '';
+    if (!locPage) { finished = true; break; }
+   }
+   if (!finished) throw new Error('Account discovery exceeded its safe page limit; no partial account list was saved.');
+  }
+  accPage = typeof acc.nextPageToken === 'string' ? acc.nextPageToken : '';
+  if (!accPage) return out;
  }
  throw new Error('Account discovery exceeded its safe page limit; no partial account list was saved.');
 }

@@ -56,7 +56,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   m("journey", "Customer journey", "Reviews & Reputation", "reviews"),
   m("checklist", "Review checklist", "Reviews & Reputation", "reviews"),
   m("ai", "AI review settings", "Reviews & Reputation", null),
-  m("google_profile", "Google Business Profile", "Reviews & Reputation", "marketing", { status: "partial", missing: "Each business's own Google connection needs Google's API approval before syncing works." }),
+  m("google_profile", "Google Business Profile", "Reviews & Reputation", "marketing", { status: "partial", missing: "Works once Master Admin adds an approved Google developer application; posts, offers and scheduling are not built yet." }),
   // QR management
   m("qr", "QR poster & card", "QR Management", "reviews"),
   m("invite", "Staff QR & invitations", "QR Management", "reviews"),

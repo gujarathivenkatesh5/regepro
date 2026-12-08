@@ -16,7 +16,9 @@ export type Database = {
     Tables: {
       access_permissions: {
         Row: {
+          area: string | null
           category: string
+          created_at: string
           description: string
           enforcement: string
           key: string
@@ -24,10 +26,14 @@ export type Database = {
           parent_feature: string | null
           plan_gated: boolean
           position: number
+          status: string
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
+          area?: string | null
           category: string
+          created_at?: string
           description?: string
           enforcement?: string
           key: string
@@ -35,9 +41,13 @@ export type Database = {
           parent_feature?: string | null
           plan_gated?: boolean
           position?: number
+          status?: string
+          updated_at?: string
         }
         Update: {
+          area?: string | null
           category?: string
+          created_at?: string
           description?: string
           enforcement?: string
           key?: string
@@ -45,6 +55,8 @@ export type Database = {
           parent_feature?: string | null
           plan_gated?: boolean
           position?: number
+          status?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -15955,6 +15967,7 @@ export type Database = {
         Args: { _business_id: string; _key: string }
         Returns: number
       }
+      business_module_access: { Args: { _business_id: string }; Returns: Json }
       business_open_for_public: {
         Args: { _business_id: string }
         Returns: boolean

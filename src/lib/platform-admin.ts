@@ -77,7 +77,7 @@ export type PlatformAccess = { master: boolean; role: string | null; roleKey: st
 
 export type AdminTab =
   | "overview" | "businesses" | "directory" | "finance" | "viewas" | "activity" | "templates"
-  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates";
+  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates" | "modules";
 
 /** "master" = only the main admin; a list = any one of these permissions. */
 const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
@@ -99,6 +99,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   bulk: ["bulk.view"],
   health: ["security.manage"],
   access: ["access.manage"],
+  modules: ["access.manage"],
   requests: ["access.manage"],
   growth: ["growth.manage", "payments.manage", "promotions.view", "promotions.manage", "promotions.approve", "promotions.export"],
   commercial: ["growth.manage", "payments.manage"],
@@ -120,6 +121,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "plans", label: "Subscription Plans", section: "Finance & Commercial" },
   { id: "billing", label: "Bills & Add-ons", section: "Finance & Commercial" },
   { id: "growth", label: "Growth & Revenue", section: "Finance & Commercial" },
+  { id: "modules", label: "Modules & Features", section: "Platform & AI" },
   { id: "access", label: "Access Control", section: "Security & Audit" },
   { id: "requests", label: "Access Requests", section: "Security & Audit" },
   { id: "team", label: "Admin Team & Roles", section: "Security & Audit" },

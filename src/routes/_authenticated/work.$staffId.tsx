@@ -41,6 +41,8 @@ import {
   type PermissionSet,
 } from "@/lib/people-rules";
 import { cn } from "@/lib/utils";
+import { useModuleAccess } from "@/hooks/use-module-access";
+import { sectionHidden } from "@/lib/module-catalog";
 
 const VIEWS = ["me", "my_tasks", "payslips", "payroll", "my_documents", "hr_documents", "news", "team_tasks", "team_news", "performance", "team_performance", "appreciation", "staff", "attendance", "leave", "shifts", "crm", "leads", "customers", "quotes", "reports", "team_appreciation", "employee_qr", "awards"] as const;
 type View = (typeof VIEWS)[number] | (string & {});
@@ -61,12 +63,20 @@ export const Route = createFileRoute("/_authenticated/work/$staffId")({
   component: WorkPage,
 });
 
+/** Team views on this page → the dashboard section they belong to in Modules & Features. */
+const WORK_VIEW_KEY: Record<string, string> = {
+  attendance: "attendance", leave: "leave", staff: "staff", team_tasks: "tasks", team_news: "announcements", team_performance: "performance",
+  shifts: "shifts", payroll: "payroll", hr_documents: "hr_documents", crm: "crm", leads: "leads", customers: "customers", quotes: "quotes",
+  reports: "sales_reports", team_appreciation: "appreciation", employee_qr: "appreciation_qr", awards: "awards",
+};
+
 function WorkPage() {
   const { staffId } = Route.useParams();
   const { view = "me" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { data: places = [], isLoading } = useWorkplaces();
   const w = places.find((p) => p.staff_id === staffId);
+  const moduleAccess = useModuleAccess(w?.business_id);
 
   if (isLoading) return <Shell><div className="glass h-40 animate-pulse rounded-2xl" /></Shell>;
   if (!w) return <Shell><div className="glass rounded-2xl p-8 text-center"><h1 className="text-xl font-semibold">You don't have access to this workplace</h1><p className="mt-2 text-sm text-muted-foreground">Your access may have been removed. Ask your manager.</p></div></Shell>;
@@ -101,7 +111,8 @@ function WorkPage() {
     { id: "awards", label: "Awards", show: canAny(perms, ["appreciation.view", "appreciation.manage"]) },
     ...MODULES.map((m) => ({ id: m.id as View, label: m.everyone && !m.view.some((p) => can(perms, p as never)) ? `My ${m.label.toLowerCase()}` : m.label, show: canSeeModule(m, perms) })),
   ];
-  const visible = tabs.filter((t) => t.show);
+  // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
+  const visible = tabs.filter((t, i) => t.show && !sectionHidden(i < tabs.length - MODULES.length ? (WORK_VIEW_KEY[t.id] ?? "") : t.id, moduleAccess));
   const current = visible.some((t) => t.id === view) ? view : "me";
 
   return (
@@ -143,7 +154,7 @@ function WorkPage() {
       {current === "my_documents" && <MyDocumentsTab staffId={staffId} />}
       {current === "hr_documents" && <HrDocumentsTab businessId={w.business_id} />}
       {current === "shifts" && <ShiftsTab businessId={w.business_id} perms={perms} timezone={w.timezone} myBranchId={branchId} />}
-      {MODULE_IDS.has(current) && <ModuleView id={current} businessId={w.business_id} perms={perms} timezone={w.timezone} myStaffId={staffId} />}
+      {MODULE_IDS.has(current) && !sectionHidden(current, moduleAccess) && <ModuleView id={current} businessId={w.business_id} perms={perms} timezone={w.timezone} myStaffId={staffId} />}
     </Shell>
   );
 }

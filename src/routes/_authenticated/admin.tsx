@@ -12,6 +12,7 @@ import { PaymentsMonitorPanel } from "@/components/admin/PaymentsMonitorPanel";
 import { AdminAiHub } from "@/components/admin/AdminAiHub";
 import { IndustryCategoriesPanel } from "@/components/admin/IndustryCategoriesPanel";
 import { AccessControlPanel } from "@/components/admin/AccessControlPanel";
+import { ModulesFeaturesPanel } from "@/components/admin/ModulesFeaturesPanel";
 import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsPanel";
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
@@ -334,6 +335,7 @@ function AdminPage() {
           <TabsContent value="accounts"><AccountsPanel access={access} /></TabsContent>
           <TabsContent value="access"><div className="grid grid-cols-1 gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
           <TabsContent value="requests"><PermissionRequestsPanel /></TabsContent>
+          <TabsContent value="modules"><ModulesFeaturesPanel onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
           <TabsContent value="growth"><PromotionSuitePanel permissions={access.permissions} {...(growthTarget.section ? { section: growthTarget.section } : {})} onSectionChange={(section) => { setTab("growth"); void navigate({ search: { ...urlSearch, tab: "growth", section }, replace: true }); }} /></TabsContent>
           <TabsContent value="bulk"><BulkQrAdmin {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>

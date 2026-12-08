@@ -1142,6 +1142,13 @@
       "when": 1796685596801,
       "tag": "0162_setup_whatsapp_not_link",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796688391672,
+      "tag": "0163_modules_features_registry",
+      "breakpoints": true
     }
   ]
 }

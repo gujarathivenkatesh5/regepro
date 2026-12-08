@@ -63,6 +63,8 @@ import { ShootsTab } from "@/components/operations/ShootsTab";
 /** Category settings shape the menu only; every module still uses its real permission checks. */
 import { BusinessAiHub } from "@/components/manage/BusinessAiHub";
 import { AccessCenterTab } from "@/components/access/AccessCenterTab";
+import { useModuleAccess, FeatureOffNotice } from "@/hooks/use-module-access";
+import { sectionHidden } from "@/lib/module-catalog";
 
 const TABS = [
   "overview", "feedback", "drafts", "responses", "platforms", "insights", "qr", "print_cards", "invite",
@@ -205,10 +207,11 @@ function ManagePage() {
   const word = customerWord(biz?.business_type);
   const [menuQuery, setMenuQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const moduleAccess = useModuleAccess(data?.allowed ? businessId : undefined);
   const nav = NAV.map((g) => ({
     group: g.group,
     items: g.items
-      .filter((i) => !(viewing && hiddenInViewAs(i.id)) && (i.id === current || toolVisible(biz?.business_type, i.id, biz?.tool_overrides)))
+      .filter((i) => !(viewing && hiddenInViewAs(i.id)) && !sectionHidden(i.id, moduleAccess) && (i.id === current || toolVisible(biz?.business_type, i.id, biz?.tool_overrides)))
       .map((i) => (i.id === "customers" ? { ...i, label: word.many } : i)),
   })).filter((g) => g.items.length > 0);
   const paused = data?.business && !data.allowed && ["suspended", "archived"].includes(data.business.account_status);
@@ -313,6 +316,7 @@ function ManagePage() {
               </nav>
               <div className="min-w-0">
                 {(() => { const g = nav.find((x) => x.items.some((i) => i.id === current)); const it = g?.items.find((i) => i.id === current); return g && it ? <p className="mb-3 text-xs text-muted-foreground" aria-label="Breadcrumb">{data.business.name || "Business"} › {g.group} › <span className="text-foreground">{it.label}</span></p> : null; })()}
+                {sectionHidden(current, moduleAccess) ? <FeatureOffNotice /> : <>
                 {current === "overview" && <OverviewTab business={data.business} onGo={(t, tpl) => go(t as Tab, tpl)} />}
                 {current === "profile" && <ProfileTab key={data.business.updated_at} business={data.business} />}
                 {current === "checklist" && <ChecklistTab businessId={businessId} businessType={data.business.business_type} />}
@@ -359,6 +363,7 @@ function ManagePage() {
                 {current === "shoots" && <ShootsTab businessId={businessId} />}
                 {current === "shifts" && <ShiftsTab businessId={businessId} perms={OWNER} timezone={data.business.timezone} />}
                 {MODULE_IDS.has(current) && <ModuleView id={current} businessId={businessId} perms={OWNER} timezone={data.business.timezone} />}
+                </>}
               </div>
             </div>
           </>

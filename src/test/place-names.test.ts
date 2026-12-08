@@ -12,7 +12,9 @@ describe("place-name protection: always on", () => {
     expect(needsPlaceProtection("staff")).toBe(true);
     const src = readFileSync(`${process.cwd()}/src/lib/ai.server.ts`, "utf8");
     // Applied in the one shared generation function every review/reply path uses.
-    expect(src).toMatch(/needsPlaceProtection\(opts\.feature \?\? task\)/);
+    expect(src).toMatch(/opts\.protectPlaces \|\| needsPlaceProtection\(opts\.feature \?\? task\)/);
+    // The Studio translator (used for reviews and replies too) forces it on.
+    expect(readFileSync(`${process.cwd()}/src/lib/studio.functions.ts`, "utf8")).toMatch(/tool === "translator" \? \{ protectPlaces: true \}/);
     expect(src).toMatch(/withPlaceProtection\(rawInput, places\)/);
     expect(src).toMatch(/repairPlaceSpellings\(text, places\)/);
   });

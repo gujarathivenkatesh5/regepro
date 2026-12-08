@@ -190,7 +190,8 @@ export const runStudioTool = createServerFn({ method: "POST" })
       buildStudioToolPrompt({ tool: data.tool, businessName: b.name, category: b.category, location: b.location, input: data.input, language: data.language }),
       "low",
       "studio",
-      { businessId: data.businessId, feature: "studio", taskSettings },
+      // Translations (often reviews and replies) keep place and business names as proper nouns.
+      { businessId: data.businessId, feature: "studio", taskSettings, ...(data.tool === "translator" ? { protectPlaces: true } : {}) },
     );
     return { output };
   });

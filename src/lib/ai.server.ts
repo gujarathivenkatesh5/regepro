@@ -17,7 +17,7 @@ export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
 /** Live-writing hooks: when onDelta is set, text is streamed piece by piece from the provider. */
 export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: { provider: string; model: string; streaming: boolean }) => void; signal?: AbortSignal | undefined };
-export type AiCallOptions = { businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
+export type AiCallOptions = { /** Force place-name protection for a feature outside the review/reply list (e.g. the Studio translator). */ protectPlaces?: boolean; businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
 type Db = { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
 type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
@@ -324,7 +324,7 @@ export async function hashIdempotencyKey(value: string): Promise<string> {
 
 export async function generateText(rawInput: string, effort: "low" | "medium" = "low", task = "default", opts: AiCallOptions = {}): Promise<string> {
   // Always-on place-name protection for every review/reply writing feature, current and future.
-  const places = opts.businessId && needsPlaceProtection(opts.feature ?? task) ? await loadProtectedPlaces(await adminDb(), opts.businessId) : null;
+  const places = opts.businessId && (opts.protectPlaces || needsPlaceProtection(opts.feature ?? task)) ? await loadProtectedPlaces(await adminDb(), opts.businessId) : null;
   const input = places ? withPlaceProtection(rawInput, places) : rawInput;
   const suppliedRequestKey = opts.requestKey && /^[A-Za-z0-9_-]{16,100}$/.test(opts.requestKey) ? opts.requestKey : null;
   const requestId = suppliedRequestKey ?? crypto.randomUUID();

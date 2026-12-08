@@ -227,3 +227,7 @@ Open (waiting on user testing with a real key / go-ahead):
 - [ ] Catalogue picture links part two: alt text, reorder, choose main picture, link checker, Master Admin "broken / missing pictures" view.
 - [ ] Master Admin full audit of every button/tab (brief part 3).
 - [ ] Student sales program, field sales and marketing management (brief part 4; also file-73).
+
+## file-79 — automatic place-name protection (done)
+- Always-on protection for AI review writing, polish/translate, reply generation (manual, live and automatic drafts) and staff review polish.
+- Open: no separate "AI SEO Review Writer" exists in the app; it will inherit the protection automatically if added under the review features.

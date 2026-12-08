@@ -120,7 +120,7 @@ export function buildReviewPrompt(p: PromptInput): string {
 
   const context = [
     `**Business Name:** "${p.businessName || "Our Business"}"`,
-    `**Location:** "${p.location || "our city"}"`,
+    `**Location:** ${p.location ? `"${p.location}" (the business's saved location; protected proper noun, mention only if natural)` : "not on record (do not invent one)"}`,
     `**Staff to Praise:** ${praise}`,
     `**Star Rating Given:** ${p.rating} out of 5`,
     `**Main Service Received:** "${p.serviceName || "not specified"}"`,

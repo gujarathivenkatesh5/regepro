@@ -10,6 +10,8 @@ import { providerStreamOutcomeError } from "./ai-sse";
 import { applyModePolicy, billingOwner, effectiveStoredMode, modeBlockMessage, resolveHybridOrder } from "./ai-access-modes";
 import { loadModePolicy } from "./ai-access-policy.server";
 import { confirmedReviewRejection } from "./review-job";
+import { needsPlaceProtection, repairPlaceSpellings, withPlaceProtection } from "./place-names";
+import { loadProtectedPlaces } from "./place-names.server";
 
 export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
@@ -320,7 +322,10 @@ export async function hashIdempotencyKey(value: string): Promise<string> {
   return `ai_${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export async function generateText(input: string, effort: "low" | "medium" = "low", task = "default", opts: AiCallOptions = {}): Promise<string> {
+export async function generateText(rawInput: string, effort: "low" | "medium" = "low", task = "default", opts: AiCallOptions = {}): Promise<string> {
+  // Always-on place-name protection for every review/reply writing feature, current and future.
+  const places = opts.businessId && needsPlaceProtection(opts.feature ?? task) ? await loadProtectedPlaces(await adminDb(), opts.businessId) : null;
+  const input = places ? withPlaceProtection(rawInput, places) : rawInput;
   const suppliedRequestKey = opts.requestKey && /^[A-Za-z0-9_-]{16,100}$/.test(opts.requestKey) ? opts.requestKey : null;
   const requestId = suppliedRequestKey ?? crypto.randomUUID();
   const prompt = applyAiTaskPreferences(input, opts.taskSettings);
@@ -354,6 +359,7 @@ export async function generateText(input: string, effort: "low" | "medium" = "lo
       if (opts.singleAttempt && providerStarted) throw new AiStop("This review already started. No duplicate provider call was made.");
       providerStarted = true; opts.onProviderStart?.();
     }, () => { providerStarted = false; });
+    if (places) text = repairPlaceSpellings(text, places);
   } catch (error) {
     if (idemKey && canReleaseAiRequestClaim(providerStarted)) {
       try {

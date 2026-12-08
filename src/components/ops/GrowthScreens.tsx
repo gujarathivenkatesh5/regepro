@@ -124,8 +124,8 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
   const [checked, setChecked] = useState(false); const [busy, setBusy] = useState(false);
   if (prof.isLoading) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   if (prof.error) return <NeedsSetup title="Couldn't read the Google profile">{errorMessage(prof.error)}</NeedsSetup>;
-  if (prof.data?.state === "not_connected") return <NeedsSetup title="Google Business Profile isn't connected">The platform admin connects Google once, then links each business to its profile.</NeedsSetup>;
-  if (prof.data?.state === "not_linked") return <NeedsSetup title="This business isn't linked to a Google profile yet">Ask the platform admin to link it under Review platforms → Google.</NeedsSetup>;
+  if (prof.data?.state === "not_connected") return <NeedsSetup title="Connect your own Google account">Each business connects its own Google account under Integrations &amp; Social Media → Connected accounts. Viewing and editing your Google profile here will switch on once Google approves business-owned access.</NeedsSetup>;
+  if (prof.data?.state === "not_linked") return <NeedsSetup title="Choose your Google profile">After connecting your own Google account, pick this business's profile under Integrations &amp; Social Media → Connected accounts.</NeedsSetup>;
   const loc = prof.data!.location!; const comp = prof.data!.completeness!;
   const owner = perms.all;
   const e = edit ?? { description: loc.profile?.description ?? "", phone: loc.phoneNumbers?.primaryPhone ?? "", website: loc.websiteUri ?? "", hours: periodsToDays(loc.regularHours?.periods) };

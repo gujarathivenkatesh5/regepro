@@ -166,7 +166,7 @@ function IconPicker({ editing, usage, custom, customSvg, hasOverride, busy, onCl
 }) {
   const [q, setQ] = useState("");
   const s = q.trim().toLowerCase();
-  const glyphs = ALL_GLYPH_KEYS.filter((k) => !s || `${k} ${glyphLabel(k)}`.toLowerCase().includes(s));
+  const glyphs = ALL_GLYPH_KEYS.filter((k) => !s || `${k} ${glyphLabel(k)}`.toLowerCase().includes(s)).sort((x, y) => glyphLabel(x).localeCompare(glyphLabel(y)));
   const customs = custom.filter((c) => !s || `${c.key} ${c.label}`.toLowerCase().includes(s));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

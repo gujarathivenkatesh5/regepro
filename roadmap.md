@@ -218,3 +218,12 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Shared country → currency/locale, business time-zone date formatting and international phone (E.164) rules in `world-locale.ts` with tests; money now formats natively per currency.
 - [ ] Use each business's country currency on shop/service/quote pages (public read functions must also return the country), international phone inputs, multilingual dashboard, multi-currency billing.
 - [ ] Social posting/scheduling, inbox and metrics: wait on approved Meta/YouTube/Pinterest apps and LinkedIn/TikTok/X connector clients (see owner-owned integrations section).
+
+## From brief file-78 (item icons, catalogue image links, Master Admin audit, student sales)
+- [x] Item icon registry: 265 rules / 236 icons (29 custom drawings), 1,336 of 1,337 Business Setup sub-categories and types get their own icon; "Accessories" flagged for review.
+- [x] Business Setup: sub-categories and specific types as icon cards; search results, summary, services and sub-services show item icons.
+- [x] Master Admin → Icons & Integrations: coverage list, needs-review filter, assign/reset any item or name, custom SVGs in the picker, export.
+- [x] Same icons on review page items, feedback form, digital card, checklist, industry pages, landing services/products, shop picture fallback, products list.
+- [ ] Catalogue picture links part two: alt text, reorder, choose main picture, link checker, Master Admin "broken / missing pictures" view.
+- [ ] Master Admin full audit of every button/tab (brief part 3).
+- [ ] Student sales program, field sales and marketing management (brief part 4; also file-73).

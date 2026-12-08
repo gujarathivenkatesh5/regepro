@@ -231,3 +231,8 @@ Open (waiting on user testing with a real key / go-ahead):
 ## file-79 — automatic place-name protection (done)
 - Always-on protection for AI review writing, polish/translate, reply generation (manual, live and automatic drafts) and staff review polish.
 - Open: no separate "AI SEO Review Writer" exists in the app; it will inherit the protection automatically if added under the review features.
+
+## file-82 — Business-owned Google Business Profile
+- Done: owner connect/callback/location discovery, location choice, review sync (owner + scheduled), reply publishing, profile view/edit/insights on the owner's own token; status panels on Review platforms and Integrations; Master Admin health counts owner connections.
+- Waiting on platform owner: Google developer app (web client + Business Profile APIs + approved API quota + consent verification) saved in Master Admin → OAuth applications, then a real end-to-end connect test.
+- Not built: Google posts/offers/events and scheduling, multi-location sync per branch.

@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import { integrationStatus, searchIntegrations } from "@/lib/integration-directory";
 
 describe("integration directory status", () => {
-  it("does not certify legacy shared Google profiles as business-owned connections", () => {
+  it("shows Google as connected only after the business's own account is connected and a location chosen", () => {
     const google = searchIntegrations("Google Business Profile", "All categories")[0];
     expect(google).toBeDefined();
     if (!google) return;
+    expect(integrationStatus(google, {}).tone).not.toBe("success");
+    expect(integrationStatus(google, { googleConfigured: false }).label).toBe("Waiting for platform setup");
     expect(integrationStatus(google, { googleAvailable: true, googleLinked: false }).tone).not.toBe("success");
-    expect(integrationStatus(google, { googleAvailable: true, googleLinked: true }).tone).not.toBe("success");
+    expect(integrationStatus(google, { googleAvailable: true, googleLinked: true }).tone).toBe("success");
+    expect(integrationStatus(google, { googleAvailable: true, googleLinked: true, googleCheckFailed: true }).tone).toBe("warning");
   });
 
   it("separates manual review links from business APIs and unsupported adapters", () => {

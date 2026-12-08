@@ -281,6 +281,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const liveState = {
     canManageIntegrations: write,
     googleAvailable: google.data?.connected ?? false,
+    googleConfigured: google.data ? google.data.configured : true,
     googleLinked: !!google.data?.connected && !!google.data?.linked,
     googleCheckFailed: !write || !!google.error,
     webhookCount: hooks.data?.length ?? 0,

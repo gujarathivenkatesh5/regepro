@@ -289,10 +289,11 @@ export const platformHealth = createServerFn({ method: "POST" }).middleware([req
     db.from("automation_queue").select("id", { count: "exact", head: true }).eq("status", "pending"),
     db.from("automation_queue").select("id", { count: "exact", head: true }).eq("status", "failed"),
     db.from("automation_runs").select("created_at").order("created_at", { ascending: false }).limit(1),
-    db.from("review_platforms").select("last_synced_at, sync_error").eq("platform_key", "google").is("branch_id", null).not("external_ref", "is", null),
+    // Aggregate counts of businesses' OWN Google connections (location chosen); no tokens or account details.
+    db.from("integration_credentials").select("last_success_at, last_error").eq("provider", "owner_oauth_google_profile").eq("scope", "business").is("revoked_at", null).neq("account_id", ""),
     db.from("webhook_deliveries").select("ok").gte("created_at", since),
   ]);
-  const syncs = (sync.data ?? []) as { last_synced_at: string | null; sync_error: string | null }[];
+  const syncs = ((sync.data ?? []) as { last_success_at: string | null; last_error: string | null }[]).map((r) => ({ last_synced_at: r.last_success_at, sync_error: r.last_error }));
   const hooks = (wh.data ?? []) as { ok: boolean }[];
   return {
     env: { ai: !!process.env["LOVABLE_API_KEY"], google: !!process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"], cron: !!process.env["LOVABLE_CRON_SECRET"], aiKeys: !!process.env["AI_KEYS_SECRET"], payments: !!(process.env["RAZORPAY_CONNECTION_KEY"] && process.env["RAZORPAY_CONNECTION_KEY_ID"]) },

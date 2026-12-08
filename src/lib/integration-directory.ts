@@ -13,7 +13,7 @@ export type IntegrationCategory = Exclude<(typeof INTEGRATION_CATEGORIES)[number
 export type IntegrationMode = "built_in" | "ai_hub" | "google_profile" | "manual" | "business_auth" | "platform_billing" | "webhook" | "unsupported";
 export type IntegrationEntry = { id: string; name: string; category: IntegrationCategory; mode: IntegrationMode; capability: string; setup: string };
 export type IntegrationStatus = { label: string; tone: "success" | "neutral" | "pending" | "warning" };
-export type IntegrationState = { canManageIntegrations?: boolean; googleAvailable?: boolean; googleLinked?: boolean; googleCheckFailed?: boolean; webhookCount?: number; apiKeyCount?: number };
+export type IntegrationState = { canManageIntegrations?: boolean; googleAvailable?: boolean; googleConfigured?: boolean; googleLinked?: boolean; googleCheckFailed?: boolean; webhookCount?: number; apiKeyCount?: number };
 
 const aiProviders = [
   ["openai", "OpenAI"], ["anthropic", "Anthropic Claude"], ["gemini", "Google Gemini"], ["google-ai-studio", "Google AI Studio"],
@@ -44,7 +44,7 @@ export const INTEGRATION_DIRECTORY: IntegrationEntry[] = [
   ...makeEntries("AI providers", aiProviders.filter(([id]) => id !== "aws-bedrock" && id !== "ollama"), "ai_hub", "Bring-your-own AI key or compatible provider", "Configure provider keys and approved models in AI & API configuration. Compatible API formats only."),
   { id: "aws-bedrock", name: "AWS Bedrock", category: "AI providers", mode: "unsupported", capability: "No native signing adapter", setup: "This provider needs AWS request signing that the current AI adapters do not implement." },
   { id: "ollama", name: "Ollama", category: "AI providers", mode: "unsupported", capability: "Private/local endpoints are blocked", setup: "Local and private network addresses are rejected for safety." },
-  { id: "google-business-profile", name: "Google Business Profile", category: "Google", mode: "google_profile", capability: "Review sync and owner-approved reply publishing", setup: "Requires the business owner's own Google consent and approved owner-scoped transport; shared platform accounts are disabled." },
+  { id: "google-business-profile", name: "Google Business Profile", category: "Google", mode: "google_profile", capability: "Review sync and owner-approved reply publishing", setup: "Each business connects its own Google account under Connected accounts and picks its location; shared platform accounts are never used." },
   ...makeEntries("Google", [["google-maps", "Google Maps Platform"], ["google-analytics", "Google Analytics 4"], ["google-search-console", "Google Search Console"], ["google-tag-manager", "Google Tag Manager"], ["google-ads", "Google Ads"], ["google-merchant-center", "Google Merchant Center"], ["google-oauth", "Per-business Google OAuth"]], "business_auth", "Account-specific Google API access", "A business-owned Google authorization and approved API scopes are required."),
   ...makeEntries("Social media", [["facebook-pages", "Facebook Pages"], ["instagram-business", "Instagram Business"], ["whatsapp-business", "WhatsApp Business Platform"], ["messenger", "Messenger"], ["threads", "Threads"], ["linkedin-pages", "LinkedIn Pages"], ["youtube", "YouTube"]], "business_auth", "Official account publishing or messaging", "Requires the business's own approved app authorization; no posts or messages are sent until connected."),
   ...makeEntries("Messaging", [["whatsapp-api", "WhatsApp Business API"], ["twilio", "Twilio"], ["telegram-bot-api", "Telegram Bot API"], ["gmail", "Gmail"], ["sendgrid", "SendGrid"], ["mailgun", "Mailgun"], ["resend", "Resend"], ["amazon-ses", "Amazon SES"], ["firebase-messaging", "Firebase Cloud Messaging"]], "business_auth", "Outbound messaging or notifications", "Requires business authorization, approved templates where applicable, and documented recipient consent."),
@@ -53,14 +53,18 @@ export const INTEGRATION_DIRECTORY: IntegrationEntry[] = [
   ...makeEntries("Automation", [["zapier", "Zapier"], ["make", "Make"], ["n8n", "n8n"], ["pabbly", "Pabbly Connect"]], "business_auth", "Third-party automation workflows", "Connect a business-owned automation account; no connection is currently configured."),
   { id: "custom-webhooks", name: "Custom webhooks", category: "Automation", mode: "webhook", capability: "Signed event delivery to your server", setup: "Create and test HTTPS endpoints below." },
   { id: "business-rest-api", name: "Business REST API", category: "Automation", mode: "webhook", capability: "Read business summary and add leads", setup: "Create a scoped API key below; permissions are enforced per key." },
-  { id: "google-reviews", name: "Google Reviews", category: "Review platforms", mode: "google_profile", capability: "Owner-owned Google authorization required for live sync", setup: "Other review platforms use public links or manual CSV imports." },
+  { id: "google-reviews", name: "Google Reviews", category: "Review platforms", mode: "google_profile", capability: "Live sync after the business connects its own Google account", setup: "Other review platforms use public links or manual CSV imports." },
   ...makeEntries("Review platforms", reviewPlatforms, "manual", "Public review link and manual CSV import", "No automated API connection is claimed for this platform."),
 ];
 
 export function integrationStatus(entry: IntegrationEntry, state: IntegrationState = {}): IntegrationStatus {
   if (entry.mode === "google_profile") {
     if (state.googleCheckFailed) return { label: "Status unavailable", tone: "warning" };
-    return { label: "Owner authorization required", tone: "pending" };
+    // googleAvailable/googleLinked describe this business's OWN Google connection, never a shared account.
+    if (state.googleAvailable && state.googleLinked) return { label: "Connected", tone: "success" };
+    if (state.googleAvailable) return { label: "Choose your Google location", tone: "pending" };
+    if (state.googleConfigured === false) return { label: "Waiting for platform setup", tone: "pending" };
+    return { label: "Connect your Google account", tone: "pending" };
   }
   if (entry.mode === "built_in") return { label: "Built in", tone: "success" };
   if (entry.mode === "ai_hub") return { label: "Managed in AI hub", tone: "neutral" };

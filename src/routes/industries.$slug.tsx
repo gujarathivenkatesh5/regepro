@@ -3,7 +3,7 @@ import { CheckCircle2, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, faqLd, industryBySlug, industryFaq, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
-import { CategoryIcon, serviceIcon } from "@/components/icons/CategoryIcon";
+import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 
 export const Route = createFileRoute("/industries/$slug")({
   staticData: { sitemap: true },
@@ -114,4 +114,4 @@ function IndustryPage() {
   );
 }
 
-function ServiceGlyph({ name }: { name: string }) { const Icon = serviceIcon(name); return <Icon className="size-4 text-primary" aria-hidden />; }
+function ServiceGlyph({ name }: { name: string }) { return <ServiceIcon name={name} className="size-4 text-primary" />; }

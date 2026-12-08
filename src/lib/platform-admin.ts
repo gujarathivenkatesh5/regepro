@@ -132,7 +132,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "categories", label: "Business Categories", section: "Platform & AI" },
   { id: "smart", label: "Smart Connect (QR & NFC)", section: "Platform & AI" },
   { id: "bulk", label: "Bulk QR Distribution", section: "Platform & AI" },
-  { id: "svg", label: "SVG & Integrations", section: "Platform & AI" },
+  { id: "svg", label: "Icons & Integrations", section: "Platform & AI" },
   { id: "qr_templates", label: "QR Template Management", section: "Platform & AI" },
   { id: "templates", label: "Checklist Templates", section: "Platform & AI" },
   { id: "brand", label: "Brand Contact & Marketing", section: "Platform & AI" },

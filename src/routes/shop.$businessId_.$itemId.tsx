@@ -62,7 +62,7 @@ function ItemPage() {
             <div className="flex flex-wrap gap-2">
               {images.map((u, i) => (
                 <button key={u} type="button" aria-label={`Picture ${i + 1}`} onClick={() => setActive(i)} className={`overflow-hidden rounded-lg border-2 ${i === active ? "border-primary" : "border-transparent"}`}>
-                  <ShopImage src={u} alt="" kind={kind} className="size-14" />
+                  <ShopImage src={u} alt="" name={item.name} kind={kind} className="size-14" />
                 </button>
               ))}
             </div>

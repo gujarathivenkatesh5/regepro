@@ -1,3 +1,4 @@
+import { ShopImage } from "@/components/shop/ShopImage";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,7 +42,7 @@ export function ProductsScreen({ businessId, perms }: ModuleProps) {
           { label: "In online shop", value: rows.filter((r) => r["show_in_shop"]).length },
         ]}
         fields={[
-          { key: "name", label: "Name", required: true, list: true, max: 160 },
+          { key: "name", label: "Name", required: true, list: true, max: 160, render: (r) => <span className="flex min-w-0 items-center gap-2"><ShopImage src={typeof r["image_url"] === "string" ? r["image_url"] : null} alt="" name={String(r["name"] ?? "")} className="size-8 shrink-0 overflow-hidden rounded-md [&_svg]:size-4" /><span className="min-w-0 truncate">{String(r["name"] ?? "")}</span></span> },
           { key: "kind", label: "Type", type: "select", options: KIND_OPTS, required: true, list: true, default: "product" },
           { key: "sku", label: "SKU / code", list: true, max: 60 },
           { key: "category", label: "Category", list: true, max: 80 },

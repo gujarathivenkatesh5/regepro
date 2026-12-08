@@ -69,3 +69,41 @@ export const getPlatformIntegrationStats = createServerFn({ method: "GET" })
       trackedListings: listings.count ?? 0,
     };
   });
+const ASSIGN_KEY = /^(dir|name):.{1,190}$/;
+
+/** Master Admin: point an item (directory key or free-text name key) at a built-in or custom icon. */
+export const setIconAssignment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { entityKey: string; iconKey: string; label?: string; note?: string }) => {
+    const entityKey = String(d.entityKey ?? "").trim();
+    const iconKey = String(d.iconKey ?? "").trim();
+    if (!ASSIGN_KEY.test(entityKey)) throw new Error("Unknown item key.");
+    if (!iconKey || iconKey.length > 120) throw new Error("Choose an icon.");
+    return { entityKey, iconKey, label: String(d.label ?? "").slice(0, 200), note: String(d.note ?? "").slice(0, 300) };
+  })
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Only the main administrator can change icons.");
+    const { error } = await context.supabase.from("icon_assignments").upsert({
+      entity_key: data.entityKey, icon_key: data.iconKey, label: data.label || null, note: data.note || null,
+      updated_by: context.userId, updated_at: new Date().toISOString(),
+    }, { onConflict: "entity_key" });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Master Admin: remove an assignment so the item goes back to its automatic icon. */
+export const clearIconAssignment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { entityKey: string }) => {
+    const entityKey = String(d.entityKey ?? "").trim();
+    if (!ASSIGN_KEY.test(entityKey)) throw new Error("Unknown item key.");
+    return { entityKey };
+  })
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Only the main administrator can change icons.");
+    const { error } = await context.supabase.from("icon_assignments").delete().eq("entity_key", data.entityKey);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });

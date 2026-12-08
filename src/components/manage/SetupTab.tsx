@@ -486,6 +486,15 @@ export function SetupTab({
                   defaultValue={s.sub_services.join(", ")}
                   onBlur={(e) => upd({ sub_services: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })}
                 />
+                {s.sub_services.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 sm:col-span-6" aria-label="Items with their icons">
+                    {s.sub_services.map((x) => (
+                      <span key={x} className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-0.5 text-xs">
+                        <ServiceIcon name={x} className="size-3.5 text-primary" />{x}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}

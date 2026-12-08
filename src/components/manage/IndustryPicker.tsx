@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { applyCategorySettings, BUSINESS_MODELS, OPERATING_STRUCTURES, searchDirectory, type CategorySetting } from "@/lib/industry-directory";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { ItemIcon } from "@/components/icons/ItemIcon";
+import { directoryKey } from "@/lib/item-icons";
 
 export type Classification = { industry_category: string | null; industry_subcategory: string | null; industry_item: string | null; custom_subcategory: string; business_models: string[]; operating_structures: string[] };
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
@@ -85,7 +87,7 @@ export function IndustryPicker({ value, onChange, onBaseType }: { value: Classif
       <Search className="pointer-events-none absolute left-2.5 top-[2.15rem] size-4 text-muted-foreground" />
       <Input id="industry-search" className="mt-1.5 pl-8" placeholder="e.g. used car dealer, bakery, dental clinic" value={q} onChange={(e) => setQ(e.target.value)} />
       {hits.length > 0 && <ul className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg">
-        {hits.map((h, i) => <li key={i}><button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => pickHit(h)}>{h.label}</button></li>)}
+        {hits.map((h, i) => <li key={i}><button type="button" className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => pickHit(h)}><span className="flex items-center gap-2"><HitIcon h={h} /><span className="min-w-0">{h.label}</span></span></button></li>)}
       </ul>}
       {q.trim().length >= 2 && hits.length === 0 && <p className="mt-1 text-xs text-muted-foreground">No match — pick "Other & Custom Business Types" and type your own.</p>}
     </div>
@@ -99,31 +101,57 @@ export function IndustryPicker({ value, onChange, onBaseType }: { value: Classif
         ))}
       </div>
     )}
-    <div className="grid gap-3 sm:grid-cols-3">
-      <div className="grid gap-1.5"><Label htmlFor="industry-cat">Main category</Label>
-        <select id="industry-cat" className={sel} value={value.industry_category ?? ""} onChange={(e) => pickCategory(e.target.value)}>
-          <option value="">Choose a category</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.label}{!c.enabled ? " (hidden)" : ""}</option>)}
-        </select></div>
-      <div className="grid gap-1.5"><Label htmlFor="industry-sub">Sub-category</Label>
-        <select id="industry-sub" className={sel} disabled={!cat} value={value.industry_subcategory ?? ""} onChange={(e) => onChange({ industry_subcategory: e.target.value || null, industry_item: null })}>
-          <option value="">{cat ? "Choose" : "Pick a category first"}</option>
-          {cat?.subcategories.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select></div>
-      {sub?.items?.length ? (
-        <div className="grid gap-1.5"><Label htmlFor="industry-item">Specific type</Label>
-          <select id="industry-item" className={sel} value={value.industry_item ?? ""} onChange={(e) => onChange({ industry_item: e.target.value || null })}>
-            <option value="">Choose (optional)</option>
-            {sub.items.map((it) => <option key={it} value={it}>{it}</option>)}
-          </select></div>
-      ) : (
-        <div className="grid gap-1.5"><Label htmlFor="industry-custom">Your own sub-type (optional)</Label>
-          <Input id="industry-custom" maxLength={80} disabled={!cat} placeholder="e.g. Kerala-style tiffin centre" value={value.custom_subcategory} onChange={(e) => onChange({ custom_subcategory: e.target.value })} /></div>
-      )}
-    </div>
-    {cat && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="secondary"><CategoryIcon id={cat.id} className="mr-1 size-3.5" />{cat.label}</Badge>{sub && <Badge variant="secondary">{sub.label}</Badge>}{value.industry_item && <Badge variant="secondary">{value.industry_item}</Badge>}
+    <div className="grid gap-1.5 sm:max-w-sm"><Label htmlFor="industry-cat">Main category</Label>
+      <select id="industry-cat" className={sel} value={value.industry_category ?? ""} onChange={(e) => pickCategory(e.target.value)}>
+        <option value="">Choose a category</option>
+        {categories.map((c) => <option key={c.id} value={c.id}>{c.label}{!c.enabled ? " (hidden)" : ""}</option>)}
+      </select></div>
+    {cat && (
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">Sub-category</legend>
+        <div className="grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-4">
+          {cat.subcategories.map((s) => {
+            const on = value.industry_subcategory === s.id;
+            return (
+              <button key={s.id} type="button" aria-pressed={on}
+                onClick={() => onChange({ industry_subcategory: on ? null : s.id, industry_item: null })}
+                className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${on ? "border-primary bg-primary/10 text-foreground" : "border-border hover:border-primary/60 hover:bg-accent"}`}>
+                <ItemIcon name={s.label} categoryId={cat.id} keys={[directoryKey(cat.id, s.id)]} className="size-4 text-primary" />
+                <span className="min-w-0 truncate">{s.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+    )}
+    {sub?.items?.length ? (
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">Specific type <span className="font-normal text-muted-foreground">(optional)</span></legend>
+        <div className="flex flex-wrap gap-1.5">
+          {sub.items.map((it) => {
+            const on = value.industry_item === it;
+            return (
+              <button key={it} type="button" aria-pressed={on} onClick={() => onChange({ industry_item: on ? null : it })}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${on ? "border-primary bg-primary/10" : "border-border hover:border-primary/60 hover:bg-accent"}`}>
+                <ItemIcon name={it} categoryId={cat?.id} keys={cat && sub ? [directoryKey(cat.id, sub.id, it)] : []} className="size-3.5 text-primary" />{it}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+    ) : cat ? (
+      <div className="grid gap-1.5 sm:max-w-sm"><Label htmlFor="industry-custom">Your own sub-type (optional)</Label>
+        <Input id="industry-custom" maxLength={80} placeholder="e.g. Kerala-style tiffin centre" value={value.custom_subcategory} onChange={(e) => onChange({ custom_subcategory: e.target.value })} /></div>
+    ) : null}
+    {cat && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="secondary"><CategoryIcon id={cat.id} className="mr-1 size-3.5" />{cat.label}</Badge>{sub && <Badge variant="secondary"><ItemIcon name={sub.label} categoryId={cat.id} keys={[directoryKey(cat.id, sub.id)]} className="mr-1 size-3.5" />{sub.label}</Badge>}{value.industry_item && <Badge variant="secondary"><ItemIcon name={value.industry_item} categoryId={cat.id} className="mr-1 size-3.5" />{value.industry_item}</Badge>}
       <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={() => onChange({ industry_category: null, industry_subcategory: null, industry_item: null })}><X className="size-3" /> Clear</Button></div>}
     <Chips label="Business model" options={BUSINESS_MODELS} value={value.business_models} onChange={(v) => onChange({ business_models: v })} />
     <Chips label="How you operate" options={OPERATING_STRUCTURES} value={value.operating_structures} onChange={(v) => onChange({ operating_structures: v })} />
   </div>;
+}
+
+function HitIcon({ h }: { h: { categoryId: string; subId?: string | null; item?: string | null; subLabel?: string | null } }) {
+  const name = h.item ?? h.subLabel;
+  if (!name) return <CategoryIcon id={h.categoryId} className="size-4 shrink-0 text-primary" />;
+  return <ItemIcon name={name} categoryId={h.categoryId} keys={h.subId ? [directoryKey(h.categoryId, h.subId, h.item ?? undefined)] : []} className="size-4 text-primary" />;
 }

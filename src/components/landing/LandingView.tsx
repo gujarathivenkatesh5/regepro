@@ -12,6 +12,7 @@ import { ctaEvent, ctaHref, phoneDigits, type Cta } from "@/lib/growth-rules";
 import { safeImage, youtubeEmbed, type Section } from "@/lib/landing";
 import { getBusinessType } from "@/lib/business-types";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { ItemIcon } from "@/components/icons/ItemIcon";
 import { CustomLinksList } from "@/components/shared/CustomLinksList";
 import type { CustomLinkRow } from "@/lib/custom-links";
 
@@ -97,7 +98,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
                 {s.items.map((it, i) => (
                   <div key={i} className="glass rounded-2xl p-4">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-semibold">{it.title}</h3>
+                      <h3 className="flex min-w-0 items-center gap-2 font-semibold">{s.type !== "pricing" && <ItemIcon name={it.title} className="size-4 text-primary" />}<span className="min-w-0">{it.title}</span></h3>
                       {it.extra && <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-sm font-semibold text-primary">{it.extra}</span>}
                     </div>
                     {it.text && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{it.text}</p>}

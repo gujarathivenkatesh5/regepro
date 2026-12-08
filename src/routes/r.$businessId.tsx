@@ -43,7 +43,7 @@ import {
   type JourneyAction,
   type StarStep,
 } from "@/lib/review-journey";
-import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 import {
   businessAvailability,
   filterServicesForDepartment,
@@ -552,7 +552,7 @@ function PrivateFeedbackForm({
               <SelectItem value="__none">General</SelectItem>
               {services.map((s) => (
                 <SelectItem key={s.id} value={s.name}>
-                  {s.name}
+                  <ServiceIcon name={s.name} className="mr-1.5 size-3.5 text-primary" />{s.name}
                 </SelectItem>
               ))}
             </SelectContent>

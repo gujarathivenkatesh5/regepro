@@ -117,6 +117,7 @@ export function ReviewWriter({
                   onClick={() => setSubs((c) => (on ? c.filter((y) => y !== x) : [...c, x]))}
                   className={`${chip} ${on ? chipOn : chipOff}`}
                 >
+                  <ServiceIcon name={x} className="mr-1 size-3.5" />
                   {x}
                 </button>
               );

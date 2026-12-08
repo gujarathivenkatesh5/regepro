@@ -6913,6 +6913,37 @@ export type Database = {
         }
         Relationships: []
       }
+      icon_assignments: {
+        Row: {
+          created_at: string
+          entity_key: string
+          icon_key: string
+          label: string | null
+          note: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          entity_key: string
+          icon_key: string
+          label?: string | null
+          note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          entity_key?: string
+          icon_key?: string
+          label?: string | null
+          note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       id_settings: {
         Row: {
           default_length: number

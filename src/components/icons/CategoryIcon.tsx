@@ -1,9 +1,10 @@
 // Reusable SVG icons for business categories and default services (replaces emoji in the interface).
 // Icons inherit the current text colour, so they follow light/dark themes and palettes.
+import { ItemIcon } from "@/components/icons/ItemIcon";
 import {
   Accessibility, Baby, Boxes, Building2, Cog, Cpu, Dumbbell, Globe, HandHelping, HardHat, HeartHandshake, KeyRound, Palette, Pickaxe,
   RadioTower, Recycle, Rocket, ShieldCheck, ShoppingCart, Ship, Sofa, Stethoscope, Truck, Users, Video, Warehouse, Zap,
-  Banknote, BookOpen, BrickWall, Briefcase, Camera, Car, Church, CircleCheck, Factory, FlaskConical, Gem, GraduationCap, Hammer, HeartPulse,
+  Banknote, BookOpen, BrickWall, Briefcase, Camera, Car, Church, Factory, FlaskConical, Gem, GraduationCap, Hammer, HeartPulse,
   Home, Landmark, Laptop, type LucideIcon, Megaphone, PartyPopper, PawPrint, Plane, Scale, Scissors, Shirt, ShoppingBag, Sparkles, Store, Tractor, UtensilsCrossed, Wrench,
 } from "lucide-react";
 
@@ -45,22 +46,7 @@ export function CategoryIcon({ id, className = "size-5", label }: { id: string |
   return <Icon className={className} aria-hidden={label ? undefined : true} aria-label={label} role={label ? "img" : undefined} />;
 }
 
-const SERVICE_WORDS: [RegExp, LucideIcon][] = [
-  [/photo|video|camera/i, Camera], [/edit|tailor|styl|hair/i, Scissors], [/food|dining|chef|delivery|takeout/i, UtensilsCrossed],
-  [/medical|health|nurse|doctor|veterin|pet/i, HeartPulse], [/legal|notar|complian/i, Scale], [/loan|bank|financ|pric|value|invest/i, Banknote],
-  [/teach|course|learn|tutor/i, GraduationCap], [/repair|mechanic|plumb|electric|carpent|hardware|equipment/i, Wrench], [/jewel|design/i, Gem],
-  [/property|construct|leasing|facilit|venue/i, Home], [/travel|tour|hotel|flight/i, Plane], [/software|it support|network|tech/i, Laptop],
-  [/market|advert|print/i, Megaphone], [/book|stationery|publish/i, BookOpen], [/apparel|fashion/i, Shirt], [/crop|farm|agri/i, Tractor],
-  [/chemic|pharma/i, FlaskConical], [/event|entertain/i, PartyPopper], [/product|store|checkout|selection|sales/i, ShoppingBag], [/factory|manufactur|industrial/i, Factory],
-];
-
-/** Icon for a default service name; unknown names get a neutral check icon. */
-export function serviceIcon(name: string): LucideIcon {
-  return SERVICE_WORDS.find(([re]) => re.test(name))?.[1] ?? CircleCheck;
-}
-
-/** SVG icon for a service, picked from its name (stored emoji are kept in the data but never shown). */
-export function ServiceIcon({ name, className = "size-4" }: { name: string; className?: string }) {
-  const Icon = serviceIcon(name);
-  return <Icon className={`inline-block shrink-0 align-[-0.125em] ${className}`} aria-hidden />;
+/** SVG icon for a service or item, picked by the shared item icon registry (Master Admin overrides first). */
+export function ServiceIcon({ name, categoryId, className = "size-4" }: { name: string; categoryId?: string | null; className?: string }) {
+  return <ItemIcon name={name} categoryId={categoryId} className={`inline-block align-[-0.125em] ${className}`} />;
 }

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { listOwnerConnections, startOwnerOAuth, completeOwnerOAuth, selectOwnerAccount, disconnectOwnerAccount, refreshOwnerAccounts } from '@/lib/social/functions';
-import type { SocialProvider } from '@/lib/social/providers';
+import { socialProvider, type SocialProvider } from '@/lib/social/providers';
+import { connectionState, CONNECTION_MESSAGES } from '@/lib/social/connection-status';
 
 function waitForConsent(popup:Window,origin:string,provider:SocialProvider):Promise<{state:string;code:string}> {
  return new Promise((resolve,reject)=>{
@@ -34,10 +35,10 @@ export function OwnerConnections({businessId}:{businessId:string}) {
  if(query.error)return <div className="space-y-2"><p role="alert" className="text-sm text-destructive">{query.error.message}</p><Button variant="outline" onClick={()=>void query.refetch()}><RefreshCw/>Retry</Button></div>;
  return <section className="min-w-0 space-y-4"><h2 className="text-lg font-semibold">Connected accounts</h2>
  <ul className="grid min-w-0 gap-3 md:grid-cols-2">{query.data.providers.map(provider=>{
-  const connection=query.data.connections.find(c=>c.provider===provider.provider);const loading=busy===provider.provider;const expired=!!connection?.expiresAt && Date.parse(connection.expiresAt)<=Date.now();
+  const connection=query.data.connections.find(c=>c.provider===provider.provider);const loading=busy===provider.provider;const expired=!!connection?.expiresAt && Date.parse(connection.expiresAt)<=Date.now();const state=connectionState({transport:provider.transport,appReady:provider.ready,requiredScopes:socialProvider(provider.provider).scopes,connection:connection ? {expiresAt:connection.expiresAt,status:connection.status,error:connection.error,scopes:connection.scopes,selectedAccount:connection.selectedAccount,assetCount:connection.assets.length}:null});
   return <li key={provider.provider} className="min-w-0 space-y-3 rounded-md border border-border p-4">
    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{provider.name}</h3><Badge variant={connection && !expired ? 'secondary':'outline'}>{connection ? expired ? 'Access expired':connection.selectedAccount ? 'Account selected':'Authorized — select account':provider.ready ? 'Configured for consent':provider.transport==='managed' ? 'Owner connector setup needed':'Setup required'}</Badge></div>
-   {!provider.ready && !connection && <p className="text-sm text-muted-foreground">{provider.approval}</p>}
+   <p className={state==='ready' ? 'text-sm text-muted-foreground':'text-sm'}>{CONNECTION_MESSAGES[state]}</p>{!provider.ready && !connection && <p className="text-xs text-muted-foreground">{provider.approval}</p>}
    {connection && <><p className="break-words text-sm">{connection.name}</p>{connection.lastSuccess && <p className="text-xs text-muted-foreground">Last checked {new Date(connection.lastSuccess).toLocaleString()}</p>}{connection.error && <p role="alert" className="text-sm text-destructive">{connection.error}</p>}
    <Select value={connection.selectedAccount || '__none'} onValueChange={id=>void action(provider.provider,'select',id)} disabled={loading || expired}><SelectTrigger aria-label={`${provider.name} account`} className="w-full"><SelectValue placeholder="Select account"/></SelectTrigger><SelectContent><SelectItem value="__none" disabled>Select account</SelectItem>{connection.assets.map(asset=><SelectItem key={asset.id} value={asset.id}>{asset.name} · {asset.kind}</SelectItem>)}</SelectContent></Select>
    {connection.assets.length===0 && <p className="text-sm text-muted-foreground">No eligible Pages, channels or boards were returned.</p>}

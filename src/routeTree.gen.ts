@@ -85,6 +85,7 @@ import { Route as ApiPublicReviewStreamRouteImport } from './routes/api/public/r
 import { Route as IndiaStateSecondRouteImport } from './routes/india.$state_.$second'
 import { Route as PBusinessIdSlugRouteImport } from './routes/p.$businessId.$slug'
 import { Route as QueueBusinessIdBoardRouteImport } from './routes/queue.$businessId_.board'
+import { Route as ShopBusinessIdItemIdRouteImport } from './routes/shop.$businessId_.$itemId'
 import { Route as LangIndiaStateSecondRouteImport } from './routes/$lang.india.$state_.$second'
 import { Route as AuthenticatedAdminBusinessBusinessIdRouteImport } from './routes/_authenticated/admin_.business.$businessId'
 import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId'
@@ -493,6 +494,11 @@ const QueueBusinessIdBoardRoute = QueueBusinessIdBoardRouteImport.update({
   path: '/queue/$businessId/board',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShopBusinessIdItemIdRoute = ShopBusinessIdItemIdRouteImport.update({
+  id: '/shop/$businessId_/$itemId',
+  path: '/shop/$businessId/$itemId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LangIndiaStateSecondRoute = LangIndiaStateSecondRouteImport.update({
   id: '/$lang/india/$state_/$second',
   path: '/$lang/india/$state/$second',
@@ -671,6 +677,7 @@ export interface FileRoutesByFullPath {
   '/india/$state/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
+  '/shop/$businessId/$itemId': typeof ShopBusinessIdItemIdRoute
   '/$lang/india/': typeof LangIndiaIndexRoute
   '/$lang/products/': typeof LangProductsIndexRoute
   '/work/': typeof AuthenticatedWorkIndexRoute
@@ -766,6 +773,7 @@ export interface FileRoutesByTo {
   '/india/$state/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
+  '/shop/$businessId/$itemId': typeof ShopBusinessIdItemIdRoute
   '/$lang/india': typeof LangIndiaIndexRoute
   '/$lang/products': typeof LangProductsIndexRoute
   '/work': typeof AuthenticatedWorkIndexRoute
@@ -863,6 +871,7 @@ export interface FileRoutesById {
   '/india/$state_/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId_/board': typeof QueueBusinessIdBoardRoute
+  '/shop/$businessId_/$itemId': typeof ShopBusinessIdItemIdRoute
   '/$lang/india/': typeof LangIndiaIndexRoute
   '/$lang/products/': typeof LangProductsIndexRoute
   '/_authenticated/work/': typeof AuthenticatedWorkIndexRoute
@@ -960,6 +969,7 @@ export interface FileRouteTypes {
     | '/india/$state/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId/board'
+    | '/shop/$businessId/$itemId'
     | '/$lang/india/'
     | '/$lang/products/'
     | '/work/'
@@ -1055,6 +1065,7 @@ export interface FileRouteTypes {
     | '/india/$state/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId/board'
+    | '/shop/$businessId/$itemId'
     | '/$lang/india'
     | '/$lang/products'
     | '/work'
@@ -1151,6 +1162,7 @@ export interface FileRouteTypes {
     | '/india/$state_/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId_/board'
+    | '/shop/$businessId_/$itemId'
     | '/$lang/india/'
     | '/$lang/products/'
     | '/_authenticated/work/'
@@ -1233,6 +1245,7 @@ export interface RootRouteChildren {
   IndiaStateSecondRoute: typeof IndiaStateSecondRoute
   PBusinessIdSlugRoute: typeof PBusinessIdSlugRoute
   QueueBusinessIdBoardRoute: typeof QueueBusinessIdBoardRoute
+  ShopBusinessIdItemIdRoute: typeof ShopBusinessIdItemIdRoute
   LangIndiaIndexRoute: typeof LangIndiaIndexRoute
   LangProductsIndexRoute: typeof LangProductsIndexRoute
   LangIndiaStateSecondRoute: typeof LangIndiaStateSecondRoute
@@ -1786,6 +1799,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof QueueBusinessIdBoardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shop/$businessId_/$itemId': {
+      id: '/shop/$businessId_/$itemId'
+      path: '/shop/$businessId/$itemId'
+      fullPath: '/shop/$businessId/$itemId'
+      preLoaderRoute: typeof ShopBusinessIdItemIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$lang/india/$state_/$second': {
       id: '/$lang/india/$state_/$second'
       path: '/$lang/india/$state/$second'
@@ -2024,6 +2044,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndiaStateSecondRoute: IndiaStateSecondRoute,
   PBusinessIdSlugRoute: PBusinessIdSlugRoute,
   QueueBusinessIdBoardRoute: QueueBusinessIdBoardRoute,
+  ShopBusinessIdItemIdRoute: ShopBusinessIdItemIdRoute,
   LangIndiaIndexRoute: LangIndiaIndexRoute,
   LangProductsIndexRoute: LangProductsIndexRoute,
   LangIndiaStateSecondRoute: LangIndiaStateSecondRoute,

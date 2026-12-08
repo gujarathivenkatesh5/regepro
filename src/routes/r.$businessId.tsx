@@ -552,7 +552,7 @@ function PrivateFeedbackForm({
               <SelectItem value="__none">General</SelectItem>
               {services.map((s) => (
                 <SelectItem key={s.id} value={s.name}>
-                  {s.emoji} {s.name}
+                  {s.name}
                 </SelectItem>
               ))}
             </SelectContent>

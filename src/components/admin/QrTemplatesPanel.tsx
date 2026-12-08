@@ -32,6 +32,7 @@ import { type ScanResult, verifyCardQrs } from "@/lib/print-card/export";
 import { CardEditor } from "@/components/print-cards/CardEditor";
 import { CardThumb } from "@/components/print-cards/CardThumb";
 import { type EditorState, cardDataFor, isDesign } from "@/components/print-cards/card-data";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 type Row = Tables<"qr_design_templates">;
 type Version = Pick<Tables<"qr_design_template_versions">, "id" | "template_id" | "version" | "published_at">;
@@ -349,10 +350,10 @@ function SettingsDialog({ row, onClose, onSaved }: { row: Row; onClose: () => vo
               <p className="text-xs text-muted-foreground">{f.visibility === "industry" ? `${f.industries.length} industries selected` : `${f.subcategories.length} subcategories selected`}</p>
               <div className="max-h-64 space-y-2 overflow-y-auto">
                 {cats.map((c) => f.visibility === "industry" ? (
-                  <label key={c.id} className="flex items-center gap-2 text-sm"><Checkbox checked={f.industries.includes(c.id)} onCheckedChange={(v) => toggle("industries", c.id, v === true)} /> {c.icon} {c.label}</label>
+                  <label key={c.id} className="flex items-center gap-2 text-sm"><Checkbox checked={f.industries.includes(c.id)} onCheckedChange={(v) => toggle("industries", c.id, v === true)} /> <CategoryIcon id={c.id} className="size-4 shrink-0" /> {c.label}</label>
                 ) : (
                   <div key={c.id}>
-                    <p className="text-xs font-semibold text-muted-foreground">{c.icon} {c.label}</p>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"><CategoryIcon id={c.id} className="size-3.5" /> {c.label}</p>
                     <div className="grid gap-1 pl-2 sm:grid-cols-2">
                       {c.subcategories.filter((s) => !t || s.label.toLowerCase().includes(t) || c.label.toLowerCase().includes(t)).map((s) => (
                         <label key={s.id} className="flex items-center gap-2 text-sm"><Checkbox checked={f.subcategories.includes(s.id)} onCheckedChange={(v) => toggle("subcategories", s.id, v === true)} /> {s.label}</label>

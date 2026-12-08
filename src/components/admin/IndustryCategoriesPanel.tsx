@@ -13,6 +13,7 @@ import { useCategorySettings } from "@/components/manage/IndustryPicker";
 import { applyCategorySettings, BUSINESS_MODELS, OPERATING_STRUCTURES } from "@/lib/industry-directory";
 import { getBusinessType } from "@/lib/business-types";
 import { errorMessage } from "@/lib/db";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 export function IndustryCategoriesPanel() {
   const qc = useQueryClient();
@@ -53,7 +54,7 @@ export function IndustryCategoriesPanel() {
           const name = names[c.id] ?? c.label;
           return <li key={c.id} className="grid gap-2 p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-lg" aria-hidden>{c.icon}</span>
+              <CategoryIcon id={c.id} className="size-5 shrink-0 text-primary" />
               <Input aria-label={`Name for ${c.defaultLabel}`} className="h-8 min-w-48 flex-1" maxLength={100} value={name} onChange={(e) => setNames({ ...names, [c.id]: e.target.value })} />
               {name.trim() && name.trim() !== c.label && <Button size="sm" variant="glass" disabled={busy === c.id} onClick={() => save(c.id, { label: name.trim() === c.defaultLabel ? null : name.trim() })}><Save /> Save name</Button>}
               {c.label !== c.defaultLabel && <Button size="sm" variant="ghost" disabled={busy === c.id} onClick={() => { setNames({ ...names, [c.id]: c.defaultLabel }); void save(c.id, { label: null }); }}><RotateCcw /> Original</Button>}

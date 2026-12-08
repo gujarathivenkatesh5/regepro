@@ -1,5 +1,11 @@
 # Roadmap
 
+## Brief file-77 (SVG icons everywhere + universal Digital Shop)
+- [x] Emoji icons replaced with SVG on every screen that showed them (business categories in setup/admin/QR templates, services on review page, business card, checklist, setup); every one of the 50 categories has its own icon; automatic source check added.
+- [x] Digital Shop on the existing shop: products, services and digital products; picture links only (no uploads, https, up to 8, broken links show an icon); sale price, "from" and "price on request"; service duration; tags; featured; enquiry-only shops; WhatsApp enquiry; search, type/category filters, sorting; item detail page with gallery, share and related items; shop name/description/cover/SEO settings.
+- [ ] Master Admin: Digital Shop plan limits (listings, categories, picture links) and usage per business; icon picker on category/service admin screens (an SVG library screen already exists).
+- [ ] Shop: nested shop categories with icons, variants with own prices, online payment, enquiries saved into CRM leads, sitemap entries for shop pages.
+
 ## Brief file-74 (subscription plans duplicates & delete; complete Master Admin module system)
 - [x] Duplicate plans: same name/type/currency/business blocked by the database (archived excluded); Copy now opens the editor with a free "(copy N)" name instead of instantly creating a record; double-click guarded; edits update the existing row only.
 - [x] Permanent Delete for Master Admin (type-the-name confirm, usage shown, blocked with reasons + Archive instead when linked to subscriptions/payments/history/deals/groups/coupons/discounts); Archived plans view with Restore and Delete; Possible duplicates review list; archive/restore/delete audit-logged.

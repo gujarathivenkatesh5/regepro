@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewOptions, type WriterOptions } from "@/components/review/ReviewOptions";
+import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import {
   checklistForServices,
   hasEnoughToWrite,
@@ -93,7 +94,7 @@ export function ReviewWriter({
                   onClick={() => toggleService(s.id)}
                   className={`${chip} ${on ? chipOn : chipOff}`}
                 >
-                  <span className="mr-1">{s.emoji}</span>
+                  <ServiceIcon name={s.name} className="mr-1 size-3.5" />
                   {s.name}
                 </button>
               );

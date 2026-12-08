@@ -14,8 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { Tables } from "@/integrations/supabase/types";
 import { BUSINESS_TYPES, GENDERS, getBusinessType } from "@/lib/business-types";
 import { generateBusinessConfig, saveBusinessSetup } from "@/lib/owner.functions";
-import { cleanServiceEmoji } from "@/lib/service-emoji";
-import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { cleanServiceEmoji, DEFAULT_SERVICE_EMOJI } from "@/lib/service-emoji";
+import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { IndustryPicker, type Classification } from "@/components/manage/IndustryPicker";
 import { AiOnboardingStep, useAiOnboarding } from "@/components/manage/AiOnboardingStep";
@@ -119,7 +119,7 @@ export function SetupTab({
   const [aiFilled, setAiFilled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [newMember, setNewMember] = useState<Team>({ name: "", gender: "", role: "" });
-  const [newService, setNewService] = useState({ emoji: "⭐", name: "", description: "", service_type: "repeat", service_category: "General", subs: "" });
+  const [newService, setNewService] = useState({ emoji: DEFAULT_SERVICE_EMOJI, name: "", description: "", service_type: "repeat", service_category: "General", subs: "" });
   const fileRef = useRef<HTMLInputElement>(null);
   const onboarding = useAiOnboarding(business.id, !business.setup_completed);
   const [customLinks, setCustomLinks] = useState<CustomLinkRow[]>([]);
@@ -225,7 +225,7 @@ export function SetupTab({
         sub_services: newService.subs.split(",").map((x) => x.trim()).filter(Boolean),
       },
     ]);
-    setNewService({ emoji: "⭐", name: "", description: "", service_type: "repeat", service_category: "General", subs: "" });
+    setNewService({ emoji: DEFAULT_SERVICE_EMOJI, name: "", description: "", service_type: "repeat", service_category: "General", subs: "" });
   }
 
   async function save() {
@@ -468,7 +468,7 @@ export function SetupTab({
             const upd = (patch: Partial<Service>) => setServices(services.map((x, j) => (j === i ? { ...x, ...patch } : x)));
             return (
               <div key={i} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[4rem_1fr_1.4fr_8rem_8rem_auto]">
-                <Input value={s.emoji} aria-label="Emoji" maxLength={8} className="text-center text-xl" onChange={(e) => upd({ emoji: e.target.value })} />
+                <span className="grid h-9 place-items-center rounded-md border border-border bg-secondary/40 text-primary" title="Icon chosen from the service name"><ServiceIcon name={s.name} className="size-5" /></span>
                 <Input value={s.name} aria-label="Service name" onChange={(e) => upd({ name: e.target.value })} />
                 <Input value={s.description} aria-label="Description" onChange={(e) => upd({ description: e.target.value })} />
                 <Select value={s.service_type} onValueChange={(v) => upd({ service_type: v })}>
@@ -491,7 +491,7 @@ export function SetupTab({
           })}
         </div>
         <div className="mt-4 grid gap-2 rounded-xl border border-dashed border-border p-3 sm:grid-cols-[4rem_1fr_1.4fr_8rem_8rem]">
-          <Input value={newService.emoji} aria-label="Emoji" maxLength={8} className="text-center text-xl" onChange={(e) => setNewService({ ...newService, emoji: e.target.value })} />
+          <span className="grid h-9 place-items-center rounded-md border border-border bg-secondary/40 text-primary" title="Icon chosen from the service name"><ServiceIcon name={newService.name} className="size-5" /></span>
           <Input placeholder="Service name" maxLength={120} value={newService.name} onChange={(e) => setNewService({ ...newService, name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && addService()} />
           <Input placeholder="Short description" value={newService.description} onChange={(e) => setNewService({ ...newService, description: e.target.value })} />
           <Select value={newService.service_type} onValueChange={(v) => setNewService({ ...newService, service_type: v })}>

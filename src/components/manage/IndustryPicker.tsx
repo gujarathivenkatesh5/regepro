@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { applyCategorySettings, BUSINESS_MODELS, OPERATING_STRUCTURES, searchDirectory, type CategorySetting } from "@/lib/industry-directory";
+import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 export type Classification = { industry_category: string | null; industry_subcategory: string | null; industry_item: string | null; custom_subcategory: string; business_models: string[]; operating_structures: string[] };
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
@@ -93,7 +94,7 @@ export function IndustryPicker({ value, onChange, onBaseType }: { value: Classif
         <span className="text-muted-foreground">Popular:</span>
         {popular.map((c) => (
           <button key={c.id} type="button" onClick={() => pickCategory(c.id)} className="rounded-full border border-border px-2.5 py-0.5 text-xs hover:border-primary hover:bg-primary/10">
-            {c.icon} {c.label}
+            <CategoryIcon id={c.id} className="mr-1 inline size-3.5 align-[-0.125em]" />{c.label}
           </button>
         ))}
       </div>
@@ -102,7 +103,7 @@ export function IndustryPicker({ value, onChange, onBaseType }: { value: Classif
       <div className="grid gap-1.5"><Label htmlFor="industry-cat">Main category</Label>
         <select id="industry-cat" className={sel} value={value.industry_category ?? ""} onChange={(e) => pickCategory(e.target.value)}>
           <option value="">Choose a category</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}{!c.enabled ? " (hidden)" : ""}</option>)}
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.label}{!c.enabled ? " (hidden)" : ""}</option>)}
         </select></div>
       <div className="grid gap-1.5"><Label htmlFor="industry-sub">Sub-category</Label>
         <select id="industry-sub" className={sel} disabled={!cat} value={value.industry_subcategory ?? ""} onChange={(e) => onChange({ industry_subcategory: e.target.value || null, industry_item: null })}>
@@ -120,7 +121,7 @@ export function IndustryPicker({ value, onChange, onBaseType }: { value: Classif
           <Input id="industry-custom" maxLength={80} disabled={!cat} placeholder="e.g. Kerala-style tiffin centre" value={value.custom_subcategory} onChange={(e) => onChange({ custom_subcategory: e.target.value })} /></div>
       )}
     </div>
-    {cat && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="secondary">{cat.icon} {cat.label}</Badge>{sub && <Badge variant="secondary">{sub.label}</Badge>}{value.industry_item && <Badge variant="secondary">{value.industry_item}</Badge>}
+    {cat && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="secondary"><CategoryIcon id={cat.id} className="mr-1 size-3.5" />{cat.label}</Badge>{sub && <Badge variant="secondary">{sub.label}</Badge>}{value.industry_item && <Badge variant="secondary">{value.industry_item}</Badge>}
       <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={() => onChange({ industry_category: null, industry_subcategory: null, industry_item: null })}><X className="size-3" /> Clear</Button></div>}
     <Chips label="Business model" options={BUSINESS_MODELS} value={value.business_models} onChange={(v) => onChange({ business_models: v })} />
     <Chips label="How you operate" options={OPERATING_STRUCTURES} value={value.operating_structures} onChange={(v) => onChange({ operating_structures: v })} />

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { defaultChecklist } from "@/lib/checklist-defaults";
 import { checklistForServices } from "@/lib/review-rules";
+import { ServiceIcon } from "@/components/icons/CategoryIcon";
 
 type Item = { id: string; section: string; label: string; service_id: string | null; enabled: boolean; position: number };
 
@@ -123,7 +124,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All services</SelectItem>
-                {services.map((s) => <SelectItem key={s.id} value={s.id}>{s.emoji} {s.name}</SelectItem>)}
+                {services.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -199,7 +200,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
               <button key={s.id} type="button" aria-pressed={on}
                 onClick={() => setPreviewService((c) => (on ? c.filter((x) => x !== s.id) : [...c, s.id]))}
                 className={`rounded-full border px-2.5 py-1 text-xs ${on ? "border-primary bg-primary/15" : "border-border text-muted-foreground"}`}>
-                {s.emoji} {s.name}
+                <ServiceIcon name={s.name} className="mr-1 size-3.5" />{s.name}
               </button>
             );
           })}

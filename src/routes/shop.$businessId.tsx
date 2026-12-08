@@ -1,86 +1,144 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Clock, Loader2, MessageCircle, Minus, Plus, Search, ShoppingBag, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { ShopImage } from "@/components/shop/ShopImage";
+import { ListingPrice } from "@/components/shop/ListingPrice";
 import { getShopPage, placeShopOrder } from "@/lib/ops-public.functions";
 import { formatMoney } from "@/lib/crm-rules";
 import { lineTotals } from "@/lib/ops-rules";
+import { effectivePrice, enquiryHref, filterListings, formatDuration, isOrderable, LISTING_TYPES, listingImages, listingKind, shopCategories, type ListingFilter } from "@/lib/digital-shop";
 
 export const Route = createFileRoute("/shop/$businessId")({
   staticData: { sitemap: false },
+  validateSearch: (s: Record<string, unknown>): { add?: string } => (typeof s["add"] === "string" && s["add"] ? { add: s["add"].slice(0, 64) } : {}),
   loader: ({ params }) => getShopPage({ data: { businessId: params.businessId } }),
-  head: ({ loaderData }) => publicHead(loaderData ? `Order online — ${loaderData.name}` : "Order online", "Order products for delivery or pickup."),
+  head: ({ loaderData }) => {
+    const name = loaderData ? loaderData.shop_name || loaderData.name : "";
+    return publicHead(
+      loaderData ? loaderData.seo_title || `Shop — ${name}` : "Shop",
+      loaderData ? loaderData.seo_description || loaderData.description || `Products and services from ${name}.` : "Products and services.",
+    );
+  },
   component: ShopPage,
 });
+
+const SORTS: { value: NonNullable<ListingFilter["sort"]>; label: string }[] = [
+  { value: "featured", label: "Featured" }, { value: "price_asc", label: "Price: low to high" }, { value: "price_desc", label: "Price: high to low" }, { value: "name", label: "Name" },
+];
 
 function ShopPage() {
   const shop = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const { add } = Route.useSearch();
   useBusinessPageTheme(businessId);
   const place = useServerFn(placeShopOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [filter, setFilter] = useState<ListingFilter>({ sort: "featured" });
   const [f, setF] = useState({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<string | null>(null);
-  const lines = useMemo(() => (shop?.products ?? []).filter((p) => cart[p.id]).map((p) => ({ product_id: p.id, name: p.name, qty: cart[p.id] ?? 0, price: Number(p.price), tax: Number(p.tax) })), [cart, shop]);
+  const allowOrders = shop?.allow_orders !== false;
+  useEffect(() => {
+    const item = add ? shop?.products.find((p) => p.id === add) : undefined;
+    if (item && isOrderable(item, allowOrders)) setCart((c) => (c[item.id] ? c : { ...c, [item.id]: 1 }));
+  }, [add, shop, allowOrders]);
+  const lines = useMemo(() => (shop?.products ?? []).filter((p) => cart[p.id]).map((p) => ({ product_id: p.id, name: p.name, qty: cart[p.id] ?? 0, price: effectivePrice(p), tax: Number(p.tax) })), [cart, shop]);
+  const shown = useMemo(() => filterListings(shop?.products ?? [], filter), [shop, filter]);
   if (!shop) return <Unavailable what="This shop" />;
+  const name = shop.shop_name || shop.name;
+  const categories = shopCategories(shop.products);
+  const kinds = LISTING_TYPES.filter((t) => shop.products.some((p) => listingKind(p.kind) === t.value));
   const t = lineTotals(lines);
   const total = Math.round((t.subtotal + t.tax) * 100) / 100;
-  const add = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
+  const shopEnquiry = enquiryHref(shop.whatsapp, name);
+  const add1 = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(""); setBusy(true);
     try { setDone(await place({ data: { businessId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={shop.name}><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div></PublicShell>;
+  const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
-    <PublicShell title={shop.name} subtitle="Order online" wide>
-      {shop.logo && <img src={shop.logo} alt="" className="mx-auto h-16 w-auto" />}
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        <section className="grid gap-3 sm:grid-cols-2">
-          {shop.products.length === 0 && <p className="text-sm text-muted-foreground">No products yet.</p>}
-          {shop.products.map((p) => (
-            <article key={p.id} className="glass flex flex-col gap-2 rounded-2xl p-4">
-              {p.image && <img src={p.image} alt={p.name} loading="lazy" className="h-36 w-full rounded-xl object-cover" />}
-              <p className="font-medium">{p.name}</p>
-              {p.description && <p className="line-clamp-3 text-xs text-muted-foreground">{p.description}</p>}
-              <div className="mt-auto flex items-center justify-between">
-                <span className="font-semibold">{formatMoney(Number(p.price), "INR")}<span className="text-xs font-normal text-muted-foreground"> /{p.unit} + {p.tax}% GST</span></span>
-                {!p.in_stock ? <span className="text-xs text-destructive">Out of stock</span> : cart[p.id] ? (
-                  <span className="flex items-center gap-1"><Button size="icon" variant="ghost" aria-label={`Fewer ${p.name}`} onClick={() => add(p.id, -1)}><Minus /></Button>{cart[p.id]}<Button size="icon" variant="ghost" aria-label={`More ${p.name}`} onClick={() => add(p.id, 1)}><Plus /></Button></span>
-                ) : <Button size="sm" variant="glass" onClick={() => add(p.id, 1)}><Plus /> Add</Button>}
-              </div>
-            </article>
-          ))}
-        </section>
-        <form onSubmit={submit} className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4">
-          <h2 className="font-semibold">Your order</h2>
-          {lines.length === 0 ? <p className="text-sm text-muted-foreground">Add items to start.</p> : (
-            <ul className="grid gap-1 text-sm">{lines.map((l) => <li key={l.product_id} className="flex justify-between"><span>{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, "INR")}</span></li>)}
-              <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, "INR")}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, "INR")}</span></li></ul>
-          )}
-          {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground">Minimum order {formatMoney(Number(shop.min_order), "INR")}</p>}
-          <div className="flex gap-2">
-            {shop.accept_cod && <button type="button" onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
-            {shop.allow_pickup && <button type="button" onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
+    <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>
+      {shop.cover ? <ShopImage src={shop.cover} alt={`${name} cover`} className="h-40 w-full rounded-2xl sm:h-56" /> : shop.logo ? <img src={shop.logo} alt="" className="mx-auto h-16 w-auto" /> : null}
+      {shopEnquiry && <div className="flex justify-center"><Button asChild variant="glass" size="sm"><a href={shopEnquiry} target="_blank" rel="noreferrer"><MessageCircle /> Chat on WhatsApp</a></Button></div>}
+      <div className={`grid gap-5 ${allowOrders ? "lg:grid-cols-[1fr_360px]" : ""}`}>
+        <section className="grid content-start gap-3">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input aria-label="Search the shop" className="pl-8" placeholder="Search products and services" value={filter.q ?? ""} onChange={(e) => setFilter({ ...filter, q: e.target.value })} /></div>
+            <select aria-label="Sort" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value as ListingFilter["sort"] & string })}>
+              {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
           </div>
-          <div className="grid gap-1.5"><Label htmlFor="sh-name">Name</Label><Input id="sh-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="sh-phone">Mobile</Label><Input id="sh-phone" required inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="sh-email">Email (optional)</Label><Input id="sh-email" type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-          {f.fulfilment === "delivery" && <div className="grid gap-1.5"><Label htmlFor="sh-addr">Delivery address</Label><Textarea id="sh-addr" rows={2} required maxLength={500} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>}
-          <div className="grid gap-1.5"><Label htmlFor="sh-notes">Notes</Label><Input id="sh-notes" maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
-          {shop.delivery_note && <p className="text-xs text-muted-foreground">{shop.delivery_note}</p>}
-          {err && <p className="text-sm text-destructive">{err}</p>}
-          <Button type="submit" variant="hero" disabled={busy || !lines.length}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
-        </form>
+          {(categories.length > 1 || kinds.length > 1) && (
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className={chip(!filter.category && !filter.kind)} onClick={() => { const { category: _c, kind: _k, ...rest } = filter; setFilter(rest); }}>All</button>
+              {kinds.length > 1 && kinds.map((k) => <button key={k.value} type="button" className={chip(filter.kind === k.value)} onClick={() => setFilter({ ...filter, kind: k.value })}>{k.label}s</button>)}
+              {categories.length > 1 && categories.map((c) => <button key={c} type="button" className={chip(filter.category === c)} onClick={() => setFilter({ ...filter, category: c })}>{c}</button>)}
+            </div>
+          )}
+          {shop.products.length === 0 && <p className="text-sm text-muted-foreground">Nothing listed yet.</p>}
+          {shop.products.length > 0 && shown.length === 0 && <p className="text-sm text-muted-foreground">No matches. Try another search.</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {shown.map((p) => {
+              const kind = listingKind(p.kind);
+              const orderable = isOrderable(p, allowOrders);
+              const wa = enquiryHref(shop.whatsapp, name, p.name);
+              return (
+                <article key={p.id} className="glass flex flex-col gap-2 rounded-2xl p-4">
+                  <Link to="/shop/$businessId/$itemId" params={{ businessId, itemId: p.id }} className="grid gap-2">
+                    <ShopImage src={listingImages(p)[0]} alt={p.name} kind={kind} className="h-40 w-full rounded-xl" />
+                    <p className="flex items-center gap-1.5 font-medium">{p.featured && <Star className="size-3.5 shrink-0 fill-primary text-primary" aria-label="Featured" />}<span className="min-w-0 truncate">{p.name}</span></p>
+                  </Link>
+                  <p className="text-xs text-muted-foreground">{LISTING_TYPES.find((x) => x.value === kind)?.label}{p.category ? ` · ${p.category}` : ""}{kind === "service" && formatDuration(p.duration) ? <><Clock className="mx-1 inline size-3 align-[-0.125em]" aria-hidden />{formatDuration(p.duration)}</> : null}</p>
+                  {p.description && <p className="line-clamp-3 text-xs text-muted-foreground">{p.description}</p>}
+                  <div className="mt-auto grid gap-2">
+                    <ListingPrice item={p} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!p.in_stock ? <span className="text-xs text-destructive">Out of stock</span> : orderable ? (cart[p.id] ? (
+                        <div className="flex items-center gap-1"><Button size="icon" variant="outline" className="size-8" aria-label="Less" onClick={() => add1(p.id, -1)}><Minus /></Button><span className="w-6 text-center text-sm">{cart[p.id]}</span><Button size="icon" variant="outline" className="size-8" aria-label="More" onClick={() => add1(p.id, 1)}><Plus /></Button></div>
+                      ) : <Button size="sm" variant="outline" onClick={() => add1(p.id, 1)}><Plus /> Add</Button>) : null}
+                      {wa && <Button asChild size="sm" variant="ghost"><a href={wa} target="_blank" rel="noreferrer"><MessageCircle /> Enquire</a></Button>}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+        {allowOrders && (
+          <form onSubmit={submit} className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4">
+            <h2 className="font-semibold">Your order</h2>
+            {lines.length === 0 ? <p className="text-sm text-muted-foreground">Add items to start.</p> : (
+              <ul className="grid gap-1 text-sm">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, "INR")}</span></li>)}
+                <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, "INR")}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, "INR")}</span></li></ul>
+            )}
+            {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground">Minimum order {formatMoney(Number(shop.min_order), "INR")}</p>}
+            <div className="flex gap-2">
+              {shop.accept_cod && <button type="button" onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
+              {shop.allow_pickup && <button type="button" onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
+            </div>
+            <div className="grid gap-1.5"><Label htmlFor="sh-name">Name</Label><Input id="sh-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="sh-phone">Mobile</Label><Input id="sh-phone" required inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="sh-email">Email (optional)</Label><Input id="sh-email" type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+            {f.fulfilment === "delivery" && <div className="grid gap-1.5"><Label htmlFor="sh-addr">Delivery address</Label><Textarea id="sh-addr" rows={2} required maxLength={500} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>}
+            <div className="grid gap-1.5"><Label htmlFor="sh-notes">Notes</Label><Input id="sh-notes" maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
+            {shop.delivery_note && <p className="text-xs text-muted-foreground">{shop.delivery_note}</p>}
+            {err && <p className="text-sm text-destructive">{err}</p>}
+            <Button type="submit" variant="hero" disabled={busy || !lines.length}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
+          </form>
+        )}
       </div>
     </PublicShell>
   );

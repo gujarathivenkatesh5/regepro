@@ -14,6 +14,8 @@ import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { tierFor } from "@/lib/ops-rules";
+import { Textarea } from "@/components/ui/textarea";
+import { IMAGE_URL_ERROR, isImageUrl } from "@/lib/digital-shop";
 
 type Loyalty = { enabled: boolean; points_per_100: number; point_value: number; referral_points: number; tiers: { name: string; min: number }[] };
 const LDEFAULT: Loyalty = { enabled: false, points_per_100: 1, point_value: 1, referral_points: 100, tiers: [{ name: "Silver", min: 0 }, { name: "Gold", min: 500 }, { name: "Platinum", min: 2000 }] };
@@ -129,24 +131,27 @@ function AdjustDialog({ businessId, customers, onClose, onSaved }: { businessId:
   );
 }
 
-type Shop = { enabled: boolean; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string };
+type Shop = { enabled: boolean; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string; shop_name: string; description: string; cover_url: string; whatsapp_enquiry: boolean; allow_orders: boolean; seo_title: string; seo_description: string };
+const SHOP_DEFAULTS: Shop = { enabled: false, accept_cod: true, allow_pickup: true, min_order: 0, delivery_note: "", shop_name: "", description: "", cover_url: "", whatsapp_enquiry: true, allow_orders: true, seo_title: "", seo_description: "" };
 const ORDER_STATUS = opts([["new", "New"], ["confirmed", "Confirmed"], ["packed", "Packed"], ["shipped", "Out for delivery"], ["delivered", "Delivered"], ["cancelled", "Cancelled"]]);
 
 export function ShopScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
   const currency = useCurrency(businessId);
   const write = has(perms, "shop.manage");
-  const { data } = useQuery({ queryKey: ["shop-settings", businessId], queryFn: async () => ((await db.from("shop_settings").select("*").eq("business_id", businessId).maybeSingle()).data as Shop | null) ?? { enabled: false, accept_cod: true, allow_pickup: true, min_order: 0, delivery_note: "" } });
+  const { data } = useQuery({ queryKey: ["shop-settings", businessId], queryFn: async () => ((await db.from("shop_settings").select("*").eq("business_id", businessId).maybeSingle()).data as Shop | null) ?? SHOP_DEFAULTS });
   const [edit, setEdit] = useState<Shop | null>(null);
   const s = edit ?? data;
   async function save() {
+    if (!s) return;
+    if (s.cover_url.trim() && !isImageUrl(s.cover_url)) { toast.error(IMAGE_URL_ERROR); return; }
     const { error } = await db.from("shop_settings").upsert({ business_id: businessId, ...s });
     if (error) toast.error(errorMessage(error)); else { toast.success("Saved"); setEdit(null); qc.invalidateQueries({ queryKey: ["shop-settings", businessId] }); }
   }
   return (
     <div className="grid gap-4">
       {s && (
-        <SectionCard title="Online shop" description="Products marked “Show in online shop” appear here. Orders take stock when confirmed and put it back if cancelled. Payment is cash on delivery or at pickup."
+        <SectionCard title="Digital Shop" description="Products, services and digital products marked “Show in online shop” appear here. Orders take stock when confirmed and put it back if cancelled. Payment is cash on delivery or at pickup. Pictures are web links only and must stay public."
           actions={<Button asChild size="sm" variant="glass"><a href={`/shop/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Open shop</a></Button>}>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Shop is open<Switch disabled={!perms.all} checked={s.enabled} onCheckedChange={(c) => setEdit({ ...s, enabled: c })} /></label>
@@ -154,6 +159,14 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
             <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Pickup<Switch disabled={!perms.all} checked={s.allow_pickup} onCheckedChange={(c) => setEdit({ ...s, allow_pickup: c })} /></label>
             <div className="grid gap-1.5"><Label htmlFor="sh-min">Minimum order</Label><Input id="sh-min" disabled={!perms.all} inputMode="decimal" value={s.min_order} onChange={(e) => setEdit({ ...s, min_order: Number(e.target.value) || 0 })} /></div>
             <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="sh-note">Delivery note</Label><Input id="sh-note" disabled={!perms.all} maxLength={500} value={s.delivery_note} onChange={(e) => setEdit({ ...s, delivery_note: e.target.value })} /></div>
+            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Take orders (cart)<Switch disabled={!perms.all} checked={s.allow_orders} onCheckedChange={(c) => setEdit({ ...s, allow_orders: c })} /></label>
+            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">WhatsApp enquiries<Switch disabled={!perms.all} checked={s.whatsapp_enquiry} onCheckedChange={(c) => setEdit({ ...s, whatsapp_enquiry: c })} /></label>
+            <div className="grid gap-1.5"><Label htmlFor="sh-name">Shop name (optional)</Label><Input id="sh-name" disabled={!perms.all} maxLength={120} placeholder="Uses your business name" value={s.shop_name} onChange={(e) => setEdit({ ...s, shop_name: e.target.value })} /></div>
+            <div className="grid gap-1.5 sm:col-span-3"><Label htmlFor="sh-desc">Shop description</Label><Textarea id="sh-desc" disabled={!perms.all} maxLength={2000} rows={2} value={s.description} onChange={(e) => setEdit({ ...s, description: e.target.value })} /></div>
+            <div className="grid gap-1.5 sm:col-span-3"><Label htmlFor="sh-cover">Cover picture link (https)</Label><Input id="sh-cover" disabled={!perms.all} maxLength={1000} placeholder="https://example.com/images/cover.jpg" value={s.cover_url} onChange={(e) => setEdit({ ...s, cover_url: e.target.value })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="sh-seo-t">Search title</Label><Input id="sh-seo-t" disabled={!perms.all} maxLength={120} value={s.seo_title} onChange={(e) => setEdit({ ...s, seo_title: e.target.value })} /></div>
+            <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="sh-seo-d">Search description</Label><Input id="sh-seo-d" disabled={!perms.all} maxLength={300} value={s.seo_description} onChange={(e) => setEdit({ ...s, seo_description: e.target.value })} /></div>
+            {!s.allow_orders && <p className="text-xs text-muted-foreground sm:col-span-3">Ordering is off: customers see your catalogue and can only send enquiries.</p>}
           </div>
           {perms.all && <Button size="sm" variant="hero" className="mt-3" onClick={save}>Save shop settings</Button>}
         </SectionCard>

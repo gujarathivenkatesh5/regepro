@@ -95,7 +95,12 @@ export const replyTicket = createServerFn({ method: "POST" }).inputValidator((d:
 export const rateTicket = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ token, csat: z.number().int().min(1).max(5), comment: z.string().max(1000) }).parse(d))
   .handler(async ({ data }) => { await call("ticket_portal_rate", { _token: data.token, _csat: data.csat, _comment: data.comment }); return true; });
 
-export type ShopPage = { name: string; logo: string | null; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string; products: { id: string; name: string; description: string; price: number; tax: number; unit: string; image: string | null; category: string; in_stock: boolean }[] };
+export type ShopPage = {
+  name: string; logo: string | null; accept_cod: boolean; allow_pickup: boolean; min_order: number; delivery_note: string;
+  shop_name?: string; description?: string; cover?: string | null; allow_orders?: boolean; whatsapp?: string | null; seo_title?: string; seo_description?: string;
+  products: { id: string; name: string; description: string; price: number; tax: number; unit: string; image: string | null; category: string; in_stock: boolean;
+    images?: string[] | null; kind?: string | null; sale_price?: number | null; price_mode?: string | null; duration?: number | null; tags?: string[] | null; featured?: boolean | null }[];
+};
 export const getShopPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
   .handler(({ data }) => call<ShopPage | null>("shop_page", { _business_id: data.businessId }));
 

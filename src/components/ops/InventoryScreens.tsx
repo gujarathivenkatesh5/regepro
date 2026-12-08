@@ -15,7 +15,10 @@ import { has, StatusBadge, useCurrency, useProducts, type ModuleProps } from "./
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { isLowStock, lineTotals, stockValue } from "@/lib/ops-rules";
+import { cleanImageUrls, IMAGE_URL_ERROR, isImageUrl, LISTING_TYPES, PRICE_MODES } from "@/lib/digital-shop";
 
+const KIND_OPTS = opts(LISTING_TYPES.map((t) => [t.value, t.label] as [string, string]));
+const PRICE_OPTS = opts(PRICE_MODES.map((t) => [t.value, t.label] as [string, string]));
 const MOVE_KINDS = opts([["in", "Stock in"], ["out", "Stock out / used"], ["adjust", "Count adjustment"], ["opening", "Opening stock"]]);
 const KIND_LABEL: Record<string, string> = { in: "Stock in", out: "Stock out", adjust: "Adjustment", opening: "Opening", transfer_in: "Transfer in", transfer_out: "Transfer out", sale: "Sale", purchase: "Purchase", return: "Return" };
 
@@ -30,7 +33,7 @@ export function ProductsScreen({ businessId, perms }: ModuleProps) {
         description="Your catalogue for invoices, purchase orders, bookings and the online shop. Stock is changed only by stock movements, sales and purchases."
         canWrite={write} order={{ column: "name", ascending: true }} search={["name", "sku", "category", "barcode", "hsn"]}
         queryKey={["records", "products", businessId]}
-        filters={[{ key: "kind", label: "Type", options: opts([["product", "Product"], ["service", "Service"]]) }]}
+        filters={[{ key: "kind", label: "Type", options: KIND_OPTS }]}
         stats={(rows) => [
           { label: "Items", value: rows.length },
           { label: "Low stock", value: rows.filter((r) => isLowStock(r as never)).length },
@@ -39,12 +42,15 @@ export function ProductsScreen({ businessId, perms }: ModuleProps) {
         ]}
         fields={[
           { key: "name", label: "Name", required: true, list: true, max: 160 },
-          { key: "kind", label: "Type", type: "select", options: opts([["product", "Product"], ["service", "Service"]]), required: true, list: true, default: "product" },
+          { key: "kind", label: "Type", type: "select", options: KIND_OPTS, required: true, list: true, default: "product" },
           { key: "sku", label: "SKU / code", list: true, max: 60 },
           { key: "category", label: "Category", list: true, max: 80 },
           { key: "unit", label: "Unit", default: "pcs", max: 20 },
           { key: "hsn", label: "HSN / SAC code", max: 20 },
           { key: "price", label: "Selling price", type: "money", required: true, list: true },
+          { key: "price_mode", label: "Price shown in shop", type: "select", options: PRICE_OPTS, required: true, default: "fixed", help: "“Price on request” items take enquiries only" },
+          { key: "sale_price", label: "Sale price (optional)", type: "money", help: "Used in the online shop when lower than the selling price" },
+          { key: "duration_minutes", label: "Duration in minutes (services)", type: "number" },
           { key: "cost", label: "Cost price", type: "money" },
           { key: "tax_rate", label: "GST %", type: "number", default: 18, required: true },
           { key: "barcode", label: "Barcode", max: 60 },
@@ -52,11 +58,22 @@ export function ProductsScreen({ businessId, perms }: ModuleProps) {
           { key: "reorder_level", label: "Reorder level", type: "number", default: 0, help: "Alert when stock falls below this" },
           { key: "stock_qty", label: "In stock", type: "number", list: true, form: false, render: (r) => (r["track_stock"] ? <span className={isLowStock(r as never) ? "font-medium text-destructive" : ""}>{String(r["stock_qty"])} {String(r["unit"])}</span> : <span className="text-muted-foreground">not tracked</span>) },
           { key: "show_in_shop", label: "Show in online shop", type: "bool" },
-          { key: "image_url", label: "Image link (https)", type: "url", max: 400 },
+          { key: "featured", label: "Featured in online shop", type: "bool" },
+          { key: "image_url", label: "Main picture link (https)", type: "url", max: 1000, help: "Paste a web link to a picture. Pictures are not uploaded — the link must stay public." },
+          { key: "image_urls", label: "More picture links (https, comma separated, up to 8)", type: "tags", full: true },
+          { key: "tags", label: "Tags (comma separated)", type: "tags" },
           { key: "active", label: "Active", type: "bool", default: true },
           { key: "description", label: "Description", type: "textarea" },
         ]}
-        transform={(v) => (Number(v["tax_rate"]) < 0 || Number(v["tax_rate"]) > 100 ? "GST must be between 0 and 100" : v)}
+        transform={(v) => {
+          if (Number(v["tax_rate"]) < 0 || Number(v["tax_rate"]) > 100) return "GST must be between 0 and 100";
+          const imgs = cleanImageUrls((v["image_urls"] as string[] | undefined) ?? []);
+          if (!imgs.ok) return imgs.error;
+          const main = String(v["image_url"] ?? "").trim();
+          if (main && !main.startsWith("data:") && !isImageUrl(main)) return IMAGE_URL_ERROR;
+          const tags = ((v["tags"] as string[] | undefined) ?? []).slice(0, 20);
+          return { ...v, image_urls: imgs.urls, tags };
+        }}
         rowActions={(r) => (write && r["track_stock"] ? <Button size="sm" variant="ghost" onClick={() => setMove(r)}><PackagePlus /> Stock</Button> : null)}
       />
       {move && <MovementDialog businessId={businessId} product={move} onClose={() => setMove(null)} onSaved={() => { qc.invalidateQueries({ queryKey: ["records", "products", businessId] }); qc.invalidateQueries({ queryKey: ["stock", businessId] }); }} />}

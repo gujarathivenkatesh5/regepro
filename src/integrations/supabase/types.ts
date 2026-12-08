@@ -9951,16 +9951,22 @@ export type Database = {
           created_by: string | null
           custom: NonNullable<Json>
           description: string
+          duration_minutes: number | null
+          featured: boolean
           hsn: string
           id: string
           image_url: string
+          image_urls: string[]
           kind: string
           name: string
           price: number
+          price_mode: string
           reorder_level: number
+          sale_price: number | null
           show_in_shop: boolean
           sku: string
           stock_qty: number
+          tags: string[]
           tax_rate: number
           track_stock: boolean
           unit: string
@@ -9978,16 +9984,22 @@ export type Database = {
           created_by?: string | null
           custom?: NonNullable<Json>
           description?: string
+          duration_minutes?: number | null
+          featured?: boolean
           hsn?: string
           id?: string
           image_url?: string
+          image_urls?: string[]
           kind?: string
           name: string
           price?: number
+          price_mode?: string
           reorder_level?: number
+          sale_price?: number | null
           show_in_shop?: boolean
           sku?: string
           stock_qty?: number
+          tags?: string[]
           tax_rate?: number
           track_stock?: boolean
           unit?: string
@@ -10004,16 +10016,22 @@ export type Database = {
           created_by?: string | null
           custom?: NonNullable<Json>
           description?: string
+          duration_minutes?: number | null
+          featured?: boolean
           hsn?: string
           id?: string
           image_url?: string
+          image_urls?: string[]
           kind?: string
           name?: string
           price?: number
+          price_mode?: string
           reorder_level?: number
+          sale_price?: number | null
           show_in_shop?: boolean
           sku?: string
           stock_qty?: number
+          tags?: string[]
           tax_rate?: number
           track_stock?: boolean
           unit?: string
@@ -12731,31 +12749,52 @@ export type Database = {
       shop_settings: {
         Row: {
           accept_cod: boolean
+          allow_orders: boolean
           allow_pickup: boolean
           business_id: string
+          cover_url: string
           delivery_note: string
+          description: string
           enabled: boolean
           min_order: number
+          seo_description: string
+          seo_title: string
+          shop_name: string
           updated_at: string
+          whatsapp_enquiry: boolean
         }
         ComputedFields: never
         Insert: {
           accept_cod?: boolean
+          allow_orders?: boolean
           allow_pickup?: boolean
           business_id: string
+          cover_url?: string
           delivery_note?: string
+          description?: string
           enabled?: boolean
           min_order?: number
+          seo_description?: string
+          seo_title?: string
+          shop_name?: string
           updated_at?: string
+          whatsapp_enquiry?: boolean
         }
         Update: {
           accept_cod?: boolean
+          allow_orders?: boolean
           allow_pickup?: boolean
           business_id?: string
+          cover_url?: string
           delivery_note?: string
+          description?: string
           enabled?: boolean
           min_order?: number
+          seo_description?: string
+          seo_title?: string
+          shop_name?: string
           updated_at?: string
+          whatsapp_enquiry?: boolean
         }
         Relationships: [
           {
@@ -15722,6 +15761,7 @@ export type Database = {
         }
         Returns: Json
       }
+      all_https_urls: { Args: { _urls: string[] }; Returns: boolean }
       allow_ai_request: {
         Args: { _business_id: string; _visitor_hash: string }
         Returns: boolean

@@ -19,7 +19,7 @@ import { CustomLinksList } from "@/components/shared/CustomLinksList";
 import { getPublicCardBusiness } from "@/lib/public-review.functions";
 import { getBusinessType } from "@/lib/business-types";
 import { classificationLabel } from "@/lib/industry-directory";
-import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 
 export const Route = createFileRoute("/card/$businessId")({
   staticData: { sitemap: false },
@@ -233,7 +233,7 @@ function CardPage() {
             <div className="grid gap-2 sm:grid-cols-2">
               {services.slice(0, 8).map((s) => (
                 <div key={s.id} className="rounded-xl border border-border bg-secondary/30 p-3">
-                  <p className="text-sm font-medium">{s.emoji} {s.name}</p>
+                  <p className="flex items-center gap-1.5 text-sm font-medium"><ServiceIcon name={s.name} className="size-4 text-primary" /> {s.name}</p>
                   {s.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>}
                 </div>
               ))}

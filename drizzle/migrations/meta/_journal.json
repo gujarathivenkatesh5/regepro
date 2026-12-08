@@ -1170,6 +1170,13 @@
       "when": 1796692262174,
       "tag": "0166_icon_assignments",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796697435374,
+      "tag": "0167_ai_icon_studio",
+      "breakpoints": true
     }
   ]
 }

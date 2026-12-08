@@ -6944,6 +6944,43 @@ export type Database = {
         }
         Relationships: []
       }
+      icon_generation_log: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          entity_key: string
+          error: string | null
+          icon_key: string | null
+          id: string
+          instruction: string | null
+          label: string
+          outcome: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          entity_key: string
+          error?: string | null
+          icon_key?: string | null
+          id?: string
+          instruction?: string | null
+          label: string
+          outcome: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          entity_key?: string
+          error?: string | null
+          icon_key?: string | null
+          id?: string
+          instruction?: string | null
+          label?: string
+          outcome?: string
+        }
+        Relationships: []
+      }
       id_settings: {
         Row: {
           default_length: number
@@ -14743,43 +14780,104 @@ export type Database = {
       }
       svg_icon_assets: {
         Row: {
+          ai_model: string | null
           category: string
           created_at: string
           created_by: string | null
+          description: string | null
+          entity_key: string | null
+          entity_type: string | null
           icon_key: string
           id: string
+          industry: string | null
           label: string
           mapped_targets: string[]
+          source: string
+          status: string
           style: string
           svg_markup: string
           updated_at: string
+          validation_note: string | null
           version: number
         }
         ComputedFields: never
         Insert: {
+          ai_model?: string | null
           category?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          entity_key?: string | null
+          entity_type?: string | null
+          icon_key: string
+          id?: string
+          industry?: string | null
+          label: string
+          mapped_targets?: string[]
+          source?: string
+          status?: string
+          style?: string
+          svg_markup: string
+          updated_at?: string
+          validation_note?: string | null
+          version?: number
+        }
+        Update: {
+          ai_model?: string | null
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          entity_key?: string | null
+          entity_type?: string | null
+          icon_key?: string
+          id?: string
+          industry?: string | null
+          label?: string
+          mapped_targets?: string[]
+          source?: string
+          status?: string
+          style?: string
+          svg_markup?: string
+          updated_at?: string
+          validation_note?: string | null
+          version?: number
+        }
+        Relationships: []
+      }
+      svg_icon_versions: {
+        Row: {
+          ai_model: string | null
+          created_at: string
+          created_by: string | null
+          icon_key: string
+          id: string
+          label: string | null
+          source: string | null
+          svg_markup: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          ai_model?: string | null
           created_at?: string
           created_by?: string | null
           icon_key: string
           id?: string
-          label: string
-          mapped_targets?: string[]
-          style?: string
+          label?: string | null
+          source?: string | null
           svg_markup: string
-          updated_at?: string
-          version?: number
+          version: number
         }
         Update: {
-          category?: string
+          ai_model?: string | null
           created_at?: string
           created_by?: string | null
           icon_key?: string
           id?: string
-          label?: string
-          mapped_targets?: string[]
-          style?: string
+          label?: string | null
+          source?: string | null
           svg_markup?: string
-          updated_at?: string
           version?: number
         }
         Relationships: []

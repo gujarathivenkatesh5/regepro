@@ -1177,6 +1177,34 @@
       "when": 1796697435374,
       "tag": "0167_ai_icon_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796991776454,
+      "tag": "0168_affiliate_program_complete",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796991832695,
+      "tag": "0169_affiliate_self_apply_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796991992330,
+      "tag": "0170_affiliate_program_settings_and_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1796992054424,
+      "tag": "0171_affiliate_click_counts",
+      "breakpoints": true
     }
   ]
 }

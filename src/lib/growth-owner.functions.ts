@@ -76,22 +76,49 @@ export const attachReferral = createServerFn({ method: "POST" })
 export const myAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data: aff } = await context.supabase.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
-    if (!aff) return { affiliate: null, code: null, referrals: [], commissions: [], payouts: [] };
-    const [{ data: code }, { data: commissions }, { data: payouts }] = await Promise.all([
-      context.supabase.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
-      context.supabase.from("affiliate_commissions").select("id, amount_paise, status, created_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(200),
-      context.supabase.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
+    const db = context.supabase;
+    const { data: settings } = await db.rpc("affiliate_program_settings");
+    const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
+    const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
+    const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
+    if (!aff) return { affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const [{ data: code }, { data: commissions }, { data: payouts }, { data: requests }, { data: coupons }, clicks, clicks30] = await Promise.all([
+      db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
+      db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(500),
+      db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
+      db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(50),
+      db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
+      db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id),
+      db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since),
     ]);
-    const { data: referrals } = code ? await context.supabase.from("platform_referrals").select("id, status, created_at").eq("code_id", code.id).order("created_at", { ascending: false }).limit(200) : { data: [] };
-    return { affiliate: aff, code: code?.code ?? null, referrals: referrals ?? [], commissions: commissions ?? [], payouts: payouts ?? [] };
+    const { data: referrals } = code ? await db.from("platform_referrals").select("id, status, created_at").eq("code_id", code.id).order("created_at", { ascending: false }).limit(500) : { data: [] };
+    return {
+      affiliate: aff, code: code?.code ?? null, referrals: referrals ?? [], commissions: commissions ?? [], payouts: payouts ?? [],
+      requests: requests ?? [], coupons: coupons ?? [], clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
+    };
   });
 
+const applySchema = z.object({
+  name: z.string().trim().min(2).max(120), payoutNote: z.string().max(500), phone: z.string().trim().min(6).max(30),
+  city: z.string().max(100), country: z.string().max(80), website: z.string().max(300), channels: z.string().max(500),
+});
 export const applyAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { name: string; payoutNote: string }) => z.object({ name: z.string().min(2).max(120), payoutNote: z.string().max(500) }).parse(d))
+  .inputValidator((d: z.input<typeof applySchema>) => applySchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.rpc("apply_affiliate", { _name: data.name, _payout_note: data.payoutNote });
+    const { error } = await context.supabase.rpc("apply_affiliate_details", {
+      _name: data.name, _payout_note: data.payoutNote, _phone: data.phone, _city: data.city, _country: data.country, _website: data.website, _channels: data.channels,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const requestAffiliatePayout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { method: string; details: string }) => z.object({ method: z.enum(["bank_transfer", "upi"]), details: z.string().trim().min(5).max(500) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("request_affiliate_payout", { _method: data.method, _details: data.details });
     if (error) throw new Error(error.message);
     return { ok: true };
   });

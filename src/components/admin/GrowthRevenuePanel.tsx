@@ -16,7 +16,8 @@ import { StatusBadge } from "@/components/ops/common";
 import { errorMessage } from "@/lib/db";
 import { formatInr } from "@/lib/billing-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
-import { adjustWallet, decideAffiliate, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
+import { AFFILIATE_STATUS_LABEL, affiliateTotals } from "@/lib/affiliate-rules";
+import { addAffiliate, adjustWallet, assignCouponAffiliate, decideAffiliate, decidePayoutRequest, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
 
 const inr = (p: number | null | undefined) => formatInr(Number(p ?? 0));
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -65,7 +66,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
       <TabsContent value="coupons"><Coupons rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
       <TabsContent value="referrals"><Referrals settings={data.settings} rows={data.referrals} onDone={refresh} /></TabsContent>
       <TabsContent value="wallet"><WalletAdmin onDone={refresh} /></TabsContent>
-      <TabsContent value="affiliates"><Affiliates affiliates={data.affiliates} commissions={data.commissions} payouts={data.payouts} onDone={refresh} /></TabsContent>
+      <TabsContent value="affiliates"><Affiliates affiliates={data.affiliates as Aff[]} commissions={data.commissions} payouts={data.payouts} requests={data.payoutRequests as PayReq[]} clicks={data.affiliateClicks} codes={data.affiliateCodes} referrals={data.referrals} coupons={data.coupons as CouponLite[]} minPayout={Number((data.settings as { affiliate_min_payout_paise?: number } | null)?.affiliate_min_payout_paise ?? 50000)} onDone={refresh} /></TabsContent>
       <TabsContent value="fraud"><Fraud rows={data.fraud} onDone={refresh} /></TabsContent>
     </Tabs>
   );
@@ -254,35 +255,146 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Aff = { id: string; name: string; email: string; code: string; status: string; commission_type: string; commission_value: number; recurring: boolean; payout_note: string };
+type Aff = { id: string; name: string; email: string; status: string; commission_type: string; commission_value: number; recurring: boolean; payout_note: string; phone: string; city: string; country: string; website: string; channels: string; rejection_reason: string; admin_note: string; created_at: string };
 type Comm = { id: string; affiliate_id: string; amount_paise: number; status: string; created_at: string };
 type Payout = { id: string; affiliate_id: string; amount_paise: number; method: string; reference: string; paid_on: string };
-function Affiliates({ affiliates, commissions, payouts, onDone }: { affiliates: Aff[]; commissions: Comm[]; payouts: Payout[]; onDone: () => void }) {
+type PayReq = { id: string; affiliate_id: string; amount_paise: number; method: string; payout_details: string; status: string; admin_note: string; created_at: string };
+type CouponLite = { id: string; code: string; status: string; used_count: number; affiliate_id?: string | null };
+type AffProps = { affiliates: Aff[]; commissions: Comm[]; payouts: Payout[]; requests: PayReq[]; clicks: { affiliate_id: string; total: number; last30: number }[]; codes: { code: string; affiliate_id: string | null }[]; referrals: { status: string; referral_codes: { affiliate_id: string | null } }[]; coupons: CouponLite[]; minPayout: number; onDone: () => void };
+const PAGE = 20;
+function Affiliates(props: AffProps) {
+  const { affiliates, commissions, payouts, requests, clicks, codes, referrals, onDone } = props;
   const decide = useServerFn(decideAffiliate); const decideC = useServerFn(decideCommissions); const pay = useServerFn(recordPayout);
+  const [q, setQ] = useState(""); const [status, setStatus] = useState("all"); const [sort, setSort] = useState("newest"); const [page, setPage] = useState(0);
+  const codeOf = new Map(codes.map((c) => [c.affiliate_id, c.code]));
+  const clickOf = new Map(clicks.map((c) => [c.affiliate_id, c]));
+  const stats = (id: string) => {
+    const mine = commissions.filter((c) => c.affiliate_id === id);
+    return affiliateTotals(mine, referrals.filter((r) => r.referral_codes.affiliate_id === id), Number(clickOf.get(id)?.total ?? 0));
+  };
+  const rows = affiliates
+    .filter((a) => status === "all" || a.status === status)
+    .filter((a) => { const t = q.trim().toLowerCase(); return !t || [a.name, a.email, a.phone, a.city, codeOf.get(a.id) ?? ""].some((v) => (v ?? "").toLowerCase().includes(t)); })
+    .map((a) => ({ a, t: stats(a.id) }))
+    .sort((x, y) => sort === "earned" ? y.t.earned - x.t.earned : sort === "referrals" ? y.t.referrals - x.t.referrals : sort === "name" ? x.a.name.localeCompare(y.a.name) : y.a.created_at.localeCompare(x.a.created_at));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE)); const cur = Math.min(page, pages - 1);
+  const act = (a: Aff, st: "approved" | "suspended" | "rejected" | "blocked") => {
+    let reason = "";
+    if (st !== "approved") { reason = prompt(`Reason the affiliate will see (${AFFILIATE_STATUS_LABEL[st]}):`) ?? ""; if (reason.trim().length < 3) return; }
+    void decide({ data: { id: a.id, status: st, commissionType: a.commission_type as "percent", commissionValue: Number(a.commission_value), recurring: a.recurring, reason } }).then(() => { toast.success(AFFILIATE_STATUS_LABEL[st]); onDone(); }).catch((e) => toast.error(errorMessage(e)));
+  };
+  const exportCsv = () => downloadCsv("affiliates.csv", [["Name", "Email", "Phone", "City", "Country", "Status", "Code", "Joined", "Commission", "Link visits", "Businesses", "Paying", "Pending ₹", "Approved ₹", "Paid ₹"],
+    ...rows.map(({ a, t }) => [a.name, a.email, a.phone, a.city, a.country, a.status, codeOf.get(a.id) ?? "", a.created_at.slice(0, 10), a.commission_type === "percent" ? `${a.commission_value}%` : `₹${a.commission_value}`, t.clicks, t.referrals, t.converted, t.pending / 100, t.approved / 100, t.paid / 100])]);
+  const open = requests.filter((r) => r.status === "requested");
   return (
     <div className="grid gap-4">
-      {affiliates.map((a) => {
-        const mine = commissions.filter((c) => c.affiliate_id === a.id);
-        const pending = mine.filter((c) => c.status === "pending"); const approved = mine.filter((c) => c.status === "approved");
-        return (
-          <SectionCard key={a.id} title={`${a.name} · ${a.code}`} description={`${a.email} · payout details: ${a.payout_note || "not given"}`} actions={<StatusBadge value={a.status === "approved" ? "active" : a.status === "pending" ? "pending" : "inactive"} label={a.status} />}>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Commission: {a.commission_type === "percent" ? `${a.commission_value}%` : `₹${a.commission_value}`}{a.recurring ? " on every payment" : " on the first payment"}</span>
-              {a.status !== "approved" && <Button size="sm" variant="glass" onClick={() => void decide({ data: { id: a.id, status: "approved", commissionType: a.commission_type as "percent", commissionValue: a.commission_value, recurring: a.recurring } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve</Button>}
-              {a.status === "approved" && <Button size="sm" variant="ghost" onClick={() => void decide({ data: { id: a.id, status: "suspended", commissionType: a.commission_type as "percent", commissionValue: a.commission_value, recurring: a.recurring } }).then(onDone)}>Suspend</Button>}
-              {a.status === "pending" && <Button size="sm" variant="ghost" onClick={() => void decide({ data: { id: a.id, status: "rejected", commissionType: a.commission_type as "percent", commissionValue: a.commission_value, recurring: a.recurring } }).then(onDone)}>Reject</Button>}
-              <Button size="sm" variant="ghost" onClick={() => { const v = prompt("Commission (number). Add % for percent, e.g. 15% or 500", a.commission_type === "percent" ? `${a.commission_value}%` : String(a.commission_value)); if (!v) return; const pct = v.trim().endsWith("%"); void decide({ data: { id: a.id, status: a.status as "approved", commissionType: pct ? "percent" : "fixed", commissionValue: Number(v.replace("%", "")), recurring: confirm("Pay commission on every renewal too? (Cancel = first payment only)") } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Change commission</Button>
-            </div>
-            <p className="mt-2 text-sm">Waiting review: {inr(pending.reduce((s, c) => s + c.amount_paise, 0))} · Approved, unpaid: {inr(approved.reduce((s, c) => s + c.amount_paise, 0))} · Paid: {inr(payouts.filter((p) => p.affiliate_id === a.id).reduce((s, p) => s + p.amount_paise, 0))}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone)}>Approve {pending.length} commission(s)</Button>}
-              {approved.length > 0 && <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Bank/UPI transfer reference for this payout (the money is sent outside the app):"); if (ref) void pay({ data: { affiliateId: a.id, commissionIds: approved.map((c) => c.id), method: "bank_transfer", reference: ref } }).then(() => { toast.success("Payout recorded"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Record payout of {inr(approved.reduce((s, c) => s + c.amount_paise, 0))}</Button>}
-            </div>
-          </SectionCard>);
-      })}
-      {!affiliates.length && <p className="text-sm text-muted-foreground">No affiliate applications yet. Partners apply from their account under “Affiliate programme”.</p>}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Affiliates" value={affiliates.length} hint={`${affiliates.filter((a) => a.status === "approved").length} approved · ${affiliates.filter((a) => a.status === "pending").length} waiting`} />
+        <Stat label="Payout requests" value={open.length} hint={inr(open.reduce((s, r) => s + r.amount_paise, 0))} />
+        <Stat label="Commission waiting review" value={inr(commissions.filter((c) => c.status === "pending").reduce((s, c) => s + c.amount_paise, 0))} />
+        <Stat label="Paid out" value={inr(payouts.reduce((s, p) => s + p.amount_paise, 0))} />
+      </div>
+      <PayoutRequests rows={requests} affiliates={affiliates} onDone={onDone} />
+      <div className="grid gap-4 lg:grid-cols-2"><AddAffiliate onDone={onDone} /><AffiliateCoupons coupons={props.coupons} affiliates={affiliates} minPayout={props.minPayout} onDone={onDone} /></div>
+      <SectionCard title="Affiliate members" actions={<Button size="sm" variant="glass" onClick={exportCsv} disabled={!rows.length}><Download />Export</Button>}>
+        <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <Input aria-label="Search affiliates" placeholder="Search name, email, phone, city or code" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+          <select aria-label="Status" className={sel} value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}><option value="all">All statuses</option>{Object.entries(AFFILIATE_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+          <select aria-label="Sort" className={sel} value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest</option><option value="earned">Most earned</option><option value="referrals">Most referrals</option><option value="name">Name</option></select>
+        </div>
+        <div className="grid gap-3">
+          {rows.slice(cur * PAGE, cur * PAGE + PAGE).map(({ a, t }) => {
+            const mine = commissions.filter((c) => c.affiliate_id === a.id);
+            const pending = mine.filter((c) => c.status === "pending"); const approved = mine.filter((c) => c.status === "approved");
+            return (
+              <div key={a.id} className="rounded-lg border border-border p-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <div className="min-w-0"><p className="truncate font-semibold">{a.name} <span className="font-mono text-xs text-muted-foreground">{codeOf.get(a.id)}</span></p>
+                    <p className="truncate text-xs text-muted-foreground">{a.email}{a.phone ? ` · ${a.phone}` : ""}{a.city ? ` · ${a.city}` : ""}{a.country ? `, ${a.country}` : ""} · joined {new Date(a.created_at).toLocaleDateString("en-IN")}</p></div>
+                  <StatusBadge value={a.status === "approved" ? "active" : a.status === "pending" ? "pending" : "inactive"} label={AFFILIATE_STATUS_LABEL[a.status] ?? a.status} />
+                </div>
+                {(a.channels || a.website || a.payout_note) && <p className="mt-1 text-xs text-muted-foreground">{a.channels && <>Promotes via: {a.channels}. </>}{a.website && <>Site: {a.website}. </>}Payout details: {a.payout_note || "not given"}</p>}
+                {a.rejection_reason && a.status !== "approved" && <p className="mt-1 text-xs">Reason shown: {a.rejection_reason}</p>}
+                <p className="mt-2 text-sm">Visits {t.clicks} (30 days: {clickOf.get(a.id)?.last30 ?? 0}) · Businesses {t.referrals} · Paying {t.converted} · Waiting {inr(t.pending)} · Approved {inr(t.approved)} · Paid {inr(t.paid)}</p>
+                <p className="text-sm">Commission: {a.commission_type === "percent" ? `${a.commission_value}%` : `₹${a.commission_value}`}{a.recurring ? " on every payment" : " on the first payment"}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {a.status !== "approved" && a.status !== "blocked" && <Button size="sm" variant="glass" onClick={() => act(a, "approved")}>{a.status === "pending" ? "Approve" : "Reactivate"}</Button>}
+                  {a.status === "blocked" && <Button size="sm" variant="ghost" onClick={() => act(a, "approved")}>Unblock</Button>}
+                  {a.status === "pending" && <Button size="sm" variant="ghost" onClick={() => act(a, "rejected")}>Reject</Button>}
+                  {a.status === "approved" && <Button size="sm" variant="ghost" onClick={() => act(a, "suspended")}>Suspend</Button>}
+                  {a.status !== "blocked" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => act(a, "blocked")}>Block (fraud)</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => { const v = prompt("Commission (number). Add % for percent, e.g. 15% or 500", a.commission_type === "percent" ? `${a.commission_value}%` : String(a.commission_value)); if (!v) return; const pct = v.trim().endsWith("%"); void decide({ data: { id: a.id, status: a.status as "approved", commissionType: pct ? "percent" : "fixed", commissionValue: Number(v.replace("%", "")), recurring: confirm("Pay commission on every renewal too? (Cancel = first payment only)"), reason: a.rejection_reason || "Commission updated" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Change commission</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Private admin note:", a.admin_note); if (n === null) return; void decide({ data: { id: a.id, status: a.status as "approved", commissionType: a.commission_type as "percent", commissionValue: Number(a.commission_value), recurring: a.recurring, reason: a.rejection_reason || "Note updated", adminNote: n } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Note</Button>
+                  {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone)}>Approve {pending.length} commission(s)</Button>}
+                  {pending.length > 0 && <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason for rejecting these commissions:"); if (n) void decideC({ data: { ids: pending.map((c) => c.id), approve: false, note: n } }).then(onDone); }}>Reject commission(s)</Button>}
+                  {approved.length > 0 && <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Bank/UPI transfer reference for this payout (the money is sent outside the app):"); if (ref) void pay({ data: { affiliateId: a.id, commissionIds: approved.map((c) => c.id), method: "bank_transfer", reference: ref } }).then(() => { toast.success("Payout recorded"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Record payout of {inr(approved.reduce((s, c) => s + c.amount_paise, 0))}</Button>}
+                </div>
+                {a.admin_note && <p className="mt-1 text-xs text-muted-foreground">Admin note: {a.admin_note}</p>}
+              </div>);
+          })}
+          {!rows.length && <p className="text-sm text-muted-foreground">{affiliates.length ? "No affiliates match." : "No affiliates yet. People apply from the public Affiliate programme page, or add one above."}</p>}
+        </div>
+        {pages > 1 && <div className="mt-3 flex items-center gap-2 text-sm"><Button size="sm" variant="ghost" disabled={cur === 0} onClick={() => setPage(cur - 1)}>Previous</Button><span>Page {cur + 1} of {pages}</span><Button size="sm" variant="ghost" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>Next</Button></div>}
+      </SectionCard>
     </div>
   );
+}
+
+function PayoutRequests({ rows, affiliates, onDone }: { rows: PayReq[]; affiliates: Aff[]; onDone: () => void }) {
+  const decide = useServerFn(decidePayoutRequest);
+  const name = new Map(affiliates.map((a) => [a.id, a.name]));
+  if (!rows.length) return null;
+  return <SectionCard title="Payout requests" description="Send the money by bank transfer or UPI first, then mark it paid with the reference. Nothing is sent from the app.">
+    <ul className="grid gap-1 text-sm">{rows.slice(0, 50).map((r) => <li key={r.id} className="grid gap-1 border-t border-border py-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <span className="min-w-0">{name.get(r.affiliate_id) ?? "Affiliate"} · {inr(r.amount_paise)} · {r.method.replace("_", " ")} · <span className="break-all">{r.payout_details}</span> · {new Date(r.created_at).toLocaleDateString("en-IN")}{r.status !== "requested" ? ` · ${r.status}${r.admin_note ? ` (${r.admin_note})` : ""}` : ""}</span>
+      {r.status === "requested" && <span className="flex gap-2">
+        <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Payment reference (UTR / UPI ref):"); if (ref) void decide({ data: { id: r.id, approve: true, note: "", reference: ref } }).then(() => { toast.success("Marked paid"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Mark paid</Button>
+        <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason the affiliate will see:"); if (n) void decide({ data: { id: r.id, approve: false, note: n, reference: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button></span>}
+    </li>)}</ul>
+  </SectionCard>;
+}
+
+function AddAffiliate({ onDone }: { onDone: () => void }) {
+  const add = useServerFn(addAffiliate);
+  const [f, setF] = useState({ email: "", name: "", phone: "", value: "10", type: "percent" as "percent" | "fixed", recurring: false });
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await add({ data: { email: f.email, name: f.name, phone: f.phone, commissionType: f.type, commissionValue: Number(f.value), recurring: f.recurring, redirectTo: `${window.location.origin}/affiliate` } });
+      toast.success(r.invited ? "Invitation email sent and affiliate approved" : "Affiliate added and approved");
+      setF({ ...f, email: "", name: "", phone: "" }); onDone();
+    } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  };
+  return <SectionCard title="Add or invite an affiliate" description="If the email has no account yet, we send an invitation to set a password.">
+    <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-1"><Label htmlFor="aa-e">Email</Label><Input id="aa-e" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+      <div className="grid gap-1"><Label htmlFor="aa-n">Name</Label><Input id="aa-n" value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+      <div className="grid gap-1"><Label htmlFor="aa-p">Phone</Label><Input id="aa-p" value={f.phone} maxLength={30} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+      <div className="grid gap-1"><Label htmlFor="aa-v">Commission</Label><div className="flex gap-2"><Input id="aa-v" inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /><select aria-label="Commission type" className={sel} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as "percent" })}><option value="percent">%</option><option value="fixed">₹ fixed</option></select></div></div>
+      <label className="flex items-center gap-2 text-sm sm:col-span-2"><Switch checked={f.recurring} onCheckedChange={(v) => setF({ ...f, recurring: v })} />Pay on every renewal, not only the first payment</label>
+      <Button variant="hero" className="w-fit" disabled={busy || !f.email.includes("@") || f.name.trim().length < 2 || !(Number(f.value) >= 0)} onClick={() => void submit()}>{busy && <Loader2 className="animate-spin" />}Add affiliate</Button>
+    </div>
+  </SectionCard>;
+}
+
+function AffiliateCoupons({ coupons, affiliates, minPayout, onDone }: { coupons: CouponLite[]; affiliates: Aff[]; minPayout: number; onDone: () => void }) {
+  const assign = useServerFn(assignCouponAffiliate); const saveMin = useServerFn(saveAffiliateMinPayout);
+  const approved = affiliates.filter((a) => a.status === "approved");
+  const [c, setC] = useState(""); const [a, setA] = useState(""); const [min, setMin] = useState(String(minPayout / 100));
+  const linked = coupons.filter((x) => x.affiliate_id);
+  const name = new Map(affiliates.map((x) => [x.id, x.name]));
+  return <SectionCard title="Affiliate coupons & payout rules" description="A new business paying with an affiliate's coupon counts as that affiliate's referral and earns commission.">
+    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+      <div className="grid gap-1"><Label htmlFor="ac-c">Coupon</Label><select id="ac-c" className={sel} value={c} onChange={(e) => setC(e.target.value)}><option value="">Choose…</option>{coupons.filter((x) => x.status === "active").map((x) => <option key={x.id} value={x.id}>{x.code}</option>)}</select></div>
+      <div className="grid gap-1"><Label htmlFor="ac-a">Affiliate</Label><select id="ac-a" className={sel} value={a} onChange={(e) => setA(e.target.value)}><option value="">Choose…</option>{approved.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+      <Button variant="glass" disabled={!c || !a} onClick={() => void assign({ data: { couponId: c, affiliateId: a } }).then(() => { toast.success("Coupon linked"); setC(""); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Link</Button>
+    </div>
+    {linked.length > 0 && <ul className="mt-3 grid gap-1 text-sm">{linked.map((x) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1"><span><span className="font-mono">{x.code}</span> → {name.get(x.affiliate_id!) ?? "affiliate"} · {x.used_count} uses</span>
+      <Button size="sm" variant="ghost" onClick={() => void assign({ data: { couponId: x.id, affiliateId: null } }).then(onDone)}>Unlink</Button></li>)}</ul>}
+    <div className="mt-4 flex flex-wrap items-end gap-2"><div className="grid gap-1"><Label htmlFor="ac-min">Minimum payout (₹)</Label><Input id="ac-min" inputMode="decimal" className="w-32" value={min} onChange={(e) => setMin(e.target.value)} /></div>
+      <Button variant="ghost" disabled={!(Number(min) >= 0)} onClick={() => void saveMin({ data: { paise: Math.round(Number(min) * 100) } }).then(() => { toast.success("Saved"); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Save</Button></div>
+  </SectionCard>;
 }
 
 type FraudRow = { id: string; kind: string; severity: string; business_id: string | null; details: unknown; resolved: boolean; created_at: string };

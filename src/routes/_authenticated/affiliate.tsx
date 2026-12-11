@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, Loader2 } from "lucide-react";
+import { Copy, Download, Loader2, Share2 } from "lucide-react";
+import QRCode from "qrcode";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,59 +14,141 @@ import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
-import { applyAffiliate, myAffiliate } from "@/lib/growth-owner.functions";
+import { applyAffiliate, myAffiliate, requestAffiliatePayout } from "@/lib/growth-owner.functions";
 import { publicOrigin } from "@/lib/public-origin";
+import { AFFILIATE_STATUS_LABEL, affiliateLink, affiliateTotals, canRequestPayout } from "@/lib/affiliate-rules";
+import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 
 export const Route = createFileRoute("/_authenticated/affiliate")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Affiliate programme — Business Growth OS" },
-      { name: "description", content: "Refer businesses to Business Growth OS and earn commission on their real paid plans." },
-      { property: "og:title", content: "Affiliate programme — Business Growth OS" },
-      { property: "og:description", content: "Refer businesses to Business Growth OS and earn commission on their real paid plans." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { title: "Affiliate dashboard — ReviewGeniePro" },
+      { name: "description", content: "Refer businesses to ReviewGeniePro and earn commission on their real paid plans." },
+      { name: "robots", content: "noindex" },
     ],
   }),
   component: AffiliatePage,
 });
 
+const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const date = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN") : "");
+
 function AffiliatePage() {
-  const qc = useQueryClient();
-  const load = useServerFn(myAffiliate); const apply = useServerFn(applyAffiliate);
-  const { data, isLoading } = useQuery({ queryKey: ["my-affiliate"], queryFn: () => load() });
-  const [f, setF] = useState({ name: "", note: "" });
-  const link = data?.code && typeof window !== "undefined" ? `${publicOrigin()}/?ref=${data.code}` : "";
-  const sum = (s: string) => (data?.commissions ?? []).filter((c) => c.status === s).reduce((a, c) => a + c.amount_paise, 0);
+  const load = useServerFn(myAffiliate);
+  const { data, isLoading, error } = useQuery({ queryKey: ["my-affiliate"], queryFn: () => load() });
   return (
     <div className="min-h-screen"><AppHeader />
-      <main className="mx-auto grid max-w-4xl gap-4 px-4 py-8">
-        <div><h1 className="text-3xl font-bold">Affiliate programme</h1><p className="text-muted-foreground">Earn commission when businesses you refer pay for a plan. Commission is checked by our team and paid by bank transfer.</p></div>
-        {isLoading ? <Loader2 className="animate-spin" /> : !data?.affiliate ? (
-          <SectionCard title="Apply">
-            <div className="grid gap-3">
-              <div className="grid gap-1.5"><Label htmlFor="af-name">Your or your company's name</Label><Input id="af-name" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="af-note">Payout details (bank or UPI) and how you'll promote us</Label><Textarea id="af-note" maxLength={500} rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
-              <Button variant="hero" className="w-fit" disabled={f.name.trim().length < 2} onClick={() => void apply({ data: { name: f.name, payoutNote: f.note } }).then(() => { toast.success("Application sent"); return qc.invalidateQueries({ queryKey: ["my-affiliate"] }); }).catch((e) => toast.error(errorMessage(e)))}>Apply</Button>
-            </div>
-          </SectionCard>
-        ) : (
-          <>
-            <SectionCard title={data.affiliate.name} actions={<StatusBadge value={data.affiliate.status === "approved" ? "active" : data.affiliate.status === "pending" ? "pending" : "inactive"} label={data.affiliate.status} />}>
-              {data.affiliate.status === "approved" ? <>
-                <p className="text-sm">Commission: {data.affiliate.commission_type === "percent" ? `${data.affiliate.commission_value}% of the amount paid` : formatInr(data.affiliate.commission_value * 100)}{data.affiliate.recurring ? " on every payment" : " on the first payment"}.</p>
-                <div className="mt-2 flex gap-2"><Input readOnly aria-label="Your link" value={link} className="text-xs" /><Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Copied"))}><Copy /></Button></div>
-              </> : <p className="text-sm text-muted-foreground">{data.affiliate.status === "pending" ? "We're reviewing your application." : "Your affiliate account isn't active. Contact us for details."}</p>}
-            </SectionCard>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat label="Businesses referred" value={data.referrals.length} /><Stat label="Waiting review" value={formatInr(sum("pending"))} />
-              <Stat label="Approved, to be paid" value={formatInr(sum("approved"))} /><Stat label="Paid to you" value={formatInr(data.payouts.reduce((a, p) => a + p.amount_paise, 0))} />
-            </div>
-            {data.payouts.length > 0 && <SectionCard title="Payouts"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
-          </>
-        )}
+      <main className="mx-auto grid max-w-5xl gap-4 px-4 py-8">
+        <div><h1 className="text-3xl font-bold">Affiliate programme</h1>
+          <p className="text-muted-foreground">Earn commission when businesses you refer pay for a plan. Every commission is checked by our team and paid by bank transfer or UPI.</p></div>
+        {isLoading ? <Loader2 className="animate-spin" aria-label="Loading" /> : error ? <p className="text-destructive">{errorMessage(error)}</p>
+          : !data?.affiliate || data.affiliate.status === "rejected" ? <ApplyForm data={data} />
+          : <Dashboard data={data} />}
       </main>
     </div>
   );
+}
+
+type Data = Awaited<ReturnType<typeof myAffiliate>>;
+
+function ApplyForm({ data }: { data: Data | undefined }) {
+  const qc = useQueryClient(); const apply = useServerFn(applyAffiliate);
+  const a = data?.affiliate;
+  const [f, setF] = useState({ name: a?.name ?? "", phone: a?.phone ?? "", city: a?.city ?? "", country: a?.country ?? "India", website: a?.website ?? "", channels: a?.channels ?? "", payoutNote: a?.payout_note ?? "" });
+  const m = useMutation({
+    mutationFn: () => apply({ data: f }),
+    onSuccess: () => { toast.success("Application sent. We'll let you know once it's reviewed."); return qc.invalidateQueries({ queryKey: ["my-affiliate"] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <SectionCard title={a ? "Apply again" : "Apply to become an affiliate"} description={`Standard commission is ${data?.defaultPercent ?? 10}% of what referred businesses pay. Payouts start from ${formatInr(data?.minPayoutPaise ?? 50000)}.`}>
+      {a?.rejection_reason && <p className="mb-3 rounded-md border border-border bg-muted/40 p-2 text-sm">Your last application was not approved: {a.rejection_reason}</p>}
+      <form className="grid gap-3 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <div className="grid gap-1.5"><Label htmlFor="af-name">Your or your company's name</Label><Input id="af-name" required minLength={2} maxLength={120} value={f.name} onChange={set("name")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-phone">Mobile number</Label><Input id="af-phone" required minLength={6} maxLength={30} inputMode="tel" value={f.phone} onChange={set("phone")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-city">City</Label><Input id="af-city" maxLength={100} value={f.city} onChange={set("city")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-country">Country</Label><Input id="af-country" maxLength={80} value={f.country} onChange={set("country")} /></div>
+        <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-web">Website or social profile (optional)</Label><Input id="af-web" maxLength={300} value={f.website} onChange={set("website")} /></div>
+        <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-ch">How will you promote ReviewGeniePro?</Label><Textarea id="af-ch" rows={2} maxLength={500} value={f.channels} onChange={set("channels")} /></div>
+        <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-note">Payout details (bank account or UPI ID)</Label><Textarea id="af-note" rows={2} maxLength={500} value={f.payoutNote} onChange={set("payoutNote")} /></div>
+        <Button type="submit" variant="hero" className="w-fit" disabled={m.isPending}>{m.isPending && <Loader2 className="animate-spin" />}Send application</Button>
+      </form>
+    </SectionCard>
+  );
+}
+
+function Dashboard({ data }: { data: Data }) {
+  const a = data.affiliate!;
+  const [origin, setOrigin] = useState("");
+  useEffect(() => { setOrigin(publicOrigin()); }, []);
+  const link = data.code && origin ? affiliateLink(origin, data.code) : "";
+  const t = affiliateTotals(data.commissions, data.referrals, data.clicks);
+  if (a.status !== "approved") {
+    return <SectionCard title={a.name} actions={<StatusBadge value={a.status === "pending" ? "pending" : "inactive"} label={AFFILIATE_STATUS_LABEL[a.status] ?? a.status} />}>
+      <p className="text-sm text-muted-foreground">{a.status === "pending" ? "We're reviewing your application. You'll get a notice here once it's decided." : `Your affiliate account isn't active.${a.rejection_reason ? ` Reason: ${a.rejection_reason}` : ""} Please contact support.`}</p>
+    </SectionCard>;
+  }
+  return <>
+    <SectionCard title={a.name} actions={<StatusBadge value="active" label="Approved" />}
+      description={`Commission: ${a.commission_type === "percent" ? `${a.commission_value}% of the amount paid` : formatInr(Number(a.commission_value) * 100)}${a.recurring ? " on every payment" : " on the first payment"}. Referred businesses must register within 30 days of opening your link.`}>
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="grid gap-2">
+          <Label htmlFor="af-link">Your referral link</Label>
+          <div className="flex gap-2"><Input id="af-link" readOnly value={link} className="text-xs" />
+            <Button size="icon" variant="glass" aria-label="Copy link" disabled={!link} onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
+            <Button size="icon" variant="glass" aria-label="Share on WhatsApp" disabled={!link} asChild><a href={`https://wa.me/?text=${encodeURIComponent(`Get more Google reviews with ReviewGeniePro: ${link}`)}`} target="_blank" rel="noreferrer"><Share2 /></a></Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Referral code: <span className="font-mono">{data.code}</span></p>
+        </div>
+        {link && <ReferralQr link={link} code={data.code ?? "referral"} />}
+      </div>
+    </SectionCard>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <Stat label="Link visits" value={t.clicks} hint={`${data.clicks30} in the last 30 days`} />
+      <Stat label="Businesses registered" value={t.referrals} hint={`${t.converted} paying · ${t.conversionRate}% of visits`} />
+      <Stat label="Waiting review" value={formatInr(t.pending)} />
+      <Stat label="Approved, to be paid" value={formatInr(t.approved)} />
+      <Stat label="Paid to you" value={formatInr(t.paid)} />
+      <Stat label="Total earned" value={formatInr(t.earned)} />
+    </div>
+    <PayoutRequest data={data} approved={t.approved} />
+    {data.coupons.length > 0 && <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
+      <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+        <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>
+        <span className="text-muted-foreground">{c.used_count}{c.total_limit ? ` / ${c.total_limit}` : ""} uses · {c.status}</span></li>)}</ul>
+    </SectionCard>}
+    <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
+      : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
+    {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
+  </>;
+}
+
+function ReferralQr({ link, code }: { link: string; code: string }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => { void QRCode.toDataURL(link, { margin: 1, width: 512, errorCorrectionLevel: "M" }).then(setSrc); }, [link]);
+  if (!src) return null;
+  return <div className="grid justify-items-center gap-1"><img src={src} alt="QR code for your referral link" width={128} height={128} className="rounded-md border border-border bg-white p-1" />
+    <Button size="sm" variant="ghost" asChild><a href={src} download={`reviewgeniepro-${code}.png`}><Download />Download QR</a></Button></div>;
+}
+
+function PayoutRequest({ data, approved }: { data: Data; approved: number }) {
+  const qc = useQueryClient(); const req = useServerFn(requestAffiliatePayout);
+  const open = data.requests.some((r) => r.status === "requested");
+  const check = canRequestPayout({ status: data.affiliate!.status, approvedUnpaidPaise: approved, minPayoutPaise: data.minPayoutPaise, hasOpenRequest: open });
+  const [f, setF] = useState({ method: "upi" as "upi" | "bank_transfer", details: data.affiliate!.payout_note ?? "" });
+  const m = useMutation({
+    mutationFn: () => req({ data: f }),
+    onSuccess: () => { toast.success("Payout requested"); return qc.invalidateQueries({ queryKey: ["my-affiliate"] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return <SectionCard title="Request a payout" description={`Minimum payout ${formatInr(data.minPayoutPaise)}. Our team sends the money and records the reference here.`}>
+    {check.ok ? <form className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-end" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      <div className="grid gap-1.5"><Label htmlFor="po-m">Method</Label><select id="po-m" className={sel} value={f.method} onChange={(e) => setF({ ...f, method: e.target.value as "upi" })}><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option></select></div>
+      <div className="grid gap-1.5"><Label htmlFor="po-d">UPI ID or bank details</Label><Input id="po-d" required minLength={5} maxLength={500} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} /></div>
+      <Button type="submit" variant="hero" disabled={m.isPending}>Request {formatInr(approved)}</Button>
+    </form> : <p className="text-sm text-muted-foreground">{check.reason}</p>}
+    {data.requests.length > 0 && <ul className="mt-3 grid gap-1 text-sm">{data.requests.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-2 border-t border-border py-1"><span>{date(r.created_at)} · {r.method.replace("_", " ")} · {r.status === "requested" ? "waiting" : r.status}{r.admin_note ? ` — ${r.admin_note}` : ""}</span><span>{formatInr(r.amount_paise)}</span></li>)}</ul>}
+  </SectionCard>;
 }

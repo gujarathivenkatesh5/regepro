@@ -236,3 +236,10 @@ Open (waiting on user testing with a real key / go-ahead):
 - Done: owner connect/callback/location discovery, location choice, review sync (owner + scheduled), reply publishing, profile view/edit/insights on the owner's own token; status panels on Review platforms and Integrations; Master Admin health counts owner connections.
 - Waiting on platform owner: Google developer app (web client + Business Profile APIs + approved API quota + consent verification) saved in Master Admin → OAuth applications, then a real end-to-end connect test.
 - Not built: Google posts/offers/events and scheduling, multi-location sync per branch.
+
+## file-85 — Affiliate programme, then vouchers & coupons
+- [x] Public programme page, full application, re-apply after rejection, affiliate dashboard (link, QR, WhatsApp share, visits, conversions, commissions, coupons)
+- [x] Admin: search/filter/sort/pages, add or invite, approve/reject/suspend/block with reasons, notes, CSV export, payout requests, minimum payout, affiliate coupons
+- [x] In-app notices for affiliates and admins; payout requests; coupon-based commission attribution
+- [ ] Affiliate emails (application/approval/payout) — waits on email sender verification by a workspace admin
+- [ ] Deeper voucher/coupon reporting per affiliate (revenue per coupon)

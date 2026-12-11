@@ -38,6 +38,11 @@ export const growthAdminData = createServerFn({ method: "POST" })
       db.from("payout_records").select("*").order("created_at", { ascending: false }).limit(200),
       db.from("fraud_events").select("*").order("created_at", { ascending: false }).limit(200),
     ]);
+    const [requests, clicks, affCodes] = await Promise.all([
+      db.from("affiliate_payout_requests").select("*").order("created_at", { ascending: false }).limit(300),
+      db.rpc("affiliate_click_counts"),
+      db.from("referral_codes").select("id, code, affiliate_id").not("affiliate_id", "is", null).limit(1000),
+    ]);
     fail(overview.error);
     // platform_referrals has no foreign key to referral_codes, so join the codes here.
     const codeIds = [...new Set((referrals.data ?? []).map((r) => r.code_id).filter(Boolean))];
@@ -46,7 +51,8 @@ export const growthAdminData = createServerFn({ method: "POST" })
     const referralRows = (referrals.data ?? []).map(({ code_id, ...r }) => ({ ...r, referral_codes: codeById.get(code_id)! })).filter((r) => r.referral_codes);
     return {
       overview: (overview.data ?? {}) as unknown as GrowthOverview, settings: settings.data, campaigns: campaigns.data ?? [], coupons: coupons.data ?? [],
-      referrals: referralRows, affiliates: affiliates.data ?? [], commissions: commissions.data ?? [], payouts: payouts.data ?? [], fraud: fraud.data ?? [],
+      referrals: referralRows, affiliates: affiliates.data ?? [], payoutRequests: requests.data ?? [],
+      affiliateClicks: (clicks.data ?? []) as { affiliate_id: string; total: number; last30: number }[], affiliateCodes: affCodes.data ?? [], commissions: commissions.data ?? [], payouts: payouts.data ?? [], fraud: fraud.data ?? [],
     };
   });
 
@@ -194,13 +200,69 @@ export const decideReferral = createServerFn({ method: "POST" })
 
 export const decideAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string; status: "approved" | "suspended" | "rejected"; commissionType: "percent" | "fixed"; commissionValue: number; recurring: boolean }) => z.object({
-    id: z.string().uuid(), status: z.enum(["approved", "suspended", "rejected"]), commissionType: z.enum(["percent", "fixed"]), commissionValue: z.number().min(0).max(100000), recurring: z.boolean(),
+  .inputValidator((d: { id: string; status: "approved" | "suspended" | "rejected" | "blocked"; commissionType: "percent" | "fixed"; commissionValue: number; recurring: boolean; reason?: string; adminNote?: string }) => z.object({
+    id: z.string().uuid(), status: z.enum(["approved", "suspended", "rejected", "blocked"]), commissionType: z.enum(["percent", "fixed"]), commissionValue: z.number().min(0).max(100000), recurring: z.boolean(),
+    reason: z.string().max(500).optional(), adminNote: z.string().max(1000).optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
     await need(context);
     if (data.commissionType === "percent" && data.commissionValue > 90) throw new Error("Commission can't be more than 90%");
-    fail((await context.supabase.from("affiliates").update({ status: data.status, commission_type: data.commissionType, commission_value: data.commissionValue, recurring: data.recurring, decided_by: context.userId, decided_at: new Date().toISOString() }).eq("id", data.id)).error);
+    if (data.status !== "approved" && (data.reason ?? "").trim().length < 3) throw new Error("Give a reason the affiliate will see");
+    fail((await context.supabase.from("affiliates").update({
+      status: data.status, commission_type: data.commissionType, commission_value: data.commissionValue, recurring: data.recurring,
+      rejection_reason: data.status === "approved" ? "" : (data.reason ?? "").trim(), ...(data.adminNote !== undefined ? { admin_note: data.adminNote } : {}),
+      decided_by: context.userId, decided_at: new Date().toISOString(),
+    }).eq("id", data.id)).error);
+    return { ok: true };
+  });
+
+/** Adds an approved affiliate. If no account uses the email, an invitation email is sent first so they can set a password. */
+export const addAffiliate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { email: string; name: string; phone: string; commissionType: "percent" | "fixed"; commissionValue: number; recurring: boolean; redirectTo: string }) => z.object({
+    email: z.string().trim().email().max(255), name: z.string().trim().min(2).max(120), phone: z.string().max(30),
+    commissionType: z.enum(["percent", "fixed"]), commissionValue: z.number().min(0).max(100000), recurring: z.boolean(), redirectTo: z.string().url().max(300),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    await need(context);
+    const args = { _email: data.email, _name: data.name, _commission_type: data.commissionType, _commission_value: data.commissionValue, _recurring: data.recurring, _phone: data.phone };
+    let res = await context.supabase.rpc("admin_add_affiliate", args);
+    let invited = false;
+    if (res.error?.message.includes("No account uses that email")) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const inv = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { redirectTo: data.redirectTo, data: { full_name: data.name } });
+      if (inv.error) throw new Error("Could not send the invitation email. Please try again.");
+      invited = true;
+      res = await context.supabase.rpc("admin_add_affiliate", args);
+    }
+    fail(res.error);
+    return { ok: true, invited };
+  });
+
+export const decidePayoutRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string; approve: boolean; note: string; reference: string }) => z.object({ id: z.string().uuid(), approve: z.boolean(), note: z.string().max(500), reference: z.string().max(120) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await need(context);
+    fail((await context.supabase.rpc("decide_affiliate_payout_request", { _id: data.id, _approve: data.approve, _note: data.note, _reference: data.reference })).error);
+    return { ok: true };
+  });
+
+export const assignCouponAffiliate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { couponId: string; affiliateId: string | null }) => z.object({ couponId: z.string().uuid(), affiliateId: z.string().uuid().nullable() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await need(context);
+    fail((await context.supabase.from("coupons").update({ affiliate_id: data.affiliateId }).eq("id", data.couponId)).error);
+    return { ok: true };
+  });
+
+export const saveAffiliateMinPayout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { paise: number }) => z.object({ paise: z.number().int().min(0).max(100_000_000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await need(context);
+    fail((await context.supabase.from("growth_settings").update({ affiliate_min_payout_paise: data.paise }).eq("id", 1)).error);
     return { ok: true };
   });
 

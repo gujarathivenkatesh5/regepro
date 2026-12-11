@@ -434,11 +434,112 @@ export type Database = {
           },
         ]
       }
+      affiliate_link_clicks: {
+        Row: {
+          affiliate_id: string
+          created_at: string
+          day: string
+          id: string
+          path: string
+          visitor_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          affiliate_id: string
+          created_at?: string
+          day?: string
+          id?: string
+          path?: string
+          visitor_hash: string
+        }
+        Update: {
+          affiliate_id?: string
+          created_at?: string
+          day?: string
+          id?: string
+          path?: string
+          visitor_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_link_clicks_affiliate_id_fkey"
+            columns: ["affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      affiliate_payout_requests: {
+        Row: {
+          admin_note: string
+          affiliate_id: string
+          amount_paise: number
+          commission_ids: string[]
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          id: string
+          method: string
+          payout_details: string
+          payout_id: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          admin_note?: string
+          affiliate_id: string
+          amount_paise: number
+          commission_ids: string[]
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          method?: string
+          payout_details?: string
+          payout_id?: string | null
+          status?: string
+        }
+        Update: {
+          admin_note?: string
+          affiliate_id?: string
+          amount_paise?: number
+          commission_ids?: string[]
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          method?: string
+          payout_details?: string
+          payout_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_payout_requests_affiliate_id_fkey"
+            columns: ["affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_payout_requests_payout_id_fkey"
+            columns: ["payout_id"]
+            isOneToOne: false
+            referencedRelation: "payout_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliates: {
         Row: {
+          admin_note: string
+          channels: string
+          city: string
           code: string
           commission_type: string
           commission_value: number
+          country: string
           created_at: string
           decided_at: string | null
           decided_by: string | null
@@ -446,15 +547,23 @@ export type Database = {
           id: string
           name: string
           payout_note: string
+          phone: string
           recurring: boolean
+          rejection_reason: string
           status: string
+          updated_at: string
           user_id: string
+          website: string
         }
         ComputedFields: never
         Insert: {
+          admin_note?: string
+          channels?: string
+          city?: string
           code?: string
           commission_type?: string
           commission_value?: number
+          country?: string
           created_at?: string
           decided_at?: string | null
           decided_by?: string | null
@@ -462,14 +571,22 @@ export type Database = {
           id?: string
           name: string
           payout_note?: string
+          phone?: string
           recurring?: boolean
+          rejection_reason?: string
           status?: string
+          updated_at?: string
           user_id: string
+          website?: string
         }
         Update: {
+          admin_note?: string
+          channels?: string
+          city?: string
           code?: string
           commission_type?: string
           commission_value?: number
+          country?: string
           created_at?: string
           decided_at?: string | null
           decided_by?: string | null
@@ -477,9 +594,13 @@ export type Database = {
           id?: string
           name?: string
           payout_note?: string
+          phone?: string
           recurring?: boolean
+          rejection_reason?: string
           status?: string
+          updated_at?: string
           user_id?: string
+          website?: string
         }
         Relationships: []
       }
@@ -5447,6 +5568,7 @@ export type Database = {
       }
       coupons: {
         Row: {
+          affiliate_id: string | null
           batch_id: string | null
           benefit: string
           business_ids: string[]
@@ -5478,6 +5600,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          affiliate_id?: string | null
           batch_id?: string | null
           benefit: string
           business_ids?: string[]
@@ -5508,6 +5631,7 @@ export type Database = {
           value: number
         }
         Update: {
+          affiliate_id?: string | null
           batch_id?: string | null
           benefit?: string
           business_ids?: string[]
@@ -5538,6 +5662,13 @@ export type Database = {
           value?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "coupons_affiliate_id_fkey"
+            columns: ["affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "coupons_campaign_id_fkey"
             columns: ["campaign_id"]
@@ -6870,6 +7001,7 @@ export type Database = {
       growth_settings: {
         Row: {
           affiliate_default_percent: number
+          affiliate_min_payout_paise: number
           id: number
           referee_discount_paise: number
           referral_credit_days: number
@@ -6885,6 +7017,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           affiliate_default_percent?: number
+          affiliate_min_payout_paise?: number
           id?: number
           referee_discount_paise?: number
           referral_credit_days?: number
@@ -6899,6 +7032,7 @@ export type Database = {
         }
         Update: {
           affiliate_default_percent?: number
+          affiliate_min_payout_paise?: number
           id?: number
           referee_discount_paise?: number
           referral_credit_days?: number
@@ -15770,6 +15904,17 @@ export type Database = {
           total: number
         }[]
       }
+      admin_add_affiliate: {
+        Args: {
+          _commission_type: string
+          _commission_value: number
+          _email: string
+          _name: string
+          _phone?: string
+          _recurring: boolean
+        }
+        Returns: string
+      }
       admin_approve_business: {
         Args: { _business_id: string }
         Returns: undefined
@@ -15868,6 +16013,18 @@ export type Database = {
         Args: { _id: string; _note?: string; _to: number }
         Returns: undefined
       }
+      affiliate_click_counts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          affiliate_id: string
+          last30: number
+          total: number
+        }[]
+      }
+      affiliate_program_settings: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       ai_add_business_cost: {
         Args: { _business_id: string; _cost: number }
         Returns: boolean
@@ -15900,6 +16057,18 @@ export type Database = {
       allow_studio_ai: { Args: { _business_id: string }; Returns: boolean }
       apply_affiliate: {
         Args: { _name: string; _payout_note?: string }
+        Returns: string
+      }
+      apply_affiliate_details: {
+        Args: {
+          _channels: string
+          _city: string
+          _country: string
+          _name: string
+          _payout_note: string
+          _phone: string
+          _website: string
+        }
         Returns: string
       }
       apply_benefit_coupon: {
@@ -16327,6 +16496,15 @@ export type Database = {
           subtotal: number
           table_label: string
         }[]
+      }
+      decide_affiliate_payout_request: {
+        Args: {
+          _approve: boolean
+          _id: string
+          _note: string
+          _reference?: string
+        }
+        Returns: string
       }
       decide_approval: {
         Args: { _approve: boolean; _id: string; _note?: string }
@@ -17031,6 +17209,10 @@ export type Database = {
         }
         Returns: string
       }
+      request_affiliate_payout: {
+        Args: { _details: string; _method: string }
+        Returns: string
+      }
       request_attendance_correction: {
         Args: {
           _check_in: string
@@ -17411,6 +17593,10 @@ export type Database = {
       ticket_portal_reply: {
         Args: { _body: string; _token: string }
         Returns: undefined
+      }
+      track_affiliate_click: {
+        Args: { _code: string; _path?: string; _visitor: string }
+        Returns: boolean
       }
       track_brand_event: {
         Args: { _campaign?: string; _kind: string; _page?: string }

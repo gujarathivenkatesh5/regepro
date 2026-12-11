@@ -98,7 +98,7 @@ export function isCustomerPage(pathname: string): boolean {
   return CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
 }
 /** Our own marketing pages get floating call/WhatsApp buttons and the sticky mobile bar. */
-const MARKETING_PAGES = ["/", "/about", "/contact", "/auth", "/features", "/pricing", "/faq", "/industries", "/privacy", "/terms", "/refund-policy"];
+const MARKETING_PAGES = ["/", "/about", "/contact", "/auth", "/features", "/pricing", "/faq", "/industries", "/privacy", "/terms", "/refund-policy", "/affiliate-program"];
 const MARKETING_PREFIXES = ["/industries/"];
 export function isMarketingPage(pathname: string): boolean {
   const p = pathname.replace(/\/+$/, "") || "/";

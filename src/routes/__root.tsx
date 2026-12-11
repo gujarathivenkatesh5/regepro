@@ -3,6 +3,7 @@ import { Outlet, Link, createRootRouteWithContext, useRouter, HeadContent, Scrip
 import { langFromPath } from "@/lib/site-i18n";
 import { useEffect, type ReactNode } from "react";
 import { captureReferral } from "@/lib/referral-capture";
+import { trackAffiliateVisit } from "@/lib/affiliate-public.functions";
 import { Toaster } from "@/components/ui/sonner";
 import { BrandFloatingContact } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
@@ -154,7 +155,9 @@ function RootComponent() {
   }, [router, queryClient]);
 
   useEffect(() => {
-    try { captureReferral(window.location.search, window.localStorage); } catch { /* storage blocked */ }
+    let code: string | null = null;
+    try { code = captureReferral(window.location.search, window.localStorage); } catch { /* storage blocked */ }
+    if (code) void trackAffiliateVisit({ data: { code, path: window.location.pathname.slice(0, 200) } }).catch(() => undefined);
   }, []);
 
   return (

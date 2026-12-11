@@ -42,3 +42,25 @@ export const AFFILIATE_STATUS_LABEL: Record<string, string> = {
 export function affiliateLink(origin: string, code: string, path = "/"): string {
   const u = new URL(path, origin); u.searchParams.set("ref", code); return u.toString();
 }
+
+export const LEAD_STATUSES = ["new", "contacted", "demo_scheduled", "interested", "registered", "converted", "rejected"] as const;
+export const LEAD_STATUS_LABEL: Record<(typeof LEAD_STATUSES)[number], string> = {
+  new: "New", contacted: "Contacted", demo_scheduled: "Demo scheduled", interested: "Interested", registered: "Registered", converted: "Converted", rejected: "Rejected",
+};
+
+/** Per-coupon totals: applied redemptions, reversed ones, discount given and net paid revenue (paid minus refunded). */
+export function couponPerformance(
+  redemptions: { coupon_id: string; status: string; discount_paise: number; payment_id: string | null }[],
+  payments: { id: string; status: string; amount_paise: number; refunded_paise: number }[],
+) {
+  const pay = new Map(payments.map((p) => [p.id, p]));
+  const out: Record<string, { redemptions: number; reversed: number; discountPaise: number; revenuePaise: number }> = {};
+  for (const r of redemptions) {
+    const o = (out[r.coupon_id] ??= { redemptions: 0, reversed: 0, discountPaise: 0, revenuePaise: 0 });
+    if (r.status === "reversed") { o.reversed++; continue; }
+    o.redemptions++; o.discountPaise += r.discount_paise;
+    const p = r.payment_id ? pay.get(r.payment_id) : undefined;
+    if (p && p.status === "paid") o.revenuePaise += Math.max(0, p.amount_paise - (p.refunded_paise ?? 0));
+  }
+  return out;
+}

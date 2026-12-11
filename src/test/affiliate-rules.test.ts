@@ -27,3 +27,22 @@ describe("affiliate rules", () => {
     expect(affiliateLink("https://www.reviewgeniepro.in", "AFF-ABCDEFGH")).toBe("https://www.reviewgeniepro.in/?ref=AFF-ABCDEFGH");
   });
 });
+
+import { couponPerformance } from "@/lib/affiliate-rules";
+describe("couponPerformance", () => {
+  it("counts only paid revenue net of refunds and skips reversed redemptions", () => {
+    const r = couponPerformance(
+      [
+        { coupon_id: "c", status: "applied", discount_paise: 1000, payment_id: "p1" },
+        { coupon_id: "c", status: "applied", discount_paise: 500, payment_id: "p2" },
+        { coupon_id: "c", status: "reversed", discount_paise: 700, payment_id: "p3" },
+      ],
+      [
+        { id: "p1", status: "paid", amount_paise: 10000, refunded_paise: 2000 },
+        { id: "p2", status: "failed", amount_paise: 9000, refunded_paise: 0 },
+        { id: "p3", status: "paid", amount_paise: 9000, refunded_paise: 0 },
+      ],
+    );
+    expect(r["c"]).toEqual({ redemptions: 2, reversed: 1, discountPaise: 1500, revenuePaise: 8000 });
+  });
+});

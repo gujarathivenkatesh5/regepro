@@ -18,6 +18,7 @@ import { applyAffiliate, myAffiliate, requestAffiliatePayout } from "@/lib/growt
 import { publicOrigin } from "@/lib/public-origin";
 import { AFFILIATE_STATUS_LABEL, affiliateLink, affiliateTotals, canRequestPayout } from "@/lib/affiliate-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
+import { AffiliateLeads } from "@/components/affiliate/AffiliateLeads";
 
 export const Route = createFileRoute("/_authenticated/affiliate")({
   staticData: { sitemap: false },
@@ -55,9 +56,10 @@ type Data = Awaited<ReturnType<typeof myAffiliate>>;
 function ApplyForm({ data }: { data: Data | undefined }) {
   const qc = useQueryClient(); const apply = useServerFn(applyAffiliate);
   const a = data?.affiliate;
-  const [f, setF] = useState({ name: a?.name ?? "", phone: a?.phone ?? "", city: a?.city ?? "", country: a?.country ?? "India", website: a?.website ?? "", channels: a?.channels ?? "", payoutNote: a?.payout_note ?? "" });
+  const [f, setF] = useState({ name: a?.name ?? "", phone: a?.phone ?? "", whatsapp: a?.whatsapp ?? "", city: a?.city ?? "", state: a?.state ?? "", country: a?.country ?? "India", organization: a?.organization ?? "", website: a?.website ?? "", channels: a?.channels ?? "", experience: a?.experience ?? "", reason: a?.join_reason ?? "", payoutNote: a?.payout_note ?? "" });
+  const [terms, setTerms] = useState(false);
   const m = useMutation({
-    mutationFn: () => apply({ data: f }),
+    mutationFn: () => apply({ data: { ...f, acceptTerms: true } }),
     onSuccess: () => { toast.success("Application sent. We'll let you know once it's reviewed."); return qc.invalidateQueries({ queryKey: ["my-affiliate"] }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -68,12 +70,19 @@ function ApplyForm({ data }: { data: Data | undefined }) {
       <form className="grid gap-3 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
         <div className="grid gap-1.5"><Label htmlFor="af-name">Your or your company's name</Label><Input id="af-name" required minLength={2} maxLength={120} value={f.name} onChange={set("name")} /></div>
         <div className="grid gap-1.5"><Label htmlFor="af-phone">Mobile number</Label><Input id="af-phone" required minLength={6} maxLength={30} inputMode="tel" value={f.phone} onChange={set("phone")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-wa">WhatsApp number</Label><Input id="af-wa" maxLength={20} inputMode="tel" value={f.whatsapp} onChange={set("whatsapp")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-org">Organization or company (optional)</Label><Input id="af-org" maxLength={150} value={f.organization} onChange={set("organization")} /></div>
         <div className="grid gap-1.5"><Label htmlFor="af-city">City</Label><Input id="af-city" maxLength={100} value={f.city} onChange={set("city")} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="af-state">State</Label><Input id="af-state" maxLength={100} value={f.state} onChange={set("state")} /></div>
         <div className="grid gap-1.5"><Label htmlFor="af-country">Country</Label><Input id="af-country" maxLength={80} value={f.country} onChange={set("country")} /></div>
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-web">Website or social profile (optional)</Label><Input id="af-web" maxLength={300} value={f.website} onChange={set("website")} /></div>
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-ch">How will you promote ReviewGeniePro?</Label><Textarea id="af-ch" rows={2} maxLength={500} value={f.channels} onChange={set("channels")} /></div>
+        <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-exp">Marketing or sales experience</Label><Textarea id="af-exp" rows={2} maxLength={500} value={f.experience} onChange={set("experience")} /></div>
+        <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-why">Why do you want to join?</Label><Textarea id="af-why" rows={2} maxLength={500} value={f.reason} onChange={set("reason")} /></div>
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-note">Payout details (bank account or UPI ID)</Label><Textarea id="af-note" rows={2} maxLength={500} value={f.payoutNote} onChange={set("payoutNote")} /></div>
-        <Button type="submit" variant="hero" className="w-fit" disabled={m.isPending}>{m.isPending && <Loader2 className="animate-spin" />}Send application</Button>
+        <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" className="mt-1" required checked={terms} onChange={(e) => setTerms(e.target.checked)} />
+          <span>I agree to the affiliate terms: commission is paid only on real paid plans, refunded payments are reversed, and self-referrals or misleading promotion end the account.</span></label>
+        <Button type="submit" variant="hero" className="w-fit" disabled={m.isPending || !terms}>{m.isPending && <Loader2 className="animate-spin" />}Send application</Button>
       </form>
     </SectionCard>
   );
@@ -114,6 +123,7 @@ function Dashboard({ data }: { data: Data }) {
       <Stat label="Total earned" value={formatInr(t.earned)} />
     </div>
     <PayoutRequest data={data} approved={t.approved} />
+    <AffiliateLeads />
     {data.coupons.length > 0 && <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
       <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
         <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>

@@ -243,3 +243,9 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] In-app notices for affiliates and admins; payout requests; coupon-based commission attribution
 - [ ] Affiliate emails (application/approval/payout) — waits on email sender verification by a workspace admin
 - [ ] Deeper voucher/coupon reporting per affiliate (revenue per coupon)
+
+## Brief file-86/87 (affiliate, voucher & coupon — repeat of file-85)
+- [x] Application form now asks WhatsApp, state, organization, experience, reason and terms acceptance; `/affiliate/join` opens the affiliate page.
+- [x] Affiliate leads: affiliates submit and track their leads; Master Admin "Affiliate leads" tab with search, status filter, status changes and CSV export; duplicate mobile numbers refused.
+- [x] Master Admin "Coupon report": uses, reversed uses, discount given and paid revenue per coupon/voucher, with export.
+- [ ] Not yet: configurable plan-specific commission rules and holding period, attribution precedence setting (link vs coupon), separate voucher vs coupon admin menus, coupon notifications (assigned/redeemed/expiring), affiliate emails (wait on sender domain verification by a workspace admin).

@@ -35,6 +35,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedMyQrRouteImport } from './routes/_authenticated/my-qr'
 import { Route as AuthenticatedOrganizationsRouteImport } from './routes/_authenticated/organizations'
 import { Route as ActivateQrIdRouteImport } from './routes/activate.$qrId'
+import { Route as AffiliateJoinRouteImport } from './routes/affiliate.join'
 import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
 import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
 import { Route as BBidRouteImport } from './routes/b.$bid'
@@ -236,6 +237,11 @@ const AuthenticatedOrganizationsRoute =
 const ActivateQrIdRoute = ActivateQrIdRouteImport.update({
   id: '/activate/$qrId',
   path: '/activate/$qrId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AffiliateJoinRoute = AffiliateJoinRouteImport.update({
+  id: '/affiliate/join',
+  path: '/affiliate/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppreciateCodeRoute = AppreciateCodeRouteImport.update({
@@ -648,6 +654,7 @@ export interface FileRoutesByFullPath {
   '/my-qr': typeof AuthenticatedMyQrRoute
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
+  '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -747,6 +754,7 @@ export interface FileRoutesByTo {
   '/my-qr': typeof AuthenticatedMyQrRoute
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
+  '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -848,6 +856,7 @@ export interface FileRoutesById {
   '/_authenticated/my-qr': typeof AuthenticatedMyQrRoute
   '/_authenticated/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
+  '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/b/$bid': typeof BBidRoute
@@ -949,6 +958,7 @@ export interface FileRouteTypes {
     | '/my-qr'
     | '/organizations'
     | '/activate/$qrId'
+    | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -1048,6 +1058,7 @@ export interface FileRouteTypes {
     | '/my-qr'
     | '/organizations'
     | '/activate/$qrId'
+    | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -1148,6 +1159,7 @@ export interface FileRouteTypes {
     | '/_authenticated/my-qr'
     | '/_authenticated/organizations'
     | '/activate/$qrId'
+    | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/b/$bid'
@@ -1242,6 +1254,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
   ActivateQrIdRoute: typeof ActivateQrIdRoute
+  AffiliateJoinRoute: typeof AffiliateJoinRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
   ApproveTokenRoute: typeof ApproveTokenRoute
   BBidRoute: typeof BBidRoute
@@ -1486,6 +1499,13 @@ declare module '@tanstack/react-router' {
       path: '/activate/$qrId'
       fullPath: '/activate/$qrId'
       preLoaderRoute: typeof ActivateQrIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/affiliate/join': {
+      id: '/affiliate/join'
+      path: '/affiliate/join'
+      fullPath: '/affiliate/join'
+      preLoaderRoute: typeof AffiliateJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/appreciate/$code': {
@@ -2065,6 +2085,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
   ActivateQrIdRoute: ActivateQrIdRoute,
+  AffiliateJoinRoute: AffiliateJoinRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,
   ApproveTokenRoute: ApproveTokenRoute,
   BBidRoute: BBidRoute,

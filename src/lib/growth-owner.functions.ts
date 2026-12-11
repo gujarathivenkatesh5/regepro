@@ -102,13 +102,16 @@ export const myAffiliate = createServerFn({ method: "POST" })
 const applySchema = z.object({
   name: z.string().trim().min(2).max(120), payoutNote: z.string().max(500), phone: z.string().trim().min(6).max(30),
   city: z.string().max(100), country: z.string().max(80), website: z.string().max(300), channels: z.string().max(500),
+  whatsapp: z.string().trim().max(20).default(""), state: z.string().trim().max(100).default(""), organization: z.string().trim().max(150).default(""),
+  experience: z.string().trim().max(500).default(""), reason: z.string().trim().max(500).default(""), acceptTerms: z.literal(true, { message: "Please accept the affiliate terms" }),
 });
 export const applyAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.input<typeof applySchema>) => applySchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.rpc("apply_affiliate_details", {
-      _name: data.name, _payout_note: data.payoutNote, _phone: data.phone, _city: data.city, _country: data.country, _website: data.website, _channels: data.channels,
+    const { error } = await context.supabase.rpc("apply_affiliate_profile", {
+      _name: data.name, _payout_note: data.payoutNote, _phone: data.phone, _whatsapp: data.whatsapp, _city: data.city, _state: data.state, _country: data.country,
+      _organization: data.organization, _website: data.website, _channels: data.channels, _experience: data.experience, _reason: data.reason, _accept_terms: data.acceptTerms,
     });
     if (error) throw new Error(error.message);
     return { ok: true };

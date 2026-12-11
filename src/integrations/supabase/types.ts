@@ -434,6 +434,75 @@ export type Database = {
           },
         ]
       }
+      affiliate_leads: {
+        Row: {
+          admin_note: string
+          affiliate_id: string
+          business_name: string
+          category: string
+          city: string
+          contact_name: string
+          created_at: string
+          email: string
+          follow_up_on: string | null
+          id: string
+          notes: string
+          phone: string
+          phone_key: string
+          state: string
+          status: string
+          updated_at: string
+          website: string
+        }
+        ComputedFields: never
+        Insert: {
+          admin_note?: string
+          affiliate_id: string
+          business_name: string
+          category?: string
+          city?: string
+          contact_name?: string
+          created_at?: string
+          email?: string
+          follow_up_on?: string | null
+          id?: string
+          notes?: string
+          phone: string
+          phone_key: string
+          state?: string
+          status?: string
+          updated_at?: string
+          website?: string
+        }
+        Update: {
+          admin_note?: string
+          affiliate_id?: string
+          business_name?: string
+          category?: string
+          city?: string
+          contact_name?: string
+          created_at?: string
+          email?: string
+          follow_up_on?: string | null
+          id?: string
+          notes?: string
+          phone?: string
+          phone_key?: string
+          state?: string
+          status?: string
+          updated_at?: string
+          website?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_leads_affiliate_id_fkey"
+            columns: ["affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliate_link_clicks: {
         Row: {
           affiliate_id: string
@@ -544,16 +613,22 @@ export type Database = {
           decided_at: string | null
           decided_by: string | null
           email: string
+          experience: string
           id: string
+          join_reason: string
           name: string
+          organization: string
           payout_note: string
           phone: string
           recurring: boolean
           rejection_reason: string
+          state: string
           status: string
+          terms_accepted_at: string | null
           updated_at: string
           user_id: string
           website: string
+          whatsapp: string
         }
         ComputedFields: never
         Insert: {
@@ -568,16 +643,22 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           email: string
+          experience?: string
           id?: string
+          join_reason?: string
           name: string
+          organization?: string
           payout_note?: string
           phone?: string
           recurring?: boolean
           rejection_reason?: string
+          state?: string
           status?: string
+          terms_accepted_at?: string | null
           updated_at?: string
           user_id: string
           website?: string
+          whatsapp?: string
         }
         Update: {
           admin_note?: string
@@ -591,16 +672,22 @@ export type Database = {
           decided_at?: string | null
           decided_by?: string | null
           email?: string
+          experience?: string
           id?: string
+          join_reason?: string
           name?: string
+          organization?: string
           payout_note?: string
           phone?: string
           recurring?: boolean
           rejection_reason?: string
+          state?: string
           status?: string
+          terms_accepted_at?: string | null
           updated_at?: string
           user_id?: string
           website?: string
+          whatsapp?: string
         }
         Relationships: []
       }
@@ -16071,6 +16158,24 @@ export type Database = {
         }
         Returns: string
       }
+      apply_affiliate_profile: {
+        Args: {
+          _accept_terms: boolean
+          _channels: string
+          _city: string
+          _country: string
+          _experience: string
+          _name: string
+          _organization: string
+          _payout_note: string
+          _phone: string
+          _reason: string
+          _state: string
+          _website: string
+          _whatsapp: string
+        }
+        Returns: string
+      }
       apply_benefit_coupon: {
         Args: { _actor: string; _business_id: string; _coupon_id: string }
         Returns: Json
@@ -17529,6 +17634,21 @@ export type Database = {
         }
         Returns: undefined
       }
+      submit_affiliate_lead: {
+        Args: {
+          _business_name: string
+          _category: string
+          _city: string
+          _contact_name: string
+          _email: string
+          _follow_up_on: string
+          _notes: string
+          _phone: string
+          _state: string
+          _website: string
+        }
+        Returns: string
+      }
       submit_brand_enquiry: {
         Args: {
           _business: string
@@ -17623,6 +17743,10 @@ export type Database = {
           _qty: number
           _to: string
         }
+        Returns: undefined
+      }
+      update_affiliate_lead: {
+        Args: { _admin_note: string; _id: string; _status: string }
         Returns: undefined
       }
       update_my_task: {

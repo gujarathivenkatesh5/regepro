@@ -1205,6 +1205,20 @@
       "when": 1796992054424,
       "tag": "0171_affiliate_click_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1796992884970,
+      "tag": "0172_affiliate_leads_and_application_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796992927454,
+      "tag": "0173_affiliate_lead_update_audit_fix",
+      "breakpoints": true
     }
   ]
 }

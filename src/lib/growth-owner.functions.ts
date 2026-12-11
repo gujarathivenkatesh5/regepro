@@ -85,7 +85,7 @@ export const myAffiliate = createServerFn({ method: "POST" })
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [{ data: code }, { data: commissions }, { data: payouts }, { data: requests }, { data: coupons }, clicks, clicks30] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
-      db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(500),
+      db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(500),
       db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
       db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(50),
       db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),

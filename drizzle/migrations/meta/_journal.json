@@ -1219,6 +1219,20 @@
       "when": 1796992927454,
       "tag": "0173_affiliate_lead_update_audit_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1796993596946,
+      "tag": "0174_affiliate_commission_rules_and_holding",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1796993651164,
+      "tag": "0175_commission_rule_audit",
+      "breakpoints": true
     }
   ]
 }

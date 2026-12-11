@@ -369,6 +369,82 @@ export type Database = {
         }
         Relationships: []
       }
+      affiliate_commission_rules: {
+        Row: {
+          active: boolean
+          affiliate_id: string | null
+          commission_type: string
+          created_at: string
+          created_by: string | null
+          ends_on: string | null
+          fixed_paise: number
+          hold_days: number | null
+          id: string
+          min_payment_paise: number
+          note: string
+          percent: number
+          plan_id: string | null
+          recurring: boolean
+          recurring_payments: number | null
+          starts_on: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          affiliate_id?: string | null
+          commission_type?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          fixed_paise?: number
+          hold_days?: number | null
+          id?: string
+          min_payment_paise?: number
+          note?: string
+          percent?: number
+          plan_id?: string | null
+          recurring?: boolean
+          recurring_payments?: number | null
+          starts_on?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          affiliate_id?: string | null
+          commission_type?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          fixed_paise?: number
+          hold_days?: number | null
+          id?: string
+          min_payment_paise?: number
+          note?: string
+          percent?: number
+          plan_id?: string | null
+          recurring?: boolean
+          recurring_payments?: number | null
+          starts_on?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_commission_rules_affiliate_id_fkey"
+            columns: ["affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_commission_rules_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliate_commissions: {
         Row: {
           affiliate_id: string
@@ -376,11 +452,14 @@ export type Database = {
           created_at: string
           decided_at: string | null
           decided_by: string | null
+          hold_until: string | null
           id: string
           note: string
           payment_id: string
           payout_id: string | null
           referral_id: string | null
+          rule_id: string | null
+          rule_snapshot: Json | null
           status: string
         }
         ComputedFields: never
@@ -390,11 +469,14 @@ export type Database = {
           created_at?: string
           decided_at?: string | null
           decided_by?: string | null
+          hold_until?: string | null
           id?: string
           note?: string
           payment_id: string
           payout_id?: string | null
           referral_id?: string | null
+          rule_id?: string | null
+          rule_snapshot?: Json | null
           status?: string
         }
         Update: {
@@ -403,11 +485,14 @@ export type Database = {
           created_at?: string
           decided_at?: string | null
           decided_by?: string | null
+          hold_until?: string | null
           id?: string
           note?: string
           payment_id?: string
           payout_id?: string | null
           referral_id?: string | null
+          rule_id?: string | null
+          rule_snapshot?: Json | null
           status?: string
         }
         Relationships: [
@@ -430,6 +515,13 @@ export type Database = {
             columns: ["referral_id"]
             isOneToOne: false
             referencedRelation: "platform_referrals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_commissions_rule_id_fkey"
+            columns: ["rule_id"]
+            isOneToOne: false
+            referencedRelation: "affiliate_commission_rules"
             referencedColumns: ["id"]
           },
         ]
@@ -7088,6 +7180,7 @@ export type Database = {
       growth_settings: {
         Row: {
           affiliate_default_percent: number
+          affiliate_hold_days: number
           affiliate_min_payout_paise: number
           id: number
           referee_discount_paise: number
@@ -7104,6 +7197,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           affiliate_default_percent?: number
+          affiliate_hold_days?: number
           affiliate_min_payout_paise?: number
           id?: number
           referee_discount_paise?: number
@@ -7119,6 +7213,7 @@ export type Database = {
         }
         Update: {
           affiliate_default_percent?: number
+          affiliate_hold_days?: number
           affiliate_min_payout_paise?: number
           id?: number
           referee_discount_paise?: number
@@ -16108,9 +16203,41 @@ export type Database = {
           total: number
         }[]
       }
+      affiliate_plan_rule_recurring: {
+        Args: { _affiliate: string; _plan: string }
+        Returns: boolean
+      }
       affiliate_program_settings: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      affiliate_rule_for: {
+        Args: { _affiliate: string; _on: string; _plan: string }
+        Returns: {
+          active: boolean
+          affiliate_id: string | null
+          commission_type: string
+          created_at: string
+          created_by: string | null
+          ends_on: string | null
+          fixed_paise: number
+          hold_days: number | null
+          id: string
+          min_payment_paise: number
+          note: string
+          percent: number
+          plan_id: string | null
+          recurring: boolean
+          recurring_payments: number | null
+          starts_on: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "affiliate_commission_rules"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       ai_add_business_cost: {
         Args: { _business_id: string; _cost: number }
@@ -16192,6 +16319,10 @@ export type Database = {
       approval_needed: {
         Args: { _amount: number; _business_id: string; _kind: string }
         Returns: boolean
+      }
+      approve_held_commissions: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       assign_ai_model_test_run: {
         Args: {

@@ -129,7 +129,7 @@ function Dashboard({ data }: { data: Data }) {
         <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>
         <span className="text-muted-foreground">{c.used_count}{c.total_limit ? ` / ${c.total_limit}` : ""} uses · {c.status}</span></li>)}</ul>
     </SectionCard>}
-    <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
+    <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
       : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
     {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
   </>;

@@ -248,4 +248,6 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Application form now asks WhatsApp, state, organization, experience, reason and terms acceptance; `/affiliate/join` opens the affiliate page.
 - [x] Affiliate leads: affiliates submit and track their leads; Master Admin "Affiliate leads" tab with search, status filter, status changes and CSV export; duplicate mobile numbers refused.
 - [x] Master Admin "Coupon report": uses, reversed uses, discount given and paid revenue per coupon/voucher, with export.
-- [ ] Not yet: configurable plan-specific commission rules and holding period, attribution precedence setting (link vs coupon), separate voucher vs coupon admin menus, coupon notifications (assigned/redeemed/expiring), affiliate emails (wait on sender domain verification by a workspace admin).
+- [x] file-88: Commission rules (per plan / per affiliate, % or fixed, recurring with limit, minimum payment, dates, on/off) and holding period with nightly automatic approval; affiliates see expected approval dates.
+- [ ] Not yet: attribution precedence setting (link vs coupon), separate voucher vs coupon admin menus, coupon notifications (assigned/redeemed/expiring), affiliate emails (wait on sender domain verification by a workspace admin).
+- [ ] file-88 also open: lead WhatsApp field, lead admin remarks/history and affiliate/date filters, affiliate-side lead search.

@@ -477,7 +477,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
         </div>
         {review.publish_error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">Last publish attempt failed: {review.publish_error}</p>}
-        <p className="text-xs text-muted-foreground">{fromGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — this review wasn't synced from Google, so Business Growth OS can't post or confirm it."}</p>
+        <p className="text-xs text-muted-foreground">{fromGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — this review wasn't synced from Google, so ReviewGeniePro can't post or confirm it."}</p>
 
         <details className="rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Reply history ({history.data?.length ?? 0})</summary>

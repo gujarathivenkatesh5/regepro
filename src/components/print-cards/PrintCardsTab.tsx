@@ -209,7 +209,7 @@ export function PrintCardsTab({ business, team }: { business: Tables<"businesses
         )}
       </SectionCard>
 
-      <SectionCard title={`Official templates (${library.length})`} description="Ready-made designs from Business Growth OS. Using one makes your own copy — your QR link stays the same, and your changes never affect the official design.">
+      <SectionCard title={`Official templates (${library.length})`} description="Ready-made designs from ReviewGeniePro. Using one makes your own copy — your QR link stays the same, and your changes never affect the official design.">
         {!library.length ? <p className="text-sm text-muted-foreground">No official templates are available for your business yet.</p> : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="official-library">
             {library.map((t) => {

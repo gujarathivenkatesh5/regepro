@@ -22,10 +22,10 @@ export const Route = createFileRoute("/_authenticated/admin_/business/$businessI
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Business control — Business Growth OS Admin" },
+      { title: "Business control — ReviewGeniePro Admin" },
       { name: "description", content: "Plan, custom plan, limits, features, usage, payments, staff and activity for one business." },
       { name: "robots", content: "noindex" },
-      { property: "og:title", content: "Business control — Business Growth OS Admin" },
+      { property: "og:title", content: "Business control — ReviewGeniePro Admin" },
       { property: "og:description", content: "Plan, custom plan, limits, features, usage, payments, staff and activity for one business." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

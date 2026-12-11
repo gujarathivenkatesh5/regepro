@@ -28,7 +28,7 @@ export type BrandSettings = {
 };
 
 export const BRAND_DEFAULTS: BrandSettings = {
-  brand_name: "Business Growth OS",
+  brand_name: "ReviewGeniePro",
   primary_phone: "8885288817",
   primary_enabled: true,
   secondary_phone: "",
@@ -36,7 +36,7 @@ export const BRAND_DEFAULTS: BrandSettings = {
   call_target: "primary",
   whatsapp_target: "primary",
   whatsapp_enabled: true,
-  whatsapp_message: "Hi Business Growth OS team, I would like to know more about growing my business with you.",
+  whatsapp_message: "Hi ReviewGeniePro team, I would like to know more about growing my business with you.",
   brand_email: "",
   tagline: "Grow Your Business With Us",
   announcement: "Request a free consultation — call or WhatsApp our team",
@@ -45,7 +45,7 @@ export const BRAND_DEFAULTS: BrandSettings = {
   qr_branding_enabled: true,
   website_url: "",
   cta_text: "Need business growth support? Call 8885288817",
-  cta_attribution: "Powered by Business Growth OS",
+  cta_attribution: "Powered by ReviewGeniePro",
   cta_style: "compact",
   cta_placement: "footer",
   cta_show_mobile: true,

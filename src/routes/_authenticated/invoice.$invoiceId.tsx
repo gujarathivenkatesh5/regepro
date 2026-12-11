@@ -7,9 +7,9 @@ export const Route = createFileRoute("/_authenticated/invoice/$invoiceId")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Tax invoice — Business Growth OS" },
+      { title: "Tax invoice — ReviewGeniePro" },
       { name: "description", content: "Printable GST tax invoice." },
-      { property: "og:title", content: "Tax invoice — Business Growth OS" },
+      { property: "og:title", content: "Tax invoice — ReviewGeniePro" },
       { property: "og:description", content: "Printable GST tax invoice." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

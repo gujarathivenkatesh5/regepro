@@ -21,7 +21,7 @@ export interface Appearance {
 }
 
 export const PALETTES = [
-  { id: "default", label: "Default", swatch: ["#38c6e0", "#0f1a2e", "#f5c542"] },
+  { id: "default", label: "ReviewGeniePro", swatch: ["#26D9E8", "#5574FF", "#101827"] },
   { id: "blue", label: "Blue", swatch: ["#3b82f6", "#0f172a", "#93c5fd"] },
   { id: "indigo", label: "Indigo", swatch: ["#6366f1", "#121530", "#c7d2fe"] },
   { id: "sky", label: "Sky", swatch: ["#0ea5e9", "#0c1b2a", "#bae6fd"] },

@@ -19,9 +19,9 @@ export const Route = createFileRoute("/_authenticated/account")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Account, security & appearance — Business Growth OS" },
+      { title: "Account, security & appearance — ReviewGeniePro" },
       { name: "description", content: "Your login details, password, sessions and how the app looks." },
-      { property: "og:title", content: "Account, security & appearance — Business Growth OS" },
+      { property: "og:title", content: "Account, security & appearance — ReviewGeniePro" },
       { property: "og:description", content: "Your login details, password, sessions and how the app looks." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -96,7 +96,7 @@ function AccountPage() {
           {account?.mobile && <p><span className="text-muted-foreground">Login mobile:</span> +{account.mobile}</p>}
           {account && (
             <p className="text-xs text-muted-foreground">
-              To change your login email or mobile number, ask your Business Growth OS admin — this keeps your account safe.
+              To change your login email or mobile number, ask your ReviewGeniePro admin — this keeps your account safe.
             </p>
           )}
           {account?.business_id && !forced && (

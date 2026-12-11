@@ -223,7 +223,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       </main>
       {!preview && <div className="px-4 pb-8"><PlatformSupportCta /></div>}
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
-        © {new Date().getFullYear()} {business.name} · Page by <a href="/" className="text-primary hover:underline">Business Growth OS</a>
+        © {new Date().getFullYear()} {business.name} · Page by <a href="/" className="text-primary hover:underline">ReviewGeniePro</a>
       </footer>
     </div>
   );

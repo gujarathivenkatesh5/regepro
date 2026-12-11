@@ -10,6 +10,8 @@ import {
   Link,
   Preview,
   Text,
+  Img,
+  Section,
 } from '@react-email/components'
 
 interface InviteEmailProps {
@@ -30,7 +32,7 @@ export const InviteEmail = ({
     <Preview>You've been invited to join {siteName}</Preview>
     <Body style={main}>
       <Container style={container}>
-        <Text style={{ color: "#0b7fa3", fontSize: "18px", fontWeight: "bold", margin: "0 0 28px" }}>ReviewGeniePro</Text>
+        <Section style={{ margin: "0 0 28px" }}><Img src="https://reviewgeniepro.in/android-chrome-192x192.png" width="40" height="40" alt="ReviewGeniePro" style={{ display: "inline-block", verticalAlign: "middle", borderRadius: "10px" }} /><Text style={{ display: "inline-block", verticalAlign: "middle", color: "#101827", fontSize: "20px", fontWeight: "bold", margin: "0 0 0 10px" }}>ReviewGenie<span style={{ color: "#5574FF" }}>Pro</span></Text></Section>
         <Heading style={h1}>You've been invited</Heading>
         <Text style={text}>
           You've been invited to join{' '}
@@ -55,11 +57,11 @@ export const InviteEmail = ({
 export default InviteEmail
 
 const main = { backgroundColor: '#ffffff', fontFamily: "Manrope, Arial, sans-serif" }
-const container = { padding: '28px 25px', borderTop: '4px solid #0b7fa3' }
+const container = { padding: '28px 25px', borderTop: '4px solid #5574FF' }
 const h1 = {
   fontSize: '22px',
   fontWeight: 'bold' as const,
-  color: '#1a2233',
+  color: '#101827',
   margin: '0 0 20px',
 }
 const text = {
@@ -70,10 +72,10 @@ const text = {
 }
 const link = { color: 'inherit', textDecoration: 'underline' }
 const button = {
-  backgroundColor: '#0b7fa3',
+  backgroundColor: '#5574FF',
   color: '#ffffff',
   fontSize: '14px',
-  border: '1px solid #0b7fa3',
+  border: '1px solid #5574FF',
   borderRadius: '12px',
   padding: '12px 20px',
   textDecoration: 'none',

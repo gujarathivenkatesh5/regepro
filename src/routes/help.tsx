@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
-const TITLE = "Help & Support — Business Growth OS";
-const DESC = "Get started with Business Growth OS: connect your AI provider, set up your business profile, print staff QR cards, and reach our support team.";
+const TITLE = "Help & Support — ReviewGeniePro";
+const DESC = "Get started with ReviewGeniePro: connect your AI provider, set up your business profile, print staff QR cards, and reach our support team.";
 
 export const Route = createFileRoute("/help")({
   staticData: { sitemap: true },
@@ -39,7 +39,7 @@ function HelpPage() {
         <section className="py-12">
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Help & support</p>
           <h1 className="mt-2 text-4xl font-extrabold sm:text-5xl">How can we help your team?</h1>
-          <p className="mt-3 max-w-2xl text-muted-foreground">Quick-start guides for setting up Business Growth OS, plus direct ways to reach our support team.</p>
+          <p className="mt-3 max-w-2xl text-muted-foreground">Quick-start guides for setting up ReviewGeniePro, plus direct ways to reach our support team.</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild variant="hero"><Link to="/faq"><HelpCircle /> Browse FAQ</Link></Button>
             <Button asChild variant="glass"><Link to="/contact"><MessageCircle /> Contact support</Link></Button>

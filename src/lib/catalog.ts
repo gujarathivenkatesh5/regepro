@@ -23,7 +23,7 @@ export interface CatalogItem {
 
 export const CATALOG: CatalogItem[] = [
   {
-    slug: "business-growth-os", name: "Business Growth OS", kind: "product", category: "Platform", status: "live",
+    slug: "business-growth-os", name: "ReviewGeniePro", kind: "product", category: "Platform", status: "live",
     tagline: "Reviews, customers, staff and marketing in one app",
     description: "One login for reputation, CRM, staff management and QR marketing, with separate data for every business and branch.",
     features: ["Multiple businesses and branches under one login", "Tools chosen to suit your business category", "Owner, manager and staff logins with permissions", "Unique business ID for every business"],

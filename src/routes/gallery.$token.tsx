@@ -15,7 +15,7 @@ export const Route = createFileRoute("/gallery/$token")({
   },
   head: () => ({
     meta: [
-      { title: "Your photos — Business Growth OS" },
+      { title: "Your photos — ReviewGeniePro" },
       { name: "description", content: "Your shoot gallery shared by your photographer." },
       { name: "robots", content: "noindex" },
       { property: "og:title", content: "Your photos" },

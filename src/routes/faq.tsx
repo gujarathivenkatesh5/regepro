@@ -3,8 +3,8 @@ import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Button } from "@/components/ui/button";
 import { GENERAL_FAQ, breadcrumbLd, canonical, faqLd, jsonLdScript } from "@/lib/seo";
 
-const TITLE = "Frequently Asked Questions | Business Growth OS";
-const DESC = "Answers about Business Growth OS: how it works, which businesses can use it, free trial, honest reviews, data safety and getting started.";
+const TITLE = "Frequently Asked Questions | ReviewGeniePro";
+const DESC = "Answers about ReviewGeniePro: how it works, which businesses can use it, free trial, honest reviews, data safety and getting started.";
 
 export const Route = createFileRoute("/faq")({
   staticData: { sitemap: true },

@@ -1,6 +1,6 @@
 // Legal / company disclosure details (given by the owner — change only when they ask).
 export const COMPANY = {
-  brand: "Business Growth OS",
+  brand: "ReviewGeniePro",
   proprietor: "G Venkatesh",
   city: "Mumbai",
   region: "Maharashtra",

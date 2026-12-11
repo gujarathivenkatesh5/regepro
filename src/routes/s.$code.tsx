@@ -18,10 +18,10 @@ export const Route = createFileRoute("/s/$code")({
   },
   head: () => ({
     meta: [
-      { title: "Opening… — Business Growth OS" },
+      { title: "Opening… — ReviewGeniePro" },
       { name: "description", content: "Opening the page linked to this QR code or NFC tag." },
       { name: "robots", content: "noindex" },
-      { property: "og:title", content: "Opening… — Business Growth OS" },
+      { property: "og:title", content: "Opening… — ReviewGeniePro" },
       { property: "og:description", content: "Opening the page linked to this QR code or NFC tag." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

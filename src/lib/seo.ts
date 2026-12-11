@@ -5,7 +5,7 @@ import { BRAND_DEFAULTS, brandNumbers } from "@/lib/brand-contact";
 import { COMPANY } from "@/lib/company";
 
 export const SITE_URL = "https://reviewgeniepro.in";
-export const SITE_NAME = "Business Growth OS";
+export const SITE_NAME = "ReviewGeniePro";
 
 export function canonical(path: string) {
   return { rel: "canonical", href: `${SITE_URL}${path === "/" ? "/" : path.replace(/\/+$/, "")}` };

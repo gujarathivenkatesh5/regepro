@@ -89,7 +89,7 @@
  * - A person's own colours are set inline on <html> and override these variables.
  */
 :root {
-  --brand-h: 205;
+  --brand-h: 255;
   --brand-c: 0.14;
   --neutral-h: 255;
   --tint: 1;

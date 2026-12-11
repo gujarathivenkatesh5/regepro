@@ -19,10 +19,10 @@ export const Route = createFileRoute("/_authenticated/admin_/smart-connect")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Physical Products & Smart Connect — Business Growth OS Admin" },
+      { title: "Physical Products & Smart Connect — ReviewGeniePro Admin" },
       { name: "description", content: "Printed QR inventory, activation, NFC chip encoding, stock and orders." },
       { name: "robots", content: "noindex" },
-      { property: "og:title", content: "Physical Products & Smart Connect — Business Growth OS Admin" },
+      { property: "og:title", content: "Physical Products & Smart Connect — ReviewGeniePro Admin" },
       { property: "og:description", content: "Printed QR inventory, activation, NFC chip encoding, stock and orders." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -55,7 +55,7 @@ function SmartConnectPage() {
         <AppHeader />
         <main className="mx-auto max-w-xl px-4 py-16 text-center">
           <h1 className="text-2xl font-bold">Admins only</h1>
-          <p className="mt-2 text-muted-foreground">This page is for the Business Growth OS admins with Smart Connect access.</p>
+          <p className="mt-2 text-muted-foreground">This page is for the ReviewGeniePro admins with Smart Connect access.</p>
         </main>
       </div>
     );

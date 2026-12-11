@@ -1,4 +1,4 @@
-// One list of the Business Growth OS modules. The owner dashboard and the staff "My work" page both read it,
+// One list of the ReviewGeniePro modules. The owner dashboard and the staff "My work" page both read it,
 // so a module shows in the same place for everyone and only for people with one of its permissions.
 // Real access is still decided by the database rules; this list only decides what appears in the menu.
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";

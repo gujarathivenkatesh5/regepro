@@ -103,7 +103,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
       const Rzp = await loadCheckout();
       const rzp = new Rzp({
         key: o.keyId, order_id: o.orderId, amount: o.amount, currency: o.currency,
-        name: "Business Growth OS", description: `${plans.find((p) => p.id === plan)?.name ?? plan} plan · ${months === 12 ? "12 months" : "1 month"}`,
+        name: "ReviewGeniePro", description: `${plans.find((p) => p.id === plan)?.name ?? plan} plan · ${months === 12 ? "12 months" : "1 month"}`,
         notes: { business: o.businessName },
         handler: () => void check(o.paymentId),
         modal: { ondismiss: () => { setBusy(null); void check(o.paymentId); } },
@@ -142,7 +142,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
       </section>
 
       {ready && !connected && (
-        <p className="rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">Online card/UPI payments aren't available right now. Contact the Business Growth OS team to renew your plan.</p>
+        <p className="rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">Online card/UPI payments aren't available right now. Contact the ReviewGeniePro team to renew your plan.</p>
       )}
       {plans.length > 0 && <section className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4 text-sm">
         <div className="grid gap-1"><label htmlFor="bt-coupon" className="font-medium">Coupon code</label>

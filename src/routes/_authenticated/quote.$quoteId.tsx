@@ -9,9 +9,9 @@ export const Route = createFileRoute("/_authenticated/quote/$quoteId")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Quotation — Business Growth OS" },
+      { title: "Quotation — ReviewGeniePro" },
       { name: "description", content: "Printable quotation for a customer." },
-      { property: "og:title", content: "Quotation — Business Growth OS" },
+      { property: "og:title", content: "Quotation — ReviewGeniePro" },
       { property: "og:description", content: "Printable quotation for a customer." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

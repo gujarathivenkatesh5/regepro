@@ -19,9 +19,9 @@ export const Route = createFileRoute("/offer/$code")({
   validateSearch: z.object({ src: z.string().max(40).optional() }),
   head: ({ params }) => ({
     meta: [
-      { title: `Claim Offer ${params.code} | Business Growth OS` },
+      { title: `Claim Offer ${params.code} | ReviewGeniePro` },
       { name: "description", content: `View and claim promotional voucher or coupon ${params.code}.` },
-      { property: "og:title", content: `Claim Offer ${params.code} | Business Growth OS` },
+      { property: "og:title", content: `Claim Offer ${params.code} | ReviewGeniePro` },
       { property: "og:description", content: `View and claim promotional voucher or coupon ${params.code}.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

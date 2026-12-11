@@ -10,9 +10,9 @@ import { ReauthenticationEmail } from '@/lib/email-templates/reauthentication'
 
 // Configuration
 const SITE_NAME = "ReviewGeniePro"
-const SENDER_DOMAIN = "notify.reviewgeniepro.in"
+const SENDER_DOMAIN = "reviewgeniepro.app"
 const ROOT_DOMAIN = "reviewgeniepro.in"
-const FROM_DOMAIN = "reviewgeniepro.in"
+const FROM_DOMAIN = "reviewgeniepro.app"
 const SITE_URL = `https://${ROOT_DOMAIN}`
 
 // The SDK handler owns verification, dispatch, and retry semantics; this file

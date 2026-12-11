@@ -23,9 +23,9 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   validateSearch: z.object({ plan: z.string().max(30).optional(), months: z.union([z.literal(1), z.literal(12)]).optional() }),
   head: () => ({
     meta: [
-      { title: "My businesses — Business Growth OS" },
+      { title: "My businesses — ReviewGeniePro" },
       { name: "description", content: "All your businesses in one place: reviews, feedback, leads and branches." },
-      { property: "og:title", content: "My businesses — Business Growth OS" },
+      { property: "og:title", content: "My businesses — ReviewGeniePro" },
       { property: "og:description", content: "All your businesses in one place: reviews, feedback, leads and branches." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

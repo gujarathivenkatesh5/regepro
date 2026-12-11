@@ -12,10 +12,10 @@ export const Route = createFileRoute("/go/$code")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Opening… — Business Growth OS" },
-      { name: "description", content: "Connecting you with the Business Growth OS team." },
-      { property: "og:title", content: "Contact the Business Growth OS team" },
-      { property: "og:description", content: "Scan to call, WhatsApp or save the Business Growth OS contact." },
+      { title: "Opening… — ReviewGeniePro" },
+      { name: "description", content: "Connecting you with the ReviewGeniePro team." },
+      { property: "og:title", content: "Contact the ReviewGeniePro team" },
+      { property: "og:description", content: "Scan to call, WhatsApp or save the ReviewGeniePro contact." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },

@@ -7,8 +7,8 @@ import { PUBLIC_PLANS, mergePlanPrices, planPriceLabel } from "@/lib/pricing";
 import { publicPlanPrices } from "@/lib/pricing.functions";
 import { SITE_NAME, SITE_URL, breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
-const TITLE = "Pricing — Business Growth OS plans";
-const DESC = "Compare Business Growth OS plans and choose available monthly or annual billing. Plan prices and availability follow the current plan settings.";
+const TITLE = "Pricing — ReviewGeniePro plans";
+const DESC = "Compare ReviewGeniePro plans and choose available monthly or annual billing. Plan prices and availability follow the current plan settings.";
 
 export const Route = createFileRoute("/pricing")({
   staticData: { sitemap: true },

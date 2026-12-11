@@ -9,7 +9,7 @@ export const Route = createFileRoute("/thanks/$businessId")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Thank you for your feedback — Business Growth OS" },
+      { title: "Thank you for your feedback — ReviewGeniePro" },
       { name: "description", content: "Your feedback has been sent privately to the business owner." },
       { property: "og:title", content: "Thank you for your feedback" },
       { property: "og:description", content: "Your feedback has been sent privately to the business owner." },

@@ -15,10 +15,10 @@ export const Route = createFileRoute("/reset-password")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Set a new password — Business Growth OS" },
-      { name: "description", content: "Choose a new password for your Business Growth OS login." },
-      { property: "og:title", content: "Set a new password — Business Growth OS" },
-      { property: "og:description", content: "Choose a new password for your Business Growth OS login." },
+      { title: "Set a new password — ReviewGeniePro" },
+      { name: "description", content: "Choose a new password for your ReviewGeniePro login." },
+      { property: "og:title", content: "Set a new password — ReviewGeniePro" },
+      { property: "og:description", content: "Choose a new password for your ReviewGeniePro login." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },

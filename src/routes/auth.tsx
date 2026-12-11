@@ -21,9 +21,9 @@ export const Route = createFileRoute("/auth")({
   validateSearch: searchSchema,
   head: () => ({
     meta: [
-      { title: "Sign in — Business Growth OS" },
+      { title: "Sign in — ReviewGeniePro" },
       { name: "description", content: "Sign in to manage your business's reviews and feedback." },
-      { property: "og:title", content: "Sign in — Business Growth OS" },
+      { property: "og:title", content: "Sign in — ReviewGeniePro" },
       { property: "og:description", content: "Business owners and admins sign in here." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

@@ -21,7 +21,7 @@ export function FeatureOffNotice() {
   return (
     <div className="glass rounded-2xl p-8 text-center">
       <h2 className="text-xl font-semibold">This feature is turned off for your business</h2>
-      <p className="mt-2 text-sm text-muted-foreground">It isn't included in your current plan, or the platform admin has switched it off. See Plan & billing, or contact your Business Growth OS admin.</p>
+      <p className="mt-2 text-sm text-muted-foreground">It isn't included in your current plan, or the platform admin has switched it off. See Plan & billing, or contact your ReviewGeniePro admin.</p>
     </div>
   );
 }

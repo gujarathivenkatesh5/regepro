@@ -268,8 +268,8 @@ function canEncode(font: PDFFont, t: string) {
 export async function exportPdf(cards: PrintCard[], opts: ExportOpts & { cmyk: boolean }, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(cards.length === 1 ? cards[0]!.name : `${cards.length} print cards`);
-  doc.setCreator("Business Growth OS");
-  doc.setProducer("Business Growth OS card designer");
+  doc.setCreator("ReviewGeniePro");
+  doc.setProducer("ReviewGeniePro card designer");
   const fonts = await loadFonts(doc);
   const colour = (hex: string): Color => {
     if (opts.cmyk) {

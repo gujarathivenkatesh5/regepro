@@ -35,7 +35,7 @@ function trail(p: IndiaPage, site: Site): { name: string; path: string }[] {
 }
 
 export function notFoundHead(site: Site = EN_SITE) {
-  return { meta: [{ title: `${site.t("page_not_found")} | Business Growth OS` }, { name: "robots", content: "noindex" }] };
+  return { meta: [{ title: `${site.t("page_not_found")} | ReviewGeniePro` }, { name: "robots", content: "noindex" }] };
 }
 
 export function indiaHead(p: IndiaPage | null, site: Site = EN_SITE) {

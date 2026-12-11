@@ -35,7 +35,7 @@ export const testWebhook = createServerFn({ method: "POST" })
     if (!validateWebhookUrl(ep.url).ok) throw new Error("This webhook address is not allowed. Update it first.");
     const { count } = await supabaseAdmin.from("webhook_deliveries").select("id", { count: "exact", head: true }).eq("endpoint_id", data.endpointId).eq("event", "test").gte("created_at", new Date(Date.now() - 3600_000).toISOString());
     if ((count ?? 0) >= 10) throw new Error("You can send 10 test events an hour. Please try again later.");
-    return deliverWebhook(supabaseAdmin, data.businessId, data.endpointId, "test", { message: "Test event from Business Growth OS", at: new Date().toISOString() });
+    return deliverWebhook(supabaseAdmin, data.businessId, data.endpointId, "test", { message: "Test event from ReviewGeniePro", at: new Date().toISOString() });
   });
 
 const webhookEvents = z.array(z.enum(WEBHOOK_EVENT_IDS)).min(1).max(10).transform((events) => [...new Set(events)]);

@@ -15,9 +15,9 @@ export const Route = createFileRoute("/_authenticated/organizations")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Agencies & enterprises — Business Growth OS" },
+      { title: "Agencies & enterprises — ReviewGeniePro" },
       { name: "description", content: "Run an agency with client businesses or an enterprise with many locations and departments." },
-      { property: "og:title", content: "Agencies & enterprises — Business Growth OS" },
+      { property: "og:title", content: "Agencies & enterprises — ReviewGeniePro" },
       { property: "og:description", content: "Run an agency with client businesses or an enterprise with many locations and departments." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

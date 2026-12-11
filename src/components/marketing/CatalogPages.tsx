@@ -60,9 +60,9 @@ export function ProductsIndexView() {
 }
 
 export function productHead(source: CatalogItem | undefined, site: Site = EN_SITE) {
-  if (!source) return { meta: [{ title: `${site.t("product_not_found")} | Business Growth OS` }, { name: "robots", content: "noindex" }] };
+  if (!source) return { meta: [{ title: `${site.t("product_not_found")} | ReviewGeniePro` }, { name: "robots", content: "noindex" }] };
   const p = site.item(source);
-  const title = `${p.name}${p.status === "coming_soon" ? ` (${site.t("coming_soon")})` : ""} | Business Growth OS`;
+  const title = `${p.name}${p.status === "coming_soon" ? ` (${site.t("coming_soon")})` : ""} | ReviewGeniePro`;
   const path = `/products/${p.slug}`;
   return {
     meta: meta(title, `${p.tagline}. ${p.description}`),

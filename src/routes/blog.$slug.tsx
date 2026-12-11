@@ -11,9 +11,9 @@ export const Route = createFileRoute("/blog/$slug")({
   loader: ({ params }) => { if (!postBySlug(params.slug)) throw notFound(); return null; },
   head: ({ params }) => {
     const p = postBySlug(params.slug);
-    if (!p) return { meta: [{ title: "Article not found | Business Growth OS" }, { name: "robots", content: "noindex" }] };
+    if (!p) return { meta: [{ title: "Article not found | ReviewGeniePro" }, { name: "robots", content: "noindex" }] };
     const path = `/blog/${p.slug}`;
-    const title = `${p.title} | Business Growth OS`;
+    const title = `${p.title} | ReviewGeniePro`;
     return {
       meta: [
         { title }, { name: "description", content: p.description },

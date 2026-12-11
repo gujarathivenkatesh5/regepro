@@ -8,9 +8,9 @@ import { supabase } from "@/integrations/supabase/client";
 export const Route = createFileRoute("/invite/$token")({
   head: () => ({
     meta: [
-      { title: "Join your team — Business Growth OS" },
+      { title: "Join your team — ReviewGeniePro" },
       { name: "description", content: "Accept your invitation to join a business team." },
-      { property: "og:title", content: "Join your team — Business Growth OS" },
+      { property: "og:title", content: "Join your team — ReviewGeniePro" },
       { property: "og:description", content: "Accept your invitation to join a business team." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

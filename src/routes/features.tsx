@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
-const TITLE = "Features — Reviews, CRM, Staff Attendance & QR Marketing | Business Growth OS";
-const DESC = "Every Business Growth OS feature: AI-assisted Google reviews, private feedback, review replies, QR codes, landing pages, CRM and quotations, staff attendance, leave and multi-branch management.";
+const TITLE = "Features — Reviews, CRM, Staff Attendance & QR Marketing | ReviewGeniePro";
+const DESC = "Every ReviewGeniePro feature: AI-assisted Google reviews, private feedback, review replies, QR codes, landing pages, CRM and quotations, staff attendance, leave and multi-branch management.";
 
 export const Route = createFileRoute("/features")({
   staticData: { sitemap: true },
@@ -65,7 +65,7 @@ function FeaturesPage() {
         <section className="py-12">
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Platform features</p>
           <h1 className="mt-2 max-w-3xl text-4xl font-extrabold sm:text-5xl">Everything a growing business needs, in one app</h1>
-          <p className="mt-4 max-w-2xl text-lg text-muted-foreground">Business Growth OS brings reviews, marketing, sales and your team together, so you stop juggling spreadsheets and separate tools.</p>
+          <p className="mt-4 max-w-2xl text-lg text-muted-foreground">ReviewGeniePro brings reviews, marketing, sales and your team together, so you stop juggling spreadsheets and separate tools.</p>
         </section>
         {GROUPS.map((g) => (
           <section key={g.title} className="mt-10">

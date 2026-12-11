@@ -9,9 +9,9 @@ export const Route = createFileRoute("/about")({
   staticData: { sitemap: true },
   head: () => ({
     meta: [
-      { title: "About Us — Business Growth OS" },
-      { name: "description", content: "Business Growth OS helps Indian businesses grow: Google reviews, CRM, staff attendance and more in one place. Call +91 88852 88817." },
-      { property: "og:title", content: "About Us — Business Growth OS" },
+      { title: "About Us — ReviewGeniePro" },
+      { name: "description", content: "ReviewGeniePro helps Indian businesses grow: Google reviews, CRM, staff attendance and more in one place. Call +91 88852 88817." },
+      { property: "og:title", content: "About Us — ReviewGeniePro" },
       { property: "og:description", content: "One platform for reviews, sales, staff and growth. Partner With Us — call +91 88852 88817." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

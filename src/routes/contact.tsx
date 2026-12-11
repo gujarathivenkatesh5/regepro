@@ -19,9 +19,9 @@ export const Route = createFileRoute("/contact")({
   validateSearch: (s: Record<string, unknown>): { src?: string } => (typeof s["src"] === "string" && s["src"] ? { src: cleanCampaignCode(s["src"]) } : {}),
   head: () => ({
     meta: [
-      { title: "Contact Our Team — Business Growth OS" },
-      { name: "description", content: "Call or WhatsApp the Business Growth OS team on +91 88852 88817, or request a free consultation for your business." },
-      { property: "og:title", content: "Contact Our Team — Business Growth OS" },
+      { title: "Contact Our Team — ReviewGeniePro" },
+      { name: "description", content: "Call or WhatsApp the ReviewGeniePro team on +91 88852 88817, or request a free consultation for your business." },
+      { property: "og:title", content: "Contact Our Team — ReviewGeniePro" },
       { property: "og:description", content: "Call or WhatsApp +91 88852 88817 — request a free consultation and grow your business with us." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

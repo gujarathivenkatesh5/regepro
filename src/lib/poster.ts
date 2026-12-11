@@ -20,7 +20,7 @@ export type PosterOptions = {
   secondary: string;
   showLogo: boolean;
   showGoogle: boolean;
-  /** Platform attribution line, e.g. "Powered by Business Growth OS · +91 88852 88817". Empty = plain "Powered by". */
+  /** Platform attribution line, e.g. "Powered by ReviewGeniePro · +91 88852 88817". Empty = plain "Powered by". */
   platformLine?: string;
   /** Per-text colours; anything missing uses the poster default. Never changes the QR or background colours. */
   textColors?: Partial<Record<PosterText, string>>;
@@ -150,5 +150,5 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
 
   ctx.fillStyle = posterTextColor(o, "footer");
   ctx.font = `600 30px Manrope, sans-serif`;
-  ctx.fillText(o.platformLine?.trim() || "Powered by Business Growth OS", W / 2, H - 120);
+  ctx.fillText(o.platformLine?.trim() || "Powered by ReviewGeniePro", W / 2, H - 120);
 }

@@ -89,13 +89,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Business Growth OS — AI-powered Google reviews for local businesses" },
+      { title: "ReviewGeniePro — AI-powered Google reviews for local businesses" },
       {
         name: "description",
         content:
-          "Business Growth OS helps happy customers post genuine Google reviews in seconds and sends unhappy feedback privately to the owner.",
+          "ReviewGeniePro helps happy customers post genuine Google reviews in seconds and sends unhappy feedback privately to the owner.",
       },
-      { property: "og:title", content: "Business Growth OS" },
+      { property: "og:title", content: "ReviewGeniePro" },
       {
         property: "og:description",
         content: "AI-written Google reviews for local businesses, with private feedback for low ratings.",
@@ -109,6 +109,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.ico?v=2", sizes: "48x48" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon-32x32.png", type: "image/png", sizes: "32x32" },
       { rel: "icon", href: "/favicon-16x16.png", type: "image/png", sizes: "16x16" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },

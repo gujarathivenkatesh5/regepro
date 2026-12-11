@@ -72,10 +72,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
   },
   head: () => ({
     meta: [
-      { title: "Admin — Business Growth OS" },
-      { name: "description", content: "Create and manage all Business Growth OS businesses." },
-      { property: "og:title", content: "Admin — Business Growth OS" },
-      { property: "og:description", content: "Create and manage all Business Growth OS businesses." },
+      { title: "Admin — ReviewGeniePro" },
+      { name: "description", content: "Create and manage all ReviewGeniePro businesses." },
+      { property: "og:title", content: "Admin — ReviewGeniePro" },
+      { property: "og:description", content: "Create and manage all ReviewGeniePro businesses." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -215,7 +215,7 @@ function AdminPage() {
         <AppHeader />
         <main className="mx-auto max-w-xl px-4 py-16 text-center">
           <h1 className="text-2xl font-bold">Admins only</h1>
-          <p className="mt-2 text-muted-foreground">This page is for the Business Growth OS admin.</p>
+          <p className="mt-2 text-muted-foreground">This page is for the ReviewGeniePro admin.</p>
         </main>
       </div>
     );
@@ -260,7 +260,7 @@ function AdminPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold">Admin dashboard</h1>
-            <p className="text-muted-foreground">{isAdmin ? "Every business on Business Growth OS." : `${access.role ?? "Admin"} — only the areas your role allows.`}</p>
+            <p className="text-muted-foreground">{isAdmin ? "Every business on ReviewGeniePro." : `${access.role ?? "Admin"} — only the areas your role allows.`}</p>
           </div>
           {isAdmin && (
             <div className="flex flex-wrap gap-2">

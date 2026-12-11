@@ -14,8 +14,8 @@ export const Route = createFileRoute("/industries/$slug")({
   },
   head: ({ params, loaderData }) => {
     const t = loaderData ? industryBySlug(params.slug) : undefined;
-    if (!t) return { meta: [{ title: "Industry not found | Business Growth OS" }, { name: "robots", content: "noindex" }] };
-    const title = `Google Reviews & Growth Tools for ${t.label} | Business Growth OS`;
+    if (!t) return { meta: [{ title: "Industry not found | ReviewGeniePro" }, { name: "robots", content: "noindex" }] };
+    const title = `Google Reviews & Growth Tools for ${t.label} | ReviewGeniePro`;
     const desc = `Get more genuine Google reviews, handle feedback, manage leads and staff for your ${t.label.toLowerCase()} business. QR codes, AI review drafts, CRM and attendance in one app.`;
     const path = `/industries/${params.slug}`;
     return {
@@ -55,7 +55,7 @@ function IndustryPage() {
           <CategoryIcon id={t.id} className="size-10 text-primary" />
           <h1 className="mt-3 max-w-3xl text-4xl font-extrabold sm:text-5xl">More Google reviews and happier customers for {t.label.toLowerCase()}</h1>
           <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-            {t.label} businesses use Business Growth OS to turn happy visits into genuine Google reviews, hear unhappy customers privately, follow up every enquiry and keep the team on track.
+            {t.label} businesses use ReviewGeniePro to turn happy visits into genuine Google reviews, hear unhappy customers privately, follow up every enquiry and keep the team on track.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild variant="hero" size="lg"><Link to="/register">Start 7-day free trial</Link></Button>

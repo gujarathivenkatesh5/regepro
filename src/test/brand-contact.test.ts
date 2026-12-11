@@ -40,7 +40,7 @@ describe("brand contact", () => {
     expect(cleanCampaignCode(" Diwali Offer 2026! ")).toBe("diwali-offer-2026");
   });
   it("business QR prints carry our number as an extra line, switchable off", () => {
-    expect(platformQrLine(BRAND_DEFAULTS)).toBe("Powered by Business Growth OS · Call 8885288817");
+    expect(platformQrLine(BRAND_DEFAULTS)).toBe("Powered by ReviewGeniePro · Call 8885288817");
     expect(platformQrLine({ ...BRAND_DEFAULTS, qr_branding_enabled: false })).toBe("");
   });
   it("marketing section shows on business QR pages by default and can be switched off", () => {
@@ -51,7 +51,7 @@ describe("brand contact", () => {
     const c = supportCta(BRAND_DEFAULTS)!;
     expect(c.text).toBe("Need business growth support? Call 8885288817");
     expect(c.href).toBe("tel:+918885288817");
-    expect(c.attribution).toBe("Powered by Business Growth OS");
+    expect(c.attribution).toBe("Powered by ReviewGeniePro");
   });
   it("support CTA never shows wording without the support number", () => {
     expect(supportCta({ ...BRAND_DEFAULTS, cta_text: "Contact Our Team" })!.text).toBe("Need business growth support? Call 8885288817");

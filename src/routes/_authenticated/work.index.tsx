@@ -7,9 +7,9 @@ export const Route = createFileRoute("/_authenticated/work/")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "My work — Business Growth OS" },
+      { title: "My work — ReviewGeniePro" },
       { name: "description", content: "Check in, see your shift and request leave for the businesses you work for." },
-      { property: "og:title", content: "My work — Business Growth OS" },
+      { property: "og:title", content: "My work — ReviewGeniePro" },
       { property: "og:description", content: "Check in, see your shift and request leave for the businesses you work for." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

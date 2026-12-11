@@ -158,9 +158,9 @@ export const Route = createFileRoute("/_authenticated/manage/$businessId")({
   validateSearch: z.object({ tab: z.string().max(40).refine((t) => (TABS as readonly string[]).includes(t) || MODULE_IDS.has(t)).optional().catch(undefined), template: z.string().max(60).optional(), plan: z.string().max(30).optional(), months: z.union([z.literal(1), z.literal(12)]).optional() }),
   head: () => ({
     meta: [
-      { title: "Manage business — Business Growth OS" },
+      { title: "Manage business — ReviewGeniePro" },
       { name: "description", content: "Run your business: reviews, sales, staff, bookings, stock, invoices, support and growth in one place." },
-      { property: "og:title", content: "Manage business — Business Growth OS" },
+      { property: "og:title", content: "Manage business — ReviewGeniePro" },
       { property: "og:description", content: "Run your business: reviews, sales, staff, bookings, stock, invoices, support and growth in one place." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -229,7 +229,7 @@ function ManagePage() {
         ) : paused ? (
           <div className="glass rounded-2xl p-8 text-center">
             <h1 className="text-xl font-semibold">This business account is {data?.business?.account_status}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Managing it is paused. Please contact your Business Growth OS admin.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Managing it is paused. Please contact your ReviewGeniePro admin.</p>
           </div>
         ) : error || !data?.business || !data.allowed ? (
           <div className="glass rounded-2xl p-8 text-center">

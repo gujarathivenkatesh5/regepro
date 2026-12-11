@@ -7,9 +7,9 @@ export const Route = createFileRoute("/_authenticated/purchase-order/$poId")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Purchase order — Business Growth OS" },
+      { title: "Purchase order — ReviewGeniePro" },
       { name: "description", content: "Printable purchase order." },
-      { property: "og:title", content: "Purchase order — Business Growth OS" },
+      { property: "og:title", content: "Purchase order — ReviewGeniePro" },
       { property: "og:description", content: "Printable purchase order." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

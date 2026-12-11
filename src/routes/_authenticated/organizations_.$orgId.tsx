@@ -20,9 +20,9 @@ export const Route = createFileRoute("/_authenticated/organizations_/$orgId")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [
-      { title: "Organization dashboard — Business Growth OS" },
+      { title: "Organization dashboard — ReviewGeniePro" },
       { name: "description", content: "Client businesses, team members, departments and policies for your agency or enterprise." },
-      { property: "og:title", content: "Organization dashboard — Business Growth OS" },
+      { property: "og:title", content: "Organization dashboard — ReviewGeniePro" },
       { property: "og:description", content: "Client businesses, team members, departments and policies for your agency or enterprise." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

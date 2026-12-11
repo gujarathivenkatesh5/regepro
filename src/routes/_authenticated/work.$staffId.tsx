@@ -52,9 +52,9 @@ export const Route = createFileRoute("/_authenticated/work/$staffId")({
   validateSearch: z.object({ view: z.string().max(40).refine((v) => (VIEWS as readonly string[]).includes(v) || MODULE_IDS.has(v)).optional().catch(undefined) }),
   head: () => ({
     meta: [
-      { title: "My workplace — Business Growth OS" },
+      { title: "My workplace — ReviewGeniePro" },
       { name: "description", content: "Check in and out, see your attendance and shift, and request leave." },
-      { property: "og:title", content: "My workplace — Business Growth OS" },
+      { property: "og:title", content: "My workplace — ReviewGeniePro" },
       { property: "og:description", content: "Check in and out, see your attendance and shift, and request leave." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

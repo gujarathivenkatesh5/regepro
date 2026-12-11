@@ -48,7 +48,7 @@ export function BrandPanel() {
       if (!v.cta_text.includes(primary)) throw new Error(`The support message must include the support number ${primary}`);
       if (v.cta_attribution.trim().length < 5) throw new Error("Footer attribution is too short");
       const { error } = await supabase.from("brand_settings").update({
-        brand_name: v.brand_name.trim() || "Business Growth OS", primary_phone: primary, primary_enabled: v.primary_enabled,
+        brand_name: v.brand_name.trim() || "ReviewGeniePro", primary_phone: primary, primary_enabled: v.primary_enabled,
         secondary_phone: secondary, secondary_enabled: v.secondary_enabled && !!secondary, call_target: v.call_target, whatsapp_target: v.whatsapp_target,
         whatsapp_enabled: v.whatsapp_enabled, whatsapp_message: v.whatsapp_message, brand_email: v.brand_email.trim(), tagline: v.tagline,
         announcement: v.announcement, announcement_enabled: v.announcement_enabled, show_on_customer_pages: v.show_on_customer_pages,

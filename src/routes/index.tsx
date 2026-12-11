@@ -12,13 +12,13 @@ export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
   head: () => ({
     meta: [
-      { title: "Business Growth OS — Collect honest Google reviews and grow your business" },
+      { title: "ReviewGeniePro — Collect honest Google reviews and grow your business" },
       {
         name: "description",
         content:
           "Every customer can reach Google Reviews at every rating. Optional AI drafts use only customer-selected details, and private feedback is available too.",
       },
-      { property: "og:title", content: "Business Growth OS — Collect honest Google reviews and grow your business" },
+      { property: "og:title", content: "ReviewGeniePro — Collect honest Google reviews and grow your business" },
       {
         property: "og:description",
         content: "Every customer can reach Google Reviews at every rating, with optional AI drafts and private feedback.",

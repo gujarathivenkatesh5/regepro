@@ -3,7 +3,7 @@ import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
-const TITLE = "Industries We Serve — Review & Growth Solutions | Business Growth OS";
+const TITLE = "Industries We Serve — Review & Growth Solutions | ReviewGeniePro";
 const DESC = "Review, CRM and staff tools tailored for restaurants, clinics, salons, jewellers, photographers, schools, retail, real estate and 20+ more industries.";
 
 export const Route = createFileRoute("/industries/")({

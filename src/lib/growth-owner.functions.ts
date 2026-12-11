@@ -81,7 +81,7 @@ export const myAffiliate = createServerFn({ method: "POST" })
     const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
     const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
     const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
-    if (!aff) return { affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
+    if (!aff) return { businesses: [], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [{ data: code }, { data: commissions }, { data: payouts }, { data: requests }, { data: coupons }, clicks, clicks30] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
@@ -92,8 +92,25 @@ export const myAffiliate = createServerFn({ method: "POST" })
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since),
     ]);
-    const { data: referrals } = code ? await db.from("platform_referrals").select("id, status, created_at").eq("code_id", code.id).order("created_at", { ascending: false }).limit(500) : { data: [] };
+    const { data: referrals } = code ? await db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).limit(500) : { data: [] };
+    // Referred businesses: only name, city, trial/paid state and plan — never contact details. Approved affiliates only.
+    let businesses: { id: string; name: string; city: string | null; registered_at: string; status: string; paying: boolean; plan: string | null; revenue_paise: number }[] = [];
+    const ids = (referrals ?? []).map((r) => r.referred_business_id).filter(Boolean);
+    if (aff.status === "approved" && ids.length) {
+      const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+      const [{ data: bs }, { data: pays }] = await Promise.all([
+        sa.from("businesses").select("id, name, city, subscription_status").in("id", ids),
+        sa.from("subscription_payments").select("business_id, amount_paise, plan_id, status, created_at").in("business_id", ids).eq("status", "paid").order("created_at", { ascending: false }),
+      ]);
+      const byId = new Map((bs ?? []).map((b) => [b.id, b]));
+      businesses = (referrals ?? []).flatMap((r) => {
+        const b = byId.get(r.referred_business_id); if (!b) return [];
+        const mine = (pays ?? []).filter((p) => p.business_id === b.id);
+        return [{ id: b.id, name: b.name, city: b.city, registered_at: r.created_at, status: String(b.subscription_status ?? ""), paying: mine.length > 0, plan: mine[0]?.plan_id ?? null, revenue_paise: mine.reduce((t, p) => t + Number(p.amount_paise ?? 0), 0) }];
+      });
+    }
     return {
+      businesses,
       affiliate: aff, code: code?.code ?? null, referrals: referrals ?? [], commissions: commissions ?? [], payouts: payouts ?? [],
       requests: requests ?? [], coupons: coupons ?? [], clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
     };

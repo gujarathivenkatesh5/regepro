@@ -117,7 +117,7 @@ export function SiteFooter() {
           <Link to="/faq" className="block text-muted-foreground hover:text-foreground">FAQ</Link>
           <Link to="/about" className="block text-muted-foreground hover:text-foreground">About us</Link>
           <Link to="/contact" className="block text-muted-foreground hover:text-foreground">Request a Free Consultation</Link>
-          <Link to="/auth" className="block text-muted-foreground hover:text-foreground">Get Started Today</Link>
+          <Link to="/register" className="block text-muted-foreground hover:text-foreground">Get Started Today</Link>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-border py-4 text-center text-xs text-muted-foreground">

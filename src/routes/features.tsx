@@ -84,7 +84,7 @@ function FeaturesPage() {
         <section className="glass mt-12 flex flex-col items-start justify-between gap-4 rounded-3xl p-8 md:flex-row md:items-center">
           <div><h2 className="text-2xl font-bold">Get Started Today</h2><p className="mt-1 text-muted-foreground">7-day free trial. Set up in minutes.</p></div>
           <div className="flex flex-wrap gap-3">
-            <Button asChild variant="hero"><Link to="/auth">Start free trial</Link></Button>
+            <Button asChild variant="hero"><Link to="/register">Start free trial</Link></Button>
             <Button asChild variant="outline"><Link to="/contact">Request a Free Consultation</Link></Button>
           </div>
         </section>

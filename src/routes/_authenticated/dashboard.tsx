@@ -1,4 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { attachReferral } from "@/lib/growth-owner.functions";
+import { createBusiness, type NewBusiness } from "@/lib/register-business";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
@@ -12,6 +16,7 @@ import { useWorkplaces } from "@/hooks/use-workplaces";
 import { getBusinessType } from "@/lib/business-types";
 import { PUBLIC_PLANS } from "@/lib/pricing";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   staticData: { sitemap: false },
@@ -47,6 +52,25 @@ function Dashboard() {
       navigate({ to: "/work", replace: true });
     }
   }, [selectedPlan, isLoading, wpLoading, error, data.length, isAdmin, workplaces, navigate]);
+
+  // Finishes a /register sign-up that waited for email confirmation: creates the saved business once and applies the partner referral.
+  const attach = useServerFn(attachReferral);
+  const finishing = useRef(false);
+  useEffect(() => {
+    const pending = user?.user_metadata?.["pending_business"] as NewBusiness | null | undefined;
+    if (!pending?.name || !pending.type || isLoading || error || data.length > 0 || finishing.current) return;
+    finishing.current = true;
+    void (async () => {
+      try {
+        const { id, referral } = await createBusiness(pending, attach, user?.user_metadata?.["ref_code"]);
+        await supabase.auth.updateUser({ data: { pending_business: null } });
+        if (referral === "attached") toast.success("Partner referral applied");
+        toast.success("Your business is registered — waiting for admin approval before going live");
+        const p = pending.plan && pending.plan !== "free" ? pending.plan : null;
+        navigate({ to: "/manage/$businessId", params: { businessId: id }, search: p ? { tab: "plan", plan: p, months: 1 } : { tab: "setup" } });
+      } catch (err) { finishing.current = false; toast.error(err instanceof Error ? err.message : "Couldn't finish registering your business"); }
+    })();
+  }, [user, isLoading, error, data.length, attach, navigate]);
 
   const totals = data.reduce(
     (t, b) => ({

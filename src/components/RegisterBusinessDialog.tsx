@@ -13,7 +13,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { BUSINESS_TYPES, getDefaultServices } from "@/lib/business-types";
 import { useServerFn } from "@tanstack/react-start";
 import { attachReferral } from "@/lib/growth-owner.functions";
-import { clearReferral, storedReferral } from "@/lib/referral-capture";
+import { clearReferral } from "@/lib/referral-capture";
+import { referralFor } from "@/lib/register-business";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { findLocation } from "@/lib/location.functions";
@@ -58,7 +59,8 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
         const sv = await supabase.from("business_services").insert(services);
         if (sv.error) console.error("Default services not added", sv.error.message);
       }
-      const ref = storedReferral(window.localStorage);
+      const { data: u } = await supabase.auth.getUser();
+      const ref = referralFor(u.user?.user_metadata?.["ref_code"]);
       if (ref) {
         try { const r = await attach({ data: { businessId: id, code: ref } }); if (r.result === "attached") toast.success("Referral applied — your welcome discount shows on the Plan page"); } catch { /* referral is optional */ }
         clearReferral(window.localStorage);

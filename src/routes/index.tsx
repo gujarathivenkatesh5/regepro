@@ -64,6 +64,7 @@ function Landing() {
                   Try the demo review page
                 </Link>
               </Button>
+              {!user && <Button asChild variant="hero" size="xl"><Link to="/register">Register your business</Link></Button>}
               <Button asChild variant="glass" size="xl">
                 <Link to={user ? "/dashboard" : "/auth"}>Business owner login</Link>
               </Button>

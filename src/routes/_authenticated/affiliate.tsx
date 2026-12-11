@@ -123,6 +123,12 @@ function Dashboard({ data }: { data: Data }) {
       <Stat label="Total earned" value={formatInr(t.earned)} />
     </div>
     <PayoutRequest data={data} approved={t.approved} />
+    <SectionCard title="Businesses you referred" description="Registered through your link or code. Contact details stay private.">
+      {data.businesses.length === 0 ? <p className="text-sm text-muted-foreground">No registered businesses yet.</p> :
+      <ul className="grid gap-1 text-sm">{data.businesses.map((b) => <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+        <span className="min-w-0 truncate"><span className="font-semibold">{b.name}</span>{b.city ? ` · ${b.city}` : ""} · {new Date(b.registered_at).toLocaleDateString()}</span>
+        <span className="text-muted-foreground">{b.paying ? `Paying${b.plan ? ` · ${b.plan}` : ""} · ${formatInr(b.revenue_paise)}` : b.status === "demo" ? "Trial" : b.status || "Registered"}</span></li>)}</ul>}
+    </SectionCard>
     <AffiliateLeads />
     {data.coupons.length > 0 && <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
       <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">

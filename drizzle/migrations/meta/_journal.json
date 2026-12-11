@@ -1247,6 +1247,13 @@
       "when": 1796994001702,
       "tag": "0177_fix_coupon_attribution_select",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1796996833601,
+      "tag": "0178_affiliate_links_independent_of_referral_toggle",
+      "breakpoints": true
     }
   ]
 }

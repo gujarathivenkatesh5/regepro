@@ -1,0 +1,169 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { toast } from "sonner";
+import { BadgeCheck, Loader2, MailCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import { useSession } from "@/hooks/use-auth";
+import { BUSINESS_TYPES } from "@/lib/business-types";
+import { PUBLIC_PLANS } from "@/lib/pricing";
+import { parseWhatsAppNumber } from "@/lib/whatsapp";
+import { isValidMobile } from "@/lib/account-rules";
+import { attachReferral } from "@/lib/growth-owner.functions";
+import { createBusiness, referralFor, type NewBusiness } from "@/lib/register-business";
+
+export const Route = createFileRoute("/register")({
+  staticData: { sitemap: true },
+  validateSearch: (s: Record<string, unknown>): { plan?: string } => (typeof s["plan"] === "string" ? { plan: String(s["plan"]).slice(0, 30) } : {}),
+  head: () => ({
+    meta: [
+      { title: "Register your business — ReviewGeniePro" },
+      { name: "description", content: "Create your ReviewGeniePro business account and start collecting more Google reviews." },
+      { property: "og:title", content: "Register your business — ReviewGeniePro" },
+      { property: "og:description", content: "Create your ReviewGeniePro business account and start collecting more Google reviews." },
+    ],
+  }),
+  component: RegisterPage,
+});
+
+const SIGNUP_PLANS = PUBLIC_PLANS.filter((p) => p.cta === "signup");
+const schema = z.object({
+  ownerName: z.string().trim().min(2, "Enter your full name").max(120),
+  name: z.string().trim().min(2, "Enter your business name").max(200),
+  email: z.string().trim().email("Enter a valid business email").max(200),
+  phone: z.string().trim().refine(isValidMobile, "Enter a valid mobile number"),
+  type: z.string().min(1, "Choose a business category"),
+  subcategory: z.string().trim().max(120),
+  country: z.string().trim().min(2, "Enter your country").max(80),
+  state: z.string().trim().min(2, "Enter your state").max(80),
+  district: z.string().trim().max(80),
+  city: z.string().trim().min(2, "Enter your city").max(100),
+  address: z.string().trim().min(5, "Enter your complete business address").max(400),
+  website: z.string().trim().max(300).refine((v) => !v || /^https?:\/\/[^\s]+\.[^\s]+$/i.test(v), "Website must start with https://"),
+});
+
+function RegisterPage() {
+  const { plan: planParam } = Route.useSearch();
+  const navigate = useNavigate();
+  const { user, loading } = useSession();
+  const attach = useServerFn(attachReferral);
+  const [f, setF] = useState({ ownerName: "", name: "", email: "", phone: "", whatsapp: "", password: "", confirm: "", type: "", subcategory: "", country: "India", state: "", district: "", city: "", address: "", website: "" });
+  const [plan, setPlan] = useState(SIGNUP_PLANS.some((p) => p.id === planParam) ? planParam! : "free");
+  const [terms, setTerms] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [ref, setRef] = useState<string | null>(null);
+  useEffect(() => { setRef(referralFor(null)); }, []);
+  useEffect(() => { if (user?.email && !f.email) setF((p) => ({ ...p, email: user.email ?? "" })); }, [user, f.email]);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const parsed = schema.safeParse(f);
+    if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? "Check your details"); return; }
+    let whatsapp = "";
+    if (f.whatsapp.trim()) { const w = parseWhatsAppNumber(f.whatsapp); if (!w.ok) { toast.error(w.error); return; } whatsapp = w.value; }
+    if (!user) {
+      if (f.password.length < 8) { toast.error("Password must be at least 8 characters"); return; }
+      if (f.password !== f.confirm) { toast.error("Passwords don't match"); return; }
+    }
+    if (!terms || !privacy) { toast.error("Please accept the Terms and Conditions and the Privacy Policy"); return; }
+    const business: NewBusiness = { ...parsed.data, whatsapp, plan };
+    setBusy(true);
+    try {
+      if (user) { await finish(business); return; }
+      const { data, error } = await supabase.auth.signUp({
+        email: parsed.data.email, password: f.password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/dashboard`,
+          // Saved on the account so the business and partner credit are created after email confirmation, even on another device.
+          data: { full_name: parsed.data.ownerName, phone: parsed.data.phone, ref_code: ref, pending_business: business, terms_accepted_at: new Date().toISOString() },
+        },
+      });
+      if (error) throw error;
+      if (data.session) await finish(business, ref);
+      else setSentTo(parsed.data.email);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't register. Please try again.");
+    } finally { setBusy(false); }
+  }
+
+  async function finish(business: NewBusiness, metaRef?: string | null) {
+    const { id, referral } = await createBusiness(business, attach, metaRef ?? user?.user_metadata?.["ref_code"]);
+    await supabase.auth.updateUser({ data: { pending_business: null } }).catch(() => undefined);
+    if (referral === "attached") toast.success("Partner referral applied");
+    toast.success("Business registered — waiting for admin approval before going live");
+    navigate({ to: "/manage/$businessId", params: { businessId: id }, search: plan !== "free" ? { tab: "plan", plan, months: 1 } : { tab: "setup" } });
+  }
+
+  if (sentTo) return (
+    <main className="grid min-h-screen place-items-center px-4"><div className="glass max-w-md rounded-2xl p-8 text-center">
+      <MailCheck className="mx-auto size-10 text-primary" />
+      <h1 className="mt-4 font-display text-2xl font-bold">Confirm your email</h1>
+      <p className="mt-2 text-muted-foreground">We sent a link to <b>{sentTo}</b>. Open it to finish — your business is created automatically when you sign in{ref ? " and your partner referral stays applied" : ""}.</p>
+      <Button asChild variant="ghost" className="mt-4"><Link to="/auth" search={{ redirect: "/dashboard" }}>Go to sign in</Link></Button>
+    </div></main>
+  );
+
+  const field = (k: keyof typeof f, label: string, props: Record<string, unknown> = {}) => (
+    <div className="grid gap-1.5"><Label htmlFor={`rg-${k}`}>{label}</Label><Input id={`rg-${k}`} value={f[k]} onChange={set(k)} {...props} /></div>
+  );
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <h1 className="font-display text-3xl font-bold">Register your business</h1>
+      <p className="mt-2 text-muted-foreground">Create your account and business in one step. Fields marked * are required.</p>
+      {ref && <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-sm text-primary"><BadgeCheck className="size-4" /> Referred by a ReviewGeniePro partner ({ref})</p>}
+      <form onSubmit={submit} className="mt-6 grid gap-6">
+        <section className="glass grid gap-4 rounded-2xl p-5">
+          <h2 className="font-display text-lg font-semibold">Business owner information</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {field("ownerName", "Full name *", { maxLength: 120, autoComplete: "name" })}
+            {field("name", "Business name *", { maxLength: 200, autoComplete: "organization" })}
+            {field("email", "Business email *", { type: "email", maxLength: 200, autoComplete: "email", readOnly: !!user })}
+            {field("phone", "Mobile number *", { inputMode: "tel", maxLength: 20, autoComplete: "tel" })}
+            {field("whatsapp", "WhatsApp number", { inputMode: "tel", maxLength: 20, placeholder: "Same as mobile if blank" })}
+            {!user && field("password", "Password *", { type: "password", autoComplete: "new-password", minLength: 8 })}
+            {!user && field("confirm", "Confirm password *", { type: "password", autoComplete: "new-password" })}
+          </div>
+        </section>
+        <section className="glass grid gap-4 rounded-2xl p-5">
+          <h2 className="font-display text-lg font-semibold">Business details</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1.5"><Label htmlFor="rg-type">Business category *</Label>
+              <Select value={f.type} onValueChange={(v) => setF((p) => ({ ...p, type: v }))}>
+                <SelectTrigger id="rg-type" aria-label="Business category"><SelectValue placeholder="Choose a category" /></SelectTrigger>
+                <SelectContent>{BUSINESS_TYPES.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}</SelectContent>
+              </Select></div>
+            {field("subcategory", "Business subcategory", { maxLength: 120, placeholder: "e.g. Dental clinic" })}
+            {field("country", "Country *", { maxLength: 80, autoComplete: "country-name" })}
+            {field("state", "State *", { maxLength: 80, autoComplete: "address-level1" })}
+            {field("district", "District", { maxLength: 80 })}
+            {field("city", "City *", { maxLength: 100, autoComplete: "address-level2" })}
+          </div>
+          {field("address", "Complete business address *", { maxLength: 400, autoComplete: "street-address" })}
+          {field("website", "Website URL (optional)", { type: "url", maxLength: 300, placeholder: "https://" })}
+        </section>
+        <section className="glass grid gap-4 rounded-2xl p-5">
+          <h2 className="font-display text-lg font-semibold">Account details</h2>
+          <div className="grid gap-1.5 sm:max-w-xs"><Label htmlFor="rg-plan">Subscription plan</Label>
+            <Select value={plan} onValueChange={setPlan}>
+              <SelectTrigger id="rg-plan" aria-label="Subscription plan"><SelectValue /></SelectTrigger>
+              <SelectContent>{SIGNUP_PLANS.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}{p.price ? ` — ₹${p.price}/month` : " — free trial"}</SelectItem>)}</SelectContent>
+            </Select></div>
+          <label className="flex items-start gap-2 text-sm"><Checkbox checked={terms} onCheckedChange={(v) => setTerms(v === true)} aria-label="Accept Terms and Conditions" /> <span>I accept the <Link to="/terms" className="text-primary underline" target="_blank">Terms and Conditions</Link> *</span></label>
+          <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} aria-label="Accept Privacy Policy" /> <span>I accept the <Link to="/privacy" className="text-primary underline" target="_blank">Privacy Policy</Link> *</span></label>
+        </section>
+        <Button type="submit" variant="hero" size="lg" disabled={busy || loading}>{busy && <Loader2 className="animate-spin" />} Register Business</Button>
+        <p className="text-center text-sm text-muted-foreground">Already registered? <Link to="/auth" className="text-primary hover:underline">Existing business login</Link></p>
+      </form>
+    </main>
+  );
+}

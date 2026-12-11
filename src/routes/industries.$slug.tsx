@@ -58,7 +58,7 @@ function IndustryPage() {
             {t.label} businesses use Business Growth OS to turn happy visits into genuine Google reviews, hear unhappy customers privately, follow up every enquiry and keep the team on track.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button asChild variant="hero" size="lg"><Link to="/auth">Start 7-day free trial</Link></Button>
+            <Button asChild variant="hero" size="lg"><Link to="/register">Start 7-day free trial</Link></Button>
             <Button asChild variant="glass" size="lg"><CallLink><Phone /> Call Our Team</CallLink></Button>
             <Button asChild variant="outline" size="lg"><WhatsAppLink><MessageCircle /> WhatsApp</WhatsAppLink></Button>
           </div>

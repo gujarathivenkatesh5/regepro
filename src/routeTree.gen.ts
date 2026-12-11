@@ -23,6 +23,7 @@ import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as QrManageRouteImport } from './routes/qr-manage'
 import { Route as RefundPolicyRouteImport } from './routes/refund-policy'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitemapMainDotxmlRouteImport } from './routes/sitemap-main[.]xml'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -176,6 +177,11 @@ const QrManageRoute = QrManageRouteImport.update({
 const RefundPolicyRoute = RefundPolicyRouteImport.update({
   id: '/refund-policy',
   path: '/refund-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -642,6 +648,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -742,6 +749,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -844,6 +852,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
   '/refund-policy': typeof RefundPolicyRoute
+  '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -946,6 +955,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/qr-manage'
     | '/refund-policy'
+    | '/register'
     | '/reset-password'
     | '/sitemap-main.xml'
     | '/sitemap.xml'
@@ -1046,6 +1056,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/qr-manage'
     | '/refund-policy'
+    | '/register'
     | '/reset-password'
     | '/sitemap-main.xml'
     | '/sitemap.xml'
@@ -1147,6 +1158,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/qr-manage'
     | '/refund-policy'
+    | '/register'
     | '/reset-password'
     | '/sitemap-main.xml'
     | '/sitemap.xml'
@@ -1249,6 +1261,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   QrManageRoute: typeof QrManageRoute
   RefundPolicyRoute: typeof RefundPolicyRoute
+  RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SitemapMainDotxmlRoute: typeof SitemapMainDotxmlRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -1415,6 +1428,13 @@ declare module '@tanstack/react-router' {
       path: '/refund-policy'
       fullPath: '/refund-policy'
       preLoaderRoute: typeof RefundPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -2080,6 +2100,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   QrManageRoute: QrManageRoute,
   RefundPolicyRoute: RefundPolicyRoute,
+  RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SitemapMainDotxmlRoute: SitemapMainDotxmlRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,

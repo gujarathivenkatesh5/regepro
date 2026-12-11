@@ -40,7 +40,7 @@ export function ProductDetail({ item: source, place, languages, note }: { item: 
         {note && <p className="mt-4 flex max-w-2xl items-start gap-2 text-sm text-muted-foreground"><MapPin className="mt-0.5 size-4 shrink-0 text-primary" /> {note}</p>}
         <div className="mt-6 flex flex-wrap gap-3">
           {item.status === "live"
-            ? <Button asChild variant="hero" size="lg"><Link to="/auth">{t("start_trial")}</Link></Button>
+            ? <Button asChild variant="hero" size="lg"><Link to="/register">{t("start_trial")}</Link></Button>
             : <Button asChild variant="hero" size="lg"><Link to="/contact">{t("notify_me")}</Link></Button>}
           <Button asChild variant="glass" size="lg"><CallLink><Phone /> {t("call_team")}</CallLink></Button>
           <Button asChild variant="outline" size="lg"><WhatsAppLink><MessageCircle /> {t("whatsapp")}</WhatsAppLink></Button>

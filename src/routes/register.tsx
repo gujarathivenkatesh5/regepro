@@ -1,4 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { findLocationPublic } from "@/lib/location.functions";
+import type { BusinessLocation } from "@/lib/business-location";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -53,6 +56,14 @@ function RegisterPage() {
   const navigate = useNavigate();
   const { user, loading } = useSession();
   const attach = useServerFn(attachReferral);
+  const lookup = useServerFn(findLocationPublic);
+  const [geo, setGeo] = useState<Pick<BusinessLocation, "latitude" | "longitude" | "postalCode" | "timezone"> | null>(null);
+  const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
+  const reversePlace = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
+  function pick(l: BusinessLocation) {
+    setGeo({ latitude: l.latitude, longitude: l.longitude, postalCode: l.postalCode, timezone: l.timezone });
+    setF((p) => ({ ...p, country: l.country || p.country, state: l.state || p.state, district: l.district || p.district, city: (l.city || l.locality || l.district || p.city).slice(0, 100), address: (l.address || l.label || p.address).slice(0, 400) }));
+  }
   const [f, setF] = useState({ ownerName: "", name: "", email: "", phone: "", whatsapp: "", password: "", confirm: "", type: "", subcategory: "", country: "India", state: "", district: "", city: "", address: "", website: "" });
   const [plan, setPlan] = useState(SIGNUP_PLANS.some((p) => p.id === planParam) ? planParam! : "free");
   const [terms, setTerms] = useState(false);
@@ -75,7 +86,7 @@ function RegisterPage() {
       if (f.password !== f.confirm) { toast.error("Passwords don't match"); return; }
     }
     if (!terms || !privacy) { toast.error("Please accept the Terms and Conditions and the Privacy Policy"); return; }
-    const business: NewBusiness = { ...parsed.data, whatsapp, plan };
+    const business: NewBusiness = { ...parsed.data, whatsapp, plan, ...(geo ? { latitude: geo.latitude, longitude: geo.longitude, postalCode: geo.postalCode, timezone: geo.timezone } : {}) };
     setBusy(true);
     try {
       if (user) { await finish(business); return; }
@@ -136,6 +147,8 @@ function RegisterPage() {
         </section>
         <section className="glass grid gap-4 rounded-2xl p-5">
           <h2 className="font-display text-lg font-semibold">Business details</h2>
+          <div className="grid gap-1.5"><BusinessLocationSearch search={searchPlace} reverse={reversePlace} onClear={() => setGeo(null)} onSelect={pick} />
+            <p className="text-xs text-muted-foreground">Search to fill the address automatically, or type it below.</p></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="rg-type">Business category *</Label>
               <Select value={f.type} onValueChange={(v) => setF((p) => ({ ...p, type: v }))}>

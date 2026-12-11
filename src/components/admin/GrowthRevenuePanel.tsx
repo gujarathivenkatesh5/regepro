@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CommissionRules } from "@/components/affiliate/CommissionRules";
 import { AdminAffiliateLeads, AttributionSettings, CouponReport } from "@/components/affiliate/AffiliateAdmin";
+import { ReferralDisputes } from "@/components/affiliate/ReferralDisputes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
@@ -44,7 +45,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
     <Tabs defaultValue={section ?? "overview"} className="grid gap-4">
       <div className={section ? "hidden" : "overflow-x-auto"}><TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons</TabsTrigger><TabsTrigger value="vouchers">Vouchers</TabsTrigger>
-        <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="attribution">Attribution</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
+        <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="disputes">Referral disputes</TabsTrigger><TabsTrigger value="attribution">Attribution</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
         <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
       </TabsList></div>
 
@@ -71,6 +72,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
       <TabsContent value="wallet"><WalletAdmin onDone={refresh} /></TabsContent>
       <TabsContent value="affiliates"><Affiliates affiliates={data.affiliates as Aff[]} commissions={data.commissions} payouts={data.payouts} requests={data.payoutRequests as PayReq[]} clicks={data.affiliateClicks} codes={data.affiliateCodes} referrals={data.referrals} coupons={data.coupons as CouponLite[]} minPayout={Number((data.settings as { affiliate_min_payout_paise?: number } | null)?.affiliate_min_payout_paise ?? 50000)} onDone={refresh} /></TabsContent>
       <TabsContent value="attribution"><AttributionSettings /></TabsContent>
+      <TabsContent value="disputes"><ReferralDisputes /></TabsContent>
       <TabsContent value="commission-rules"><CommissionRules /></TabsContent>
       <TabsContent value="affiliate-leads"><AdminAffiliateLeads /></TabsContent>
       <TabsContent value="coupon-report"><CouponReport /></TabsContent>

@@ -114,14 +114,8 @@ function Dashboard({ data }: { data: Data }) {
         {link && <ReferralQr link={link} code={data.code ?? "referral"} />}
       </div>
     </SectionCard>
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Stat label="Link visits" value={t.clicks} hint={`${data.clicks30} in the last 30 days`} />
-      <Stat label="Businesses registered" value={t.referrals} hint={`${t.converted} paying · ${t.conversionRate}% of visits`} />
-      <Stat label="Waiting review" value={formatInr(t.pending)} />
-      <Stat label="Approved, to be paid" value={formatInr(t.approved)} />
-      <Stat label="Paid to you" value={formatInr(t.paid)} />
-      <Stat label="Total earned" value={formatInr(t.earned)} />
-    </div>
+    <AffiliateMetrics data={data} />
+
     <PayoutRequest data={data} approved={t.approved} />
     <SectionCard title="Businesses you referred" description="Registered through your link or code. Contact details stay private.">
       {data.businesses.length === 0 ? <p className="text-sm text-muted-foreground">No registered businesses yet.</p> :
@@ -167,4 +161,41 @@ function PayoutRequest({ data, approved }: { data: Data; approved: number }) {
     </form> : <p className="text-sm text-muted-foreground">{check.reason}</p>}
     {data.requests.length > 0 && <ul className="mt-3 grid gap-1 text-sm">{data.requests.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-2 border-t border-border py-1"><span>{date(r.created_at)} · {r.method.replace("_", " ")} · {r.status === "requested" ? "waiting" : r.status}{r.admin_note ? ` — ${r.admin_note}` : ""}</span><span>{formatInr(r.amount_paise)}</span></li>)}</ul>}
   </SectionCard>;
+}
+
+type Range = "all" | "30" | "90" | "365";
+function AffiliateMetrics({ data }: { data: Awaited<ReturnType<typeof myAffiliate>> }) {
+  const [range, setRange] = useState<Range>("all");
+  const since = range === "all" ? 0 : Date.now() - Number(range) * 86_400_000;
+  const inRange = (d: string) => new Date(d).getTime() >= since;
+  const biz = data.businesses.filter((b) => inRange(b.registered_at));
+  const comm = data.commissions.filter((c) => inRange(c.created_at));
+  const sum = (st: string) => comm.filter((c) => c.status === st).reduce((t, c) => t + Number(c.amount_paise), 0);
+  // Definitions: sign-ups = accounts created from the link; businesses = business records credited to you; paying = at least one paid payment; cancelled = expired/inactive.
+  const m = {
+    signups: data.signups.filter(inRange).length,
+    businesses: biz.length,
+    trial: biz.filter((b) => !b.paying && b.status === "demo").length,
+    paying: biz.filter((b) => b.paying && b.status === "active").length,
+    cancelled: biz.filter((b) => b.status === "expired" || b.status === "inactive").length,
+    revenue: biz.reduce((t, b) => t + b.revenue_paise, 0),
+  };
+  return <div className="grid gap-3">
+    <div className="flex items-center gap-2 text-sm"><Label htmlFor="af-range">Period</Label>
+      <select id="af-range" className="h-9 rounded-md border border-input bg-background px-2" value={range} onChange={(e) => setRange(e.target.value as Range)}>
+        <option value="all">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option>
+      </select></div>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <Stat label="Link visits" value={range === "30" ? data.clicks30 : data.clicks} hint={range === "all" || range === "30" ? undefined : "All time (visits are counted in total and last 30 days only)"} />
+      <Stat label="Owner sign-ups" value={m.signups} />
+      <Stat label="Businesses created" value={m.businesses} />
+      <Stat label="Active trials" value={m.trial} />
+      <Stat label="Paying businesses" value={m.paying} />
+      <Stat label="Cancelled" value={m.cancelled} />
+      <Stat label="Subscription revenue" value={formatInr(m.revenue)} />
+      <Stat label="Pending commission" value={formatInr(sum("pending"))} />
+      <Stat label="Approved commission" value={formatInr(sum("approved"))} />
+      <Stat label="Paid commission" value={formatInr(sum("paid"))} />
+    </div>
+  </div>;
 }

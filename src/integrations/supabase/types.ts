@@ -816,6 +816,76 @@ export type Database = {
           },
         ]
       }
+      affiliate_referral_corrections: {
+        Row: {
+          action: string
+          admin_note: string
+          business_id: string
+          commissions_created: number
+          created_at: string
+          created_by: string
+          id: string
+          new_affiliate_id: string | null
+          new_code_id: string | null
+          pending_rejected: number
+          previous_affiliate_id: string | null
+          previous_code_id: string | null
+          reason: string
+          referral_id: string | null
+          settled_kept: number
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          admin_note?: string
+          business_id: string
+          commissions_created?: number
+          created_at?: string
+          created_by?: string
+          id?: string
+          new_affiliate_id?: string | null
+          new_code_id?: string | null
+          pending_rejected?: number
+          previous_affiliate_id?: string | null
+          previous_code_id?: string | null
+          reason: string
+          referral_id?: string | null
+          settled_kept?: number
+        }
+        Update: {
+          action?: string
+          admin_note?: string
+          business_id?: string
+          commissions_created?: number
+          created_at?: string
+          created_by?: string
+          id?: string
+          new_affiliate_id?: string | null
+          new_code_id?: string | null
+          pending_rejected?: number
+          previous_affiliate_id?: string | null
+          previous_code_id?: string | null
+          reason?: string
+          referral_id?: string | null
+          settled_kept?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_referral_corrections_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_referral_corrections_referral_id_fkey"
+            columns: ["referral_id"]
+            isOneToOne: false
+            referencedRelation: "platform_referrals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliates: {
         Row: {
           admin_note: string
@@ -16301,6 +16371,16 @@ export type Database = {
         }
         Returns: number
       }
+      admin_correct_referral: {
+        Args: {
+          _action: string
+          _business_id: string
+          _code: string
+          _note?: string
+          _reason: string
+        }
+        Returns: Json
+      }
       admin_delete_plan: {
         Args: { _confirm_name: string; _plan_id: string; _reason?: string }
         Returns: Json
@@ -16399,6 +16479,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      affiliate_signup_dates: { Args: { _code: string }; Returns: string[] }
       ai_add_business_cost: {
         Args: { _business_id: string; _cost: number }
         Returns: boolean

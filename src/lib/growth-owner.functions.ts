@@ -81,7 +81,7 @@ export const myAffiliate = createServerFn({ method: "POST" })
     const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
     const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
     const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
-    if (!aff) return { businesses: [], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
+    if (!aff) return { businesses: [], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [{ data: code }, { data: commissions }, { data: payouts }, { data: requests }, { data: coupons }, clicks, clicks30] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
@@ -109,8 +109,14 @@ export const myAffiliate = createServerFn({ method: "POST" })
         return [{ id: b.id, name: b.name, city: b.city, registered_at: r.created_at, status: String(b.subscription_status ?? ""), paying: mine.length > 0, plan: mine[0]?.plan_id ?? null, revenue_paise: mine.reduce((t, p) => t + Number(p.amount_paise ?? 0), 0) }];
       });
     }
+    let signups: string[] = [];
+    if (aff.status === "approved" && code?.code) {
+      const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
+      const { data: d } = await sa.rpc("affiliate_signup_dates", { _code: code.code });
+      signups = ((d ?? []) as string[]).map(String);
+    }
     return {
-      businesses,
+      businesses, signups,
       affiliate: aff, code: code?.code ?? null, referrals: referrals ?? [], commissions: commissions ?? [], payouts: payouts ?? [],
       requests: requests ?? [], coupons: coupons ?? [], clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
     };

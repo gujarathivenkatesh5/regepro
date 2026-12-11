@@ -6,7 +6,7 @@ import { clearReferral, REF_CODE_RE, storedReferral } from "@/lib/referral-captu
 
 export type NewBusiness = {
   name: string; type: string; subcategory?: string; ownerName?: string; email?: string; phone: string; whatsapp?: string;
-  country?: string; state?: string; district?: string; city: string; address?: string; website?: string; plan?: string;
+  country?: string; state?: string; district?: string; city: string; address?: string; website?: string; plan?: string; postalCode?: string; latitude?: number; longitude?: number; timezone?: string;
 };
 
 type Attach = (args: { data: { businessId: string; code: string } }) => Promise<{ result: string }>;
@@ -25,7 +25,8 @@ export async function createBusiness(b: NewBusiness, attach: Attach, metaRef?: u
   if (error || !id) throw new Error(error?.message ?? "Couldn't register the business");
   const fields = {
     owner_name: clip(b.ownerName, 120), business_email: clip(b.email, 200), whatsapp: clip(b.whatsapp, 40), website: clip(b.website, 300),
-    country: clip(b.country, 80), state: clip(b.state, 80), district: clip(b.district, 80), address: clip(b.address, 400), custom_subcategory: clip(b.subcategory, 120),
+    country: clip(b.country, 80), state: clip(b.state, 80), district: clip(b.district, 80), address: clip(b.address, 400), custom_subcategory: clip(b.subcategory, 120), postal_code: clip(b.postalCode, 30), timezone: clip(b.timezone, 64),
+    latitude: typeof b.latitude === "number" ? b.latitude : undefined, longitude: typeof b.longitude === "number" ? b.longitude : undefined,
   };
   // Empty optional fields are undefined and left out of the update, so they keep their defaults.
   const extra = await supabase.from("businesses").update(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as TablesUpdate<"businesses">).eq("id", id);

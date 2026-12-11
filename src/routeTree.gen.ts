@@ -96,6 +96,8 @@ import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/lea
 import { Route as ApiPublicV1SummaryRouteImport } from './routes/api/public/v1/summary'
 import { Route as IndiaStateCityProductRouteImport } from './routes/india.$state_.$city_.$product'
 import { Route as IndiaStateDistrictDistrictRouteImport } from './routes/india.$state_.district.$district'
+import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
+import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
 import { Route as LangIndiaStateCityProductRouteImport } from './routes/$lang.india.$state_.$city_.$product'
 import { Route as LangIndiaStateDistrictDistrictRouteImport } from './routes/$lang.india.$state_.district.$district'
 import { Route as AuthenticatedDashboardCollectionRecordIdSectionRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId_.$section'
@@ -555,6 +557,16 @@ const IndiaStateDistrictDistrictRoute =
     path: '/india/$state/district/$district',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LovableEmailAuthPreviewRoute = LovableEmailAuthPreviewRouteImport.update({
+  id: '/lovable/email/auth/preview',
+  path: '/lovable/email/auth/preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LovableEmailAuthWebhookRoute = LovableEmailAuthWebhookRouteImport.update({
+  id: '/lovable/email/auth/webhook',
+  path: '/lovable/email/auth/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LangIndiaStateCityProductRoute =
   LangIndiaStateCityProductRouteImport.update({
     id: '/$lang/india/$state_/$city_/$product',
@@ -691,6 +703,8 @@ export interface FileRoutesByFullPath {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
   '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
+  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -787,6 +801,8 @@ export interface FileRoutesByTo {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
   '/india/$state/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
+  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/$lang/india/$state/$city/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -885,6 +901,8 @@ export interface FileRoutesById {
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state_/$city_/$product': typeof IndiaStateCityProductRoute
   '/india/$state_/district/$district': typeof IndiaStateDistrictDistrictRoute
+  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
+  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/$lang/india/$state_/$city_/$product': typeof LangIndiaStateCityProductRoute
   '/$lang/india/$state_/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/_authenticated/dashboard_/$collection/$recordId_/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
@@ -983,6 +1001,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
     | '/india/$state/district/$district'
+    | '/lovable/email/auth/preview'
+    | '/lovable/email/auth/webhook'
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
@@ -1079,6 +1099,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
     | '/india/$state/district/$district'
+    | '/lovable/email/auth/preview'
+    | '/lovable/email/auth/webhook'
     | '/$lang/india/$state/$city/$product'
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
@@ -1176,6 +1198,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/summary'
     | '/india/$state_/$city_/$product'
     | '/india/$state_/district/$district'
+    | '/lovable/email/auth/preview'
+    | '/lovable/email/auth/webhook'
     | '/$lang/india/$state_/$city_/$product'
     | '/$lang/india/$state_/district/$district'
     | '/_authenticated/dashboard_/$collection/$recordId_/$section'
@@ -1256,6 +1280,8 @@ export interface RootRouteChildren {
   ApiPublicV1SummaryRoute: typeof ApiPublicV1SummaryRoute
   IndiaStateCityProductRoute: typeof IndiaStateCityProductRoute
   IndiaStateDistrictDistrictRoute: typeof IndiaStateDistrictDistrictRoute
+  LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
+  LovableEmailAuthWebhookRoute: typeof LovableEmailAuthWebhookRoute
   LangIndiaStateCityProductRoute: typeof LangIndiaStateCityProductRoute
   LangIndiaStateDistrictDistrictRoute: typeof LangIndiaStateDistrictDistrictRoute
   ApiPublicOauthProviderReturnRoute: typeof ApiPublicOauthProviderReturnRoute
@@ -1876,6 +1902,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndiaStateDistrictDistrictRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lovable/email/auth/preview': {
+      id: '/lovable/email/auth/preview'
+      path: '/lovable/email/auth/preview'
+      fullPath: '/lovable/email/auth/preview'
+      preLoaderRoute: typeof LovableEmailAuthPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lovable/email/auth/webhook': {
+      id: '/lovable/email/auth/webhook'
+      path: '/lovable/email/auth/webhook'
+      fullPath: '/lovable/email/auth/webhook'
+      preLoaderRoute: typeof LovableEmailAuthWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$lang/india/$state_/$city_/$product': {
       id: '/$lang/india/$state_/$city_/$product'
       path: '/$lang/india/$state/$city/$product'
@@ -2055,6 +2095,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicV1SummaryRoute: ApiPublicV1SummaryRoute,
   IndiaStateCityProductRoute: IndiaStateCityProductRoute,
   IndiaStateDistrictDistrictRoute: IndiaStateDistrictDistrictRoute,
+  LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,
+  LovableEmailAuthWebhookRoute: LovableEmailAuthWebhookRoute,
   LangIndiaStateCityProductRoute: LangIndiaStateCityProductRoute,
   LangIndiaStateDistrictDistrictRoute: LangIndiaStateDistrictDistrictRoute,
   ApiPublicOauthProviderReturnRoute: ApiPublicOauthProviderReturnRoute,

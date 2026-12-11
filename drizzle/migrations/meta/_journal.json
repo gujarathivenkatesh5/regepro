@@ -1275,6 +1275,13 @@
       "when": 1796997674674,
       "tag": "0181_affiliate_signup_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796998327742,
+      "tag": "0182_brand_name_defaults",
+      "breakpoints": true
     }
   ]
 }

@@ -10,4 +10,4 @@ Disallow: /quote/
 Disallow: /purchase-order/
 Disallow: /api/
 
-Sitemap: https://bright-review-replies.lovable.app/sitemap.xml
+Sitemap: https://reviewgeniepro.in/sitemap.xml

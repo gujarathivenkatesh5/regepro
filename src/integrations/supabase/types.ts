@@ -369,6 +369,82 @@ export type Database = {
         }
         Relationships: []
       }
+      affiliate_attribution_decisions: {
+        Row: {
+          business_id: string
+          coupon_affiliate_id: string | null
+          coupon_code: string | null
+          created_at: string
+          credited_affiliate_id: string | null
+          id: string
+          link_affiliate_id: string | null
+          payment_id: string | null
+          reason: string
+          strategy: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          coupon_affiliate_id?: string | null
+          coupon_code?: string | null
+          created_at?: string
+          credited_affiliate_id?: string | null
+          id?: string
+          link_affiliate_id?: string | null
+          payment_id?: string | null
+          reason: string
+          strategy: string
+        }
+        Update: {
+          business_id?: string
+          coupon_affiliate_id?: string | null
+          coupon_code?: string | null
+          created_at?: string
+          credited_affiliate_id?: string | null
+          id?: string
+          link_affiliate_id?: string | null
+          payment_id?: string | null
+          reason?: string
+          strategy?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_attribution_decisions_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_attribution_decisions_coupon_affiliate_id_fkey"
+            columns: ["coupon_affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_attribution_decisions_credited_affiliate_id_fkey"
+            columns: ["credited_affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_attribution_decisions_link_affiliate_id_fkey"
+            columns: ["link_affiliate_id"]
+            isOneToOne: false
+            referencedRelation: "affiliates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "affiliate_attribution_decisions_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_payments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliate_commission_rules: {
         Row: {
           active: boolean
@@ -526,10 +602,53 @@ export type Database = {
           },
         ]
       }
+      affiliate_lead_history: {
+        Row: {
+          admin_remark: string
+          affiliate_note: string
+          changed_by: string | null
+          created_at: string
+          id: string
+          lead_id: string
+          new_status: string
+          old_status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          admin_remark?: string
+          affiliate_note?: string
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          lead_id: string
+          new_status: string
+          old_status?: string | null
+        }
+        Update: {
+          admin_remark?: string
+          affiliate_note?: string
+          changed_by?: string | null
+          created_at?: string
+          id?: string
+          lead_id?: string
+          new_status?: string
+          old_status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "affiliate_lead_history_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "affiliate_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       affiliate_leads: {
         Row: {
           admin_note: string
           affiliate_id: string
+          affiliate_note: string
           business_name: string
           category: string
           city: string
@@ -545,11 +664,13 @@ export type Database = {
           status: string
           updated_at: string
           website: string
+          whatsapp: string
         }
         ComputedFields: never
         Insert: {
           admin_note?: string
           affiliate_id: string
+          affiliate_note?: string
           business_name: string
           category?: string
           city?: string
@@ -565,10 +686,12 @@ export type Database = {
           status?: string
           updated_at?: string
           website?: string
+          whatsapp?: string
         }
         Update: {
           admin_note?: string
           affiliate_id?: string
+          affiliate_note?: string
           business_name?: string
           category?: string
           city?: string
@@ -584,6 +707,7 @@ export type Database = {
           status?: string
           updated_at?: string
           website?: string
+          whatsapp?: string
         }
         Relationships: [
           {
@@ -5683,6 +5807,33 @@ export type Database = {
         }
         Relationships: []
       }
+      coupon_notice_log: {
+        Row: {
+          coupon_id: string
+          created_at: string
+          notice: string
+        }
+        ComputedFields: never
+        Insert: {
+          coupon_id: string
+          created_at?: string
+          notice: string
+        }
+        Update: {
+          coupon_id?: string
+          created_at?: string
+          notice?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "coupon_notice_log_coupon_id_fkey"
+            columns: ["coupon_id"]
+            isOneToOne: false
+            referencedRelation: "coupons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       coupon_redemptions: {
         Row: {
           benefit: string
@@ -7182,6 +7333,9 @@ export type Database = {
           affiliate_default_percent: number
           affiliate_hold_days: number
           affiliate_min_payout_paise: number
+          attribution_strategy: string
+          attribution_window_days: number
+          coupon_reminder_days: number[]
           id: number
           referee_discount_paise: number
           referral_credit_days: number
@@ -7199,6 +7353,9 @@ export type Database = {
           affiliate_default_percent?: number
           affiliate_hold_days?: number
           affiliate_min_payout_paise?: number
+          attribution_strategy?: string
+          attribution_window_days?: number
+          coupon_reminder_days?: number[]
           id?: number
           referee_discount_paise?: number
           referral_credit_days?: number
@@ -7215,6 +7372,9 @@ export type Database = {
           affiliate_default_percent?: number
           affiliate_hold_days?: number
           affiliate_min_payout_paise?: number
+          attribution_strategy?: string
+          attribution_window_days?: number
+          coupon_reminder_days?: number[]
           id?: number
           referee_discount_paise?: number
           referral_credit_days?: number
@@ -16668,6 +16828,10 @@ export type Database = {
       confirm_ai_key_batch: { Args: { _job: string }; Returns: undefined }
       convert_lead_to_customer: { Args: { _lead_id: string }; Returns: string }
       convert_quote_to_invoice: { Args: { _quote: string }; Returns: string }
+      coupon_expiry_reminders: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       create_nfc_chip: {
         Args: {
           _branch_id?: string
@@ -16999,6 +17163,16 @@ export type Database = {
         Returns: undefined
       }
       my_admin_access: { Args: Record<PropertyKey, never>; Returns: Json }
+      my_affiliate_lead_history: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          affiliate_note: string
+          created_at: string
+          lead_id: string
+          new_status: string
+          old_status: string
+        }[]
+      }
       my_appreciations: { Args: { _staff_id: string }; Returns: Json }
       my_org_referral_code: { Args: { _group_id: string }; Returns: string }
       my_organizations: {
@@ -17777,6 +17951,7 @@ export type Database = {
           _phone: string
           _state: string
           _website: string
+          _whatsapp: string
         }
         Returns: string
       }
@@ -17877,7 +18052,12 @@ export type Database = {
         Returns: undefined
       }
       update_affiliate_lead: {
-        Args: { _admin_note: string; _id: string; _status: string }
+        Args: {
+          _admin_remark: string
+          _affiliate_note: string
+          _id: string
+          _status: string
+        }
         Returns: undefined
       }
       update_my_task: {

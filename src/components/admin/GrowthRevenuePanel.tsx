@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CommissionRules } from "@/components/affiliate/CommissionRules";
-import { AdminAffiliateLeads, CouponReport } from "@/components/affiliate/AffiliateAdmin";
+import { AdminAffiliateLeads, AttributionSettings, CouponReport } from "@/components/affiliate/AffiliateAdmin";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
@@ -43,8 +43,8 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   return (
     <Tabs defaultValue={section ?? "overview"} className="grid gap-4">
       <div className={section ? "hidden" : "overflow-x-auto"}><TabsList>
-        <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons & vouchers</TabsTrigger>
-        <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
+        <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons</TabsTrigger><TabsTrigger value="vouchers">Vouchers</TabsTrigger>
+        <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="attribution">Attribution</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
         <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
       </TabsList></div>
 
@@ -65,10 +65,12 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
       </TabsContent>
 
       <TabsContent value="campaigns"><Campaigns rows={data.campaigns} onDone={refresh} /></TabsContent>
-      <TabsContent value="coupons"><Coupons rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
+      <TabsContent value="coupons"><Coupons mode="coupon" rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
+      <TabsContent value="vouchers"><Coupons mode="voucher" rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
       <TabsContent value="referrals"><Referrals settings={data.settings} rows={data.referrals} onDone={refresh} /></TabsContent>
       <TabsContent value="wallet"><WalletAdmin onDone={refresh} /></TabsContent>
       <TabsContent value="affiliates"><Affiliates affiliates={data.affiliates as Aff[]} commissions={data.commissions} payouts={data.payouts} requests={data.payoutRequests as PayReq[]} clicks={data.affiliateClicks} codes={data.affiliateCodes} referrals={data.referrals} coupons={data.coupons as CouponLite[]} minPayout={Number((data.settings as { affiliate_min_payout_paise?: number } | null)?.affiliate_min_payout_paise ?? 50000)} onDone={refresh} /></TabsContent>
+      <TabsContent value="attribution"><AttributionSettings /></TabsContent>
       <TabsContent value="commission-rules"><CommissionRules /></TabsContent>
       <TabsContent value="affiliate-leads"><AdminAffiliateLeads /></TabsContent>
       <TabsContent value="coupon-report"><CouponReport /></TabsContent>
@@ -108,9 +110,12 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
 }
 
 type CouponRow = { id: string; code: string; kind: string; benefit: string; value: number; status: string; used_count: number; total_limit: number | null; expires_at: string | null; campaign_id: string | null; batch_id: string | null; plan_ids: string[]; intervals: number[]; customer_scope: string };
-function Coupons({ rows, campaigns, onDone }: { rows: CouponRow[]; campaigns: Campaign[]; onDone: () => void }) {
+const VOUCHER_KINDS = ["voucher", "gift"];
+function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | "voucher"; rows: CouponRow[]; campaigns: Campaign[]; onDone: () => void }) {
+  const rows = allRows.filter((r) => VOUCHER_KINDS.includes(r.kind) === (mode === "voucher"));
+  const kinds = mode === "voucher" ? VOUCHER_KINDS : ["coupon", "corporate", "partner", "event"];
   const save = useServerFn(saveCoupon); const status = useServerFn(setCouponStatus); const batch = useServerFn(generateCouponBatch); const imp = useServerFn(importCoupons);
-  const blank = { code: "", kind: "coupon", benefit: "percent" as Benefit, value: "10", cap: "", min: "", plans: "", interval: "", scope: "any", orgTypes: "business", businesses: "", countries: "", start: "", end: "", total: "", per: "1", recurring: false, stackable: false, campaign: "", rules: "", description: "" };
+  const blank = { code: "", kind: mode as string, benefit: "percent" as Benefit, value: "10", cap: "", min: "", plans: "", interval: "", scope: "any", orgTypes: "business", businesses: "", countries: "", start: "", end: "", total: "", per: "1", recurring: false, stackable: false, campaign: "", rules: "", description: "" };
   const [f, setF] = useState(blank); const [picked, setPicked] = useState<string[]>([]); const [csv, setCsv] = useState(""); const [filter, setFilter] = useState("");
   const [gen, setGen] = useState({ template: "", count: "100", prefix: "" });
   async function submit() {
@@ -130,10 +135,10 @@ function Coupons({ rows, campaigns, onDone }: { rows: CouponRow[]; campaigns: Ca
   const shown = rows.filter((r) => !filter || r.code.includes(filter.toUpperCase()) || r.status === filter);
   return (
     <div className="grid gap-4">
-      <SectionCard title="New coupon, voucher or gift code" description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
+      <SectionCard title={mode === "voucher" ? "New voucher or gift code" : "New coupon code"} description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
         <div className="grid gap-2 sm:grid-cols-4">
           <Input aria-label="Code" placeholder="CODE (4–40 letters/numbers)" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
-          <select aria-label="Type" className={sel} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{["coupon", "voucher", "gift", "corporate", "partner", "event"].map((k) => <option key={k}>{k}</option>)}</select>
+          <select aria-label="Type" className={sel} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
           <select aria-label="Benefit" className={sel} value={f.benefit} onChange={(e) => setF({ ...f, benefit: e.target.value as Benefit })}>{(Object.keys(BENEFIT_LABELS) as Benefit[]).map((b) => <option key={b} value={b}>{BENEFIT_LABELS[b]}</option>)}</select>
           <Input aria-label="Value" placeholder="Value" inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />
           {f.benefit === "percent" && <Input aria-label="Maximum discount ₹" placeholder="Max discount ₹ (optional)" inputMode="decimal" value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} />}
@@ -167,12 +172,12 @@ function Coupons({ rows, campaigns, onDone }: { rows: CouponRow[]; campaigns: Ca
         <Button className="mt-2" variant="glass" disabled={!csv.trim()} onClick={() => void imp({ data: { csv, campaignId: null } }).then((r) => { toast.success(`${r.added} imported${r.duplicates.length ? `, ${r.duplicates.length} already existed` : ""}`); if (r.errors.length) toast.error(r.errors.slice(0, 3).join("; ")); setCsv(""); onDone(); }).catch((e) => toast.error(errorMessage(e)))}><Upload /> Import</Button>
       </SectionCard>
 
-      <SectionCard title={`All codes (${rows.length})`} actions={<div className="flex flex-wrap gap-2">
+      <SectionCard title={`${mode === "voucher" ? "All vouchers" : "All coupons"} (${rows.length})`} actions={<div className="flex flex-wrap gap-2">
         <Input aria-label="Filter" placeholder="Filter" className="h-8 w-36" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); })}>Suspend</Button>
         <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); })}>Activate</Button>
         <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }); }}>Revoke</Button>
-        <Button size="sm" variant="ghost" onClick={() => downloadCsv("coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
+        <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
         <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[640px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th></tr></thead>
           <tbody>{shown.slice(0, 500).map((r) => (
             <tr key={r.id} className="border-t border-border"><td><input type="checkbox" aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>

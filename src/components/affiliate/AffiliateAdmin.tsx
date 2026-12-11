@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { SectionCard } from "@/components/manage/shared";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
-import { adminAffiliateLeads, couponReport, updateAffiliateLead } from "@/lib/affiliate-leads.functions";
+import { adminAffiliateLeads, attributionSettings, couponReport, saveAttributionSettings, updateAffiliateLead } from "@/lib/affiliate-leads.functions";
 import { LEAD_STATUSES, LEAD_STATUS_LABEL } from "@/lib/affiliate-rules";
 
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -28,35 +28,97 @@ export function AdminAffiliateLeads() {
   const qc = useQueryClient();
   const load = useServerFn(adminAffiliateLeads); const upd = useServerFn(updateAffiliateLead);
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-affiliate-leads"], queryFn: () => load() });
-  const [q, setQ] = useState(""); const [status, setStatus] = useState<"" | Status>("");
+  const [q, setQ] = useState(""); const [status, setStatus] = useState<"" | Status>(""); const [aff, setAff] = useState(""); const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [loc, setLoc] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [edit, setEdit] = useState({ status: "new" as Status, adminRemark: "", affiliateNote: "" });
   const m = useMutation({
-    mutationFn: (v: { id: string; status: string; adminNote: string }) => upd({ data: v }),
-    onSuccess: () => { toast.success("Lead updated"); return qc.invalidateQueries({ queryKey: ["admin-affiliate-leads"] }); },
+    mutationFn: (v: { id: string; status: string; adminRemark: string; affiliateNote: string }) => upd({ data: v }),
+    onSuccess: () => { toast.success("Lead updated"); setEdit({ ...edit, adminRemark: "", affiliateNote: "" }); return qc.invalidateQueries({ queryKey: ["admin-affiliate-leads"] }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const rows = useMemo(() => (data ?? []).filter((l) => (!status || l.status === status)
-    && (!q || `${l.business_name} ${l.contact_name} ${l.phone} ${l.city} ${l.affiliates?.name ?? ""}`.toLowerCase().includes(q.toLowerCase()))), [data, q, status]);
+  const affiliates = useMemo(() => [...new Map((data ?? []).map((l) => [l.affiliate_id, l.affiliates?.name ?? "Affiliate"])).entries()], [data]);
+  const rows = useMemo(() => (data ?? []).filter((l) => (!status || l.status === status) && (!aff || l.affiliate_id === aff)
+    && (!from || l.created_at >= from) && (!to || l.created_at.slice(0, 10) <= to)
+    && (!loc || `${l.category} ${l.city} ${l.state}`.toLowerCase().includes(loc.toLowerCase()))
+    && (!q || `${l.business_name} ${l.contact_name} ${l.phone} ${l.whatsapp} ${l.email}`.toLowerCase().includes(q.toLowerCase()))), [data, q, status, aff, from, to, loc]);
   if (isLoading) return <Loader2 className="animate-spin" aria-label="Loading" />;
   if (error) return <p className="text-destructive">{errorMessage(error)}</p>;
   return (
-    <SectionCard title="Affiliate leads" description="Businesses submitted by affiliates. Only you can change their status."
-      actions={<Button size="sm" variant="glass" onClick={() => downloadCsv("affiliate-leads.csv", [["Business", "Contact", "Mobile", "Email", "Category", "City", "State", "Affiliate", "Status", "Follow up", "Submitted"],
-        ...rows.map((l) => [l.business_name, l.contact_name, l.phone, l.email, l.category, l.city, l.state, l.affiliates?.name ?? "", l.status, l.follow_up_on ?? "", l.created_at])])}><Download />Export</Button>}>
+    <SectionCard title="Affiliate leads" description="Businesses submitted by affiliates. Internal remarks stay private; use 'Update for the affiliate' for messages they should see."
+      actions={<Button size="sm" variant="glass" onClick={() => downloadCsv("affiliate-leads.csv", [["Business", "Contact", "Mobile", "WhatsApp", "Email", "Category", "City", "State", "Affiliate", "Status", "Admin remark", "Affiliate update", "Follow up", "Submitted"],
+        ...rows.map((l) => [l.business_name, l.contact_name, l.phone, l.whatsapp, l.email, l.category, l.city, l.state, l.affiliates?.name ?? "", l.status, l.admin_note, l.affiliate_note, l.follow_up_on ?? "", l.created_at])])}><Download />Export</Button>}>
       <div className="mb-3 flex flex-wrap gap-2">
-        <Input placeholder="Search business, mobile, city or affiliate" aria-label="Search leads" className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input placeholder="Search business, contact, mobile, WhatsApp or email" aria-label="Search leads" className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Filter by status" className={sel} value={status} onChange={(e) => setStatus(e.target.value as Status | "")}>
           <option value="">All statuses</option>{LEAD_STATUSES.map((s) => <option key={s} value={s}>{LEAD_STATUS_LABEL[s]}</option>)}</select>
+        <select aria-label="Filter by affiliate" className={sel} value={aff} onChange={(e) => setAff(e.target.value)}><option value="">All affiliates</option>{affiliates.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>
+        <Input aria-label="Category or location" placeholder="Category or location" className="w-48" value={loc} onChange={(e) => setLoc(e.target.value)} />
+        <Input aria-label="From date" type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <Input aria-label="To date" type="date" className="w-40" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No leads match.</p> : <ul className="grid gap-2 text-sm">{rows.map((l) => (
-        <li key={l.id} className="grid gap-2 border-t border-border pt-2 md:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="min-w-0"><p className="font-medium">{l.business_name} <span className="font-normal text-muted-foreground">· {l.phone}{l.city ? ` · ${l.city}` : ""}</span></p>
-            <p className="text-xs text-muted-foreground">By {l.affiliates?.name ?? "affiliate"} · {new Date(l.created_at).toLocaleDateString("en-IN")}{l.contact_name ? ` · ${l.contact_name}` : ""}{l.category ? ` · ${l.category}` : ""}{l.notes ? ` · ${l.notes}` : ""}</p></div>
-          <select aria-label={`Status for ${l.business_name}`} className={sel} value={l.status} disabled={m.isPending}
-            onChange={(e) => m.mutate({ id: l.id, status: e.target.value, adminNote: l.admin_note })}>
-            {LEAD_STATUSES.map((s) => <option key={s} value={s}>{LEAD_STATUS_LABEL[s]}</option>)}</select>
+        <li key={l.id} className="border-t border-border pt-2">
+          <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="min-w-0"><p className="font-medium">{l.business_name} <span className="font-normal text-muted-foreground">· {l.phone}{l.city ? ` · ${l.city}` : ""}</span></p>
+              <p className="text-xs text-muted-foreground">By {l.affiliates?.name ?? "affiliate"} · {new Date(l.created_at).toLocaleDateString("en-IN")} · {LEAD_STATUS_LABEL[l.status as Status] ?? l.status}</p></div>
+            <Button size="sm" variant="ghost" onClick={() => { setOpen(open === l.id ? null : l.id); setEdit({ status: l.status as Status, adminRemark: "", affiliateNote: "" }); }}>{open === l.id ? "Close" : "Details"}</Button>
+          </div>
+          {open === l.id && <div className="mt-2 grid gap-2 rounded-md border border-border p-3">
+            <p className="text-xs">Contact: {l.contact_name || "—"} · WhatsApp: {l.whatsapp || "—"} · Email: {l.email || "—"} · Category: {l.category || "—"} · {l.city} {l.state} · Website: {l.website || "—"}{l.follow_up_on ? ` · Follow up ${l.follow_up_on}` : ""}</p>
+            {l.notes && <p className="text-xs">Affiliate notes: {l.notes}</p>}
+            <form className="grid gap-2 md:grid-cols-3" onSubmit={(e) => { e.preventDefault(); m.mutate({ id: l.id, ...edit }); }}>
+              <select aria-label={`Status for ${l.business_name}`} className={sel} value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value as Status })}>
+                {LEAD_STATUSES.map((s) => <option key={s} value={s}>{LEAD_STATUS_LABEL[s]}</option>)}</select>
+              <Input aria-label="Internal remark" placeholder="Internal remark (admins only)" maxLength={1000} value={edit.adminRemark} onChange={(e) => setEdit({ ...edit, adminRemark: e.target.value })} />
+              <Input aria-label="Update for the affiliate" placeholder="Update for the affiliate (they will see this)" maxLength={1000} value={edit.affiliateNote} onChange={(e) => setEdit({ ...edit, affiliateNote: e.target.value })} />
+              <Button type="submit" size="sm" variant="hero" className="w-fit" disabled={m.isPending}>Save</Button>
+            </form>
+            <ul className="grid gap-0.5 text-xs text-muted-foreground">{[...(l.affiliate_lead_history ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((h) => <li key={h.id}>
+              {new Date(h.created_at).toLocaleString("en-IN")} · {h.old_status ? `${LEAD_STATUS_LABEL[h.old_status as Status] ?? h.old_status} → ` : ""}{LEAD_STATUS_LABEL[h.new_status as Status] ?? h.new_status}
+              {h.admin_remark ? ` · internal: ${h.admin_remark}` : ""}{h.affiliate_note ? ` · to affiliate: ${h.affiliate_note}` : ""}</li>)}</ul>
+          </div>}
         </li>))}</ul>}
     </SectionCard>
   );
+}
+
+const STRATEGIES = [
+  { v: "link", l: "Referral link priority — the link's affiliate keeps the credit" },
+  { v: "coupon", l: "Coupon priority — the coupon's affiliate gets the credit" },
+  { v: "first", l: "First touch — whoever reached the customer first" },
+  { v: "last", l: "Last touch — whoever reached the customer last (the coupon at checkout)" },
+];
+export function AttributionSettings() {
+  const qc = useQueryClient();
+  const load = useServerFn(attributionSettings); const save = useServerFn(saveAttributionSettings);
+  const { data, isLoading, error } = useQuery({ queryKey: ["attribution-settings"], queryFn: () => load() });
+  const [f, setF] = useState<{ strategy: string; windowDays: string; reminders: string } | null>(null);
+  const m = useMutation({
+    mutationFn: (v: { strategy: string; windowDays: number; reminderDays: number[] }) => save({ data: v }),
+    onSuccess: () => { toast.success("Attribution settings saved"); setF(null); return qc.invalidateQueries({ queryKey: ["attribution-settings"] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  if (isLoading) return <Loader2 className="animate-spin" aria-label="Loading" />;
+  if (error || !data) return <p className="text-destructive">{errorMessage(error)}</p>;
+  const v = f ?? { strategy: data.strategy, windowDays: String(data.windowDays), reminders: data.reminderDays.join(", ") };
+  return <div className="grid gap-4">
+    <SectionCard title="Attribution settings" description="Decides who gets credit when a customer's first payment uses one affiliate's coupon after arriving through another affiliate's link. Applies to future first payments only; past credit never changes. Same affiliate: always credited. Returning paying customers keep their existing credit.">
+      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); m.mutate({ strategy: v.strategy, windowDays: Number(v.windowDays) || 30, reminderDays: v.reminders.split(/[\s,]+/).map(Number).filter((n) => n > 0) }); }}>
+        <fieldset className="grid gap-1.5"><legend className="mb-1 text-sm font-medium">Who gets credit</legend>
+          {STRATEGIES.map((s) => <label key={s.v} className="flex items-center gap-2 text-sm"><input type="radio" name="attr" checked={v.strategy === s.v} onChange={() => setF({ ...v, strategy: s.v })} />{s.l}</label>)}</fieldset>
+        <div className="flex flex-wrap gap-3">
+          <label className="grid gap-1.5 text-sm">Referral link valid for (days)<Input type="number" min={1} max={365} className="w-32" value={v.windowDays} onChange={(e) => setF({ ...v, windowDays: e.target.value })} /></label>
+          <label className="grid gap-1.5 text-sm">Coupon expiry reminders (days before)<Input className="w-40" value={v.reminders} onChange={(e) => setF({ ...v, reminders: e.target.value })} /></label>
+        </div>
+        <p className="text-xs text-muted-foreground">An expired referral link never wins against a valid coupon. Self-referrals are refused and logged for fraud review.</p>
+        <Button type="submit" variant="hero" className="w-fit" disabled={m.isPending}>Save</Button>
+      </form>
+    </SectionCard>
+    <SectionCard title="Recent credit decisions" description="Saved permanently for every first payment with an affiliate coupon.">
+      {data.decisions.length === 0 ? <p className="text-sm text-muted-foreground">No decisions yet.</p> : <ul className="grid gap-1 text-sm">{data.decisions.map((d) => <li key={d.id} className="border-t border-border py-1">
+        {new Date(d.created_at).toLocaleString("en-IN")} · {d.coupon_code ?? ""} · credited: {d.credited?.name ?? "—"} · {d.reason} <span className="text-muted-foreground">({d.strategy})</span></li>)}</ul>}
+    </SectionCard>
+  </div>;
 }
 
 export function CouponReport() {

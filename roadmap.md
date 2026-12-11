@@ -249,5 +249,7 @@ Open (waiting on user testing with a real key / go-ahead):
 - [x] Affiliate leads: affiliates submit and track their leads; Master Admin "Affiliate leads" tab with search, status filter, status changes and CSV export; duplicate mobile numbers refused.
 - [x] Master Admin "Coupon report": uses, reversed uses, discount given and paid revenue per coupon/voucher, with export.
 - [x] file-88: Commission rules (per plan / per affiliate, % or fixed, recurring with limit, minimum payment, dates, on/off) and holding period with nightly automatic approval; affiliates see expected approval dates.
-- [ ] Not yet: attribution precedence setting (link vs coupon), separate voucher vs coupon admin menus, coupon notifications (assigned/redeemed/expiring), affiliate emails (wait on sender domain verification by a workspace admin).
+- [x] file-89: attribution settings with permanent credit log, lead WhatsApp/search/filters/history/affiliate-visible updates, separate Coupons and Vouchers tabs, coupon assigned/used/expiring notices.
+- [ ] Not yet (older line, partly done above): attribution precedence setting (link vs coupon), separate voucher vs coupon admin menus, coupon notifications (assigned/redeemed/expiring), affiliate emails (wait on sender domain verification by a workspace admin).
 - [ ] file-88 also open: lead WhatsApp field, lead admin remarks/history and affiliate/date filters, affiliate-side lead search.
+- [ ] file-89 open: affiliate emails (sender domain verification by workspace admin), live end-to-end payment test.

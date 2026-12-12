@@ -8840,10 +8840,53 @@ export type Database = {
         }
         Relationships: []
       }
+      loyalty_program_drafts: {
+        Row: {
+          business_id: string
+          card_type: string
+          created_at: string
+          created_by: string | null
+          data: NonNullable<Json>
+          id: string
+          step: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          card_type: string
+          created_at?: string
+          created_by?: string | null
+          data?: NonNullable<Json>
+          id?: string
+          step?: number
+          updated_at?: string
+        }
+        Update: {
+          business_id?: string
+          card_type?: string
+          created_at?: string
+          created_by?: string | null
+          data?: NonNullable<Json>
+          id?: string
+          step?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_program_drafts_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       loyalty_programs: {
         Row: {
           active: boolean
           business_id: string
+          card_type: string
           color: string
           cooldown_minutes: number
           created_at: string
@@ -8863,6 +8906,7 @@ export type Database = {
         Insert: {
           active?: boolean
           business_id: string
+          card_type?: string
           color?: string
           cooldown_minutes?: number
           created_at?: string
@@ -8881,6 +8925,7 @@ export type Database = {
         Update: {
           active?: boolean
           business_id?: string
+          card_type?: string
           color?: string
           cooldown_minutes?: number
           created_at?: string
@@ -18184,6 +18229,7 @@ export type Database = {
           label: string
         }[]
       }
+      publish_loyalty_draft: { Args: { _draft_id: string }; Returns: string }
       publish_qr_template: { Args: { _id: string }; Returns: number }
       purge_business: {
         Args: { _business_id: string; _typed_id: string }

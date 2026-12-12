@@ -1,5 +1,12 @@
 # Roadmap
 
+## Brief file-107 (8-type card wizard + customer campaigns + consent)
+- [x] Loyalty screen → "Create a loyalty card": all 8 card types with icon, explanation and example; Stamp Card opens a 5-step wizard (name & reward, rules, share with a friend, look & terms, review) with live card preview, defaults (10 stamps, 60 min apart, no expiry), per-step checks against platform limits, autosaved drafts with Continue/Delete, Skip on optional steps, Publish and activate → join link + QR; Points Card points to the existing points programme
+- [ ] Wizards for prepaid balance, membership, visit pack, coupon, gift and rewards cards (each needs its own card balance/ledger and counter flow first)
+- [ ] Assign existing customers / invite / restricted enrolment at publish; pause, cancel, reissue and reports per programme
+- [ ] Customer marketing consent per channel (email/SMS/WhatsApp/push) with history, unsubscribe links and suppression — must come before campaigns
+- [ ] Campaigns: templates, audiences, offers, message variables, scheduling, frequency limits, automations, analytics, Master Admin campaign controls (SMS/WhatsApp wait on provider accounts)
+
 ## Brief file-106 (full Apple Wallet & Google Wallet integration)
 - [x] Stamp cards: signed Apple .pkpass (Store Card) + PassKit web service (register/unregister/changed serials/latest pass); Google Wallet LoyaltyObject via signed Save link + REST updates; update queue (trigger on stamps/rewards/name/hold), counter pushes instantly, 15-min job; hold = Google INACTIVE + "On hold" on Apple; Master Admin → Apple & Google Wallet status/test screen
 - [ ] Waits on owner: Apple Developer account (Team ID, Pass Type ID .p12, WWDR) and Google Wallet issuer + service account, added as secrets; then a real-device test

@@ -1,0 +1,126 @@
+// Loyalty card creation wizard: the eight card types, stamp-card defaults and per-step checks.
+// Publishing goes through `publish_loyalty_draft` (drizzle/migrations/0198_loyalty_card_wizard_drafts.sql), whose
+// column defaults mirror STAMP_DEFAULTS. Tests: src/test/card-wizard.test.ts — change both together.
+
+export type CardTypeId = "stamp" | "points" | "prepaid" | "membership" | "visit_pack" | "coupon" | "gift" | "rewards";
+/** ready = wizard creates it; existing = set up elsewhere on this screen; soon = not built yet (never shown as working). */
+export type CardAvailability = "ready" | "existing" | "soon";
+
+export const CARD_TYPES: { id: CardTypeId; name: string; blurb: string; example: string; availability: CardAvailability }[] = [
+  { id: "stamp", name: "Stamp Card", blurb: "One stamp per visit. A full card earns a reward.", example: "Buy 10 coffees, get 1 free", availability: "ready" },
+  { id: "points", name: "Points Card", blurb: "Customers earn points on every paid bill.", example: "1 point for every ₹100", availability: "existing" },
+  { id: "prepaid", name: "Prepaid Balance Card", blurb: "Customers load money and spend it over time.", example: "Pay ₹2,000, spend at every visit", availability: "soon" },
+  { id: "membership", name: "Membership Card", blurb: "Member tiers with their own benefits.", example: "Gold members get 10% off", availability: "soon" },
+  { id: "visit_pack", name: "Visit Pack", blurb: "A set number of visits, one used each time.", example: "5 haircuts pack", availability: "soon" },
+  { id: "coupon", name: "Coupon Card", blurb: "A discount with a unique code.", example: "₹100 off your next visit", availability: "soon" },
+  { id: "gift", name: "Gift Card", blurb: "A value someone buys for a friend.", example: "₹500 gift card", availability: "soon" },
+  { id: "rewards", name: "Rewards Card", blurb: "Several rewards to choose from.", example: "Free dessert or free drink", availability: "soon" },
+];
+
+export type StampDraft = {
+  name: string;
+  reward: string;
+  stamps_required: number;
+  cooldown_minutes: number;
+  referral_enabled: boolean;
+  referrer_bonus_stamps: number;
+  friend_bonus_stamps: number;
+  referral_monthly_limit: number;
+  color: string;
+  terms: string;
+};
+
+/** Sensible defaults so an owner can publish after typing only a name and reward. */
+export const STAMP_DEFAULTS: StampDraft = {
+  name: "",
+  reward: "",
+  stamps_required: 10,
+  cooldown_minutes: 60,
+  referral_enabled: false,
+  referrer_bonus_stamps: 1,
+  friend_bonus_stamps: 1,
+  referral_monthly_limit: 10,
+  color: "#5574FF",
+  terms: "",
+};
+
+export const STAMP_STEPS = [
+  { id: "basics", title: "Name & reward", optional: false },
+  { id: "rules", title: "Stamp rules", optional: false },
+  { id: "share", title: "Share with a friend", optional: true },
+  { id: "design", title: "Look & terms", optional: true },
+  { id: "review", title: "Review & publish", optional: false },
+] as const;
+
+export type WizardLimits = {
+  max_stamps_required: number;
+  min_cooldown_minutes: number;
+  referrals_enabled: boolean;
+  max_referrer_bonus: number;
+  max_friend_bonus: number;
+  max_referrals_per_month: number;
+};
+
+export const OPEN_LIMITS: WizardLimits = { max_stamps_required: 50, min_cooldown_minutes: 0, referrals_enabled: true, max_referrer_bonus: 10, max_friend_bonus: 10, max_referrals_per_month: 100 };
+
+const whole = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
+
+/** Problems that stop the owner leaving a step. Each message names the field in plain words. */
+export function stampStepProblems(step: number, d: StampDraft, l: WizardLimits = OPEN_LIMITS): string[] {
+  const out: string[] = [];
+  const all = step >= STAMP_STEPS.length - 1;
+  if (step === 0 || all) {
+    if (!d.name.trim()) out.push("Give the card a name.");
+    else if (d.name.trim().length > 80) out.push("Keep the card name to 80 characters.");
+    if (!d.reward.trim()) out.push("Say what the customer gets for a full card.");
+    else if (d.reward.trim().length > 120) out.push("Keep the reward to 120 characters.");
+  }
+  if (step === 1 || all) {
+    const max = Math.min(50, l.max_stamps_required);
+    if (!whole(d.stamps_required, 2, max)) out.push(`Stamps needed must be a whole number from 2 to ${max}.`);
+    const min = Math.max(0, l.min_cooldown_minutes);
+    if (!whole(d.cooldown_minutes, min, 10080)) out.push(`Minutes between stamps must be from ${min} to 10080.`);
+  }
+  if ((step === 2 || all) && d.referral_enabled) {
+    if (!whole(d.referrer_bonus_stamps, 0, l.max_referrer_bonus)) out.push(`Bonus stamps for the sharer must be from 0 to ${l.max_referrer_bonus}.`);
+    if (!whole(d.friend_bonus_stamps, 0, l.max_friend_bonus)) out.push(`Bonus stamps for the friend must be from 0 to ${l.max_friend_bonus}.`);
+    if (!whole(d.referral_monthly_limit, 0, l.max_referrals_per_month)) out.push(`Friends per customer in 30 days must be from 0 to ${l.max_referrals_per_month}.`);
+  }
+  if (step === 3 || all) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(d.color)) out.push("Pick a card colour.");
+    if (d.terms.length > 300) out.push("Keep the terms to 300 characters.");
+  }
+  return out;
+}
+
+/** Reads a saved draft back, filling anything missing or malformed with the defaults. */
+export function readStampDraft(raw: unknown): StampDraft {
+  const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const str = (k: keyof StampDraft) => (typeof r[k] === "string" ? (r[k] as string) : (STAMP_DEFAULTS[k] as string));
+  const num = (k: keyof StampDraft) => (typeof r[k] === "number" && Number.isFinite(r[k]) ? (r[k] as number) : (STAMP_DEFAULTS[k] as number));
+  return {
+    name: str("name"),
+    reward: str("reward"),
+    stamps_required: num("stamps_required"),
+    cooldown_minutes: num("cooldown_minutes"),
+    referral_enabled: typeof r["referral_enabled"] === "boolean" ? (r["referral_enabled"] as boolean) : STAMP_DEFAULTS.referral_enabled,
+    referrer_bonus_stamps: num("referrer_bonus_stamps"),
+    friend_bonus_stamps: num("friend_bonus_stamps"),
+    referral_monthly_limit: num("referral_monthly_limit"),
+    color: str("color"),
+    terms: str("terms"),
+  };
+}
+
+/** Plain-words summary lines for the review step. */
+export function stampSummary(d: StampDraft, l: WizardLimits = OPEN_LIMITS): string[] {
+  const lines = [
+    `${d.stamps_required} stamps earn: ${d.reward.trim() || "—"}`,
+    d.cooldown_minutes > 0 ? `One stamp per visit, at least ${d.cooldown_minutes} minutes apart` : "No waiting time between stamps",
+  ];
+  if (!d.referral_enabled) lines.push("Share with a friend: off");
+  else if (!l.referrals_enabled) lines.push("Share with a friend: on here, but switched off by ReviewGeniePro for now");
+  else lines.push(`Share with a friend: sharer gets ${d.referrer_bonus_stamps}, friend gets ${d.friend_bonus_stamps} bonus stamp(s), up to ${d.referral_monthly_limit} friends a month`);
+  lines.push("No expiry · Customers join by QR code or link · Open for stamps straight away");
+  return lines;
+}

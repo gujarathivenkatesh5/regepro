@@ -11,6 +11,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
 import { StampCards } from "@/components/loyalty/StampCards";
+import { LoyaltyCardsHub } from "@/components/loyalty/CardWizard";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
@@ -50,6 +51,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const outstanding = data.pts.reduce((a, p) => a + Number(p["balance"]), 0);
   return (
     <div className="grid gap-4">
+      <LoyaltyCardsHub businessId={businessId} canWrite={write} />
       <StampCards businessId={businessId} canWrite={write} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
@@ -57,6 +59,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         <Stat label="Earn rate" value={`${s.points_per_100} / ${formatMoney(100, currency)}`} />
         <Stat label="Status" value={s.enabled ? "On" : "Off"} />
       </div>
+      <div id="points-programme" className="scroll-mt-20">
       <SectionCard title="Loyalty programme" description="Customers earn points automatically when an invoice linked to them is fully paid. Points never go below zero.">
         <div className="grid gap-3">
           <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Programme is on<Switch disabled={!perms.all} checked={s.enabled} onCheckedChange={(c) => setEdit({ ...s, enabled: c })} /></label>
@@ -70,6 +73,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
           {perms.all && <div className="flex gap-2"><Button size="sm" variant="glass" onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}><Plus /> Add tier</Button><Button size="sm" variant="hero" onClick={save}>Save programme</Button></div>}
         </div>
       </SectionCard>
+      </div>
       <SectionCard title="Members" actions={write ? <Button size="sm" variant="hero" onClick={() => setAdjust(true)}><Award /> Add / redeem points</Button> : undefined}>
         {data.pts.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No points yet.</p> : (
           <ul className="divide-y divide-border text-sm">{[...data.pts].sort((a, b) => Number(b["balance"]) - Number(a["balance"])).slice(0, 100).map((p) => <li key={String(p["customer_id"])} className="flex justify-between py-2"><span>{cn.get(String(p["customer_id"])) ?? "Customer"} <span className="text-xs text-muted-foreground">· {tierFor(Number(p["lifetime"]), s.tiers)}</span></span><span className="font-medium">{String(p["balance"])} pts</span></li>)}</ul>

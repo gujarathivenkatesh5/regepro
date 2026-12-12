@@ -1387,6 +1387,13 @@
       "when": 1797086333124,
       "tag": "0197_apple_google_wallet_passes",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1797088786317,
+      "tag": "0198_loyalty_card_wizard_drafts",
+      "breakpoints": true
     }
   ]
 }

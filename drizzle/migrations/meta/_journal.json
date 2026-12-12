@@ -1282,6 +1282,27 @@
       "when": 1796998327742,
       "tag": "0182_brand_name_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1797079092821,
+      "tag": "0183_loyalty_stamp_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1797079138196,
+      "tag": "0184_loyalty_enroll_random_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797079357258,
+      "tag": "0185_loyalty_enroll_customer_fix",
+      "breakpoints": true
     }
   ]
 }

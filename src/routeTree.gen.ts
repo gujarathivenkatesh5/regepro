@@ -53,6 +53,7 @@ import { Route as IndiaStateRouteImport } from './routes/india.$state'
 import { Route as IndustriesIndexRouteImport } from './routes/industries.index'
 import { Route as IndustriesSlugRouteImport } from './routes/industries.$slug'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as JoinProgramIdRouteImport } from './routes/join.$programId'
 import { Route as OfferCodeRouteImport } from './routes/offer.$code'
 import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
 import { Route as ProductsIndexRouteImport } from './routes/products.index'
@@ -65,6 +66,7 @@ import { Route as ReviewDestinationsBidRouteImport } from './routes/review-desti
 import { Route as ReviewBidRouteImport } from './routes/review.$bid'
 import { Route as SCodeRouteImport } from './routes/s.$code'
 import { Route as ShopBusinessIdRouteImport } from './routes/shop.$businessId'
+import { Route as StampCardCodeRouteImport } from './routes/stamp-card.$code'
 import { Route as StayBusinessIdRouteImport } from './routes/stay.$businessId'
 import { Route as SupportBusinessIdRouteImport } from './routes/support.$businessId'
 import { Route as ThanksBusinessIdRouteImport } from './routes/thanks.$businessId'
@@ -330,6 +332,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JoinProgramIdRoute = JoinProgramIdRouteImport.update({
+  id: '/join/$programId',
+  path: '/join/$programId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OfferCodeRoute = OfferCodeRouteImport.update({
   id: '/offer/$code',
   path: '/offer/$code',
@@ -388,6 +395,11 @@ const SCodeRoute = SCodeRouteImport.update({
 const ShopBusinessIdRoute = ShopBusinessIdRouteImport.update({
   id: '/shop/$businessId',
   path: '/shop/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StampCardCodeRoute = StampCardCodeRouteImport.update({
+  id: '/stamp-card/$code',
+  path: '/stamp-card/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StayBusinessIdRoute = StayBusinessIdRouteImport.update({
@@ -675,6 +687,7 @@ export interface FileRoutesByFullPath {
   '/india/$state': typeof IndiaStateRoute
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/join/$programId': typeof JoinProgramIdRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -686,6 +699,7 @@ export interface FileRoutesByFullPath {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
@@ -776,6 +790,7 @@ export interface FileRoutesByTo {
   '/india/$state': typeof IndiaStateRoute
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/join/$programId': typeof JoinProgramIdRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -787,6 +802,7 @@ export interface FileRoutesByTo {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
@@ -879,6 +895,7 @@ export interface FileRoutesById {
   '/india/$state': typeof IndiaStateRoute
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/join/$programId': typeof JoinProgramIdRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -890,6 +907,7 @@ export interface FileRoutesById {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
@@ -982,6 +1000,7 @@ export interface FileRouteTypes {
     | '/india/$state'
     | '/industries/$slug'
     | '/invite/$token'
+    | '/join/$programId'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -993,6 +1012,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
     | '/thanks/$businessId'
@@ -1083,6 +1103,7 @@ export interface FileRouteTypes {
     | '/india/$state'
     | '/industries/$slug'
     | '/invite/$token'
+    | '/join/$programId'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -1094,6 +1115,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
     | '/thanks/$businessId'
@@ -1185,6 +1207,7 @@ export interface FileRouteTypes {
     | '/india/$state'
     | '/industries/$slug'
     | '/invite/$token'
+    | '/join/$programId'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -1196,6 +1219,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
     | '/thanks/$businessId'
@@ -1281,6 +1305,7 @@ export interface RootRouteChildren {
   IndiaStateRoute: typeof IndiaStateRoute
   IndustriesSlugRoute: typeof IndustriesSlugRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  JoinProgramIdRoute: typeof JoinProgramIdRoute
   OfferCodeRoute: typeof OfferCodeRoute
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
@@ -1292,6 +1317,7 @@ export interface RootRouteChildren {
   ReviewBidRoute: typeof ReviewBidRoute
   SCodeRoute: typeof SCodeRoute
   ShopBusinessIdRoute: typeof ShopBusinessIdRoute
+  StampCardCodeRoute: typeof StampCardCodeRoute
   StayBusinessIdRoute: typeof StayBusinessIdRoute
   SupportBusinessIdRoute: typeof SupportBusinessIdRoute
   ThanksBusinessIdRoute: typeof ThanksBusinessIdRoute
@@ -1640,6 +1666,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/join/$programId': {
+      id: '/join/$programId'
+      path: '/join/$programId'
+      fullPath: '/join/$programId'
+      preLoaderRoute: typeof JoinProgramIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/offer/$code': {
       id: '/offer/$code'
       path: '/offer/$code'
@@ -1722,6 +1755,13 @@ declare module '@tanstack/react-router' {
       path: '/shop/$businessId'
       fullPath: '/shop/$businessId'
       preLoaderRoute: typeof ShopBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stamp-card/$code': {
+      id: '/stamp-card/$code'
+      path: '/stamp-card/$code'
+      fullPath: '/stamp-card/$code'
+      preLoaderRoute: typeof StampCardCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stay/$businessId': {
@@ -2120,6 +2160,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndiaStateRoute: IndiaStateRoute,
   IndustriesSlugRoute: IndustriesSlugRoute,
   InviteTokenRoute: InviteTokenRoute,
+  JoinProgramIdRoute: JoinProgramIdRoute,
   OfferCodeRoute: OfferCodeRoute,
   OrderBusinessIdRoute: OrderBusinessIdRoute,
   ProductsSlugRoute: ProductsSlugRoute,
@@ -2131,6 +2172,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReviewBidRoute: ReviewBidRoute,
   SCodeRoute: SCodeRoute,
   ShopBusinessIdRoute: ShopBusinessIdRoute,
+  StampCardCodeRoute: StampCardCodeRoute,
   StayBusinessIdRoute: StayBusinessIdRoute,
   SupportBusinessIdRoute: SupportBusinessIdRoute,
   ThanksBusinessIdRoute: ThanksBusinessIdRoute,

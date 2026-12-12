@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
+import { StampCards } from "@/components/loyalty/StampCards";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
@@ -48,6 +49,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const outstanding = data.pts.reduce((a, p) => a + Number(p["balance"]), 0);
   return (
     <div className="grid gap-4">
+      <StampCards businessId={businessId} canWrite={write} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
         <Stat label="Points outstanding" value={outstanding} hint={formatMoney(outstanding * s.point_value, currency)} />

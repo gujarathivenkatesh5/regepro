@@ -1,5 +1,10 @@
 # Roadmap
 
+## Brief file-99 (universal loyalty, wallet & retention ecosystem)
+- [x] Digital stamp cards: programmes (stamps needed, reward, waiting time, colour), public join link + QR, customer phone card with QR and code, counter find/scan with camera, add stamps, use reward, members list; linked to existing customers by mobile.
+- [ ] Apple Wallet / Google Wallet passes: wait on the owner's Apple Developer pass certificate and Google Wallet issuer account.
+- [ ] Still open from the brief: spin-to-win and games, prepaid wallet and visit packs, segments and retention automations, WhatsApp/SMS campaigns, AI loyalty insights, nearby alerts, POS sync, Master Admin loyalty centre and plan limits, multilingual card pages.
+
 ## Brief file-77 (SVG icons everywhere + universal Digital Shop)
 - [x] Emoji icons replaced with SVG on every screen that showed them (business categories in setup/admin/QR templates, services on review page, business card, checklist, setup); every one of the 50 categories has its own icon; automatic source check added.
 - [x] Digital Shop on the existing shop: products, services and digital products; picture links only (no uploads, https, up to 8, broken links show an icon); sale price, "from" and "price on request"; service duration; tags; featured; enquiry-only shops; WhatsApp enquiry; search, type/category filters, sorting; item detail page with gallery, share and related items; shop name/description/cover/SEO settings.

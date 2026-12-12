@@ -8501,6 +8501,129 @@ export type Database = {
         }
         Relationships: []
       }
+      loyalty_card_events: {
+        Row: {
+          amount: number
+          business_id: string
+          card_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          note: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          business_id: string
+          card_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          note?: string
+        }
+        Update: {
+          amount?: number
+          business_id?: string
+          card_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          note?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_card_events_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_card_events_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_cards: {
+        Row: {
+          business_id: string
+          code: string
+          created_at: string
+          customer_id: string | null
+          id: string
+          last_stamp_at: string | null
+          name: string
+          phone: string
+          phone_key: string
+          program_id: string
+          rewards_available: number
+          rewards_redeemed: number
+          stamps: number
+          total_stamps: number
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          code: string
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          last_stamp_at?: string | null
+          name: string
+          phone: string
+          phone_key: string
+          program_id: string
+          rewards_available?: number
+          rewards_redeemed?: number
+          stamps?: number
+          total_stamps?: number
+        }
+        Update: {
+          business_id?: string
+          code?: string
+          created_at?: string
+          customer_id?: string | null
+          id?: string
+          last_stamp_at?: string | null
+          name?: string
+          phone?: string
+          phone_key?: string
+          program_id?: string
+          rewards_available?: number
+          rewards_redeemed?: number
+          stamps?: number
+          total_stamps?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_cards_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_cards_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_cards_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_programs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       loyalty_ledger: {
         Row: {
           business_id: string
@@ -8552,6 +8675,60 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_programs: {
+        Row: {
+          active: boolean
+          business_id: string
+          color: string
+          cooldown_minutes: number
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          name: string
+          reward: string
+          stamps_required: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          business_id: string
+          color?: string
+          cooldown_minutes?: number
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          name: string
+          reward: string
+          stamps_required?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          business_id?: string
+          color?: string
+          cooldown_minutes?: number
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          name?: string
+          reward?: string
+          stamps_required?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_programs_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
             referencedColumns: ["id"]
           },
         ]
@@ -17195,6 +17372,17 @@ export type Database = {
           whatsapp: string
           youtube: string
         }[]
+      }
+      loyalty_card_public: { Args: { _code: string }; Returns: Json }
+      loyalty_enroll: {
+        Args: { _name: string; _phone: string; _program_id: string }
+        Returns: string
+      }
+      loyalty_program_public: { Args: { _program_id: string }; Returns: Json }
+      loyalty_redeem: { Args: { _code: string; _note?: string }; Returns: Json }
+      loyalty_stamp: {
+        Args: { _code: string; _count: number; _note?: string }
+        Returns: Json
       }
       manages_any_business: {
         Args: Record<PropertyKey, never>

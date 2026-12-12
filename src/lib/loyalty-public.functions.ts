@@ -1,0 +1,49 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+
+export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null };
+export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null };
+
+/** Join page: active programme of a publicly listed business, read with the public key. */
+export const getStampProgram = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ programId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }): Promise<PublicStampProgram | null> => {
+    const { createPublicClient } = await import("./public-client.server");
+    const { data: row, error } = await createPublicClient().rpc("loyalty_program_public", { _program_id: data.programId });
+    if (error) { console.error("loyalty_program_public", error.message); return null; }
+    return (row as PublicStampProgram | null) ?? null;
+  });
+
+/** Customer's own card by its private code (first name only). */
+export const getStampCard = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{6,12}$/) }).parse(d))
+  .handler(async ({ data }): Promise<PublicStampCard | null> => {
+    const { createPublicClient } = await import("./public-client.server");
+    const { data: row, error } = await createPublicClient().rpc("loyalty_card_public", { _code: data.code });
+    if (error) { console.error("loyalty_card_public", error.message); return null; }
+    return (row as PublicStampCard | null) ?? null;
+  });
+
+/** Join a stamp card. No login; rate-limited per hashed IP (10 per 10 minutes). Joining again with the same mobile returns the same card. */
+export const joinStampCard = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({
+    programId: z.string().uuid(),
+    name: z.string().trim().min(1).max(80),
+    phone: z.string().trim().min(10).max(20),
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
+    const { getRequestIP } = await import("@tanstack/react-start/server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+    const visitor = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`loyalty-join:${ip}`)))).map((v) => v.toString(16).padStart(2, "0")).join("");
+    const allowed = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "loyalty-join", _limit: 10, _minutes: 10 });
+    if (allowed.error) return { error: "unavailable" };
+    if (!allowed.data) return { error: "limited" };
+    const { data: code, error } = await supabaseAdmin.rpc("loyalty_enroll", { _program_id: data.programId, _name: data.name, _phone: data.phone });
+    if (error || typeof code !== "string") {
+      const known = ["program_unavailable", "invalid_name", "invalid_phone"].find((k) => error?.message.includes(k));
+      if (!known) console.error("loyalty_enroll", error?.message);
+      return { error: known ?? "unavailable" };
+    }
+    return { code };
+  });

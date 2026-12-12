@@ -140,3 +140,27 @@ describe("connection failures never un-verify a working model", () => {
     expect(classifyAiError("Stream ended before its completion signal")).toBe("streaming");
   });
 });
+
+import { isKnownProviderHost as knownHost, classifyAiError as classify } from "@/lib/ai-hub-rules";
+describe("provider address check fallback", () => {
+  it("only official AI provider hosts may skip an unreachable address lookup", () => {
+    expect(knownHost("generativelanguage.googleapis.com")).toBe(true);
+    expect(knownHost("api.openai.com")).toBe(true);
+    expect(knownHost("myres.openai.azure.com")).toBe(true);
+    expect(knownHost("evil.example.com")).toBe(false);
+    expect(knownHost("api.openai.com.evil.example")).toBe(false);
+  });
+  it("an unreachable lookup service is a connection problem, not a key problem", () => {
+    expect(classify("Address check unavailable: host lookup service unreachable")).toBe("server");
+    expect(classify("Provider connection failed: fetch failed")).toBe("server");
+  });
+});
+
+import { isOwnServerNetworkFailure } from "@/lib/ai-hub-rules";
+describe("own-server network failures", () => {
+  it("an unreachable address check never pauses a shared provider", () => {
+    expect(isOwnServerNetworkFailure("Address check unavailable: host lookup service unreachable")).toBe(true);
+    expect(isOwnServerNetworkFailure("Provider connection failed: fetch failed")).toBe(false);
+    expect(isOwnServerNetworkFailure("Provider error 500")).toBe(false);
+  });
+});

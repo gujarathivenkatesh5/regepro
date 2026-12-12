@@ -1,19 +1,39 @@
 // Calls an admin-configured (or business BYOK) outside AI provider. Every address is checked
 // against private networks before the call and redirects are refused.
-import { ipIsPrivate, redactProviderCredential, safeEndpoint } from "./ai-hub-rules";
+import { ipIsPrivate, isKnownProviderHost, redactProviderCredential, safeEndpoint } from "./ai-hub-rules";
 import type { AiGenerationOverrides } from "./ai-task-settings";
 import { parseModelPage, responseText } from "./ai-provider-response";
 import { redactDiagnosticText } from "./ai-diagnostic-redaction";
 import { endpointProblem } from "./ai/provider-registry";
 
 /** Looks up every public address before the request; Workerd does not expose arbitrary DNS pinning for fetch. */
+const DNS_RESOLVERS = [
+  (host: string, type: string) => `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`,
+  (host: string, type: string) => `https://dns.google/resolve?name=${encodeURIComponent(host)}&type=${type}`,
+];
+
+/** One lookup service's answer, or null when that service could not be reached at all. */
+async function lookup(host: string, type: string, signal?: AbortSignal): Promise<{ Status?: number; Answer?: { type: number; data: string }[] } | null> {
+  for (const url of DNS_RESOLVERS) {
+    try {
+      const r = await fetch(url(host, type), { headers: { accept: "application/dns-json" }, redirect: "manual", ...(signal ? { signal } : {}) });
+      if (!r.ok) continue;
+      return (await r.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      // Try the next lookup service: one unreachable resolver must not block every AI call.
+    }
+  }
+  return null;
+}
+
 export async function assertPublicHost(host: string, signal?: AbortSignal): Promise<void> {
   if (/^[\d.]+$/.test(host) || host.includes(":")) return; // literal IPs already checked by safeEndpoint
   let foundAddress = false;
+  let unreachable = false;
   for (const type of ["A", "AAAA"]) {
-    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, { headers: { accept: "application/dns-json" }, ...(signal ? { signal } : {}) });
-    if (!r.ok) throw new Error("Address not allowed: host lookup failed");
-    const j = (await r.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
+    const j = await lookup(host, type, signal);
+    if (!j) { unreachable = true; continue; }
     if (j.Status !== undefined && j.Status !== 0 && j.Status !== 3) throw new Error("Address not allowed: host lookup failed");
     for (const a of j.Answer ?? []) {
       if (a.type !== 1 && a.type !== 28) continue;
@@ -21,7 +41,18 @@ export async function assertPublicHost(host: string, signal?: AbortSignal): Prom
       if (ipIsPrivate(a.data)) throw new Error("Address not allowed: it points to a private network");
     }
   }
-  if (!foundAddress) throw new Error("Address not allowed: host has no public address");
+  if (foundAddress) return;
+  // Lookup services unreachable: official provider API hosts are public, anything else stays refused.
+  if (unreachable && isKnownProviderHost(host)) return;
+  if (unreachable) throw new Error("Address check unavailable: host lookup service unreachable");
+  throw new Error("Address not allowed: host has no public address");
+}
+
+/** A request that never connected: keep the abort as-is, otherwise say plainly that the provider could not be reached. */
+function connectionError(e: unknown, signal: AbortSignal): unknown {
+  if (signal.aborted) return e;
+  const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message.slice(0, 120)})` : "";
+  return new Error(`Provider connection failed: fetch failed${cause}`);
 }
 
 export type ProviderRow = {
@@ -91,7 +122,7 @@ async function req(p: ProviderRow, path: string, init: RequestInit, credential: 
   const t = setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
-    const r = await fetch(safe.url, { ...init, redirect: "manual", signal: ac.signal });
+    const r = await fetch(safe.url, { ...init, redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
     if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
     const text = await r.text();
     if (!r.ok) throw responseFailure(r.status, text, init.headers ?? {}, credential);
@@ -207,7 +238,7 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   let text = ""; let inTok: number | null = null; let outTok: number | null = null; let streamError = ""; let completed = false; let truncated = false;
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
-    const r = await fetch(safe.url, { method: "POST", headers: { ...h, accept: "text/event-stream" }, body: JSON.stringify(body), redirect: "manual", signal: ac.signal });
+    const r = await fetch(safe.url, { method: "POST", headers: { ...h, accept: "text/event-stream" }, body: JSON.stringify(body), redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
     if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
     if (!r.ok) throw responseFailure(r.status, await r.text(), h, key);
     if (!r.body) throw new Error("Provider returned no response body");

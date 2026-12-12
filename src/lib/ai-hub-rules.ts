@@ -32,6 +32,19 @@ export function safeEndpoint(raw: string): { ok: true; url: URL } | { ok: false;
   return { ok: true, url };
 }
 
+/** Official API hosts of well-known AI providers. They are public by definition, so when every DNS-over-HTTPS
+ * lookup service is unreachable a call to one of them may still go ahead; any other host is refused. */
+const KNOWN_PROVIDER_HOSTS = [
+  "generativelanguage.googleapis.com", "aiplatform.googleapis.com", "api.openai.com", "api.anthropic.com", "api.groq.com",
+  "api.mistral.ai", "api.together.xyz", "openrouter.ai", "api.deepseek.com", "api.x.ai", "api.cohere.ai", "api.cohere.com",
+  "api.perplexity.ai", "api.fireworks.ai", "api.cerebras.ai", "api.deepinfra.com", "api.sambanova.ai", "api.novita.ai",
+  "api.ai21.com", "api.studio.nebius.com", "ai-gateway.vercel.sh", "ai.gateway.lovable.dev",
+];
+export function isKnownProviderHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  return KNOWN_PROVIDER_HOSTS.some((k) => h === k) || /^[a-z0-9-]+-aiplatform\.googleapis\.com$/.test(h) || /^[a-z0-9-]+\.openai\.azure\.com$/.test(h);
+}
+
 export type AiErrorKind = "auth" | "rate" | "quota" | "timeout" | "model" | "server" | "blocked" | "invalid_request" | "streaming" | "other";
 
 /** Sorts a provider failure into a kind the router and admin screens understand. */
@@ -39,7 +52,7 @@ export function classifyAiError(message: string): AiErrorKind {
   const m = message.toLowerCase();
   const status = Number(m.match(/error (\d{3})/)?.[1] ?? 0);
   // Connection problems (DNS lookup, dropped socket) say nothing about the key or model: retry later.
-  if (/host lookup failed|fetch failed|network connection lost|econnreset|econnrefused|enotfound|socket hang up|network error/.test(m)) return "server";
+  if (/host lookup failed|host lookup service unreachable|fetch failed|network connection lost|econnreset|econnrefused|enotfound|socket hang up|network error/.test(m)) return "server";
   if (m.includes("not allowed") || m.includes("private")) return "blocked";
   if (m.includes("abort") || m.includes("timed out") || m.includes("timeout")) return "timeout";
   if (m.includes("provider stream error") || m.includes("stream ended before")) return "streaming";
@@ -185,6 +198,12 @@ export function isTransientAiFailure(kind: AiErrorKind): boolean {
 /** Only connection-level failures count toward a provider-wide circuit breaker. */
 export function shouldCountProviderFailure(kind: AiErrorKind): boolean {
   return kind === "timeout" || kind === "server" || kind === "other";
+}
+
+/** The app's own server could not reach the address-lookup service, so nothing was sent to the provider.
+ * Such failures must not pause a provider or key that every other business (and the live site) shares. */
+export function isOwnServerNetworkFailure(message: string): boolean {
+  return /address check unavailable/i.test(message);
 }
 
 export const CIRCUIT_BREAKER_THRESHOLD = 3;

@@ -1,6 +1,6 @@
 import { generateResponse, streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
 import { recordModelOutcome } from "./ai-health.server";
-import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
+import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, isOwnServerNetworkFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { resolveOwnKeyRoute } from "./ai-own-route.server";
 import { platformAiApproved } from "./ai-discovery-rules";
 import { afterError, aiRouteFeatureCandidates, canReleaseAiRequestClaim, verifiedKeyProviders, type OwnKeyRef, keyCooldown, legacyTaskSettingsFeature, retryDelay, modelApproved, orderKeys, planTargets, reasonFromError, resolveAiRequestClaim, routeFailureMessage, type FallbackReason, type FeatureRoute } from "./ai-features";
@@ -151,13 +151,15 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
           throw new AiStop("The provider did not confirm a complete answer. Check request history before trying again.");
         }
         const kind = classifyAiError(msg);
-        await recordModelOutcome(k.id, m.id, { ok: false, kind });
+        // Our own server couldn't check the address (nothing reached the provider): never pause the provider or key for everyone.
+        const localFailure = isOwnServerNetworkFailure(msg);
+        if (!localFailure) await recordModelOutcome(k.id, m.id, { ok: false, kind });
         if (!isTransientAiFailure(kind)) {
           await db.from("ai_model_key_tests").update({ test_status: kind === "model" ? "unsupported" : "failed", test_error: msg, tested_at: new Date().toISOString() }).eq("key_id", k.id).eq("model_id", m.id);
         }
         ctx.onError(kind);
         await db.from("ai_call_logs").insert({ ...log, ok: false, ms: Date.now() - t0, error: msg, error_kind: kind }).then(() => {}, () => {});
-        if (shouldCountProviderFailure(kind)) {
+        if (!localFailure && shouldCountProviderFailure(kind)) {
           const cb = nextCircuitState(provider.consecutive_failures ?? 0);
           provider.consecutive_failures = cb.consecutive_failures;
           await db.from("ai_providers").update({ consecutive_failures: cb.consecutive_failures, ...(cb.tripped ? { circuit_open_until: cb.circuit_open_until } : {}) }).eq("id", t.providerId).then(() => {}, () => {});
@@ -309,7 +311,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   }
   if (!plan.builtin) {
     if (rejected) throw rejected;
-    console.error("AI routes failed", feature);
+    console.error("AI routes failed", feature, JSON.stringify({ lastErrorKind, lastModel, targets: plan.targets.length }));
     throw new AiStop(routeFailureMessage({ lastErrorKind, lastModel, ownKeyOnly: !!access && (!access.allow_platform || access.preferred_mode === "byok") }));
   }
   return { kind: "builtin", fallback: !!access && access.preferred_mode !== "platform", fallbackReason: access ? reason : null, generation };

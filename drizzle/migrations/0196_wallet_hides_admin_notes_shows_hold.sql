@@ -1,0 +1,45 @@
+CREATE OR REPLACE FUNCTION public.wallet_my_cards()
+ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+  select coalesce(jsonb_agg(x order by x->>'linked_at' desc), '[]'::jsonb) from (
+    select jsonb_build_object('code', c.code, 'ref_code', c.ref_code, 'name', c.name,
+      'stamps', c.stamps, 'total_stamps', c.total_stamps, 'rewards_available', c.rewards_available, 'rewards_redeemed', c.rewards_redeemed,
+      'program_id', p.id, 'program_name', p.name, 'reward', p.reward, 'stamps_required', p.stamps_required, 'color', p.color, 'active', p.active,
+      'referral_enabled', p.referral_enabled and (l.v->>'referrals_enabled')::boolean,
+      'referrer_bonus_stamps', least(p.referrer_bonus_stamps, (l.v->>'max_referrer_bonus')::int),
+      'friend_bonus_stamps', least(p.friend_bonus_stamps, (l.v->>'max_friend_bonus')::int),
+      'business_name', b.name, 'logo_url', b.logo_url, 'linked_at', c.wallet_linked_at, 'joined_at', c.created_at,
+      'frozen', c.frozen_at is not null,
+      'friends_rewarded', (select count(*) from public.loyalty_referrals r where r.referrer_card_id = c.id and r.status = 'rewarded'),
+      'history', (select coalesce(jsonb_agg(jsonb_build_object('kind', e.kind, 'amount', e.amount,
+                    'note', case when e.kind in ('admin_adjust','admin_reward_adjust','freeze','unfreeze','wallet_unlink') then '' else e.note end,
+                    'at', e.created_at) order by e.created_at desc), '[]'::jsonb)
+                  from (select * from public.loyalty_card_events e2 where e2.card_id = c.id order by e2.created_at desc limit 20) e)) as x
+    from public.loyalty_cards c
+    join public.loyalty_programs p on p.id = c.program_id
+    join public.businesses b on b.id = c.business_id
+    cross join lateral (select public.loyalty_limits_for(c.business_id) as v) l
+    where auth.uid() is not null and c.wallet_user_id = auth.uid()
+  ) t
+$function$;
+
+CREATE OR REPLACE FUNCTION public.loyalty_card_public(_code text)
+ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+  select jsonb_build_object('code', c.code, 'first_name', split_part(btrim(c.name), ' ', 1),
+    'stamps', c.stamps, 'rewards_available', c.rewards_available, 'rewards_redeemed', c.rewards_redeemed,
+    'program_name', p.name, 'reward', p.reward, 'stamps_required', p.stamps_required, 'color', p.color,
+    'active', p.active, 'business_name', b.name, 'logo_url', b.logo_url,
+    'program_id', p.id, 'ref_code', c.ref_code, 'referral_enabled', p.referral_enabled and (l.v->>'referrals_enabled')::boolean,
+    'referrer_bonus_stamps', least(p.referrer_bonus_stamps, (l.v->>'max_referrer_bonus')::int),
+    'friend_bonus_stamps', least(p.friend_bonus_stamps, (l.v->>'max_friend_bonus')::int),
+    'friends_joined', (select count(*) from public.loyalty_referrals r where r.referrer_card_id = c.id and r.status in ('pending','rewarded')),
+    'friends_rewarded', (select count(*) from public.loyalty_referrals r where r.referrer_card_id = c.id and r.status = 'rewarded'),
+    'in_wallet', c.wallet_user_id is not null,
+    'frozen', c.frozen_at is not null)
+  from public.loyalty_cards c
+  join public.loyalty_programs p on p.id = c.program_id
+  join public.businesses b on b.id = c.business_id
+  cross join lateral (select public.loyalty_limits_for(c.business_id) as v) l
+  where c.code = upper(btrim(_code)) and public.business_publicly_listed(c.business_id)
+$function$;

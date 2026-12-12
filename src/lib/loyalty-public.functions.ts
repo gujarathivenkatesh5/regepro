@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null; referral_enabled?: boolean; friend_bonus_stamps?: number };
 export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
-  program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean };
+  program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean };
 
 /** Join page: active programme of a publicly listed business, read with the public key. */
 export const getStampProgram = createServerFn({ method: "GET" })

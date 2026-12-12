@@ -1,9 +1,14 @@
 # Roadmap
 
+## Brief file-105 (add all Fourth Visit features: 8 card types, wallet, admin wallet management, simple owner menu, counter QR, campaigns, import/merge, reports)
+- [x] Master Admin → Customer Wallet Management: search stamp cards across businesses (name, mobile, card code, business), status filters, page CSV export (masked mobiles), card detail with full history (opening is logged), put on hold / release, correct stamps and rewards (reason, no double-apply, never below zero), remove from a wallet; new admin permissions "View customer wallets" / "Manage customer wallets"; held cards refused at the counter and get no friend bonuses; customers see "on hold" but never the admin reason
+- [ ] Wallet Management for points, prepaid, memberships, visit packs and coupons (those card types aren't built yet); reversing a single history entry
+- [ ] Remaining brief sections: other 7 card types + card wizard, simplified owner menu, rotating counter QR / Counter Station, multi-location loyalty, automated campaigns, nearby reminders, import/export/merge, loyalty reports, Apple/Google Wallet (waits on accounts)
+
 ## Brief file-103 (simple Fourth Visit-style interface, Master Admin wallets/referrals/wallet management, universal loyalty)
 - [x] Master Admin → Referral Settings: platform on/off, most bonus stamps for sharer and friend, most friends per customer per 30 days and ever, invitation validity days; per-business switch-off / lower monthly limit; enforced on owner save, friend join and counter bonus; customer pages show the capped offer; analytics (joined, rewarded, waiting, rejected by reason, expired, bonus stamps, conversion, per business)
 - [ ] Master Admin → Digital Wallets (Apple/Google credentials, validation, status) — waits on Apple Developer / Google Wallet issuer accounts to test
-- [ ] Master Admin → Customer Wallet Management (search, view, suspend, link/unlink with audit)
+- [x] Master Admin → Customer Wallet Management (file-105)
 - [ ] Simplified owner navigation and 8-step card creation wizard with live preview and 8 card-type picker
 - [ ] Points, prepaid, memberships, visit packs and coupons inside the customer wallet
 - [ ] Automated campaigns, nearby reminders, rotating counter QR codes

@@ -49,6 +49,7 @@ const MESSAGES: Record<string, string> = {
   loyalty_points_disabled: "Points are switched off for this business by ReviewGeniePro. Customers can still use points they have.",
   loyalty_points_limit: "That's more points in one go than allowed for this business.",
   loyalty_referral_bonus_limit: "Those bonus stamps are more than ReviewGeniePro allows for Share with a friend. Choose a smaller number.",
+  loyalty_card_frozen: "This card is on hold by ReviewGeniePro, so stamps and rewards are paused. Please contact support.",
   loyalty_referral_monthly_limit: "That's more friends per customer than ReviewGeniePro allows. Choose a smaller number.",
 };
 

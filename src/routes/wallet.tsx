@@ -15,16 +15,16 @@ import { lovable } from "@/integrations/lovable";
 import { useSession } from "@/hooks/use-auth";
 import { db } from "@/lib/db";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
+import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
 
 type WalletCard = {
   code: string; ref_code: string; name: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number;
   program_id: string; program_name: string; reward: string; stamps_required: number; color: string; active: boolean;
   referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number;
   business_name: string; logo_url: string | null; friends_rewarded: number;
+  frozen?: boolean;
   history: { kind: string; amount: number; note: string; at: string }[];
 };
-
-const KIND_LABEL: Record<string, string> = { enroll: "Joined", stamp: "Stamp", reward: "Reward earned", redeem: "Reward used", referral_bonus: "Friend bonus" };
 
 export const Route = createFileRoute("/wallet")({
   staticData: { sitemap: false },
@@ -156,6 +156,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/30"><div className="h-full rounded-full bg-white" style={{ width: `${Math.round((card.stamps / card.stamps_required) * 100)}%` }} /></div>
         {card.rewards_available > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold"><Gift className="h-4 w-4" /> {card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready</p>}
         {!card.active && <p className="mt-2 text-xs opacity-90">Paused by the business. Your stamps are kept.</p>}
+        {card.frozen && <p className="mt-2 text-xs opacity-90">On hold — stamps and rewards are paused for now. Your stamps are kept.</p>}
       </button>
       {open && (
         <div className="grid gap-3">
@@ -171,7 +172,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
             <h3 className="mb-2 text-sm font-semibold">History</h3>
             {card.history.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
               <ul className="divide-y divide-border text-sm">{card.history.map((h, i) => (
-                <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"><span className="min-w-0 truncate">{KIND_LABEL[h.kind] ?? h.kind}{h.amount > 0 && h.kind !== "enroll" ? ` · ${h.amount}` : ""}{h.note ? ` · ${h.note}` : ""}</span><span className="text-xs text-muted-foreground">{new Date(h.at).toLocaleDateString()}</span></li>
+                <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"><span className="min-w-0 truncate">{KIND_LABEL[h.kind] ?? h.kind}{h.amount !== 0 && h.kind !== "enroll" ? ` · ${h.amount > 0 ? h.amount : `−${-h.amount}`}` : ""}{h.note ? ` · ${h.note}` : ""}</span><span className="text-xs text-muted-foreground">{new Date(h.at).toLocaleDateString()}</span></li>
               ))}</ul>
             )}
           </section>

@@ -16,6 +16,7 @@ import { ModulesFeaturesPanel } from "@/components/admin/ModulesFeaturesPanel";
 import { LoyaltyCentrePanel } from "@/components/admin/LoyaltyCentrePanel";
 import { LoyaltyLimitsPanel } from "@/components/admin/LoyaltyLimitsPanel";
 import { ReferralSettingsPanel } from "@/components/admin/ReferralSettingsPanel";
+import { WalletManagementPanel } from "@/components/admin/WalletManagementPanel";
 import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsPanel";
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
@@ -346,6 +347,7 @@ function AdminPage() {
           <TabsContent value="loyalty"><LoyaltyCentrePanel /></TabsContent>
           <TabsContent value="loyalty_limits"><LoyaltyLimitsPanel /></TabsContent>
           <TabsContent value="referral_settings"><ReferralSettingsPanel /></TabsContent>
+          <TabsContent value="wallets"><WalletManagementPanel canManage={access.permissions.includes("wallets.manage") || access.master} /></TabsContent>
           <TabsContent value="health"><PlatformHealthPanel /></TabsContent>
           <TabsContent value="smart"><div className="glass rounded-2xl p-5"><h2 className="text-lg font-semibold">Smart Connect</h2><p className="mt-1 text-sm text-muted-foreground">QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID and can be pointed to a new page any time.</p><Button className="mt-3" variant="hero" asChild><Link to="/admin/smart-connect">Open Smart Connect</Link></Button></div></TabsContent>
           <TabsContent value="businesses">

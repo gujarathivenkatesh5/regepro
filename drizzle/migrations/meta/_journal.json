@@ -1359,6 +1359,27 @@
       "when": 1797082891691,
       "tag": "0193_public_referral_offer_follows_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1797084561560,
+      "tag": "0194_customer_wallet_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1797084610627,
+      "tag": "0195_frozen_cards_skip_referral_bonus",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1797084679798,
+      "tag": "0196_wallet_hides_admin_notes_shows_hold",
+      "breakpoints": true
     }
   ]
 }

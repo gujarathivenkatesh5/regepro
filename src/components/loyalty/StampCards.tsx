@@ -16,7 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
 type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
-type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string };
+type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null };
 const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true, referral_enabled: true, referrer_bonus_stamps: 1, friend_bonus_stamps: 1, referral_monthly_limit: 10 };
 
 /** Digital stamp cards: programmes, join links, counter stamping/redeeming and members. */
@@ -145,7 +145,7 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
     const code = cardCodeFrom(raw);
     if (!code) { toast.error("That doesn't look like a card code"); return; }
     setBusy(true);
-    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("code", code).maybeSingle();
+    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at").eq("code", code).maybeSingle();
     setBusy(false);
     if (error) { toast.error(errorMessage(error)); return; }
     if (!data) { toast.error(loyaltyErrorMessage("card_not_found")); setCard(null); return; }
@@ -176,6 +176,7 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
       {card && p && (
         <div className="mt-3 grid gap-3 rounded-xl border border-border p-3">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><div className="min-w-0"><p className="truncate font-medium">{card.name}</p><p className="truncate text-xs text-muted-foreground">{p.name} · {card.phone}</p></div><p className="font-display text-xl font-bold">{card.stamps}/{p.stamps_required}</p></div>
+          {card.frozen_at && <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">This card is on hold by ReviewGeniePro. Stamps and rewards are paused until it's released.</p>}
           {card.rewards_available > 0 && <p className="flex items-center gap-2 text-sm font-medium text-primary"><Gift className="h-4 w-4" /> {card.rewards_available} reward ready: {p.reward}</p>}
           {wait > 0 && <p className="text-xs text-muted-foreground">Stamped recently — next stamp allowed in {wait} min.</p>}
           <div className="flex flex-wrap items-center gap-2">

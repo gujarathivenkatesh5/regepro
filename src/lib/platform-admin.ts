@@ -65,6 +65,8 @@ export const PLATFORM_PERMISSIONS = [
   { group: "Revoked & retired records", key: "revoked.delete", label: "Delete eligible revoked records", hint: "Move eligible revoked QR codes to Deleted (IDs are never reused)", read: false },
   { group: "Revoked & retired records", key: "revoked.export", label: "Export revoked records", hint: "Download revoked record lists", read: false },
   { group: "Revoked & retired records", key: "revoked.policy.manage", label: "Manage revocation policies", hint: "Reserved for retention and revocation rules", read: false },
+  { group: "Businesses & customers", key: "wallets.view", label: "View customer wallets", hint: "Search stamp cards across businesses and open a card's history (each opened card is logged)", read: true },
+  { group: "Businesses & customers", key: "wallets.manage", label: "Manage customer wallets", hint: "Freeze or unfreeze cards, correct stamps and rewards, remove a card from a wallet (reason required, logged)", read: false },
   { group: "Admin team", key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove admins", read: false },
 ] as const;
 
@@ -77,7 +79,7 @@ export type PlatformAccess = { master: boolean; role: string | null; roleKey: st
 
 export type AdminTab =
   | "overview" | "businesses" | "directory" | "finance" | "viewas" | "activity" | "templates"
-  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates" | "modules" | "loyalty" | "loyalty_limits" | "referral_settings";
+  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates" | "modules" | "loyalty" | "loyalty_limits" | "referral_settings" | "wallets";
 
 /** "master" = only the main admin; a list = any one of these permissions. */
 const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
@@ -103,6 +105,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   loyalty: ["businesses.view", "growth.manage"],
   loyalty_limits: ["businesses.view", "growth.manage"],
   referral_settings: ["businesses.view", "growth.manage"],
+  wallets: ["wallets.view", "wallets.manage"],
   requests: ["access.manage"],
   growth: ["growth.manage", "payments.manage", "promotions.view", "promotions.manage", "promotions.approve", "promotions.export"],
   commercial: ["growth.manage", "payments.manage"],
@@ -127,6 +130,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "loyalty", label: "Loyalty Centre", section: "Finance & Commercial" },
   { id: "loyalty_limits", label: "Loyalty Defaults & Limits", section: "Finance & Commercial" },
   { id: "referral_settings", label: "Referral Settings", section: "Finance & Commercial" },
+  { id: "wallets", label: "Customer Wallet Management", section: "Finance & Commercial" },
   { id: "modules", label: "Modules & Features", section: "Platform & AI" },
   { id: "access", label: "Access Control", section: "Security & Audit" },
   { id: "requests", label: "Access Requests", section: "Security & Audit" },

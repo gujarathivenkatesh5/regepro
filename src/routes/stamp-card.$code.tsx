@@ -43,6 +43,7 @@ function CardPage() {
         <div className="glass flex items-center gap-3 rounded-2xl p-4"><Gift className="h-6 w-6 shrink-0 text-primary" /><p className="text-sm font-medium">{card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready: {card.reward}. Show this card at the counter.</p></div>
       )}
       {!card.active && <p className="glass rounded-2xl p-4 text-center text-sm text-muted-foreground">This programme is paused. Your stamps are kept.</p>}
+      {card.frozen && <p className="glass rounded-2xl p-4 text-center text-sm text-muted-foreground">This card is on hold, so stamps and rewards are paused for now. Your stamps are kept.</p>}
       <div className="glass grid justify-items-center gap-2 rounded-2xl p-5 text-center">
         <p className="text-sm font-medium">Show this at the counter to collect a stamp</p>
         {qr ? <img src={qr} alt="Card QR code" className="h-48 w-48 rounded-lg bg-white p-2" /> : <div className="h-48 w-48 animate-pulse rounded-lg bg-muted" />}

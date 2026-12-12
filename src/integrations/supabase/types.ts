@@ -8568,6 +8568,7 @@ export type Database = {
           id: string
           kind: string
           note: string
+          request_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -8579,6 +8580,7 @@ export type Database = {
           id?: string
           kind: string
           note?: string
+          request_id?: string | null
         }
         Update: {
           amount?: number
@@ -8589,6 +8591,7 @@ export type Database = {
           id?: string
           kind?: string
           note?: string
+          request_id?: string | null
         }
         Relationships: [
           {
@@ -8613,6 +8616,9 @@ export type Database = {
           code: string
           created_at: string
           customer_id: string | null
+          frozen_at: string | null
+          frozen_by: string | null
+          frozen_reason: string | null
           id: string
           last_stamp_at: string | null
           name: string
@@ -8633,6 +8639,9 @@ export type Database = {
           code: string
           created_at?: string
           customer_id?: string | null
+          frozen_at?: string | null
+          frozen_by?: string | null
+          frozen_reason?: string | null
           id?: string
           last_stamp_at?: string | null
           name: string
@@ -8652,6 +8661,9 @@ export type Database = {
           code?: string
           created_at?: string
           customer_id?: string | null
+          frozen_at?: string | null
+          frozen_by?: string | null
+          frozen_reason?: string | null
           id?: string
           last_stamp_at?: string | null
           name?: string
@@ -16808,6 +16820,35 @@ export type Database = {
         Returns: undefined
       }
       admin_save_loyalty_settings: { Args: { _s: Json }; Returns: undefined }
+      admin_wallet_adjust: {
+        Args: {
+          _card_id: string
+          _reason: string
+          _request_id: string
+          _rewards: number
+          _stamps: number
+        }
+        Returns: Json
+      }
+      admin_wallet_card: { Args: { _card_id: string }; Returns: Json }
+      admin_wallet_freeze: {
+        Args: { _card_id: string; _freeze: boolean; _reason: string }
+        Returns: Json
+      }
+      admin_wallet_search: {
+        Args: {
+          _business?: string
+          _limit?: number
+          _offset?: number
+          _q?: string
+          _status?: string
+        }
+        Returns: Json
+      }
+      admin_wallet_unlink: {
+        Args: { _card_id: string; _reason: string }
+        Returns: Json
+      }
       admin_whatsapp_review: {
         Args: Record<PropertyKey, never>
         Returns: {

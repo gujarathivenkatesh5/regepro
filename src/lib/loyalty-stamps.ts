@@ -40,6 +40,7 @@ const MESSAGES: Record<string, string> = {
   invalid_name: "Please enter your name.",
   invalid_phone: "Please enter a valid mobile number.",
   not_signed_in: "Please sign in again.",
+  card_in_other_wallet: "This card is already saved in another wallet.",
   loyalty_stamp_cards_disabled: "Stamp cards are switched off for this business by ReviewGeniePro. Existing rewards can still be used.",
   loyalty_program_limit: "You've reached the most stamp card programmes allowed for this business.",
   loyalty_stamps_required_limit: "That's more stamps than ReviewGeniePro allows for one card. Choose a smaller number.",
@@ -60,3 +61,49 @@ export function loyaltyErrorMessage(e: unknown): string {
   const key = Object.keys(MESSAGES).find((k) => raw.includes(k));
   return key ? (MESSAGES[key] ?? raw) : "Something went wrong. Please try again.";
 }
+
+// ---- Share with a friend (mirrors loyalty_enroll_ref / loyalty_stamp in 0189_customer_wallet_and_card_referrals.sql) ----
+
+export type ReferralDecision = "pending" | "same_number" | "monthly_limit" | "off";
+
+/** What happens when a new card joins with a friend's share code. Bonuses are given later, on the friend's first counter stamp. */
+export function referralDecision(o: { enabled: boolean; sameNumber: boolean; recentCount: number; monthlyLimit: number }): ReferralDecision {
+  if (!o.enabled) return "off";
+  if (o.sameNumber) return "same_number";
+  if (o.recentCount >= o.monthlyLimit) return "monthly_limit";
+  return "pending";
+}
+
+/** A pending referral older than 90 days expires instead of rewarding. */
+export const REFERRAL_EXPIRY_DAYS = 90;
+export function referralExpired(createdAt: string, now: number = Date.now()): boolean {
+  return now - new Date(createdAt).getTime() > REFERRAL_EXPIRY_DAYS * 86_400_000;
+}
+
+/** Share codes are 4–12 letters/digits; anything else is ignored. */
+export function cleanRefCode(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.trim().toUpperCase();
+  return /^[A-Z0-9]{4,12}$/.test(t) ? t : undefined;
+}
+
+export function referralJoinUrl(origin: string, programId: string, refCode: string): string {
+  return `${origin}/join/${programId}?ref=${encodeURIComponent(refCode)}`;
+}
+
+export function referralMessage(o: { businessName: string; programName: string; reward: string; friendBonus: number; url: string }): string {
+  const bonus = o.friendBonus > 0 ? ` You get ${o.friendBonus} bonus stamp${o.friendBonus > 1 ? "s" : ""} on your first visit.` : "";
+  return `Join ${o.businessName}'s ${o.programName} and earn ${o.reward}.${bonus} ${o.url}`;
+}
+
+export const REFERRAL_STATUS_LABEL: Record<string, string> = {
+  pending: "Joined — waiting for first visit",
+  rewarded: "Rewarded",
+  rejected: "Not counted",
+  expired: "Expired",
+};
+export const REFERRAL_REJECT_LABEL: Record<string, string> = {
+  same_number: "same mobile number",
+  monthly_limit: "monthly limit reached",
+  referrals_off: "sharing was switched off",
+};

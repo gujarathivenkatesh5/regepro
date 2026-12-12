@@ -7,10 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getStampProgram, joinStampCard } from "@/lib/loyalty-public.functions";
-import { loyaltyErrorMessage, phoneKey } from "@/lib/loyalty-stamps";
+import { cleanRefCode, loyaltyErrorMessage, phoneKey } from "@/lib/loyalty-stamps";
 
 export const Route = createFileRoute("/join/$programId")({
   staticData: { sitemap: false },
+  validateSearch: (s: Record<string, unknown>): { ref?: string } => { const ref = cleanRefCode(s["ref"]); return ref ? { ref } : {}; },
   loader: ({ params }) => (/^[0-9a-f-]{36}$/i.test(params.programId) ? getStampProgram({ data: { programId: params.programId } }) : null),
   head: ({ loaderData }) => publicHead(loaderData ? `Join ${loaderData.name} — ${loaderData.business_name}` : "Join stamp card", loaderData ? `Collect ${loaderData.stamps_required} stamps and get ${loaderData.reward}.` : "Digital stamp card."),
   errorComponent: () => <Unavailable what="This stamp card" />,
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/join/$programId")({
 
 function JoinPage() {
   const program = Route.useLoaderData();
+  const { ref } = Route.useSearch();
   const join = useServerFn(joinStampCard);
   const navigate = useNavigate();
   const [f, setF] = useState({ name: "", phone: "" });
@@ -34,7 +36,7 @@ function JoinPage() {
     if (!phoneKey(f.phone)) { setErr(loyaltyErrorMessage("invalid_phone")); return; }
     setBusy(true);
     try {
-      const res = await join({ data: { programId: p.id, name: f.name.trim(), phone: f.phone.trim() } });
+      const res = await join({ data: { programId: p.id, name: f.name.trim(), phone: f.phone.trim(), ...(ref ? { ref } : {}) } });
       if ("code" in res) { await navigate({ to: "/stamp-card/$code", params: { code: res.code } }); return; }
       setErr(res.error === "limited" ? "Too many tries from this device. Please wait a few minutes." : loyaltyErrorMessage(res.error));
     } catch {
@@ -52,6 +54,7 @@ function JoinPage() {
           {Array.from({ length: p.stamps_required }, (_, i) => <span key={i} className="grid aspect-square place-items-center rounded-full border-2 border-white/60"><Stamp className="h-4 w-4 opacity-40" /></span>)}
         </div>
       </div>
+      {ref && p.referral_enabled && <p className="glass rounded-2xl p-4 text-center text-sm font-medium">A friend invited you.{p.friend_bonus_stamps ? ` You'll get ${p.friend_bonus_stamps} bonus stamp${p.friend_bonus_stamps > 1 ? "s" : ""} on your first visit.` : ""}</p>}
       {p.description && <p className="text-center text-sm text-muted-foreground">{p.description}</p>}
       <form onSubmit={submit} className="glass grid gap-3 rounded-2xl p-5">
         <div className="grid gap-1.5"><Label htmlFor="sc-name">Your name</Label><Input id="sc-name" autoComplete="name" maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>

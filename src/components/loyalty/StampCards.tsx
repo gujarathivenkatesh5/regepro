@@ -12,11 +12,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
-import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
+import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
-type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean };
+type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string };
-const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true };
+const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true, referral_enabled: true, referrer_bonus_stamps: 1, friend_bonus_stamps: 1, referral_monthly_limit: 10 };
 
 /** Digital stamp cards: programmes, join links, counter stamping/redeeming and members. */
 export function StampCards({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
@@ -26,7 +26,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
     queryKey: key,
     queryFn: async () => {
       const [p, c] = await Promise.all([
-        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active").eq("business_id", businessId).order("created_at", { ascending: false }),
+        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).order("created_at", { ascending: false }),
         db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500),
       ]);
       if (p.error) throw p.error;
@@ -63,6 +63,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
           ))}</ul>
         )}
       </SectionCard>
+      <Referrals businessId={businessId} programs={pmap} />
       <SectionCard title="Card holders" description="Newest 500 cards.">
         {data.cards.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No one has joined yet.</p> : (
           <ul className="divide-y divide-border text-sm">{data.cards.map((c) => {
@@ -81,7 +82,8 @@ function ProgramDialog({ businessId, value, onClose, onSaved }: { businessId: st
   const [busy, setBusy] = useState(false);
   async function save() {
     if (!f.name.trim() || !f.reward.trim()) { toast.error("Add a name and the reward"); return; }
-    const row = { name: f.name.trim(), description: f.description.trim(), reward: f.reward.trim(), stamps_required: Math.min(50, Math.max(2, Math.round(f.stamps_required))), cooldown_minutes: Math.min(10080, Math.max(0, Math.round(f.cooldown_minutes))), color: /^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : "#5574FF", active: f.active };
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v || 0)));
+    const row = { referral_enabled: f.referral_enabled, referrer_bonus_stamps: clamp(f.referrer_bonus_stamps, 0, 10), friend_bonus_stamps: clamp(f.friend_bonus_stamps, 0, 10), referral_monthly_limit: clamp(f.referral_monthly_limit, 0, 100), name: f.name.trim(), description: f.description.trim(), reward: f.reward.trim(), stamps_required: Math.min(50, Math.max(2, Math.round(f.stamps_required))), cooldown_minutes: Math.min(10080, Math.max(0, Math.round(f.cooldown_minutes))), color: /^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : "#5574FF", active: f.active };
     setBusy(true);
     const { error } = f.id ? await db.from("loyalty_programs").update(row).eq("id", f.id) : await db.from("loyalty_programs").insert({ ...row, business_id: businessId });
     setBusy(false);
@@ -100,6 +102,17 @@ function ProgramDialog({ businessId, value, onClose, onSaved }: { businessId: st
             <div className="grid gap-1.5"><Label htmlFor="sp-color">Card colour</Label><Input id="sp-color" type="color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></div>
           </div>
           <div className="grid gap-1.5"><Label htmlFor="sp-desc">Terms shown to customers (optional)</Label><Textarea id="sp-desc" maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+          <div className="grid gap-3 rounded-xl border border-border p-3">
+            <label className="flex items-center justify-between text-sm font-medium">Share with a friend<Switch checked={f.referral_enabled} onCheckedChange={(c) => setF({ ...f, referral_enabled: c })} /></label>
+            {f.referral_enabled && (
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-1.5"><Label htmlFor="sp-rb">Bonus stamps for sharer</Label><Input id="sp-rb" inputMode="numeric" value={f.referrer_bonus_stamps} onChange={(e) => setF({ ...f, referrer_bonus_stamps: Number(e.target.value) || 0 })} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="sp-fb">Bonus stamps for friend</Label><Input id="sp-fb" inputMode="numeric" value={f.friend_bonus_stamps} onChange={(e) => setF({ ...f, friend_bonus_stamps: Number(e.target.value) || 0 })} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="sp-rl">Friends per customer / 30 days</Label><Input id="sp-rl" inputMode="numeric" value={f.referral_monthly_limit} onChange={(e) => setF({ ...f, referral_monthly_limit: Number(e.target.value) || 0 })} /></div>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">Both bonuses are given once, when the friend collects their first stamp at the counter. The same mobile number never counts.</p>
+          </div>
           <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Open for new stamps<Switch checked={f.active} onCheckedChange={(c) => setF({ ...f, active: c })} /></label>
         </div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="hero" disabled={busy} onClick={save}>{busy && <Loader2 className="animate-spin" />} Save</Button></DialogFooter>
@@ -131,8 +144,9 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
     const res = kind === "stamp" ? await db.rpc("loyalty_stamp", { _code: card.code, _count: count, _note: "" }) : await db.rpc("loyalty_redeem", { _code: card.code, _note: "" });
     setBusy(false);
     if (res.error) { toast.error(loyaltyErrorMessage(res.error)); return; }
-    const r = res.data as { gained?: number };
+    const r = res.data as { gained?: number; referral_bonus?: number };
     toast.success(kind === "redeem" ? "Reward used" : r.gained ? "Stamped — reward earned!" : "Stamped");
+    if (kind === "stamp" && r.referral_bonus) toast.success(`First visit from a friend's invite — ${r.referral_bonus} bonus stamp${r.referral_bonus > 1 ? "s" : ""} added, and the friend who shared got their bonus too.`);
     onDone();
     await lookup(card.code);
   }
@@ -195,5 +209,37 @@ function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (text: s
         {problem ? <p className="text-sm text-destructive">{problem}</p> : <video ref={video} className="w-full rounded-xl bg-black" muted playsInline />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+type Referral = { id: string; program_id: string; status: string; reject_reason: string | null; referrer_bonus: number; friend_bonus: number; created_at: string; rewarded_at: string | null;
+  referrer: { name: string } | null; referred: { name: string } | null };
+
+function Referrals({ businessId, programs }: { businessId: string; programs: Map<string, Program> }) {
+  const { data, error } = useQuery({
+    queryKey: ["stamp-referrals", businessId],
+    queryFn: async () => {
+      const { data, error } = await db.from("loyalty_referrals")
+        .select("id, program_id, status, reject_reason, referrer_bonus, friend_bonus, created_at, rewarded_at, referrer:loyalty_cards!loyalty_referrals_referrer_card_id_fkey(name), referred:loyalty_cards!loyalty_referrals_referred_card_id_fkey(name)")
+        .eq("business_id", businessId).order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      return (data ?? []) as Referral[];
+    },
+  });
+  if (error) return <SectionCard title="Share with a friend"><p className="text-sm text-destructive">Couldn't load referrals: {errorMessage(error)}</p></SectionCard>;
+  if (!data) return null;
+  const count = (st: string) => data.filter((r) => r.status === st).length;
+  return (
+    <SectionCard title="Share with a friend" description="Friends who joined through a customer's share link. Newest 200.">
+      <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Joined, waiting" value={count("pending")} /><Stat label="Rewarded" value={count("rewarded")} /><Stat label="Not counted" value={count("rejected") + count("expired")} /></div>
+      {data.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No friend invites yet. Customers see "Share with a friend" on their card.</p> : (
+        <ul className="divide-y divide-border text-sm">{data.map((r) => (
+          <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
+            <span className="min-w-0 truncate">{r.referrer?.name ?? "Customer"} → {r.referred?.name ?? "Friend"} <span className="text-xs text-muted-foreground">· {programs.get(r.program_id)?.name ?? "Programme"} · {new Date(r.created_at).toLocaleDateString()}</span></span>
+            <span className="text-xs font-medium">{REFERRAL_STATUS_LABEL[r.status] ?? r.status}{r.reject_reason ? ` (${REFERRAL_REJECT_LABEL[r.reject_reason] ?? r.reject_reason})` : ""}{r.status === "rewarded" ? ` · +${r.referrer_bonus}/+${r.friend_bonus}` : ""}</span>
+          </li>
+        ))}</ul>
+      )}
+    </SectionCard>
   );
 }

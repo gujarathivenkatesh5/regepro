@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null };
-export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null };
+export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null; referral_enabled?: boolean; friend_bonus_stamps?: number };
+export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
+  program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean };
 
 /** Join page: active programme of a publicly listed business, read with the public key. */
 export const getStampProgram = createServerFn({ method: "GET" })
@@ -30,6 +31,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
     programId: z.string().uuid(),
     name: z.string().trim().min(1).max(80),
     phone: z.string().trim().min(10).max(20),
+    ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
@@ -39,7 +41,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
     const allowed = await supabaseAdmin.rpc("bulk_qr_allow", { _visitor: visitor, _action: "loyalty-join", _limit: 10, _minutes: 10 });
     if (allowed.error) return { error: "unavailable" };
     if (!allowed.data) return { error: "limited" };
-    const { data: code, error } = await supabaseAdmin.rpc("loyalty_enroll", { _program_id: data.programId, _name: data.name, _phone: data.phone });
+    const { data: code, error } = await supabaseAdmin.rpc("loyalty_enroll_ref", { _program_id: data.programId, _name: data.name, _phone: data.phone, _ref: data.ref ?? "" });
     if (error || typeof code !== "string") {
       if (error?.message.includes("loyalty_stamp_cards_disabled")) return { error: "program_unavailable" };
       const known = ["program_unavailable", "invalid_name", "invalid_phone"].find((k) => error?.message.includes(k));

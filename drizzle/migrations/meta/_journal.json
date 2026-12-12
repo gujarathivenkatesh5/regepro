@@ -1324,6 +1324,27 @@
       "when": 1797080668070,
       "tag": "0188_loyalty_ledger_limits_direct_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797081923869,
+      "tag": "0189_customer_wallet_and_card_referrals",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1797082141120,
+      "tag": "0190_referral_bonus_limits_and_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1797082175605,
+      "tag": "0191_stamp_referral_actual_bonus",
+      "breakpoints": true
     }
   ]
 }

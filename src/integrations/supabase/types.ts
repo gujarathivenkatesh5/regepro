@@ -8613,10 +8613,13 @@ export type Database = {
           phone: string
           phone_key: string
           program_id: string
+          ref_code: string | null
           rewards_available: number
           rewards_redeemed: number
           stamps: number
           total_stamps: number
+          wallet_linked_at: string | null
+          wallet_user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -8630,10 +8633,13 @@ export type Database = {
           phone: string
           phone_key: string
           program_id: string
+          ref_code?: string | null
           rewards_available?: number
           rewards_redeemed?: number
           stamps?: number
           total_stamps?: number
+          wallet_linked_at?: string | null
+          wallet_user_id?: string | null
         }
         Update: {
           business_id?: string
@@ -8646,10 +8652,13 @@ export type Database = {
           phone?: string
           phone_key?: string
           program_id?: string
+          ref_code?: string | null
           rewards_available?: number
           rewards_redeemed?: number
           stamps?: number
           total_stamps?: number
+          wallet_linked_at?: string | null
+          wallet_user_id?: string | null
         }
         Relationships: [
           {
@@ -8779,8 +8788,12 @@ export type Database = {
           created_at: string
           created_by: string | null
           description: string
+          friend_bonus_stamps: number
           id: string
           name: string
+          referral_enabled: boolean
+          referral_monthly_limit: number
+          referrer_bonus_stamps: number
           reward: string
           stamps_required: number
           updated_at: string
@@ -8794,8 +8807,12 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string
+          friend_bonus_stamps?: number
           id?: string
           name: string
+          referral_enabled?: boolean
+          referral_monthly_limit?: number
+          referrer_bonus_stamps?: number
           reward: string
           stamps_required?: number
           updated_at?: string
@@ -8808,8 +8825,12 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string
+          friend_bonus_stamps?: number
           id?: string
           name?: string
+          referral_enabled?: boolean
+          referral_monthly_limit?: number
+          referrer_bonus_stamps?: number
           reward?: string
           stamps_required?: number
           updated_at?: string
@@ -8820,6 +8841,78 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_referrals: {
+        Row: {
+          business_id: string
+          created_at: string
+          friend_bonus: number
+          id: string
+          program_id: string
+          referred_card_id: string
+          referrer_bonus: number
+          referrer_card_id: string
+          reject_reason: string | null
+          rewarded_at: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          created_at?: string
+          friend_bonus?: number
+          id?: string
+          program_id: string
+          referred_card_id: string
+          referrer_bonus?: number
+          referrer_card_id: string
+          reject_reason?: string | null
+          rewarded_at?: string | null
+          status?: string
+        }
+        Update: {
+          business_id?: string
+          created_at?: string
+          friend_bonus?: number
+          id?: string
+          program_id?: string
+          referred_card_id?: string
+          referrer_bonus?: number
+          referrer_card_id?: string
+          reject_reason?: string | null
+          rewarded_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_referrals_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_referrals_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_programs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_referrals_referred_card_id_fkey"
+            columns: ["referred_card_id"]
+            isOneToOne: true
+            referencedRelation: "loyalty_cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_referrals_referrer_card_id_fkey"
+            columns: ["referrer_card_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_cards"
             referencedColumns: ["id"]
           },
         ]
@@ -17480,12 +17573,29 @@ export type Database = {
           youtube: string
         }[]
       }
+      loyalty_bonus_stamps: {
+        Args: { _card_id: string; _n: number; _note: string }
+        Returns: number
+      }
       loyalty_card_public: { Args: { _code: string }; Returns: Json }
       loyalty_enroll: {
         Args: { _name: string; _phone: string; _program_id: string }
         Returns: string
       }
+      loyalty_enroll_ref: {
+        Args: {
+          _name: string
+          _phone: string
+          _program_id: string
+          _ref: string
+        }
+        Returns: string
+      }
       loyalty_limits_for: { Args: { _business_id: string }; Returns: Json }
+      loyalty_new_ref_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       loyalty_program_public: { Args: { _program_id: string }; Returns: Json }
       loyalty_redeem: { Args: { _code: string; _note?: string }; Returns: Json }
       loyalty_stamp: {
@@ -18474,6 +18584,9 @@ export type Database = {
         }
         Returns: string
       }
+      wallet_link_card: { Args: { _code: string }; Returns: Json }
+      wallet_my_cards: { Args: Record<PropertyKey, never>; Returns: Json }
+      wallet_unlink_card: { Args: { _code: string }; Returns: boolean }
     }
     Enums: {
       app_role: "admin" | "user"

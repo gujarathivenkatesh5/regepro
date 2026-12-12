@@ -40,3 +40,24 @@ describe("customer matching and card codes", () => {
     expect(loyaltyErrorMessage({ message: "too_soon" })).toMatch(/wait/);
   });
 });
+
+import { cleanRefCode, referralDecision, referralExpired, referralJoinUrl } from "@/lib/loyalty-stamps";
+
+describe("share with a friend", () => {
+  it("never counts the same mobile number, respects the monthly cap and the on/off switch", () => {
+    expect(referralDecision({ enabled: true, sameNumber: false, recentCount: 0, monthlyLimit: 10 })).toBe("pending");
+    expect(referralDecision({ enabled: true, sameNumber: true, recentCount: 0, monthlyLimit: 10 })).toBe("same_number");
+    expect(referralDecision({ enabled: true, sameNumber: false, recentCount: 10, monthlyLimit: 10 })).toBe("monthly_limit");
+    expect(referralDecision({ enabled: false, sameNumber: false, recentCount: 0, monthlyLimit: 10 })).toBe("off");
+  });
+  it("expires an unrewarded invite after 90 days", () => {
+    const now = Date.parse("2026-12-12T00:00:00Z");
+    expect(referralExpired("2026-09-12T00:00:00Z", now)).toBe(true);
+    expect(referralExpired("2026-11-12T00:00:00Z", now)).toBe(false);
+  });
+  it("accepts only clean share codes and builds the join link", () => {
+    expect(cleanRefCode(" ab12cd3 ")).toBe("AB12CD3");
+    expect(cleanRefCode("REF-ABCDEFGH")).toBeUndefined();
+    expect(referralJoinUrl("https://reviewgeniepro.in", "p1", "AB12CD3")).toBe("https://reviewgeniepro.in/join/p1?ref=AB12CD3");
+  });
+});

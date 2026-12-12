@@ -1,5 +1,15 @@
 # Roadmap
 
+## Brief file-102 (customer wallet, Apple/Google Wallet, share with a friend, universal loyalty)
+- [x] Customer web wallet `/wallet`: sign in by email link, Google or Lovable; add cards by code or "Save to my wallet"; QR, progress, rewards, history; one wallet per card
+- [x] Share with a friend on stamp cards: share code/link/QR, WhatsApp/SMS/email/copy/native share; bonuses for both on the friend's first counter stamp; same-number, monthly cap, 90-day expiry; owner settings + invites list
+- [ ] Mobile OTP sign-in for the wallet (waits on an SMS provider account)
+- [ ] Master Admin → Digital Wallets settings (Apple/Google credential inputs, validation, status) — waits on Apple Developer / Google Wallet issuer accounts to test
+- [ ] Master Admin referral configuration + analytics, Customer Wallet Management screen
+- [ ] Points, prepaid wallet, memberships, visit packs and coupons inside the customer wallet
+- [ ] Universal loyalty brief: spin-to-win, campaigns, win-back/birthday automation, nearby reminders, rotating counter QR, multi-location loyalty
+
+
 ## Brief file-101 (Master Admin audit: loyalty limits, overrides, registry audit, clickable metrics)
 - [x] Loyalty Defaults & Limits (stamp cards on/off, points on/off, programmes per business, stamps per card, shortest wait, stamps at once, points per entry), enforced by the database; stricter-only business overrides with reason and end date; change history.
 - [x] Automatic check that every Master Admin menu item opens a screen (alongside the existing check that every owner section and module is registered).

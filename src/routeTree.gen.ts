@@ -28,6 +28,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitemapMainDotxmlRouteImport } from './routes/sitemap-main[.]xml'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAffiliateRouteImport } from './routes/_authenticated/affiliate'
@@ -204,6 +205,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
@@ -665,6 +671,7 @@ export interface FileRoutesByFullPath {
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/account': typeof AuthenticatedAccountRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/affiliate': typeof AuthenticatedAffiliateRoute
@@ -768,6 +775,7 @@ export interface FileRoutesByTo {
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/account': typeof AuthenticatedAccountRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/affiliate': typeof AuthenticatedAffiliateRoute
@@ -873,6 +881,7 @@ export interface FileRoutesById {
   '/sitemap-main.xml': typeof SitemapMainDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/wallet': typeof WalletRoute
   '/_authenticated/account': typeof AuthenticatedAccountRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/affiliate': typeof AuthenticatedAffiliateRoute
@@ -978,6 +987,7 @@ export interface FileRouteTypes {
     | '/sitemap-main.xml'
     | '/sitemap.xml'
     | '/terms'
+    | '/wallet'
     | '/account'
     | '/admin'
     | '/affiliate'
@@ -1081,6 +1091,7 @@ export interface FileRouteTypes {
     | '/sitemap-main.xml'
     | '/sitemap.xml'
     | '/terms'
+    | '/wallet'
     | '/account'
     | '/admin'
     | '/affiliate'
@@ -1185,6 +1196,7 @@ export interface FileRouteTypes {
     | '/sitemap-main.xml'
     | '/sitemap.xml'
     | '/terms'
+    | '/wallet'
     | '/_authenticated/account'
     | '/_authenticated/admin'
     | '/_authenticated/affiliate'
@@ -1290,6 +1302,7 @@ export interface RootRouteChildren {
   SitemapMainDotxmlRoute: typeof SitemapMainDotxmlRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
+  WalletRoute: typeof WalletRoute
   ActivateQrIdRoute: typeof ActivateQrIdRoute
   AffiliateJoinRoute: typeof AffiliateJoinRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
@@ -1489,6 +1502,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/account': {
@@ -2145,6 +2165,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapMainDotxmlRoute: SitemapMainDotxmlRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
+  WalletRoute: WalletRoute,
   ActivateQrIdRoute: ActivateQrIdRoute,
   AffiliateJoinRoute: AffiliateJoinRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,

@@ -16563,6 +16563,7 @@ export type Database = {
         Returns: Json
       }
       admin_global_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_loyalty_overview: { Args: { _days?: number }; Returns: Json }
       admin_notification_unread: { Args: { _user: string }; Returns: number }
       admin_people: {
         Args: Record<PropertyKey, never>

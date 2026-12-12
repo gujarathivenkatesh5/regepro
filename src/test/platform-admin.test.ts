@@ -18,6 +18,11 @@ describe("platform admin roles", () => {
     expect(canOpenTab(f, "health")).toBe(false);
     expect(canOpenTab(f, "businesses")).toBe(false);
   });
+  it("Loyalty Centre opens for directory or growth admins only", () => {
+    expect(canOpenTab(acc(["growth.manage"]), "loyalty")).toBe(true);
+    expect(canOpenTab(acc(["businesses.view"]), "loyalty")).toBe(true);
+    expect(canOpenTab(acc(["ai.manage"]), "loyalty")).toBe(false);
+  });
   it("support admin can start View-As only with the directory too", () => {
     expect(canStartViewAs(acc(["businesses.view", "viewas.start"]))).toBe(true);
     expect(canStartViewAs(acc(["viewas.start"]))).toBe(false);

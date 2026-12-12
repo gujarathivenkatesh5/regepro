@@ -1303,6 +1303,13 @@
       "when": 1797079357258,
       "tag": "0185_loyalty_enroll_customer_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797080206945,
+      "tag": "0186_admin_loyalty_overview",
+      "breakpoints": true
     }
   ]
 }

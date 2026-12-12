@@ -13,6 +13,7 @@ import { AdminAiHub } from "@/components/admin/AdminAiHub";
 import { IndustryCategoriesPanel } from "@/components/admin/IndustryCategoriesPanel";
 import { AccessControlPanel } from "@/components/admin/AccessControlPanel";
 import { ModulesFeaturesPanel } from "@/components/admin/ModulesFeaturesPanel";
+import { LoyaltyCentrePanel } from "@/components/admin/LoyaltyCentrePanel";
 import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsPanel";
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
@@ -340,6 +341,7 @@ function AdminPage() {
           <TabsContent value="growth"><PromotionSuitePanel permissions={access.permissions} {...(growthTarget.section ? { section: growthTarget.section } : {})} onSectionChange={(section) => { setTab("growth"); void navigate({ search: { ...urlSearch, tab: "growth", section }, replace: true }); }} /></TabsContent>
           <TabsContent value="bulk"><BulkQrAdmin {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
+          <TabsContent value="loyalty"><LoyaltyCentrePanel /></TabsContent>
           <TabsContent value="health"><PlatformHealthPanel /></TabsContent>
           <TabsContent value="smart"><div className="glass rounded-2xl p-5"><h2 className="text-lg font-semibold">Smart Connect</h2><p className="mt-1 text-sm text-muted-foreground">QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID and can be pointed to a new page any time.</p><Button className="mt-3" variant="hero" asChild><Link to="/admin/smart-connect">Open Smart Connect</Link></Button></div></TabsContent>
           <TabsContent value="businesses">

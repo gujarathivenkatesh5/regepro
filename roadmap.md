@@ -1,5 +1,9 @@
 # Roadmap
 
+## Brief file-100 (Master Admin control centre + loyalty ecosystem)
+- [x] Master Admin "Loyalty Centre": platform totals and per-business counts for stamp cards and points, period filter, search, CSV; totals only, no customer details.
+- [ ] Still open: loyalty plan limits/defaults set by Master Admin, automated module-to-admin consistency check, admin dashboard drill-downs, and the loyalty items listed under file-99.
+
 ## Brief file-99 (universal loyalty, wallet & retention ecosystem)
 - [x] Digital stamp cards: programmes (stamps needed, reward, waiting time, colour), public join link + QR, customer phone card with QR and code, counter find/scan with camera, add stamps, use reward, members list; linked to existing customers by mobile.
 - [ ] Apple Wallet / Google Wallet passes: wait on the owner's Apple Developer pass certificate and Google Wallet issuer account.

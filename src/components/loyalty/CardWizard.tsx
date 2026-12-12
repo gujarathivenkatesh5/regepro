@@ -14,8 +14,8 @@ import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
-import { CARD_TYPES, OPEN_LIMITS, readStampDraft, STAMP_DEFAULTS, STAMP_STEPS, stampStepProblems, stampSummary } from "@/lib/card-wizard";
-import type { CardTypeId, StampDraft, WizardLimits } from "@/lib/card-wizard";
+import { CARD_DEFAULTS, CARD_TYPES, cardStepProblems, cardSummary, isWizardType, OPEN_LIMITS, readCardDraft, WIZARD_STEPS } from "@/lib/card-wizard";
+import type { CardDraft, CardTypeId, WizardLimits, WizardType } from "@/lib/card-wizard";
 
 const ICONS: Record<CardTypeId, LucideIcon> = { stamp: Stamp, points: Award, prepaid: Wallet, membership: Crown, visit_pack: Package, coupon: Ticket, gift: Gift, rewards: Trophy };
 type DraftRow = { id: string; card_type: CardTypeId; step: number; data: unknown; updated_at: string };
@@ -42,8 +42,8 @@ export function LoyaltyCardsHub({ businessId, canWrite }: { businessId: string; 
       return data as unknown as WizardLimits & { stamp_cards_enabled: boolean };
     },
   });
-  const [open, setOpen] = useState<{ draft: DraftRow | null } | null>(null);
-  const refresh = () => { void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }); };
+  const [open, setOpen] = useState<{ type: WizardType; draft: DraftRow | null } | null>(null);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }); void qc.invalidateQueries({ queryKey: ["visit-packs", businessId] }); };
   async function removeDraft(id: string) {
     const { error } = await db.from("loyalty_program_drafts").delete().eq("id", id);
     if (error) toast.error(errorMessage(error)); else { toast.success("Draft deleted"); refresh(); }
@@ -63,8 +63,8 @@ export function LoyaltyCardsHub({ businessId, canWrite }: { businessId: string; 
                 <p className="text-xs text-muted-foreground">{t.blurb}</p>
                 <p className="text-xs italic text-muted-foreground">e.g. {t.example}</p>
               </div>
-              {t.availability === "ready" && (
-                <Button size="sm" variant="hero" disabled={stampOff} onClick={() => setOpen({ draft: null })}>Create card</Button>
+              {t.availability === "ready" && isWizardType(t.id) && (
+                <Button size="sm" variant="hero" disabled={t.id === "stamp" && stampOff} onClick={() => { if (isWizardType(t.id)) setOpen({ type: t.id, draft: null }); }}>Create card</Button>
               )}
               {t.availability === "existing" && (
                 <Button size="sm" variant="glass" onClick={() => document.getElementById("points-programme")?.scrollIntoView({ behavior: "smooth" })}>Set up points</Button>
@@ -81,13 +81,14 @@ export function LoyaltyCardsHub({ businessId, canWrite }: { businessId: string; 
           <p className="text-sm font-medium">Unfinished cards</p>
           <ul className="divide-y divide-border rounded-xl border border-border text-sm">
             {drafts.data.map((d) => {
-              const name = readStampDraft(d.data).name.trim() || "Untitled card";
+              const name = readCardDraft(d.data).name.trim() || "Untitled card";
+              const steps = isWizardType(d.card_type) ? WIZARD_STEPS[d.card_type] : WIZARD_STEPS.stamp;
               const typeName = CARD_TYPES.find((t) => t.id === d.card_type)?.name ?? "Card";
               return (
                 <li key={d.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2">
-                  <span className="min-w-0 truncate">{name} <span className="text-xs text-muted-foreground">· {typeName} · step {Math.min(d.step, STAMP_STEPS.length - 1) + 1} of {STAMP_STEPS.length} · saved {new Date(d.updated_at).toLocaleString()}</span></span>
+                  <span className="min-w-0 truncate">{name} <span className="text-xs text-muted-foreground">· {typeName} · step {Math.min(d.step, steps.length - 1) + 1} of {steps.length} · saved {new Date(d.updated_at).toLocaleString()}</span></span>
                   <span className="flex shrink-0 gap-1">
-                    <Button size="sm" variant="glass" onClick={() => setOpen({ draft: d })}>Continue</Button>
+                    {isWizardType(d.card_type) && <Button size="sm" variant="glass" onClick={() => { if (isWizardType(d.card_type)) setOpen({ type: d.card_type, draft: d }); }}>Continue</Button>}
                     <Button size="icon" variant="ghost" aria-label={`Delete draft ${name}`} onClick={() => void removeDraft(d.id)}><Trash2 /></Button>
                   </span>
                 </li>
@@ -96,14 +97,16 @@ export function LoyaltyCardsHub({ businessId, canWrite }: { businessId: string; 
           </ul>
         </div>
       )}
-      {open && <StampCardWizard businessId={businessId} draft={open.draft} limits={limits.data ?? OPEN_LIMITS} onClose={() => { setOpen(null); refresh(); }} />}
+      {open && <CardWizardDialog type={open.type} businessId={businessId} draft={open.draft} limits={limits.data ?? OPEN_LIMITS} onClose={() => { setOpen(null); refresh(); }} />}
     </SectionCard>
   );
 }
 
-function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: string; draft: DraftRow | null; limits: WizardLimits; onClose: () => void }) {
-  const [d, setD] = useState<StampDraft>(() => (draft ? readStampDraft(draft.data) : { ...STAMP_DEFAULTS }));
-  const [step, setStep] = useState(() => Math.min(Math.max(draft?.step ?? 0, 0), STAMP_STEPS.length - 1));
+function CardWizardDialog({ type, businessId, draft, limits, onClose }: { type: WizardType; businessId: string; draft: DraftRow | null; limits: WizardLimits; onClose: () => void }) {
+  const STEPS = WIZARD_STEPS[type];
+  const isPack = type === "visit_pack";
+  const [d, setD] = useState<CardDraft>(() => (draft ? readCardDraft(draft.data) : { ...CARD_DEFAULTS }));
+  const [step, setStep] = useState(() => Math.min(Math.max(draft?.step ?? 0, 0), STEPS.length - 1));
   const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">(draft ? "saved" : "idle");
   const [problems, setProblems] = useState<string[]>([]);
@@ -114,11 +117,11 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
   const idRef = useRef(draftId);
   idRef.current = draftId;
 
-  async function save(data: StampDraft, atStep: number): Promise<string | null> {
+  async function save(data: CardDraft, atStep: number): Promise<string | null> {
     setSaveState("saving");
     const res = idRef.current
       ? await db.from("loyalty_program_drafts").update({ data, step: atStep }).eq("id", idRef.current).select("id").single()
-      : await db.from("loyalty_program_drafts").insert({ business_id: businessId, card_type: "stamp", data, step: atStep }).select("id").single();
+      : await db.from("loyalty_program_drafts").insert({ business_id: businessId, card_type: type, data, step: atStep }).select("id").single();
     if (res.error) { setSaveState("error"); return null; }
     const id = (res.data as { id: string }).id;
     idRef.current = id;
@@ -136,13 +139,14 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, step]);
 
-  const set = (patch: Partial<StampDraft>) => { dirty.current = true; setProblems([]); setD((p) => ({ ...p, ...patch })); };
+  const set = (patch: Partial<CardDraft>) => { dirty.current = true; setProblems([]); setD((p) => ({ ...p, ...patch })); };
   const go = (to: number) => { dirty.current = true; setProblems([]); setStep(to); };
-  const last = STAMP_STEPS.length - 1;
-  const current = STAMP_STEPS[step] ?? STAMP_STEPS[0];
+  const last = STEPS.length - 1;
+  const current = STEPS[step] ?? STEPS[0] ?? { id: "basics", title: "", optional: false };
+  const sid = current.id;
 
   function next() {
-    const p = stampStepProblems(step, d, limits);
+    const p = cardStepProblems(type, step, d, limits);
     if (p.length) { setProblems(p); return; }
     go(Math.min(last, step + 1));
   }
@@ -155,7 +159,7 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
     onClose();
   }
   async function publish() {
-    const p = stampStepProblems(last, d, limits);
+    const p = cardStepProblems(type, last, d, limits);
     if (p.length) { setProblems(p); return; }
     setBusy(true);
     const id = await save(d, last);
@@ -164,26 +168,32 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
     setBusy(false);
     if (error) { toast.error(limitAwareMessage(error, errorMessage)); return; }
     setPublished({ id: data as string, name: d.name.trim() });
-    toast.success("Stamp card is live");
+    toast.success(isPack ? "Visit pack is ready to sell" : "Stamp card is live");
   }
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) { if (published) onClose(); else void saveAndClose(); } }}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{published ? "Your stamp card is live" : "New stamp card"}</DialogTitle>
-          <DialogDescription>{published ? "Share the join link or print the QR code at your counter." : `Step ${step + 1} of ${STAMP_STEPS.length}: ${current.title}${current.optional ? " (optional)" : ""}`}</DialogDescription>
+          <DialogTitle>{published ? (isPack ? "Your visit pack is ready" : "Your stamp card is live") : (isPack ? "New visit pack" : "New stamp card")}</DialogTitle>
+          <DialogDescription>{published ? (isPack ? "Sell it from Visit packs → Sell a pack below." : "Share the join link or print the QR code at your counter.") : `Step ${step + 1} of ${STEPS.length}: ${current.title}${current.optional ? " (optional)" : ""}`}</DialogDescription>
         </DialogHeader>
         {published ? (
           <div className="grid gap-4">
-            <ShareLink path={`/join/${published.id}`} label="Join link" fileName={`join-${published.name.replace(/\W+/g, "-").toLowerCase()}`} />
-            <p className="text-sm text-muted-foreground">Customers scan the QR, type their name and mobile, and get the card on their phone. Add stamps from the Counter below.</p>
+            {isPack ? (
+              <p className="text-sm text-muted-foreground">When a customer buys "{published.name}", sell it at the counter. They get a private link showing visits left, and staff use a visit by scanning it.</p>
+            ) : (
+              <>
+                <ShareLink path={`/join/${published.id}`} label="Join link" fileName={`join-${published.name.replace(/\W+/g, "-").toLowerCase()}`} />
+                <p className="text-sm text-muted-foreground">Customers scan the QR, type their name and mobile, and get the card on their phone. Add stamps from the Counter below.</p>
+              </>
+            )}
             <div className="flex justify-end"><Button variant="hero" onClick={onClose}>Done</Button></div>
           </div>
         ) : (
           <div className="grid gap-5">
-            <ol className="grid grid-cols-5 gap-1" aria-label="Steps">
-              {STAMP_STEPS.map((s, i) => (
+            <ol className={`grid gap-1 ${STEPS.length === 4 ? "grid-cols-4" : "grid-cols-5"}`} aria-label="Steps">
+              {STEPS.map((s, i) => (
                 <li key={s.id} className="grid gap-1">
                   <span className={`h-1.5 rounded-full ${i <= step ? "bg-primary" : "bg-muted"}`} aria-hidden />
                   <span className={`hidden truncate text-[11px] sm:block ${i === step ? "font-medium" : "text-muted-foreground"}`} aria-current={i === step ? "step" : undefined}>{s.title}</span>
@@ -192,20 +202,37 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
             </ol>
             <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_260px]">
               <div className="grid content-start gap-3">
-                {step === 0 && (
+                {sid === "basics" && !isPack && (
                   <>
                     <div className="grid gap-1.5"><Label htmlFor="wz-name">Card name</Label><Input id="wz-name" maxLength={80} placeholder="Coffee card" value={d.name} onChange={(e) => set({ name: e.target.value })} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="wz-reward">What does a full card get?</Label><Input id="wz-reward" maxLength={120} placeholder="1 free coffee" value={d.reward} onChange={(e) => set({ reward: e.target.value })} /></div>
                   </>
                 )}
-                {step === 1 && (
+                {sid === "basics" && isPack && (
+                  <>
+                    <div className="grid gap-1.5"><Label htmlFor="wz-name">Pack name</Label><Input id="wz-name" maxLength={80} placeholder="5 haircuts pack" value={d.name} onChange={(e) => set({ name: e.target.value })} /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="wz-reward">What does each visit cover?</Label><Input id="wz-reward" maxLength={120} placeholder="Haircut" value={d.reward} onChange={(e) => set({ reward: e.target.value })} /></div>
+                  </>
+                )}
+                {sid === "pack" && (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-1.5"><Label htmlFor="wz-visits">Visits in the pack</Label><Input id="wz-visits" inputMode="numeric" value={d.pack_visits} onChange={(e) => set({ pack_visits: Number(e.target.value) || 0 })} /></div>
+                      <div className="grid gap-1.5"><Label htmlFor="wz-price">Pack price</Label><Input id="wz-price" inputMode="decimal" value={d.pack_price} onChange={(e) => set({ pack_price: Number(e.target.value) || 0 })} /></div>
+                      <div className="grid gap-1.5"><Label htmlFor="wz-days">Valid for (days, 0 = never expires)</Label><Input id="wz-days" inputMode="numeric" value={d.pack_valid_days} onChange={(e) => set({ pack_valid_days: Number(e.target.value) || 0 })} /></div>
+                      <div className="grid gap-1.5"><Label htmlFor="wz-per">Visits used each time</Label><Input id="wz-per" inputMode="numeric" value={d.visits_per_redeem} onChange={(e) => set({ visits_per_redeem: Number(e.target.value) || 0 })} /></div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Validity starts on the day the pack is sold. You can sell at a different price at the counter if you agree a discount.</p>
+                  </>
+                )}
+                {sid === "rules" && (
                   <>
                     <div className="grid gap-1.5"><Label htmlFor="wz-req">Stamps needed for the reward <span className="text-xs text-muted-foreground">(2–{Math.min(50, limits.max_stamps_required)})</span></Label><Input id="wz-req" inputMode="numeric" value={d.stamps_required} onChange={(e) => set({ stamps_required: Number(e.target.value) || 0 })} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="wz-cool">Minutes between stamps <span className="text-xs text-muted-foreground">(stops the same visit being stamped twice)</span></Label><Input id="wz-cool" inputMode="numeric" value={d.cooldown_minutes} onChange={(e) => set({ cooldown_minutes: Number(e.target.value) || 0 })} /></div>
                     <p className="text-xs text-muted-foreground">Staff add stamps at the counter by scanning the customer's card. Cards don't expire.</p>
                   </>
                 )}
-                {step === 2 && (
+                {sid === "share" && (
                   <>
                     <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm font-medium">Let customers share with a friend<Switch checked={d.referral_enabled} onCheckedChange={(c) => set({ referral_enabled: c })} /></label>
                     {!limits.referrals_enabled && <p className="text-xs font-medium text-destructive">Share with a friend is switched off by ReviewGeniePro right now, so customers won't see it.</p>}
@@ -219,23 +246,23 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
                     <p className="text-xs text-muted-foreground">Both get their bonus once, when the friend collects their first stamp. You can skip this step.</p>
                   </>
                 )}
-                {step === 3 && (
+                {sid === "design" && (
                   <>
                     <div className="grid gap-1.5"><Label htmlFor="wz-color">Card colour</Label><Input id="wz-color" type="color" className="h-10 w-24" value={d.color} onChange={(e) => set({ color: e.target.value })} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="wz-terms">Terms shown to customers (optional)</Label><Textarea id="wz-terms" maxLength={300} placeholder="One stamp per visit. Not valid with other offers." value={d.terms} onChange={(e) => set({ terms: e.target.value })} /></div>
                     <p className="text-xs text-muted-foreground">Your business name and logo are added to the card automatically.</p>
                   </>
                 )}
-                {step === last && (
+                {sid === "review" && (
                   <ul className="grid gap-2 text-sm">
-                    <li className="font-medium">{d.name.trim() || "Untitled card"}</li>
-                    {stampSummary(d, limits).map((line) => <li key={line} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />{line}</li>)}
+                    <li className="font-medium">{d.name.trim() || (isPack ? "Untitled pack" : "Untitled card")}</li>
+                    {cardSummary(type, d, limits).map((line) => <li key={line} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />{line}</li>)}
                     {d.terms.trim() && <li className="text-xs text-muted-foreground">Terms: {d.terms.trim()}</li>}
                   </ul>
                 )}
                 {problems.length > 0 && <ul className="grid gap-1 rounded-lg bg-destructive/10 p-2 text-sm text-destructive" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
               </div>
-              <CardPreview d={d} />
+              {isPack ? <PackPreview d={d} /> : <CardPreview d={d} />}
             </div>
             <div className="grid gap-2 border-t border-border pt-3 sm:flex sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground" aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "saved" ? "Progress saved" : saveState === "error" ? "Couldn't save progress — check your connection" : "Changes save automatically"}</p>
@@ -257,7 +284,7 @@ function StampCardWizard({ businessId, draft, limits, onClose }: { businessId: s
 }
 
 /** Live phone-style preview of the customer's card. The card colour is the owner's choice, so it is applied inline. */
-function CardPreview({ d }: { d: StampDraft }) {
+function CardPreview({ d }: { d: CardDraft }) {
   const total = Math.min(Math.max(d.stamps_required || 0, 2), 50);
   const filled = Math.min(3, total - 1);
   return (
@@ -275,6 +302,23 @@ function CardPreview({ d }: { d: StampDraft }) {
         <p className="mt-3 text-xs opacity-90">{total} stamps → {d.reward.trim() || "your reward"}</p>
       </div>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Example with {filled} stamps collected</p>
+    </div>
+  );
+}
+
+/** Live preview of a visit pack as the customer sees it. */
+function PackPreview({ d }: { d: CardDraft }) {
+  const total = Math.min(Math.max(d.pack_visits || 0, 1), 500);
+  const used = Math.min(1, total - 1);
+  return (
+    <div className="mx-auto w-full max-w-[260px]" aria-label="Pack preview">
+      <div className="rounded-2xl p-4 text-white shadow-lg" style={{ background: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : "#5574FF" }}>
+        <p className="text-xs opacity-80">Your business</p>
+        <p className="truncate font-display text-lg font-bold">{d.name.trim() || "Pack name"}</p>
+        <p className="mt-3 font-display text-3xl font-bold">{total - used}<span className="text-base font-normal opacity-90"> of {total} left</span></p>
+        <p className="text-xs opacity-90">{d.reward.trim() || "Service"}{d.pack_valid_days > 0 ? ` · valid ${d.pack_valid_days} days` : " · no expiry"}</p>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-muted-foreground">Example after {used} visit used</p>
     </div>
   );
 }

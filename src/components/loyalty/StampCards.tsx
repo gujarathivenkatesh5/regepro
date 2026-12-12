@@ -29,7 +29,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
     queryKey: key,
     queryFn: async () => {
       const [p, c] = await Promise.all([
-        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).order("created_at", { ascending: false }),
+        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).eq("card_type", "stamp").order("created_at", { ascending: false }),
         db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500),
       ]);
       if (p.error) throw p.error;
@@ -196,7 +196,7 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
   );
 }
 
-function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (text: string) => void }) {
+export function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (text: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {

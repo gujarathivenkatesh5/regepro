@@ -1394,6 +1394,20 @@
       "when": 1797088786317,
       "tag": "0198_loyalty_card_wizard_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1797089485334,
+      "tag": "0199_visit_packs",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797089565645,
+      "tag": "0200_loyalty_centre_counts_stamp_programmes_only",
+      "breakpoints": true
     }
   ]
 }

@@ -50,3 +50,16 @@ export const joinStampCard = createServerFn({ method: "POST" })
     }
     return { code };
   });
+
+export type PublicVisitPack = { code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null; sold_at: string;
+  program_name: string; service: string; description: string; color: string; business_name: string; logo_url: string | null; history: { kind: string; visits: number; at: string }[] };
+
+/** Customer's own visit pack by its private code (first name only, no staff notes). */
+export const getVisitPack = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{6,12}$/) }).parse(d))
+  .handler(async ({ data }): Promise<PublicVisitPack | null> => {
+    const { createPublicClient } = await import("./public-client.server");
+    const { data: row, error } = await createPublicClient().rpc("visit_pack_public", { _code: data.code });
+    if (error) { console.error("visit_pack_public", error.message); return null; }
+    return (row as PublicVisitPack | null) ?? null;
+  });

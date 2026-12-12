@@ -72,6 +72,7 @@ import { Route as StayBusinessIdRouteImport } from './routes/stay.$businessId'
 import { Route as SupportBusinessIdRouteImport } from './routes/support.$businessId'
 import { Route as ThanksBusinessIdRouteImport } from './routes/thanks.$businessId'
 import { Route as TicketTokenRouteImport } from './routes/ticket.$token'
+import { Route as VisitPackCodeRouteImport } from './routes/visit-pack.$code'
 import { Route as LangIndiaIndexRouteImport } from './routes/$lang.india.index'
 import { Route as LangIndiaStateRouteImport } from './routes/$lang.india.$state'
 import { Route as LangProductsIndexRouteImport } from './routes/$lang.products.index'
@@ -431,6 +432,11 @@ const TicketTokenRoute = TicketTokenRouteImport.update({
   path: '/ticket/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VisitPackCodeRoute = VisitPackCodeRouteImport.update({
+  id: '/visit-pack/$code',
+  path: '/visit-pack/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LangIndiaIndexRoute = LangIndiaIndexRouteImport.update({
   id: '/$lang/india/',
   path: '/$lang/india/',
@@ -730,6 +736,7 @@ export interface FileRoutesByFullPath {
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
   '/ticket/$token': typeof TicketTokenRoute
+  '/visit-pack/$code': typeof VisitPackCodeRoute
   '/blog/': typeof BlogIndexRoute
   '/india/': typeof IndiaIndexRoute
   '/industries/': typeof IndustriesIndexRoute
@@ -837,6 +844,7 @@ export interface FileRoutesByTo {
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
   '/ticket/$token': typeof TicketTokenRoute
+  '/visit-pack/$code': typeof VisitPackCodeRoute
   '/blog': typeof BlogIndexRoute
   '/india': typeof IndiaIndexRoute
   '/industries': typeof IndustriesIndexRoute
@@ -946,6 +954,7 @@ export interface FileRoutesById {
   '/support/$businessId': typeof SupportBusinessIdRoute
   '/thanks/$businessId': typeof ThanksBusinessIdRoute
   '/ticket/$token': typeof TicketTokenRoute
+  '/visit-pack/$code': typeof VisitPackCodeRoute
   '/blog/': typeof BlogIndexRoute
   '/india/': typeof IndiaIndexRoute
   '/industries/': typeof IndustriesIndexRoute
@@ -1055,6 +1064,7 @@ export interface FileRouteTypes {
     | '/support/$businessId'
     | '/thanks/$businessId'
     | '/ticket/$token'
+    | '/visit-pack/$code'
     | '/blog/'
     | '/india/'
     | '/industries/'
@@ -1162,6 +1172,7 @@ export interface FileRouteTypes {
     | '/support/$businessId'
     | '/thanks/$businessId'
     | '/ticket/$token'
+    | '/visit-pack/$code'
     | '/blog'
     | '/india'
     | '/industries'
@@ -1270,6 +1281,7 @@ export interface FileRouteTypes {
     | '/support/$businessId'
     | '/thanks/$businessId'
     | '/ticket/$token'
+    | '/visit-pack/$code'
     | '/blog/'
     | '/india/'
     | '/industries/'
@@ -1372,6 +1384,7 @@ export interface RootRouteChildren {
   SupportBusinessIdRoute: typeof SupportBusinessIdRoute
   ThanksBusinessIdRoute: typeof ThanksBusinessIdRoute
   TicketTokenRoute: typeof TicketTokenRoute
+  VisitPackCodeRoute: typeof VisitPackCodeRoute
   BlogIndexRoute: typeof BlogIndexRoute
   IndiaIndexRoute: typeof IndiaIndexRoute
   IndustriesIndexRoute: typeof IndustriesIndexRoute
@@ -1852,6 +1865,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TicketTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/visit-pack/$code': {
+      id: '/visit-pack/$code'
+      path: '/visit-pack/$code'
+      fullPath: '/visit-pack/$code'
+      preLoaderRoute: typeof VisitPackCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/$lang/india/': {
       id: '/$lang/india/'
       path: '/$lang/india'
@@ -2259,6 +2279,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportBusinessIdRoute: SupportBusinessIdRoute,
   ThanksBusinessIdRoute: ThanksBusinessIdRoute,
   TicketTokenRoute: TicketTokenRoute,
+  VisitPackCodeRoute: VisitPackCodeRoute,
   BlogIndexRoute: BlogIndexRoute,
   IndiaIndexRoute: IndiaIndexRoute,
   IndustriesIndexRoute: IndustriesIndexRoute,

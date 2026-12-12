@@ -8895,12 +8895,16 @@ export type Database = {
           friend_bonus_stamps: number
           id: string
           name: string
+          pack_price: number | null
+          pack_valid_days: number | null
+          pack_visits: number | null
           referral_enabled: boolean
           referral_monthly_limit: number
           referrer_bonus_stamps: number
           reward: string
           stamps_required: number
           updated_at: string
+          visits_per_redeem: number
         }
         ComputedFields: never
         Insert: {
@@ -8915,12 +8919,16 @@ export type Database = {
           friend_bonus_stamps?: number
           id?: string
           name: string
+          pack_price?: number | null
+          pack_valid_days?: number | null
+          pack_visits?: number | null
           referral_enabled?: boolean
           referral_monthly_limit?: number
           referrer_bonus_stamps?: number
           reward: string
           stamps_required?: number
           updated_at?: string
+          visits_per_redeem?: number
         }
         Update: {
           active?: boolean
@@ -8934,12 +8942,16 @@ export type Database = {
           friend_bonus_stamps?: number
           id?: string
           name?: string
+          pack_price?: number | null
+          pack_valid_days?: number | null
+          pack_visits?: number | null
           referral_enabled?: boolean
           referral_monthly_limit?: number
           referrer_bonus_stamps?: number
           reward?: string
           stamps_required?: number
           updated_at?: string
+          visits_per_redeem?: number
         }
         Relationships: [
           {
@@ -9058,6 +9070,154 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: true
             referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_visit_pack_events: {
+        Row: {
+          amount: number
+          business_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          note: string
+          pack_id: string
+          request_id: string | null
+          reverses_event_id: string | null
+          visits: number
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          business_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          note?: string
+          pack_id: string
+          request_id?: string | null
+          reverses_event_id?: string | null
+          visits?: number
+        }
+        Update: {
+          amount?: number
+          business_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          note?: string
+          pack_id?: string
+          request_id?: string | null
+          reverses_event_id?: string | null
+          visits?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_visit_pack_events_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_visit_pack_events_pack_id_fkey"
+            columns: ["pack_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_visit_packs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_visit_pack_events_reverses_event_id_fkey"
+            columns: ["reverses_event_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_visit_pack_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_visit_packs: {
+        Row: {
+          business_id: string
+          code: string
+          customer_id: string | null
+          expires_at: string | null
+          id: string
+          name: string
+          phone: string
+          phone_key: string
+          price_paid: number
+          program_id: string
+          refunded_amount: number | null
+          refunded_at: string | null
+          sold_at: string
+          sold_by: string | null
+          status: string
+          visits_total: number
+          visits_used: number
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          code: string
+          customer_id?: string | null
+          expires_at?: string | null
+          id?: string
+          name: string
+          phone: string
+          phone_key: string
+          price_paid?: number
+          program_id: string
+          refunded_amount?: number | null
+          refunded_at?: string | null
+          sold_at?: string
+          sold_by?: string | null
+          status?: string
+          visits_total: number
+          visits_used?: number
+        }
+        Update: {
+          business_id?: string
+          code?: string
+          customer_id?: string | null
+          expires_at?: string | null
+          id?: string
+          name?: string
+          phone?: string
+          phone_key?: string
+          price_paid?: number
+          program_id?: string
+          refunded_amount?: number | null
+          refunded_at?: string | null
+          sold_at?: string
+          sold_by?: string | null
+          status?: string
+          visits_total?: number
+          visits_used?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_visit_packs_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_visit_packs_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_visit_packs_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_programs"
             referencedColumns: ["id"]
           },
         ]
@@ -18788,6 +18948,34 @@ export type Database = {
           _user_agent: string
         }
         Returns: string
+      }
+      visit_pack_public: { Args: { _code: string }; Returns: Json }
+      visit_pack_redeem: {
+        Args: {
+          _code: string
+          _note?: string
+          _request_id: string
+          _visits: number
+        }
+        Returns: Json
+      }
+      visit_pack_refund: {
+        Args: { _amount: number; _code: string; _reason: string }
+        Returns: Json
+      }
+      visit_pack_reverse: {
+        Args: { _event_id: string; _reason: string }
+        Returns: Json
+      }
+      visit_pack_sell: {
+        Args: {
+          _name: string
+          _note?: string
+          _phone: string
+          _price?: number
+          _program_id: string
+        }
+        Returns: Json
       }
       voucher_discount: {
         Args: { _business_id: string; _code: string; _order: number }

@@ -2,7 +2,9 @@
 
 ## Brief file-107 (8-type card wizard + customer campaigns + consent)
 - [x] Loyalty screen → "Create a loyalty card": all 8 card types with icon, explanation and example; Stamp Card opens a 5-step wizard (name & reward, rules, share with a friend, look & terms, review) with live card preview, defaults (10 stamps, 60 min apart, no expiry), per-step checks against platform limits, autosaved drafts with Continue/Delete, Skip on optional steps, Publish and activate → join link + QR; Points Card points to the existing points programme
-- [ ] Wizards for prepaid balance, membership, visit pack, coupon, gift and rewards cards (each needs its own card balance/ledger and counter flow first)
+- [x] Visit Pack (file-108): wizard (name & service, visits/price/validity/visits per use, look, review), sell at counter (agreed price, customer matched by mobile), use visits (double-tap safe), undo a visit once with reason, refund with amount ≤ paid and reason, sell another pack (renew), pause/resume sales, sold packs list + stats, customer private page /visit-pack/<code> with QR, visits left, expiry, history
+- [ ] Wizards + ledgers for prepaid balance, membership, coupon, gift and rewards cards
+- [ ] Visit packs in Apple/Google Wallet, the customer wallet, Customer Wallet Management and Master Admin limits/Loyalty Centre
 - [ ] Assign existing customers / invite / restricted enrolment at publish; pause, cancel, reissue and reports per programme
 - [ ] Customer marketing consent per channel (email/SMS/WhatsApp/push) with history, unsubscribe links and suppression — must come before campaigns
 - [ ] Campaigns: templates, audiences, offers, message variables, scheduling, frequency limits, automations, analytics, Master Admin campaign controls (SMS/WhatsApp wait on provider accounts)

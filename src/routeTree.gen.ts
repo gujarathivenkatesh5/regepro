@@ -98,6 +98,8 @@ import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './
 import { Route as ApiPublicJobsAiModelSyncRouteImport } from './routes/api/public/jobs/ai-model-sync'
 import { Route as ApiPublicJobsAutomationsRouteImport } from './routes/api/public/jobs/automations'
 import { Route as ApiPublicJobsGoogleReviewSyncRouteImport } from './routes/api/public/jobs/google-review-sync'
+import { Route as ApiPublicJobsWalletSyncRouteImport } from './routes/api/public/jobs/wallet-sync'
+import { Route as ApiPublicPasskitSplatRouteImport } from './routes/api/public/passkit/$'
 import { Route as ApiPublicV1LeadsRouteImport } from './routes/api/public/v1/leads'
 import { Route as ApiPublicV1SummaryRouteImport } from './routes/api/public/v1/summary'
 import { Route as IndiaStateCityProductRouteImport } from './routes/india.$state_.$city_.$product'
@@ -108,6 +110,7 @@ import { Route as LangIndiaStateCityProductRouteImport } from './routes/$lang.in
 import { Route as LangIndiaStateDistrictDistrictRouteImport } from './routes/$lang.india.$state_.district.$district'
 import { Route as AuthenticatedDashboardCollectionRecordIdSectionRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId_.$section'
 import { Route as ApiPublicOauthProviderReturnRouteImport } from './routes/api/public/oauth/$provider.return'
+import { Route as ApiPublicWalletAppleCodeRouteImport } from './routes/api/public/wallet/apple/$code'
 import { Route as IndiaStateDistrictDistrictMandalRouteImport } from './routes/india.$state_.district.$district_.$mandal'
 import { Route as LangIndiaStateDistrictDistrictMandalRouteImport } from './routes/$lang.india.$state_.district.$district_.$mandal'
 import { Route as IndiaStateDistrictDistrictMandalPlaceRouteImport } from './routes/india.$state_.district.$district_.$mandal_.$place'
@@ -572,6 +575,16 @@ const ApiPublicJobsGoogleReviewSyncRoute =
     path: '/api/public/jobs/google-review-sync',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicJobsWalletSyncRoute = ApiPublicJobsWalletSyncRouteImport.update({
+  id: '/api/public/jobs/wallet-sync',
+  path: '/api/public/jobs/wallet-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPasskitSplatRoute = ApiPublicPasskitSplatRouteImport.update({
+  id: '/api/public/passkit/$',
+  path: '/api/public/passkit/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1LeadsRoute = ApiPublicV1LeadsRouteImport.update({
   id: '/api/public/v1/leads',
   path: '/api/public/v1/leads',
@@ -625,6 +638,12 @@ const ApiPublicOauthProviderReturnRoute =
   ApiPublicOauthProviderReturnRouteImport.update({
     id: '/api/public/oauth/$provider/return',
     path: '/api/public/oauth/$provider/return',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicWalletAppleCodeRoute =
+  ApiPublicWalletAppleCodeRouteImport.update({
+    id: '/api/public/wallet/apple/$code',
+    path: '/api/public/wallet/apple/$code',
     getParentRoute: () => rootRouteImport,
   } as any)
 const IndiaStateDistrictDistrictMandalRoute =
@@ -741,6 +760,8 @@ export interface FileRoutesByFullPath {
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
+  '/api/public/passkit/$': typeof ApiPublicPasskitSplatRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
@@ -751,6 +772,7 @@ export interface FileRoutesByFullPath {
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
   '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
+  '/api/public/wallet/apple/$code': typeof ApiPublicWalletAppleCodeRoute
   '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -845,6 +867,8 @@ export interface FileRoutesByTo {
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
+  '/api/public/passkit/$': typeof ApiPublicPasskitSplatRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state/$city/$product': typeof IndiaStateCityProductRoute
@@ -855,6 +879,7 @@ export interface FileRoutesByTo {
   '/$lang/india/$state/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/dashboard/$collection/$recordId/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
   '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
+  '/api/public/wallet/apple/$code': typeof ApiPublicWalletAppleCodeRoute
   '/india/$state/district/$district/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state/district/$district/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state/district/$district/$mandal/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -951,6 +976,8 @@ export interface FileRoutesById {
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
+  '/api/public/jobs/wallet-sync': typeof ApiPublicJobsWalletSyncRoute
+  '/api/public/passkit/$': typeof ApiPublicPasskitSplatRoute
   '/api/public/v1/leads': typeof ApiPublicV1LeadsRoute
   '/api/public/v1/summary': typeof ApiPublicV1SummaryRoute
   '/india/$state_/$city_/$product': typeof IndiaStateCityProductRoute
@@ -961,6 +988,7 @@ export interface FileRoutesById {
   '/$lang/india/$state_/district/$district': typeof LangIndiaStateDistrictDistrictRoute
   '/_authenticated/dashboard_/$collection/$recordId_/$section': typeof AuthenticatedDashboardCollectionRecordIdSectionRoute
   '/api/public/oauth/$provider/return': typeof ApiPublicOauthProviderReturnRoute
+  '/api/public/wallet/apple/$code': typeof ApiPublicWalletAppleCodeRoute
   '/india/$state_/district/$district_/$mandal': typeof IndiaStateDistrictDistrictMandalRoute
   '/$lang/india/$state_/district/$district_/$mandal': typeof LangIndiaStateDistrictDistrictMandalRoute
   '/india/$state_/district/$district_/$mandal_/$place': typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -1057,6 +1085,8 @@ export interface FileRouteTypes {
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
+    | '/api/public/jobs/wallet-sync'
+    | '/api/public/passkit/$'
     | '/api/public/v1/leads'
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
@@ -1067,6 +1097,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
     | '/api/public/oauth/$provider/return'
+    | '/api/public/wallet/apple/$code'
     | '/india/$state/district/$district/$mandal'
     | '/$lang/india/$state/district/$district/$mandal'
     | '/india/$state/district/$district/$mandal/$place'
@@ -1161,6 +1192,8 @@ export interface FileRouteTypes {
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
+    | '/api/public/jobs/wallet-sync'
+    | '/api/public/passkit/$'
     | '/api/public/v1/leads'
     | '/api/public/v1/summary'
     | '/india/$state/$city/$product'
@@ -1171,6 +1204,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/district/$district'
     | '/dashboard/$collection/$recordId/$section'
     | '/api/public/oauth/$provider/return'
+    | '/api/public/wallet/apple/$code'
     | '/india/$state/district/$district/$mandal'
     | '/$lang/india/$state/district/$district/$mandal'
     | '/india/$state/district/$district/$mandal/$place'
@@ -1266,6 +1300,8 @@ export interface FileRouteTypes {
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
+    | '/api/public/jobs/wallet-sync'
+    | '/api/public/passkit/$'
     | '/api/public/v1/leads'
     | '/api/public/v1/summary'
     | '/india/$state_/$city_/$product'
@@ -1276,6 +1312,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state_/district/$district'
     | '/_authenticated/dashboard_/$collection/$recordId_/$section'
     | '/api/public/oauth/$provider/return'
+    | '/api/public/wallet/apple/$code'
     | '/india/$state_/district/$district_/$mandal'
     | '/$lang/india/$state_/district/$district_/$mandal'
     | '/india/$state_/district/$district_/$mandal_/$place'
@@ -1354,6 +1391,8 @@ export interface RootRouteChildren {
   ApiPublicJobsAiModelSyncRoute: typeof ApiPublicJobsAiModelSyncRoute
   ApiPublicJobsAutomationsRoute: typeof ApiPublicJobsAutomationsRoute
   ApiPublicJobsGoogleReviewSyncRoute: typeof ApiPublicJobsGoogleReviewSyncRoute
+  ApiPublicJobsWalletSyncRoute: typeof ApiPublicJobsWalletSyncRoute
+  ApiPublicPasskitSplatRoute: typeof ApiPublicPasskitSplatRoute
   ApiPublicV1LeadsRoute: typeof ApiPublicV1LeadsRoute
   ApiPublicV1SummaryRoute: typeof ApiPublicV1SummaryRoute
   IndiaStateCityProductRoute: typeof IndiaStateCityProductRoute
@@ -1363,6 +1402,7 @@ export interface RootRouteChildren {
   LangIndiaStateCityProductRoute: typeof LangIndiaStateCityProductRoute
   LangIndiaStateDistrictDistrictRoute: typeof LangIndiaStateDistrictDistrictRoute
   ApiPublicOauthProviderReturnRoute: typeof ApiPublicOauthProviderReturnRoute
+  ApiPublicWalletAppleCodeRoute: typeof ApiPublicWalletAppleCodeRoute
   IndiaStateDistrictDistrictMandalRoute: typeof IndiaStateDistrictDistrictMandalRoute
   LangIndiaStateDistrictDistrictMandalRoute: typeof LangIndiaStateDistrictDistrictMandalRoute
   IndiaStateDistrictDistrictMandalPlaceRoute: typeof IndiaStateDistrictDistrictMandalPlaceRoute
@@ -1994,6 +2034,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicJobsGoogleReviewSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/jobs/wallet-sync': {
+      id: '/api/public/jobs/wallet-sync'
+      path: '/api/public/jobs/wallet-sync'
+      fullPath: '/api/public/jobs/wallet-sync'
+      preLoaderRoute: typeof ApiPublicJobsWalletSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/passkit/$': {
+      id: '/api/public/passkit/$'
+      path: '/api/public/passkit/$'
+      fullPath: '/api/public/passkit/$'
+      preLoaderRoute: typeof ApiPublicPasskitSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/leads': {
       id: '/api/public/v1/leads'
       path: '/api/public/v1/leads'
@@ -2062,6 +2116,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/oauth/$provider/return'
       fullPath: '/api/public/oauth/$provider/return'
       preLoaderRoute: typeof ApiPublicOauthProviderReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/wallet/apple/$code': {
+      id: '/api/public/wallet/apple/$code'
+      path: '/api/public/wallet/apple/$code'
+      fullPath: '/api/public/wallet/apple/$code'
+      preLoaderRoute: typeof ApiPublicWalletAppleCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/india/$state_/district/$district_/$mandal': {
@@ -2217,6 +2278,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicJobsAiModelSyncRoute: ApiPublicJobsAiModelSyncRoute,
   ApiPublicJobsAutomationsRoute: ApiPublicJobsAutomationsRoute,
   ApiPublicJobsGoogleReviewSyncRoute: ApiPublicJobsGoogleReviewSyncRoute,
+  ApiPublicJobsWalletSyncRoute: ApiPublicJobsWalletSyncRoute,
+  ApiPublicPasskitSplatRoute: ApiPublicPasskitSplatRoute,
   ApiPublicV1LeadsRoute: ApiPublicV1LeadsRoute,
   ApiPublicV1SummaryRoute: ApiPublicV1SummaryRoute,
   IndiaStateCityProductRoute: IndiaStateCityProductRoute,
@@ -2226,6 +2289,7 @@ const rootRouteChildren: RootRouteChildren = {
   LangIndiaStateCityProductRoute: LangIndiaStateCityProductRoute,
   LangIndiaStateDistrictDistrictRoute: LangIndiaStateDistrictDistrictRoute,
   ApiPublicOauthProviderReturnRoute: ApiPublicOauthProviderReturnRoute,
+  ApiPublicWalletAppleCodeRoute: ApiPublicWalletAppleCodeRoute,
   IndiaStateDistrictDistrictMandalRoute: IndiaStateDistrictDistrictMandalRoute,
   LangIndiaStateDistrictDistrictMandalRoute:
     LangIndiaStateDistrictDistrictMandalRoute,

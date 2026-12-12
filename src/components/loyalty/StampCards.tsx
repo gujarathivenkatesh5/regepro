@@ -12,6 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
+import { useServerFn } from "@tanstack/react-start";
+import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
@@ -136,6 +138,7 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
 }
 
 function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone: () => void }) {
+  const pushWallet = useServerFn(pushWalletCard);
   const [input, setInput] = useState("");
   const [card, setCard] = useState<Card | null>(null);
   const [count, setCount] = useState(1);
@@ -161,6 +164,8 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
     const r = res.data as { gained?: number; referral_bonus?: number };
     toast.success(kind === "redeem" ? "Reward used" : r.gained ? "Stamped — reward earned!" : "Stamped");
     if (kind === "stamp" && r.referral_bonus) toast.success(`First visit from a friend's invite — ${r.referral_bonus} bonus stamp${r.referral_bonus > 1 ? "s" : ""} added, and the friend who shared got their bonus too.`);
+    // Update the customer's Google Wallet pass right away (Apple devices fetch the new pass themselves).
+    void pushWallet({ data: { code: card.code } }).catch(() => undefined);
     onDone();
     await lookup(card.code);
   }

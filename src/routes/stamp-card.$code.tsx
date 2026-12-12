@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { Gift, Stamp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
+import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getStampCard } from "@/lib/loyalty-public.functions";
 
@@ -50,6 +51,7 @@ function CardPage() {
         <p className="font-mono text-lg tracking-widest">{card.code}</p>
         <p className="text-xs text-muted-foreground">Bookmark this page or add it to your home screen to keep your card. Rewards used so far: {card.rewards_redeemed}.</p>
       </div>
+      <AddToWallet code={card.code} />
       <div className="glass grid gap-2 rounded-2xl p-4 text-center">
         <p className="text-sm">{card.in_wallet ? "This card is saved in a customer wallet. Sign in to see all your cards." : "Keep all your cards in one place and open them on any device."}</p>
         <Button variant="glass" asChild><Link to="/wallet" search={{ add: card.code }}><Wallet /> {card.in_wallet ? "Open my wallet" : "Save to my wallet"}</Link></Button>

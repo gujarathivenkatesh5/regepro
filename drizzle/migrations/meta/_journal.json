@@ -1380,6 +1380,13 @@
       "when": 1797084679798,
       "tag": "0196_wallet_hides_admin_notes_shows_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1797086333124,
+      "tag": "0197_apple_google_wallet_passes",
+      "breakpoints": true
     }
   ]
 }

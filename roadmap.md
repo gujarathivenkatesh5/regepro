@@ -1,5 +1,11 @@
 # Roadmap
 
+## Brief file-106 (full Apple Wallet & Google Wallet integration)
+- [x] Stamp cards: signed Apple .pkpass (Store Card) + PassKit web service (register/unregister/changed serials/latest pass); Google Wallet LoyaltyObject via signed Save link + REST updates; update queue (trigger on stamps/rewards/name/hold), counter pushes instantly, 15-min job; hold = Google INACTIVE + "On hold" on Apple; Master Admin → Apple & Google Wallet status/test screen
+- [ ] Waits on owner: Apple Developer account (Team ID, Pass Type ID .p12, WWDR) and Google Wallet issuer + service account, added as secrets; then a real-device test
+- [ ] Apple push (APNs) for instant lock-screen updates — needs HTTP/2 push service; iPhones refresh on open/pull until then
+- [ ] Other 7 card types (points, prepaid, membership, visit pack, coupon, gift, rewards) — those cards don't exist yet; location relevance, per-business pass designs, revocation controls in admin
+
 ## Brief file-105 (add all Fourth Visit features: 8 card types, wallet, admin wallet management, simple owner menu, counter QR, campaigns, import/merge, reports)
 - [x] Master Admin → Customer Wallet Management: search stamp cards across businesses (name, mobile, card code, business), status filters, page CSV export (masked mobiles), card detail with full history (opening is logged), put on hold / release, correct stamps and rewards (reason, no double-apply, never below zero), remove from a wallet; new admin permissions "View customer wallets" / "Manage customer wallets"; held cards refused at the counter and get no friend bonuses; customers see "on hold" but never the admin reason
 - [ ] Wallet Management for points, prepaid, memberships, visit packs and coupons (those card types aren't built yet); reversing a single history entry

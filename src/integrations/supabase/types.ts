@@ -2343,6 +2343,31 @@ export type Database = {
         }
         Relationships: []
       }
+      apple_wallet_devices: {
+        Row: {
+          created_at: string
+          device_library_id: string
+          pass_type_id: string
+          push_token: string
+          serial: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device_library_id: string
+          pass_type_id: string
+          push_token: string
+          serial: string
+        }
+        Update: {
+          created_at?: string
+          device_library_id?: string
+          pass_type_id?: string
+          push_token?: string
+          serial?: string
+        }
+        Relationships: []
+      }
       appointments: {
         Row: {
           branch_id: string | null
@@ -16279,6 +16304,84 @@ export type Database = {
           },
         ]
       }
+      wallet_passes: {
+        Row: {
+          auth_token: string | null
+          card_id: string
+          created_at: string
+          id: string
+          last_synced_at: string | null
+          object_id: string | null
+          platform: string
+          serial: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_token?: string | null
+          card_id: string
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id?: string | null
+          platform: string
+          serial: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          auth_token?: string | null
+          card_id?: string
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id?: string | null
+          platform?: string
+          serial?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallet_passes_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wallet_sync_queue: {
+        Row: {
+          attempts: number
+          card_id: string
+          last_error: string | null
+          queued_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          card_id: string
+          last_error?: string | null
+          queued_at?: string
+        }
+        Update: {
+          attempts?: number
+          card_id?: string
+          last_error?: string | null
+          queued_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallet_sync_queue_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: true
+            referencedRelation: "loyalty_cards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       warehouses: {
         Row: {
           active: boolean
@@ -16833,6 +16936,10 @@ export type Database = {
       admin_wallet_card: { Args: { _card_id: string }; Returns: Json }
       admin_wallet_freeze: {
         Args: { _card_id: string; _freeze: boolean; _reason: string }
+        Returns: Json
+      }
+      admin_wallet_pass_overview: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       admin_wallet_search: {

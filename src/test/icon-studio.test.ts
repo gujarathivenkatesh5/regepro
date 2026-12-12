@@ -7,7 +7,7 @@ describe("icon studio rules", () => {
   it("accepts a clean outline icon and strips fixed size", () => {
     const r = validateIconSvg(GOOD);
     expect(r.ok).toBe(true);
-    if (r.ok) { expect(r.svg).not.toMatch(/width=|height="24"/); expect(r.elements).toBe(3); }
+    if (r.ok) { expect(r.svg).not.toMatch(/\s(width|height)=/); expect(r.elements).toBe(3); }
   });
   it("extracts the svg from a fenced model answer", () => {
     expect(extractSvg("Here you go:\n```svg\n" + GOOD + "\n```")).toBe(GOOD);

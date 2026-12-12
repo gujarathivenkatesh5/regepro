@@ -1,11 +1,21 @@
 # Roadmap
 
+## Brief file-103 (simple Fourth Visit-style interface, Master Admin wallets/referrals/wallet management, universal loyalty)
+- [x] Master Admin → Referral Settings: platform on/off, most bonus stamps for sharer and friend, most friends per customer per 30 days and ever, invitation validity days; per-business switch-off / lower monthly limit; enforced on owner save, friend join and counter bonus; customer pages show the capped offer; analytics (joined, rewarded, waiting, rejected by reason, expired, bonus stamps, conversion, per business)
+- [ ] Master Admin → Digital Wallets (Apple/Google credentials, validation, status) — waits on Apple Developer / Google Wallet issuer accounts to test
+- [ ] Master Admin → Customer Wallet Management (search, view, suspend, link/unlink with audit)
+- [ ] Simplified owner navigation and 8-step card creation wizard with live preview and 8 card-type picker
+- [ ] Points, prepaid, memberships, visit packs and coupons inside the customer wallet
+- [ ] Automated campaigns, nearby reminders, rotating counter QR codes
+- [ ] Customer table with profile/history, import/export, merge duplicates
+
 ## Brief file-102 (customer wallet, Apple/Google Wallet, share with a friend, universal loyalty)
 - [x] Customer web wallet `/wallet`: sign in by email link, Google or Lovable; add cards by code or "Save to my wallet"; QR, progress, rewards, history; one wallet per card
 - [x] Share with a friend on stamp cards: share code/link/QR, WhatsApp/SMS/email/copy/native share; bonuses for both on the friend's first counter stamp; same-number, monthly cap, 90-day expiry; owner settings + invites list
 - [ ] Mobile OTP sign-in for the wallet (waits on an SMS provider account)
 - [ ] Master Admin → Digital Wallets settings (Apple/Google credential inputs, validation, status) — waits on Apple Developer / Google Wallet issuer accounts to test
-- [ ] Master Admin referral configuration + analytics, Customer Wallet Management screen
+- [x] Master Admin referral configuration + analytics (file-103)
+- [ ] Customer Wallet Management screen
 - [ ] Points, prepaid wallet, memberships, visit packs and coupons inside the customer wallet
 - [ ] Universal loyalty brief: spin-to-win, campaigns, win-back/birthday automation, nearby reminders, rotating counter QR, multi-location loyalty
 

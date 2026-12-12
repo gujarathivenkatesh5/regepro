@@ -1345,6 +1345,20 @@
       "when": 1797082175605,
       "tag": "0191_stamp_referral_actual_bonus",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1797082838612,
+      "tag": "0192_platform_referral_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1797082891691,
+      "tag": "0193_public_referral_offer_follows_platform",
+      "breakpoints": true
     }
   ]
 }

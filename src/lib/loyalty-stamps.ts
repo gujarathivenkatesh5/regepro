@@ -48,6 +48,8 @@ const MESSAGES: Record<string, string> = {
   loyalty_stamp_action_limit: "That's more stamps at once than allowed for this business.",
   loyalty_points_disabled: "Points are switched off for this business by ReviewGeniePro. Customers can still use points they have.",
   loyalty_points_limit: "That's more points in one go than allowed for this business.",
+  loyalty_referral_bonus_limit: "Those bonus stamps are more than ReviewGeniePro allows for Share with a friend. Choose a smaller number.",
+  loyalty_referral_monthly_limit: "That's more friends per customer than ReviewGeniePro allows. Choose a smaller number.",
 };
 
 /** Platform loyalty-limit errors get a plain message; anything else goes to the screen's usual handler. */
@@ -74,10 +76,10 @@ export function referralDecision(o: { enabled: boolean; sameNumber: boolean; rec
   return "pending";
 }
 
-/** A pending referral older than 90 days expires instead of rewarding. */
+/** A pending referral older than the platform's validity period (default 90 days) expires instead of rewarding. */
 export const REFERRAL_EXPIRY_DAYS = 90;
-export function referralExpired(createdAt: string, now: number = Date.now()): boolean {
-  return now - new Date(createdAt).getTime() > REFERRAL_EXPIRY_DAYS * 86_400_000;
+export function referralExpired(createdAt: string, now: number = Date.now(), validDays: number = REFERRAL_EXPIRY_DAYS): boolean {
+  return now - new Date(createdAt).getTime() > validDays * 86_400_000;
 }
 
 /** Share codes are 4–12 letters/digits; anything else is ignored. */
@@ -105,5 +107,6 @@ export const REFERRAL_STATUS_LABEL: Record<string, string> = {
 export const REFERRAL_REJECT_LABEL: Record<string, string> = {
   same_number: "same mobile number",
   monthly_limit: "monthly limit reached",
+  lifetime_limit: "customer's overall limit reached",
   referrals_off: "sharing was switched off",
 };

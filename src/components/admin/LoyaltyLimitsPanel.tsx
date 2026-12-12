@@ -15,7 +15,7 @@ import { NUMERIC_LIMITS, OVERRIDE_LIMITS, overrideProblems, settingsProblems, ty
 
 type OverrideRow = LoyaltyOverride & { business_id: string; name: string; bid: string | null; reason: string; active: boolean; updated_at: string };
 type History = { created_at: string; action: string; business_id: string | null; details: Record<string, unknown> };
-type Data = { settings: LoyaltySettings & { updated_at: string }; overrides: OverrideRow[]; history: History[]; can_manage: boolean };
+type Data = { settings: LoyaltySettings & { updated_at: string; max_referrals_per_month: number }; overrides: OverrideRow[]; history: History[]; can_manage: boolean };
 
 const KEY = ["admin-loyalty-limits"];
 const msg = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "Couldn't save");
@@ -43,7 +43,9 @@ export function LoyaltyLimitsPanel() {
 
   const save = useMutation({
     mutationFn: async (v: LoyaltySettings) => {
-      const { error } = await supabase.rpc("admin_save_loyalty_settings", { _s: v as never });
+      // Send only this screen's fields so referral settings saved elsewhere are never overwritten with stale values.
+      const body = { stamp_cards_enabled: v.stamp_cards_enabled, points_enabled: v.points_enabled, max_programs: v.max_programs, max_stamps_required: v.max_stamps_required, min_cooldown_minutes: v.min_cooldown_minutes, max_stamps_per_action: v.max_stamps_per_action, max_points_per_txn: v.max_points_per_txn };
+      const { error } = await supabase.rpc("admin_save_loyalty_settings", { _s: body as never });
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Loyalty limits saved"); void qc.invalidateQueries({ queryKey: KEY }); },
@@ -122,23 +124,25 @@ function summary(o: OverrideRow): string {
   const parts: string[] = [];
   if (o.stamp_cards_enabled === false) parts.push("Stamp cards off");
   if (o.points_enabled === false) parts.push("Points off");
+  if (o.referrals_enabled === false) parts.push("Share with a friend off");
+  if (o.max_referrals_per_month != null) parts.push(`Friends per customer / 30 days: ${o.max_referrals_per_month}`);
   for (const l of OVERRIDE_LIMITS) { const v = o[l.key]; if (v !== null) parts.push(`${l.label}: ${v.toLocaleString("en-IN")}`); }
   return parts.join(" · ") || "No changes";
 }
 
-const EMPTY: LoyaltyOverride = { stamp_cards_enabled: null, points_enabled: null, max_programs: null, max_stamps_required: null, max_stamps_per_action: null, max_points_per_txn: null, expires_at: null };
+const EMPTY: LoyaltyOverride = { stamp_cards_enabled: null, points_enabled: null, max_programs: null, max_stamps_required: null, max_stamps_per_action: null, max_points_per_txn: null, referrals_enabled: null, max_referrals_per_month: null, expires_at: null };
 
-function OverrideDialog({ settings, initial, onClose }: { settings: LoyaltySettings; initial: OverrideRow | null; onClose: () => void }) {
+function OverrideDialog({ settings, initial, onClose }: { settings: LoyaltySettings & { max_referrals_per_month: number }; initial: OverrideRow | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [businessId, setBusinessId] = useState(initial?.business_id ?? "");
   const [o, setO] = useState<LoyaltyOverride>(initial ? { ...EMPTY, ...initial } : EMPTY);
   const [reason, setReason] = useState("");
   const [ends, setEnds] = useState(initial?.expires_at ? initial.expires_at.slice(0, 10) : "");
   const expires = ends ? new Date(`${ends}T23:59:59`).toISOString() : null;
-  const problems = [...(businessId ? [] : ["Pick a business."]), ...overrideProblems({ ...o, expires_at: expires }, settings, reason)];
+  const problems = [...(businessId ? [] : ["Pick a business."]), ...overrideProblems({ ...o, expires_at: expires }, settings, reason, new Date(), settings.max_referrals_per_month)];
   const save = useMutation({
     mutationFn: async () => {
-      const body = { stamp_cards_enabled: o.stamp_cards_enabled, points_enabled: o.points_enabled, max_programs: o.max_programs, max_stamps_required: o.max_stamps_required, max_stamps_per_action: o.max_stamps_per_action, max_points_per_txn: o.max_points_per_txn };
+      const body = { stamp_cards_enabled: o.stamp_cards_enabled, points_enabled: o.points_enabled, max_programs: o.max_programs, max_stamps_required: o.max_stamps_required, max_stamps_per_action: o.max_stamps_per_action, max_points_per_txn: o.max_points_per_txn, referrals_enabled: o.referrals_enabled ?? null, max_referrals_per_month: o.max_referrals_per_month ?? null };
       const { error } = await supabase.rpc("admin_save_loyalty_override", { _business_id: businessId, _o: body as never, _reason: reason.trim(), ...(expires ? { _expires_at: expires } : {}) });
       if (error) throw error;
     },
@@ -153,6 +157,11 @@ function OverrideDialog({ settings, initial, onClose }: { settings: LoyaltySetti
           {initial ? null : <div className="grid gap-1"><Label htmlFor="lo-biz">Business ID</Label><BusinessIdInput id="lo-biz" value={businessId} onResolve={setBusinessId} /></div>}
           <label className="flex items-center justify-between gap-3"><span className="text-sm">Switch stamp cards off</span><Switch checked={o.stamp_cards_enabled === false} onCheckedChange={(v) => setO({ ...o, stamp_cards_enabled: v ? false : null })} /></label>
           <label className="flex items-center justify-between gap-3"><span className="text-sm">Switch points off</span><Switch checked={o.points_enabled === false} onCheckedChange={(v) => setO({ ...o, points_enabled: v ? false : null })} /></label>
+          <label className="flex items-center justify-between gap-3"><span className="text-sm">Switch Share with a friend off</span><Switch checked={o.referrals_enabled === false} onCheckedChange={(v) => setO({ ...o, referrals_enabled: v ? false : null })} /></label>
+          <div className="grid gap-1">
+            <Label htmlFor="lo-refmonth">Friends per customer in 30 days <span className="text-xs text-muted-foreground">(platform: {settings.max_referrals_per_month})</span></Label>
+            <Input id="lo-refmonth" type="number" value={o.max_referrals_per_month ?? ""} onChange={(e) => setO({ ...o, max_referrals_per_month: e.target.value === "" ? null : Math.round(Number(e.target.value)) })} />
+          </div>
           {OVERRIDE_LIMITS.map((l) => (
             <div key={l.key} className="grid gap-1">
               <Label htmlFor={`lo-${l.key}`}>{l.label} <span className="text-xs text-muted-foreground">(platform: {settings[l.key].toLocaleString("en-IN")})</span></Label>

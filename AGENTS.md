@@ -84,3 +84,4 @@ use the editor.
 - Smart Connect reads use complete-read pagination and supporting-read gates; printing reserves its window before async work; bulk changes report only confirmed rows.
 - Smart Connect assignment references use a permission-checked server function with narrow projections so delegated QR/NFC administrators can assign targets without gaining general business-data access.
 - AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).
+- Platform referral limits live in `loyalty_platform_settings` and are applied through `loyalty_limits_for`: owner saves are refused above them, counter bonuses and customer-facing offers are capped with `least()` at runtime (mirrored by `referralOffer` in `src/lib/loyalty-limits.ts`) — so lowering a limit takes effect without editing programmes.

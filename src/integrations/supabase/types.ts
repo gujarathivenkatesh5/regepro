@@ -8507,10 +8507,12 @@ export type Database = {
           expires_at: string | null
           max_points_per_txn: number | null
           max_programs: number | null
+          max_referrals_per_month: number | null
           max_stamps_per_action: number | null
           max_stamps_required: number | null
           points_enabled: boolean | null
           reason: string
+          referrals_enabled: boolean | null
           stamp_cards_enabled: boolean | null
           updated_at: string
           updated_by: string | null
@@ -8521,10 +8523,12 @@ export type Database = {
           expires_at?: string | null
           max_points_per_txn?: number | null
           max_programs?: number | null
+          max_referrals_per_month?: number | null
           max_stamps_per_action?: number | null
           max_stamps_required?: number | null
           points_enabled?: boolean | null
           reason: string
+          referrals_enabled?: boolean | null
           stamp_cards_enabled?: boolean | null
           updated_at?: string
           updated_by?: string | null
@@ -8534,10 +8538,12 @@ export type Database = {
           expires_at?: string | null
           max_points_per_txn?: number | null
           max_programs?: number | null
+          max_referrals_per_month?: number | null
           max_stamps_per_action?: number | null
           max_stamps_required?: number | null
           points_enabled?: boolean | null
           reason?: string
+          referrals_enabled?: boolean | null
           stamp_cards_enabled?: boolean | null
           updated_at?: string
           updated_by?: string | null
@@ -8742,12 +8748,18 @@ export type Database = {
       loyalty_platform_settings: {
         Row: {
           id: boolean
+          max_friend_bonus: number
           max_points_per_txn: number
           max_programs: number
+          max_referrals_per_customer: number
+          max_referrals_per_month: number
+          max_referrer_bonus: number
           max_stamps_per_action: number
           max_stamps_required: number
           min_cooldown_minutes: number
           points_enabled: boolean
+          referral_valid_days: number
+          referrals_enabled: boolean
           stamp_cards_enabled: boolean
           updated_at: string
           updated_by: string | null
@@ -8755,24 +8767,36 @@ export type Database = {
         ComputedFields: never
         Insert: {
           id?: boolean
+          max_friend_bonus?: number
           max_points_per_txn?: number
           max_programs?: number
+          max_referrals_per_customer?: number
+          max_referrals_per_month?: number
+          max_referrer_bonus?: number
           max_stamps_per_action?: number
           max_stamps_required?: number
           min_cooldown_minutes?: number
           points_enabled?: boolean
+          referral_valid_days?: number
+          referrals_enabled?: boolean
           stamp_cards_enabled?: boolean
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
           id?: boolean
+          max_friend_bonus?: number
           max_points_per_txn?: number
           max_programs?: number
+          max_referrals_per_customer?: number
+          max_referrals_per_month?: number
+          max_referrer_bonus?: number
           max_stamps_per_action?: number
           max_stamps_required?: number
           min_cooldown_minutes?: number
           points_enabled?: boolean
+          referral_valid_days?: number
+          referrals_enabled?: boolean
           stamp_cards_enabled?: boolean
           updated_at?: string
           updated_by?: string | null
@@ -16765,6 +16789,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_referral_analytics: { Args: { _days?: number }; Returns: Json }
       admin_reject_business: {
         Args: { _business_id: string; _reason?: string }
         Returns: undefined

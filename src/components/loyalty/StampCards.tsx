@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
+import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
 type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
@@ -32,6 +33,14 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
       if (p.error) throw p.error;
       if (c.error) throw c.error;
       return { programs: (p.data ?? []) as Program[], cards: (c.data ?? []) as Card[] };
+    },
+  });
+  const limits = useQuery({
+    queryKey: ["my-loyalty-limits", businessId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("my_loyalty_limits", { _business_id: businessId });
+      if (error) throw error;
+      return data as unknown as RefLimits;
     },
   });
   const [edit, setEdit] = useState<(Omit<Program, "id"> & { id?: string }) | null>(null);
@@ -72,18 +81,22 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
           })}</ul>
         )}
       </SectionCard>
-      {edit && <ProgramDialog businessId={businessId} value={edit} onClose={() => setEdit(null)} onSaved={refresh} />}
+      {edit && <ProgramDialog businessId={businessId} limits={limits.data ?? null} value={edit} onClose={() => setEdit(null)} onSaved={refresh} />}
     </div>
   );
 }
 
-function ProgramDialog({ businessId, value, onClose, onSaved }: { businessId: string; value: Omit<Program, "id"> & { id?: string }; onClose: () => void; onSaved: () => void }) {
+type RefLimits = { referrals_enabled: boolean; max_referrer_bonus: number; max_friend_bonus: number; max_referrals_per_month: number };
+
+function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { businessId: string; limits: RefLimits | null; value: Omit<Program, "id"> & { id?: string }; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(value);
+  const maxRb = limits?.max_referrer_bonus ?? 10, maxFb = limits?.max_friend_bonus ?? 10, maxRl = limits?.max_referrals_per_month ?? 100;
+  const platformOff = limits ? !limits.referrals_enabled : false;
   const [busy, setBusy] = useState(false);
   async function save() {
     if (!f.name.trim() || !f.reward.trim()) { toast.error("Add a name and the reward"); return; }
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v || 0)));
-    const row = { referral_enabled: f.referral_enabled, referrer_bonus_stamps: clamp(f.referrer_bonus_stamps, 0, 10), friend_bonus_stamps: clamp(f.friend_bonus_stamps, 0, 10), referral_monthly_limit: clamp(f.referral_monthly_limit, 0, 100), name: f.name.trim(), description: f.description.trim(), reward: f.reward.trim(), stamps_required: Math.min(50, Math.max(2, Math.round(f.stamps_required))), cooldown_minutes: Math.min(10080, Math.max(0, Math.round(f.cooldown_minutes))), color: /^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : "#5574FF", active: f.active };
+    const row = { referral_enabled: f.referral_enabled, referrer_bonus_stamps: clamp(f.referrer_bonus_stamps, 0, maxRb), friend_bonus_stamps: clamp(f.friend_bonus_stamps, 0, maxFb), referral_monthly_limit: clamp(f.referral_monthly_limit, 0, maxRl), name: f.name.trim(), description: f.description.trim(), reward: f.reward.trim(), stamps_required: Math.min(50, Math.max(2, Math.round(f.stamps_required))), cooldown_minutes: Math.min(10080, Math.max(0, Math.round(f.cooldown_minutes))), color: /^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : "#5574FF", active: f.active };
     setBusy(true);
     const { error } = f.id ? await db.from("loyalty_programs").update(row).eq("id", f.id) : await db.from("loyalty_programs").insert({ ...row, business_id: businessId });
     setBusy(false);
@@ -106,12 +119,13 @@ function ProgramDialog({ businessId, value, onClose, onSaved }: { businessId: st
             <label className="flex items-center justify-between text-sm font-medium">Share with a friend<Switch checked={f.referral_enabled} onCheckedChange={(c) => setF({ ...f, referral_enabled: c })} /></label>
             {f.referral_enabled && (
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="grid gap-1.5"><Label htmlFor="sp-rb">Bonus stamps for sharer</Label><Input id="sp-rb" inputMode="numeric" value={f.referrer_bonus_stamps} onChange={(e) => setF({ ...f, referrer_bonus_stamps: Number(e.target.value) || 0 })} /></div>
-                <div className="grid gap-1.5"><Label htmlFor="sp-fb">Bonus stamps for friend</Label><Input id="sp-fb" inputMode="numeric" value={f.friend_bonus_stamps} onChange={(e) => setF({ ...f, friend_bonus_stamps: Number(e.target.value) || 0 })} /></div>
-                <div className="grid gap-1.5"><Label htmlFor="sp-rl">Friends per customer / 30 days</Label><Input id="sp-rl" inputMode="numeric" value={f.referral_monthly_limit} onChange={(e) => setF({ ...f, referral_monthly_limit: Number(e.target.value) || 0 })} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="sp-rb">Bonus stamps for sharer <span className="text-xs text-muted-foreground">(max {maxRb})</span></Label><Input id="sp-rb" inputMode="numeric" value={f.referrer_bonus_stamps} onChange={(e) => setF({ ...f, referrer_bonus_stamps: Number(e.target.value) || 0 })} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="sp-fb">Bonus stamps for friend <span className="text-xs text-muted-foreground">(max {maxFb})</span></Label><Input id="sp-fb" inputMode="numeric" value={f.friend_bonus_stamps} onChange={(e) => setF({ ...f, friend_bonus_stamps: Number(e.target.value) || 0 })} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="sp-rl">Friends per customer / 30 days <span className="text-xs text-muted-foreground">(max {maxRl})</span></Label><Input id="sp-rl" inputMode="numeric" value={f.referral_monthly_limit} onChange={(e) => setF({ ...f, referral_monthly_limit: Number(e.target.value) || 0 })} /></div>
               </div>
             )}
             <p className="text-xs text-muted-foreground">Both bonuses are given once, when the friend collects their first stamp at the counter. The same mobile number never counts.</p>
+            {platformOff && <p className="text-xs font-medium text-destructive">Share with a friend is currently switched off by ReviewGeniePro, so customers won't see it even if it's on here.</p>}
           </div>
           <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Open for new stamps<Switch checked={f.active} onCheckedChange={(c) => setF({ ...f, active: c })} /></label>
         </div>

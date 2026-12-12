@@ -1,5 +1,10 @@
 # Roadmap
 
+## Brief file-101 (Master Admin audit: loyalty limits, overrides, registry audit, clickable metrics)
+- [x] Loyalty Defaults & Limits (stamp cards on/off, points on/off, programmes per business, stamps per card, shortest wait, stamps at once, points per entry), enforced by the database; stricter-only business overrides with reason and end date; change history.
+- [x] Automatic check that every Master Admin menu item opens a screen (alongside the existing check that every owner section and module is registered).
+- [ ] Still open: reward catalogue / wallet / games / campaign / Apple & Google Wallet limits (those features aren't built yet), clickable dashboard numbers, a dedicated Module & Feature Audit page with history, regrouped admin navigation.
+
 ## Brief file-100 (Master Admin control centre + loyalty ecosystem)
 - [x] Master Admin "Loyalty Centre": platform totals and per-business counts for stamp cards and points, period filter, search, CSV; totals only, no customer details.
 - [ ] Still open: loyalty plan limits/defaults set by Master Admin, automated module-to-admin consistency check, admin dashboard drill-downs, and the loyalty items listed under file-99.

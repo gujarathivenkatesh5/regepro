@@ -13,6 +13,7 @@ import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
 import { StampCards } from "@/components/loyalty/StampCards";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { limitAwareMessage } from "@/lib/loyalty-stamps";
 import { formatMoney } from "@/lib/crm-rules";
 import { tierFor } from "@/lib/ops-rules";
 import { Textarea } from "@/components/ui/textarea";
@@ -115,7 +116,7 @@ function AdjustDialog({ businessId, customers, onClose, onSaved }: { businessId:
     setBusy(true);
     const { error } = await db.from("loyalty_ledger").insert({ business_id: businessId, customer_id: f.customer, points: f.kind === "redeem" ? -Math.abs(n) : n, reason: f.kind, note: f.note.trim() });
     setBusy(false);
-    if (error) toast.error(errorMessage(error)); else { toast.success("Points updated"); onSaved(); onClose(); }
+    if (error) toast.error(limitAwareMessage(error, errorMessage)); else { toast.success("Points updated"); onSaved(); onClose(); }
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

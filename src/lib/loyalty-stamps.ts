@@ -40,7 +40,20 @@ const MESSAGES: Record<string, string> = {
   invalid_name: "Please enter your name.",
   invalid_phone: "Please enter a valid mobile number.",
   not_signed_in: "Please sign in again.",
+  loyalty_stamp_cards_disabled: "Stamp cards are switched off for this business by ReviewGeniePro. Existing rewards can still be used.",
+  loyalty_program_limit: "You've reached the most stamp card programmes allowed for this business.",
+  loyalty_stamps_required_limit: "That's more stamps than ReviewGeniePro allows for one card. Choose a smaller number.",
+  loyalty_cooldown_limit: "The waiting time between stamps is shorter than ReviewGeniePro allows. Choose a longer one.",
+  loyalty_stamp_action_limit: "That's more stamps at once than allowed for this business.",
+  loyalty_points_disabled: "Points are switched off for this business by ReviewGeniePro. Customers can still use points they have.",
+  loyalty_points_limit: "That's more points in one go than allowed for this business.",
 };
+
+/** Platform loyalty-limit errors get a plain message; anything else goes to the screen's usual handler. */
+export function limitAwareMessage(e: unknown, fallback: (e: unknown) => string): string {
+  const raw = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e ?? "");
+  return /loyalty_[a-z_]+/.test(raw) ? loyaltyErrorMessage(e) : fallback(e);
+}
 
 export function loyaltyErrorMessage(e: unknown): string {
   const raw = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e ?? "");

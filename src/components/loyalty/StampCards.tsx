@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
-import { cardCodeFrom, cooldownMinutesLeft, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
+import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 
 type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string };
@@ -85,7 +85,7 @@ function ProgramDialog({ businessId, value, onClose, onSaved }: { businessId: st
     setBusy(true);
     const { error } = f.id ? await db.from("loyalty_programs").update(row).eq("id", f.id) : await db.from("loyalty_programs").insert({ ...row, business_id: businessId });
     setBusy(false);
-    if (error) toast.error(errorMessage(error)); else { toast.success("Stamp card saved"); onSaved(); onClose(); }
+    if (error) toast.error(limitAwareMessage(error, errorMessage)); else { toast.success("Stamp card saved"); onSaved(); onClose(); }
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

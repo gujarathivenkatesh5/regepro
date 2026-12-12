@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   canGrantRole, canOpenTab, canStartViewAs, cleanPermissions, hiddenInViewAs, lastSignInFromClaims, minutesLeft,
-  parseAccess, readOnlyRoleAllows, signedInRecently, viewAsStatus, visibleAdminTabs, type PlatformAccess,
+  ADMIN_TABS, parseAccess, readOnlyRoleAllows, signedInRecently, viewAsStatus, visibleAdminTabs, type PlatformAccess,
 } from "@/lib/platform-admin";
 
 const acc = (perms: string[], master = false): PlatformAccess => ({ master, role: "x", roleKey: null, permissions: perms });
@@ -22,6 +24,11 @@ describe("platform admin roles", () => {
     expect(canOpenTab(acc(["growth.manage"]), "loyalty")).toBe(true);
     expect(canOpenTab(acc(["businesses.view"]), "loyalty")).toBe(true);
     expect(canOpenTab(acc(["ai.manage"]), "loyalty")).toBe(false);
+  });
+  it("every Master Admin tab has a screen, so no menu item opens nothing", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/admin.tsx"), "utf8");
+    const missing = ADMIN_TABS.map((t) => t.id).filter((id) => !src.includes(`<TabsContent value="${id}"`));
+    expect(missing).toEqual([]);
   });
   it("support admin can start View-As only with the directory too", () => {
     expect(canStartViewAs(acc(["businesses.view", "viewas.start"]))).toBe(true);

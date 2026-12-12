@@ -8501,6 +8501,57 @@ export type Database = {
         }
         Relationships: []
       }
+      loyalty_business_overrides: {
+        Row: {
+          business_id: string
+          expires_at: string | null
+          max_points_per_txn: number | null
+          max_programs: number | null
+          max_stamps_per_action: number | null
+          max_stamps_required: number | null
+          points_enabled: boolean | null
+          reason: string
+          stamp_cards_enabled: boolean | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          expires_at?: string | null
+          max_points_per_txn?: number | null
+          max_programs?: number | null
+          max_stamps_per_action?: number | null
+          max_stamps_required?: number | null
+          points_enabled?: boolean | null
+          reason: string
+          stamp_cards_enabled?: boolean | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          business_id?: string
+          expires_at?: string | null
+          max_points_per_txn?: number | null
+          max_programs?: number | null
+          max_stamps_per_action?: number | null
+          max_stamps_required?: number | null
+          points_enabled?: boolean | null
+          reason?: string
+          stamp_cards_enabled?: boolean | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_business_overrides_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: true
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       loyalty_card_events: {
         Row: {
           amount: number
@@ -8678,6 +8729,46 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      loyalty_platform_settings: {
+        Row: {
+          id: boolean
+          max_points_per_txn: number
+          max_programs: number
+          max_stamps_per_action: number
+          max_stamps_required: number
+          min_cooldown_minutes: number
+          points_enabled: boolean
+          stamp_cards_enabled: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          max_points_per_txn?: number
+          max_programs?: number
+          max_stamps_per_action?: number
+          max_stamps_required?: number
+          min_cooldown_minutes?: number
+          points_enabled?: boolean
+          stamp_cards_enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          max_points_per_txn?: number
+          max_programs?: number
+          max_stamps_per_action?: number
+          max_stamps_required?: number
+          min_cooldown_minutes?: number
+          points_enabled?: boolean
+          stamp_cards_enabled?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
       }
       loyalty_programs: {
         Row: {
@@ -16563,6 +16654,7 @@ export type Database = {
         Returns: Json
       }
       admin_global_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_loyalty_limits: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_loyalty_overview: { Args: { _days?: number }; Returns: Json }
       admin_notification_unread: { Args: { _user: string }; Returns: number }
       admin_people: {
@@ -16584,6 +16676,20 @@ export type Database = {
         Args: { _business_id: string; _reason?: string }
         Returns: undefined
       }
+      admin_remove_loyalty_override: {
+        Args: { _business_id: string; _reason: string }
+        Returns: undefined
+      }
+      admin_save_loyalty_override: {
+        Args: {
+          _business_id: string
+          _expires_at?: string
+          _o: Json
+          _reason: string
+        }
+        Returns: undefined
+      }
+      admin_save_loyalty_settings: { Args: { _s: Json }; Returns: undefined }
       admin_whatsapp_review: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -17379,6 +17485,7 @@ export type Database = {
         Args: { _name: string; _phone: string; _program_id: string }
         Returns: string
       }
+      loyalty_limits_for: { Args: { _business_id: string }; Returns: Json }
       loyalty_program_public: { Args: { _program_id: string }; Returns: Json }
       loyalty_redeem: { Args: { _code: string; _note?: string }; Returns: Json }
       loyalty_stamp: {
@@ -17444,6 +17551,7 @@ export type Database = {
         }[]
       }
       my_appreciations: { Args: { _staff_id: string }; Returns: Json }
+      my_loyalty_limits: { Args: { _business_id: string }; Returns: Json }
       my_org_referral_code: { Args: { _group_id: string }; Returns: string }
       my_organizations: {
         Args: Record<PropertyKey, never>

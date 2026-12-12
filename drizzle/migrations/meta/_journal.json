@@ -1310,6 +1310,20 @@
       "when": 1797080206945,
       "tag": "0186_admin_loyalty_overview",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797080615865,
+      "tag": "0187_loyalty_platform_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797080668070,
+      "tag": "0188_loyalty_ledger_limits_direct_entries",
+      "breakpoints": true
     }
   ]
 }

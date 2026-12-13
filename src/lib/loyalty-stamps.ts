@@ -37,6 +37,7 @@ const MESSAGES: Record<string, string> = {
   no_reward: "This card has no reward ready yet.",
   invalid_count: "Add between 1 and 10 stamps at a time.",
   program_unavailable: "This stamp card isn't open right now.",
+  already_joined: "This number already has a card here. Open the link you saved, or ask at the counter to see your card.",
   invalid_name: "Please enter your name.",
   invalid_phone: "Please enter a valid mobile number.",
   not_signed_in: "Please sign in again.",

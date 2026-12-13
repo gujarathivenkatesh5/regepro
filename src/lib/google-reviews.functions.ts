@@ -74,6 +74,13 @@ export const publishGoogleReply = createServerFn({ method: "POST" })
     const g = await ownerGoogle(review.business_id);
     if (!g.locationRef) throw new Error("Choose your Google location under Integrations & Social Media → Connected accounts first.");
     const text = review.reply_text.trim();
+    const extId = String(review.external_id ?? "");
+    if (review.source !== "google" || !/^[A-Za-z0-9_-]{1,300}$/.test(extId)) throw new Error("This review didn't come from your Google profile sync.");
+    try {
+      await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(extId)}`, { method: "GET" });
+    } catch {
+      throw new Error("This review wasn't found on your connected Google location. Sync reviews and try again.");
+    }
     try {
       await g.fetch(`/my_business/v4/${g.locationRef}/reviews/${encodeURIComponent(review.external_id!)}/reply`, { method: "PUT", body: { comment: text } });
     } catch (e) {

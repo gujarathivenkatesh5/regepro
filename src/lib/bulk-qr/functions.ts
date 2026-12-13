@@ -126,7 +126,9 @@ export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:u
 // (login-free activation leaves owner_id empty, so ownership comes from the business).
 async function managedBusinessIds(supabase:any):Promise<string[]>{
   const rows=await readAllPages((a,b)=>supabase.from("businesses").select("id").is("deleted_at",null).order("id").range(a,b));
-  return (rows as {id:string}[]).map(r=>r.id);
+  const ids=(rows as {id:string}[]).map(r=>r.id);
+  const checks=await Promise.all(ids.map(async id=>{const r=await supabase.rpc("can_manage_business",{_business_id:id});return r.error||r.data!==true?null:id;}));
+  return checks.filter((v):v is string=>!!v);
 }
 async function ownedQr(context:{supabase:any;userId:string},id:string){
   const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");

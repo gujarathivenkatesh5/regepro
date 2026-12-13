@@ -27,6 +27,8 @@ export const testWebhook = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), endpointId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    const owner = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+    if (owner.error || owner.data !== true) throw new Error("Only the business owner can send webhook tests.");
     const { deliverWebhook } = await import("./webhooks.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // Only an active endpoint saved for this business, whose address still passes the webhook rules, gets a test.

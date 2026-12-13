@@ -36,8 +36,13 @@ export const pushWalletCard = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data, context }) => {
     // RLS: the caller must be able to see the card (business manager/staff).
-    const { data: card } = await context.supabase.from("loyalty_cards").select("id").eq("code", data.code).maybeSingle();
+    const { data: card } = await context.supabase.from("loyalty_cards").select("id, business_id").eq("code", data.code).maybeSingle();
     if (!card) return { ok: false };
+    const [earn, manage] = await Promise.all([
+      context.supabase.rpc("has_business_permission", { _business_id: card.business_id, _permission: "loyalty.earn" } as never),
+      context.supabase.rpc("has_business_permission", { _business_id: card.business_id, _permission: "loyalty.manage" } as never),
+    ]);
+    if (earn.data !== true && manage.data !== true) return { ok: false };
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };

@@ -40,8 +40,8 @@ export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: s
   let status: number | null = null; let text = ""; let ok = false;
   try {
     const res = await fetch(target.url, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", "X-BGO-Event": event, "X-BGO-Signature": `sha256=${await signWebhook(signingSecret, body)}` }, body, signal: AbortSignal.timeout(8000) });
-    status = res.status; ok = res.ok; text = (await res.text()).slice(0, 1000);
-  } catch (e) { text = e instanceof Error ? e.message.slice(0, 300) : "failed"; }
+    status = res.status; ok = res.ok; text = ok ? "Delivered" : `HTTP ${res.status}`; await res.body?.cancel();
+  } catch { text = "Delivery failed (network error or timeout)"; }
   return saveResult(sb, businessId, endpointId, event, ok, status, text);
 }
 

@@ -425,6 +425,7 @@ export const addMyAiModel = createServerFn({ method: "POST" }).middleware([requi
     if (!canManageBusinessAiKeys(current)) throw new Error("Own AI keys aren't enabled for this business.");
     if (!providerAllowedForBusiness(current, data.providerId) || !modelAllowedForBusiness(current, data.modelId)) throw new Error("This provider or model isn't allowed for your business.");
     const provider = await testableProvider(db, data.businessId, data.providerId);
+    if (!provider.business_owned || provider.business_id !== data.businessId) throw new Error("Models for shared providers are added by the platform admin. Add your own provider to add custom models.");
     if (!isTextGenerationModelType(guessModelType(data.modelId))) throw new Error("Only text-generation models can be tested here.");
     const key = await db.from("ai_provider_keys").select("id").eq("provider_id", provider.id).eq("business_id", data.businessId).eq("scope", "business").limit(1).maybeSingle();
     if (key.error || !key.data) throw new Error("Save a key for this provider first.");

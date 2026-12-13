@@ -9,6 +9,7 @@ export type WebhookEventId = (typeof WEBHOOK_EVENT_IDS)[number];
 export function validateWebhookUrl(value: string): { ok: true; url: URL } | { ok: false; reason: string } {
   const result = safeEndpoint(value.trim());
   if (!result.ok) return result;
+  if (result.url.protocol !== "https:" || (result.url.port && result.url.port !== "443")) return { ok: false, reason: "Webhook addresses must use https on the standard port" };
   if (result.url.hash) return { ok: false, reason: "Remove the fragment from the webhook address" };
   return result;
 }

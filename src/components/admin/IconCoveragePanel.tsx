@@ -181,7 +181,7 @@ function IconPicker({ editing, usage, custom, customSvg, hasOverride, busy, onCl
             const svg = customSvg.get(c.key);
             return (
               <button key={`c-${c.key}`} type="button" disabled={busy} onClick={() => onPick(`custom:${c.key}`)} className="flex flex-col items-center gap-1 rounded-lg border border-border p-2 text-center text-[11px] hover:border-primary hover:bg-accent">
-                {svg ? <span className="size-6 text-primary [&>svg]:size-full" aria-hidden dangerouslySetInnerHTML={{ __html: svg }} /> : <span className="size-6" />}
+                {svg ? <img className="size-6" alt="" aria-hidden src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} /> : <span className="size-6" />}
                 <span className="line-clamp-2">{c.label} <span className="text-muted-foreground">(custom)</span></span>
               </button>
             );

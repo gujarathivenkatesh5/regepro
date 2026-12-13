@@ -27,7 +27,7 @@ const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 const iso = (d: string) => (d ? new Date(`${d}T00:00:00+05:30`).toISOString() : null);
 const isoEnd = (d: string) => (d ? new Date(`${d}T23:59:59+05:30`).toISOString() : null);
 function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const csv = rows.map((r) => r.map((c) => { let v = String(c); if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; }).join(",")).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
 }
 

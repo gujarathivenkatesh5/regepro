@@ -24,7 +24,7 @@ export const googleWalletLink = createServerFn({ method: "POST" })
     const card = await w.loadWalletCard(supabaseAdmin as never, { code: data.code });
     if (!card) return { error: "This card wasn't found." };
     const obj = w.googleLoyaltyObject(card, { issuerId: g.issuerId, cardUrl: w.cardUrl(card.code) });
-    await w.ensurePass(supabaseAdmin as never, card, "google", obj.id);
+    try { await w.ensurePass(supabaseAdmin as never, card, "google", obj.id); } catch { return { error: "This wallet pass has been turned off." }; }
     const { saveUrl } = await import("./google-wallet.server");
     const cls = w.googleLoyaltyClass(card, { issuerId: g.issuerId, issuerName: "ReviewGeniePro", logoUrl: w.googleLogoUrl() });
     return { url: await saveUrl(g, w.siteOrigin(), cls, obj) };

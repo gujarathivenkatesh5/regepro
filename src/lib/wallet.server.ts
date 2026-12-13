@@ -36,7 +36,7 @@ function randomToken(len = 32) {
 export async function ensurePass(sa: Admin, card: WalletCard, platform: "apple" | "google", objectId?: string) {
   const { data: existing } = await sa.from("wallet_passes").select("serial, auth_token, object_id, status, updated_at").eq("card_id", card.id).eq("platform", platform).maybeSingle();
   if (existing) {
-    if (existing.status !== "active") await sa.from("wallet_passes").update({ status: "active", updated_at: new Date().toISOString() }).eq("card_id", card.id).eq("platform", platform);
+    if (existing.status !== "active") throw new Error("pass_inactive");
     return existing as { serial: string; auth_token: string | null; object_id: string | null; updated_at: string };
   }
   const row = { card_id: card.id, platform, serial: `${platform === "apple" ? "a" : "g"}${card.id.replace(/-/g, "")}`, auth_token: platform === "apple" ? randomToken() : null, object_id: objectId ?? null };

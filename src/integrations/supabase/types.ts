@@ -16400,6 +16400,75 @@ export type Database = {
         }
         Relationships: []
       }
+      visit_pack_wallet_passes: {
+        Row: {
+          created_at: string
+          id: string
+          last_synced_at: string | null
+          object_id: string
+          pack_id: string
+          platform: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id: string
+          pack_id: string
+          platform?: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id?: string
+          pack_id?: string
+          platform?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_pack_wallet_passes_pack_id_fkey"
+            columns: ["pack_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_visit_packs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      visit_pack_wallet_queue: {
+        Row: {
+          attempts: number
+          last_error: string | null
+          pack_id: string
+          queued_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          last_error?: string | null
+          pack_id: string
+          queued_at?: string
+        }
+        Update: {
+          attempts?: number
+          last_error?: string | null
+          pack_id?: string
+          queued_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "visit_pack_wallet_queue_pack_id_fkey"
+            columns: ["pack_id"]
+            isOneToOne: true
+            referencedRelation: "loyalty_visit_packs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       voucher_redemptions: {
         Row: {
           amount_paise: number
@@ -16508,6 +16577,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      wallet_integration_log: {
+        Row: {
+          created_at: string
+          id: number
+          kind: string
+          message: string
+          ok: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: never
+          kind: string
+          message?: string
+          ok?: boolean
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          kind?: string
+          message?: string
+          ok?: boolean
+        }
+        Relationships: []
       }
       wallet_passes: {
         Row: {

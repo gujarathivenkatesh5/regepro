@@ -6580,6 +6580,7 @@ export type Database = {
         Row: {
           attempts: number
           last_error: string | null
+          next_attempt_at: string
           queued_at: string
           voucher_id: string
         }
@@ -6587,12 +6588,14 @@ export type Database = {
         Insert: {
           attempts?: number
           last_error?: string | null
+          next_attempt_at?: string
           queued_at?: string
           voucher_id: string
         }
         Update: {
           attempts?: number
           last_error?: string | null
+          next_attempt_at?: string
           queued_at?: string
           voucher_id?: string
         }
@@ -8761,6 +8764,198 @@ export type Database = {
         }
         Relationships: []
       }
+      loyalty_account_events: {
+        Row: {
+          account_id: string
+          after_value: NonNullable<Json>
+          amount: number
+          before_value: NonNullable<Json>
+          business_id: string
+          created_at: string
+          created_by: string
+          id: string
+          kind: string
+          reason: string
+          request_id: string
+          reverses_event_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          after_value: NonNullable<Json>
+          amount?: number
+          before_value: NonNullable<Json>
+          business_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          kind: string
+          reason: string
+          request_id: string
+          reverses_event_id?: string | null
+        }
+        Update: {
+          account_id?: string
+          after_value?: NonNullable<Json>
+          amount?: number
+          before_value?: NonNullable<Json>
+          business_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          kind?: string
+          reason?: string
+          request_id?: string
+          reverses_event_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_account_events_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_account_events_reverses_event_id_fkey"
+            columns: ["reverses_event_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_account_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_account_wallet_passes: {
+        Row: {
+          account_id: string
+          created_at: string
+          last_synced_at: string | null
+          object_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          created_at?: string
+          last_synced_at?: string | null
+          object_id: string
+          status?: string
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          last_synced_at?: string | null
+          object_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_account_wallet_passes_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "loyalty_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_account_wallet_queue: {
+        Row: {
+          account_id: string
+          attempts: number
+          last_error: string | null
+          next_attempt_at: string
+          queued_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          attempts?: number
+          last_error?: string | null
+          next_attempt_at?: string
+          queued_at?: string
+        }
+        Update: {
+          account_id?: string
+          attempts?: number
+          last_error?: string | null
+          next_attempt_at?: string
+          queued_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_account_wallet_queue_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "loyalty_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loyalty_accounts: {
+        Row: {
+          balance: number
+          business_id: string
+          card_type: string
+          code: string
+          created_at: string
+          created_by: string
+          customer_id: string
+          expires_at: string | null
+          id: string
+          program_id: string
+          status: string
+          tier: string
+          updated_at: string
+          loyalty_account_balance: number | null
+        }
+        ComputedFields: "loyalty_account_balance"
+        Insert: {
+          balance?: number
+          business_id: string
+          card_type: string
+          code?: string
+          created_at?: string
+          created_by: string
+          customer_id: string
+          expires_at?: string | null
+          id?: string
+          program_id: string
+          status?: string
+          tier?: string
+          updated_at?: string
+        }
+        Update: {
+          balance?: number
+          business_id?: string
+          card_type?: string
+          code?: string
+          created_at?: string
+          created_by?: string
+          customer_id?: string
+          expires_at?: string | null
+          id?: string
+          program_id?: string
+          status?: string
+          tier?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_accounts_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loyalty_accounts_program_id_fkey"
+            columns: ["program_id"]
+            isOneToOne: false
+            referencedRelation: "loyalty_programs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       loyalty_business_overrides: {
         Row: {
           business_id: string
@@ -8962,6 +9157,46 @@ export type Database = {
           },
         ]
       }
+      loyalty_corrections: {
+        Row: {
+          after_value: NonNullable<Json>
+          before_value: NonNullable<Json>
+          business_id: string
+          created_at: string
+          created_by: string
+          id: string
+          reason: string
+          request_id: string
+          target_id: string
+          target_kind: string
+        }
+        ComputedFields: never
+        Insert: {
+          after_value: NonNullable<Json>
+          before_value: NonNullable<Json>
+          business_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          reason: string
+          request_id: string
+          target_id: string
+          target_kind: string
+        }
+        Update: {
+          after_value?: NonNullable<Json>
+          before_value?: NonNullable<Json>
+          business_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          reason?: string
+          request_id?: string
+          target_id?: string
+          target_kind?: string
+        }
+        Relationships: []
+      }
       loyalty_ledger: {
         Row: {
           business_id: string
@@ -9119,6 +9354,7 @@ export type Database = {
       }
       loyalty_programs: {
         Row: {
+          account_tiers: string[]
           active: boolean
           business_id: string
           card_type: string
@@ -9143,6 +9379,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          account_tiers?: string[]
           active?: boolean
           business_id: string
           card_type?: string
@@ -9166,6 +9403,7 @@ export type Database = {
           visits_per_redeem?: number
         }
         Update: {
+          account_tiers?: string[]
           active?: boolean
           business_id?: string
           card_type?: string
@@ -16678,6 +16916,7 @@ export type Database = {
         Row: {
           attempts: number
           last_error: string | null
+          next_attempt_at: string
           pack_id: string
           queued_at: string
         }
@@ -16685,12 +16924,14 @@ export type Database = {
         Insert: {
           attempts?: number
           last_error?: string | null
+          next_attempt_at?: string
           pack_id: string
           queued_at?: string
         }
         Update: {
           attempts?: number
           last_error?: string | null
+          next_attempt_at?: string
           pack_id?: string
           queued_at?: string
         }
@@ -16891,6 +17132,7 @@ export type Database = {
           attempts: number
           card_id: string
           last_error: string | null
+          next_attempt_at: string
           queued_at: string
         }
         ComputedFields: never
@@ -16898,12 +17140,14 @@ export type Database = {
           attempts?: number
           card_id: string
           last_error?: string | null
+          next_attempt_at?: string
           queued_at?: string
         }
         Update: {
           attempts?: number
           card_id?: string
           last_error?: string | null
+          next_attempt_at?: string
           queued_at?: string
         }
         Relationships: [
@@ -18316,6 +18560,42 @@ export type Database = {
           youtube: string
         }[]
       }
+      loyalty_account_action: {
+        Args: {
+          _amount: number
+          _code: string
+          _customer_id: string
+          _event_id?: string
+          _expires_at: string
+          _kind: string
+          _reason: string
+          _request_id: string
+          _tier: string
+        }
+        Returns: Json
+      }
+      loyalty_account_balance: {
+        Args: {
+          _a: Omit<
+            Database["public"]["Tables"]["loyalty_accounts"]["Row"],
+            Database["public"]["Tables"]["loyalty_accounts"]["ComputedFields"]
+          >
+        }
+        Returns: number
+      }
+      loyalty_account_issue: {
+        Args: {
+          _customer_id: string
+          _expires_at: string
+          _initial: number
+          _program_id: string
+          _reason: string
+          _request_id: string
+          _tier: string
+        }
+        Returns: Json
+      }
+      loyalty_account_public: { Args: { _code: string }; Returns: Json }
       loyalty_bonus_stamps: {
         Args: { _card_id: string; _n: number; _note: string }
         Returns: number
@@ -18522,6 +18802,26 @@ export type Database = {
         Returns: undefined
       }
       org_role: { Args: { _group_id: string }; Returns: string }
+      owner_correct_points: {
+        Args: {
+          _business_id: string
+          _customer_id: string
+          _points: number
+          _reason: string
+          _request_id: string
+        }
+        Returns: Json
+      }
+      owner_correct_stamp: {
+        Args: {
+          _code: string
+          _reason: string
+          _request_id: string
+          _rewards: number
+          _stamps: number
+        }
+        Returns: Json
+      }
       owner_smart_qr_lifecycle: {
         Args: { _action: string; _ids: string[]; _reason?: string }
         Returns: Json
@@ -19346,6 +19646,7 @@ export type Database = {
         Args: { _business_id: string; _code: string; _order: number }
         Returns: number
       }
+      wallet_account_data: { Args: { _id: string }; Returns: Json }
       wallet_adjust: {
         Args: {
           _amount_paise: number

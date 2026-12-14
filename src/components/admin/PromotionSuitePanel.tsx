@@ -24,6 +24,6 @@ export function PromotionSuitePanel({ permissions, section, onSectionChange }: {
     {show("deals") && <TabsContent value="deals"><CommercialHubPanel section="deals" /></TabsContent>}
     {show("gifts") && <TabsContent value="gifts"><CommercialHubPanel section="vouchers" /></TabsContent>}
     {show("plans") && <TabsContent value="plans"><PlansAdminPanel /></TabsContent>}
-    {(["overview", "coupons", "wallet", "campaigns", "referrals", "affiliates", "fraud"] as const).filter(show).map((id) => <TabsContent key={id} value={id}><GrowthRevenuePanel section={id} /></TabsContent>)}
+    {(["overview", "coupons", "wallet", "campaigns", "referrals", "affiliates", "fraud", "disputes", "attribution", "commission-rules", "affiliate-leads", "coupon-report"] as const).filter(show).map((id) => <TabsContent key={id} value={id}><GrowthRevenuePanel section={id} /></TabsContent>)}
   </Tabs>;
 }

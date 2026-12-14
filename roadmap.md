@@ -1,9 +1,17 @@
 # Roadmap
 
+## Current request: file-119 — navigation and loyalty management
+- [x] Expose registered admin modules plus Growth, AI and API subsections; preserve deep links and verify all 31 admin sections, refresh and phone navigation.
+- [x] Add audited owner stamp/points corrections and balance/membership cards; preserve history and reuse existing visit-pack/voucher corrections.
+- [x] Add customer Google Wallet links for balance/membership cards, owner synchronization status/retry and bounded queue handling.
+- [x] Verify owner balance correction, overspend refusal, use, cancellation/restoration, stamp correction and signed-out customer-card privacy; remove temporary grants and suspend test fixtures.
+- [ ] Real-device Wallet saves and Apple support for additional types wait on Apple Developer credentials and authorized phone testing; Google publishing approval remains external.
+- [ ] Broader brief remains: complete specialized wizards/Design Studio, all-type customer-wallet aggregation, campaigns/consent, import/merge, multi-location and near-location reminders. These are not completed by this change.
+
 ## Brief "Unified Voucher & Loyalty Wallet" (file-117 / file-118)
 - [x] Personal (customer-specific) vouchers: own private code + link /my-voucher/<code>, issue from a shop voucher or typed offer, use once at the counter (double-tap safe, min order), owner undo-a-use and cancel with reason, full history, Google Wallet pass with instant push + retry queue, Master Admin pass counts
-- [ ] Points cards, gift/prepaid balance cards, memberships/tiers, referral reward cards — each with owner corrections and a Google Wallet pass
-- [ ] Stamp-card owner corrections (remove an extra stamp) without Master Admin
+- [x] Points, gift/prepaid, membership tiers, reward credits, cashback and custom balance cards: issue/use/correct/details/cancel/restore, immutable history and Google Wallet save links (real-device saves unverified)
+- [x] Stamp-card owner corrections (remove an extra stamp) without Master Admin
 - [ ] Apple Wallet for visit packs and vouchers — waits on Apple Developer details
 
 ## Brief file-107 (8-type card wizard + customer campaigns + consent)

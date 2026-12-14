@@ -10,6 +10,8 @@ export const CARD_EVENT_LABEL: Record<string, string> = {
   reward: "Reward earned",
   redeem: "Reward used",
   referral_bonus: "Friend bonus",
+  owner_adjust: "Stamps corrected by the business",
+  owner_reward_adjust: "Rewards corrected by the business",
   admin_adjust: "Stamps corrected by support",
   admin_reward_adjust: "Rewards corrected by support",
   freeze: "Card put on hold",

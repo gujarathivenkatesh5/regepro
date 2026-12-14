@@ -12,6 +12,11 @@ export const GROWTH_SECTIONS = [
   { id: "referrals", label: "Referrals & loyalty", access: "growth" },
   { id: "wallet", label: "Wallet credits", access: "growth" },
   { id: "affiliates", label: "Affiliates & payouts", access: "growth" },
+  { id: "disputes", label: "Referral disputes", access: "growth" },
+  { id: "attribution", label: "Attribution", access: "growth" },
+  { id: "commission-rules", label: "Commission rules", access: "growth" },
+  { id: "affiliate-leads", label: "Affiliate leads", access: "growth" },
+  { id: "coupon-report", label: "Coupon report", access: "growth" },
   { id: "fraud", label: "Fraud review", access: "growth" },
 ] as const;
 export type GrowthSection = (typeof GROWTH_SECTIONS)[number]["id"];

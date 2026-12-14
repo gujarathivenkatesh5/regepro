@@ -13,6 +13,7 @@ import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
 import { useServerFn } from "@tanstack/react-start";
+import { OwnerCorrectionDialog } from "./OwnerCorrectionDialog";
 import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
@@ -45,6 +46,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
       return data as unknown as RefLimits;
     },
   });
+  const [correcting, setCorrecting] = useState<Card | null>(null);
   const [edit, setEdit] = useState<(Omit<Program, "id"> & { id?: string }) | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
   if (error) return <SectionCard title="Stamp cards"><p className="text-sm text-destructive">Couldn't load stamp cards: {errorMessage(error)}</p></SectionCard>;
@@ -79,10 +81,11 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
         {data.cards.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No one has joined yet.</p> : (
           <ul className="divide-y divide-border text-sm">{data.cards.map((c) => {
             const p = pmap.get(c.program_id);
-            return <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2"><span className="min-w-0 truncate">{c.name} · {c.phone} <span className="text-xs text-muted-foreground">· {p?.name ?? "Programme"} · {c.code}</span></span><span className="font-medium">{c.stamps}/{p?.stamps_required ?? "?"}{c.rewards_available > 0 ? ` · ${c.rewards_available} reward ready` : ""}</span></li>;
+            return <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2"><span className="min-w-0 truncate">{c.name} · {c.phone} <span className="text-xs text-muted-foreground">· {p?.name ?? "Programme"} · {c.code}</span></span><span className="flex flex-wrap items-center justify-end gap-2"><span className="font-medium">{c.stamps}/{p?.stamps_required ?? "?"}{c.rewards_available > 0 ? ` · ${c.rewards_available} reward ready` : ""}</span>{canWrite && p && <Button size="sm" variant="outline" onClick={() => setCorrecting(c)} aria-label={`Correct ${c.name}`}>Correct</Button>}</span></li>;
           })}</ul>
         )}
       </SectionCard>
+      {correcting && <OwnerCorrectionDialog businessId={businessId} code={correcting.code} name={correcting.name} stamps={correcting.stamps} rewards={correcting.rewards_available} required={pmap.get(correcting.program_id)?.stamps_required ?? 8} onClose={() => setCorrecting(null)} onSaved={refresh} />}
       {edit && <ProgramDialog businessId={businessId} limits={limits.data ?? null} value={edit} onClose={() => setEdit(null)} onSaved={refresh} />}
     </div>
   );

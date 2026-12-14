@@ -97,7 +97,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   billing: ["payments.manage"],
   plans: ["businesses.view"],
   ai: ["ai.manage", "ai_logs.view", "ai_logs.delete"],
-  smart: ["smart.view", "smart_connect.manage"],
+  smart: ["smart.view", "smart_connect.manage", "revoked.view"],
   bulk: ["bulk.view"],
   health: ["security.manage"],
   access: ["access.manage"],

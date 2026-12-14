@@ -1,3 +1,4 @@
+import { WalletSyncControl } from "./WalletSyncControl";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -200,6 +201,7 @@ function VoucherDialog({ code, canWrite, canUse, money, onClose, onChanged }: { 
               </div>
             )}
             {canWrite && v.status === "active" && <Button variant="ghost" className="justify-self-start" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
+            {canWrite && <WalletSyncControl kind="voucher" code={code} />}
             <ShareLink path={`/my-voucher/${v.code}`} label="Customer's voucher link" fileName={`voucher-${v.code}`} />
             <div className="grid gap-1">
               <p className="text-sm font-medium">History</p>

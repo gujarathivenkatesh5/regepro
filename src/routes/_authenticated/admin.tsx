@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BillingAdminPanel, MarketplaceAdminPanel, PlatformHealthPanel } from "@/components/admin/GrowthAdminPanels";
 import { PlansAdminPanel } from "@/components/plans/PlansAdminPanel";
 import { PaymentsMonitorPanel } from "@/components/admin/PaymentsMonitorPanel";
-import { AdminAiHub } from "@/components/admin/AdminAiHub";
+import { AdminAiHub, ADMIN_AI_AREAS } from "@/components/admin/AdminAiHub";
 import { IndustryCategoriesPanel } from "@/components/admin/IndustryCategoriesPanel";
 import { AccessControlPanel } from "@/components/admin/AccessControlPanel";
 import { ModulesFeaturesPanel } from "@/components/admin/ModulesFeaturesPanel";
@@ -22,7 +22,7 @@ import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsP
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
 import { PromotionSuitePanel } from "@/components/admin/PromotionSuitePanel";
-import { canonicalGrowthTarget, isGrowthSection, type GrowthSection } from "@/lib/growth-center";
+import { growthSectionsFor, canonicalGrowthTarget, isGrowthSection, type GrowthSection } from "@/lib/growth-center";
 import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
 import { AdminNotificationBell } from "@/components/bulk-qr/distribution/Notifications";
 import type { HubFocus } from "@/components/bulk-qr/distribution/DistributionHub";
@@ -64,8 +64,9 @@ import { publicOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   staticData: { sitemap: false },
-  validateSearch: (s: Record<string, unknown>): { tab?: string; business?: string; section?: GrowthSection } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: string; business?: string; section?: GrowthSection; sub?: string } => ({
     ...(typeof s["tab"] === "string" ? { tab: s["tab"] } : {}),
+    ...(typeof s["sub"] === "string" ? { sub: s["sub"] } : {}),
     ...(typeof s["business"] === "string" && BUSINESS_ID_RE.test(s["business"]) ? { business: s["business"] } : {}),
     ...(isGrowthSection(s["section"]) ? { section: s["section"] } : {}),
   }),
@@ -123,11 +124,12 @@ function AdminPage() {
   const tab = urlSearch.tab;
   const setTab = (next: string | undefined) => {
     const target = canonicalGrowthTarget(next);
-    const { tab: _oldTab, section: _oldSection, ...rest } = urlSearch;
+    const { tab: _oldTab, section: _oldSection, sub: _oldSub, ...rest } = urlSearch;
     void navigate({ search: { ...rest, ...(target.tab ? { tab: target.tab } : {}), ...(target.section ? { section: target.section } : {}) } });
   };
   const [bulkFocus, setBulkFocus] = useState<HubFocus | undefined>();
   const [accessTarget, setAccessTarget] = useState<{ type: "business" | "organization"; id: string; label: string } | undefined>(urlSearch.business ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` } : undefined);
+  const [navSearch, setNavSearch] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -230,7 +232,7 @@ function AdminPage() {
   const growthTarget = canonicalGrowthTarget(tab, urlSearch.section);
   const activeTab: AdminTab = growthTarget.tab && tabs.includes(growthTarget.tab as AdminTab) ? (growthTarget.tab as AdminTab) : tabs[0] ?? "overview";
   const groupedTabs = (() => {
-    const visible = ADMIN_TABS.filter((t) => tabs.includes(t.id));
+    const visible = ADMIN_TABS.filter((t) => tabs.includes(t.id) && (!navSearch.trim() || `${t.label} ${t.section}`.toLowerCase().includes(navSearch.trim().toLowerCase())));
     const map = new Map<string, typeof visible>();
     for (const item of visible) map.set(item.section, [...(map.get(item.section) ?? []), item]);
     return [...map.entries()];
@@ -277,7 +279,8 @@ function AdminPage() {
         </div>
 
         <Tabs value={activeTab} onValueChange={(v) => { setTab(v); setAccessTarget(undefined); }} className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
-          <aside aria-label="Admin sections" className="glass rounded-2xl p-3 lg:sticky lg:top-20">
+          <aside aria-label="Admin sections" className="glass rounded-2xl p-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+            <Input aria-label="Search admin navigation" placeholder="Find a module…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} className="mb-3" />
             <div className="lg:hidden">
               <Label htmlFor="admin-mobile-nav" className="sr-only">Admin section</Label>
               <select
@@ -293,10 +296,10 @@ function AdminPage() {
                 ))}
               </select>
             </div>
-            <nav className="hidden space-y-4 lg:block">
+            <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
               {groupedTabs.map(([section, items]) => (
-                <div key={section}>
-                  <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{section}</p>
+                <details key={section} open>
+                  <summary className="cursor-pointer px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{section}</summary>
                   <div className="grid gap-0.5">
                     {items.map((t) => (
                       <button
@@ -310,9 +313,13 @@ function AdminPage() {
                       </button>
                     ))}
                   </div>
-                </div>
+                </details>
               ))}
             </nav>
+            {tabs.includes("growth") && <details open={activeTab === "growth"} className="mt-4"><summary className="cursor-pointer text-xs font-semibold">Growth &amp; Revenue submodules</summary><nav aria-label="Growth submodules" className="mt-2 grid gap-1">{growthSectionsFor(access.permissions).filter((item) => item.id !== "plans" && (!navSearch.trim() || item.label.toLowerCase().includes(navSearch.trim().toLowerCase()))).map((item) => <Link key={item.id} to="/admin" search={{ tab: "growth", section: item.id }} aria-current={activeTab === "growth" && urlSearch.section === item.id ? "page" : undefined} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{item.label}</Link>)}</nav></details>}
+            {tabs.includes("ai") && access.permissions.includes("ai.manage") && <details open={activeTab === "ai"} className="mt-4"><summary className="cursor-pointer text-xs font-semibold">AI submodules</summary><nav aria-label="AI submodules" className="mt-2 grid gap-1">{ADMIN_AI_AREAS.flatMap((area) => [...area.sections]).filter((item) => !navSearch.trim() || item.label.toLowerCase().includes(navSearch.trim().toLowerCase())).map((item) => <Link key={item.id} to="/admin" search={{ tab: "ai", sub: item.id }} aria-current={activeTab === "ai" && urlSearch.sub === item.id ? "page" : undefined} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{item.label}</Link>)}</nav></details>}
+            {access.master && <details className="mt-4"><summary className="cursor-pointer text-xs font-semibold">API &amp; Integrations Center</summary><nav aria-label="Platform integration settings" className="mt-2 grid gap-1">{([ ["categories", "Integrations"], ["oauth", "Developer applications"], ["shortcuts", "Developer shortcuts"], ["places", "Place IDs"], ["credentials", "API credentials"], ["health", "Integration health"], ["tools", "ID lookup & routes"] ] as const).filter(([, label]) => !navSearch.trim() || label.toLowerCase().includes(navSearch.trim().toLowerCase())).map(([tab, label]) => <Link key={tab} to="/api-center" search={{ tab }} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{label}</Link>)}</nav></details>}
+
           </aside>
           <div className="min-w-0">
             {activeMeta && (
@@ -336,14 +343,14 @@ function AdminPage() {
           <TabsContent value="marketplace"><MarketplaceAdminPanel /></TabsContent>
           <TabsContent value="billing"><BillingAdminPanel /></TabsContent>
           <TabsContent value="plans"><PlansAdminPanel /></TabsContent>
-          <TabsContent value="ai"><AdminAiHub canManage={access.permissions.includes("ai.manage")} onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
+          <TabsContent value="ai"><AdminAiHub selectedSection={urlSearch.sub} onSectionChange={(sub) => void navigate({ search: { ...urlSearch, tab: "ai", sub } })} canManage={access.permissions.includes("ai.manage")} onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
           <TabsContent value="categories"><IndustryCategoriesPanel /></TabsContent>
           <TabsContent value="accounts"><AccountsPanel access={access} /></TabsContent>
           <TabsContent value="access"><div className="grid grid-cols-1 gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
           <TabsContent value="requests"><PermissionRequestsPanel /></TabsContent>
           <TabsContent value="modules"><ModulesFeaturesPanel onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
           <TabsContent value="growth"><PromotionSuitePanel permissions={access.permissions} {...(growthTarget.section ? { section: growthTarget.section } : {})} onSectionChange={(section) => { setTab("growth"); void navigate({ search: { ...urlSearch, tab: "growth", section }, replace: true }); }} /></TabsContent>
-          <TabsContent value="bulk"><BulkQrAdmin {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
+          <TabsContent value="bulk"><BulkQrAdmin selectedSection={urlSearch.sub} onSectionChange={(sub) => void navigate({ search: { ...urlSearch, tab: "bulk", sub } })} {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
           <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
           <TabsContent value="loyalty"><LoyaltyCentrePanel /></TabsContent>
           <TabsContent value="loyalty_limits"><LoyaltyLimitsPanel /></TabsContent>

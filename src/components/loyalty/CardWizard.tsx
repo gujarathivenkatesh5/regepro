@@ -69,7 +69,7 @@ export function LoyaltyCardsHub({ businessId, canWrite }: { businessId: string; 
               {t.availability === "existing" && (
                 <Button size="sm" variant="glass" onClick={() => document.getElementById("points-programme")?.scrollIntoView({ behavior: "smooth" })}>Set up points</Button>
               )}
-              {t.availability === "soon" && <p className="rounded-lg bg-muted px-2 py-1.5 text-center text-xs text-muted-foreground">Coming soon</p>}
+              {t.availability === "soon" && <Button size="sm" variant="glass" onClick={() => document.getElementById(t.id === "coupon" ? "personal-vouchers" : "balance-cards")?.scrollIntoView({ behavior: "smooth" })}>{t.id === "coupon" ? "Manage personal vouchers" : "Manage balance cards"}</Button>}
             </li>
           );
         })}

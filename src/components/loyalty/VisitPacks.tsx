@@ -1,3 +1,4 @@
+import { WalletSyncControl } from "./WalletSyncControl";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -199,6 +200,7 @@ function PackDialog({ code, programs, canWrite, money, onClose, onChanged, onRen
                 {pack.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "refund" })}>Refund</Button>}
               </div>
             )}
+            {canWrite && <WalletSyncControl kind="pack" code={code} />}
             <ShareLink path={`/visit-pack/${pack.code}`} label="Customer's pack link" fileName={`visit-pack-${pack.code}`} />
             <div className="grid gap-1">
               <p className="text-sm font-medium">History</p>

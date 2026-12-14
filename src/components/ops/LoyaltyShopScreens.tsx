@@ -1,5 +1,8 @@
+import { useServerFn } from "@tanstack/react-start";
+import { correctPoints } from "@/lib/loyalty-corrections.functions";
+import { correctionReasonProblem, correctionMessage } from "@/lib/loyalty-corrections";
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Award, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +16,7 @@ import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
 import { StampCards } from "@/components/loyalty/StampCards";
 import { LoyaltyCardsHub } from "@/components/loyalty/CardWizard";
 import { VisitPacks } from "@/components/loyalty/VisitPacks";
+import { LoyaltyAccounts } from "@/components/loyalty/LoyaltyAccounts";
 import { CustomerVouchers } from "@/components/loyalty/CustomerVouchers";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
@@ -38,6 +42,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         db.from("customers").select("id, name, phone").eq("business_id", businessId).order("name").limit(3000),
         db.from("loyalty_ledger").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(200),
       ]);
+      for (const result of [s, pts, cust, led]) if (result.error) throw result.error;
       return { s: (s.data as Loyalty | null) ?? LDEFAULT, pts: (pts.data ?? []) as Row[], cust: (cust.data ?? []) as { id: string; name: string; phone: string }[], led: (led.data ?? []) as Row[] };
     },
   });
@@ -54,9 +59,10 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   return (
     <div className="grid gap-4">
       <LoyaltyCardsHub businessId={businessId} canWrite={write} />
+      <LoyaltyAccounts businessId={businessId} canWrite={write} canRedeem={has(perms, "loyalty.earn")} currency={currency} />
       <StampCards businessId={businessId} canWrite={write} />
       <VisitPacks businessId={businessId} canWrite={write} currency={currency} />
-      <CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={has(perms, "loyalty.earn")} currency={currency} />
+      <div id="personal-vouchers" className="scroll-mt-20"><CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={has(perms, "loyalty.earn")} currency={currency} /></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
         <Stat label="Points outstanding" value={outstanding} hint={formatMoney(outstanding * s.point_value, currency)} />
@@ -66,15 +72,15 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
       <div id="points-programme" className="scroll-mt-20">
       <SectionCard title="Loyalty programme" description="Customers earn points automatically when an invoice linked to them is fully paid. Points never go below zero.">
         <div className="grid gap-3">
-          <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Programme is on<Switch disabled={!perms.all} checked={s.enabled} onCheckedChange={(c) => setEdit({ ...s, enabled: c })} /></label>
+          <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Programme is on<Switch disabled={!write} checked={s.enabled} onCheckedChange={(c) => setEdit({ ...s, enabled: c })} /></label>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="grid gap-1.5"><Label htmlFor="ly-earn">Points per {formatMoney(100, currency)} spent</Label><Input id="ly-earn" disabled={!perms.all} inputMode="decimal" value={s.points_per_100} onChange={(e) => setEdit({ ...s, points_per_100: Number(e.target.value) || 0 })} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="ly-val">Value of 1 point</Label><Input id="ly-val" disabled={!perms.all} inputMode="decimal" value={s.point_value} onChange={(e) => setEdit({ ...s, point_value: Number(e.target.value) || 0 })} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="ly-ref">Points per successful referral</Label><Input id="ly-ref" disabled={!perms.all} inputMode="numeric" value={s.referral_points} onChange={(e) => setEdit({ ...s, referral_points: Number(e.target.value) || 0 })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="ly-earn">Points per {formatMoney(100, currency)} spent</Label><Input id="ly-earn" disabled={!write} inputMode="decimal" value={s.points_per_100} onChange={(e) => setEdit({ ...s, points_per_100: Number(e.target.value) || 0 })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="ly-val">Value of 1 point</Label><Input id="ly-val" disabled={!write} inputMode="decimal" value={s.point_value} onChange={(e) => setEdit({ ...s, point_value: Number(e.target.value) || 0 })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="ly-ref">Points per successful referral</Label><Input id="ly-ref" disabled={!write} inputMode="numeric" value={s.referral_points} onChange={(e) => setEdit({ ...s, referral_points: Number(e.target.value) || 0 })} /></div>
           </div>
           <p className="text-sm font-medium">Tiers (by lifetime points)</p>
-          {s.tiers.map((t, i) => <div key={i} className="grid grid-cols-[1fr_120px_40px] gap-2"><Input aria-label="Tier name" disabled={!perms.all} value={t.name} onChange={(e) => setEdit({ ...s, tiers: s.tiers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} /><Input aria-label="From points" disabled={!perms.all} inputMode="numeric" value={t.min} onChange={(e) => setEdit({ ...s, tiers: s.tiers.map((x, j) => (j === i ? { ...x, min: Number(e.target.value) || 0 } : x)) })} />{perms.all && <Button size="icon" variant="ghost" aria-label="Remove tier" onClick={() => setEdit({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}><X /></Button>}</div>)}
-          {perms.all && <div className="flex gap-2"><Button size="sm" variant="glass" onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}><Plus /> Add tier</Button><Button size="sm" variant="hero" onClick={save}>Save programme</Button></div>}
+          {s.tiers.map((t, i) => <div key={i} className="grid grid-cols-[1fr_120px_40px] gap-2"><Input aria-label="Tier name" disabled={!write} value={t.name} onChange={(e) => setEdit({ ...s, tiers: s.tiers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} /><Input aria-label="From points" disabled={!write} inputMode="numeric" value={t.min} onChange={(e) => setEdit({ ...s, tiers: s.tiers.map((x, j) => (j === i ? { ...x, min: Number(e.target.value) || 0 } : x)) })} />{write && <Button size="icon" variant="ghost" aria-label="Remove tier" onClick={() => setEdit({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}><X /></Button>}</div>)}
+          {write && <div className="flex gap-2"><Button size="sm" variant="glass" onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}><Plus /> Add tier</Button><Button size="sm" variant="hero" onClick={save}>Save programme</Button></div>}
         </div>
       </SectionCard>
       </div>
@@ -117,14 +123,15 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
 
 function AdjustDialog({ businessId, customers, onClose, onSaved }: { businessId: string; customers: { id: string; name: string; phone: string }[]; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ customer: "", kind: "adjust", points: "", note: "" });
-  const [busy, setBusy] = useState(false);
-  async function save() {
-    const n = Math.round(Number(f.points));
-    if (!f.customer || !n) { toast.error("Pick a customer and points"); return; }
-    setBusy(true);
-    const { error } = await db.from("loyalty_ledger").insert({ business_id: businessId, customer_id: f.customer, points: f.kind === "redeem" ? -Math.abs(n) : n, reason: f.kind, note: f.note.trim() });
-    setBusy(false);
-    if (error) toast.error(limitAwareMessage(error, errorMessage)); else { toast.success("Points updated"); onSaved(); onClose(); }
+  const correct = useServerFn(correctPoints);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const mutation = useMutation({ mutationFn: () => correct({ data: { businessId, customerId: f.customer, points: f.kind === "redeem" ? -Math.abs(Number(f.points)) : Number(f.points), reason: f.note, requestId } }), onSuccess: () => { toast.success("Points updated; correction history kept"); onSaved(); onClose(); }, onError: (e) => toast.error(correctionMessage(e)) });
+  const busy = mutation.isPending;
+  function save() {
+    if (!f.customer || !Number.isInteger(Number(f.points)) || !Number(f.points)) { toast.error("Pick a customer and whole points"); return; }
+    const problem = correctionReasonProblem(f.note);
+    if (problem) { toast.error(problem); return; }
+    mutation.mutate();
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -134,7 +141,7 @@ function AdjustDialog({ businessId, customers, onClose, onSaved }: { businessId:
           <SimpleSelect id="la-c" label="Customer" value={f.customer || "__none__"} onChange={(v) => setF({ ...f, customer: v === "__none__" ? "" : v })} options={[{ value: "__none__", label: "—" }, ...customers.map((c) => ({ value: c.id, label: `${c.name}${c.phone ? ` · ${c.phone}` : ""}` }))]} />
           <SimpleSelect id="la-k" label="Type" value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={opts([["adjust", "Add / correct (+ or −)"], ["redeem", "Redeem"], ["signup", "Sign-up bonus"]])} />
           <div className="grid gap-1.5"><Label htmlFor="la-p">Points</Label><Input id="la-p" inputMode="numeric" value={f.points} onChange={(e) => setF({ ...f, points: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="la-n">Note</Label><Input id="la-n" maxLength={300} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="la-n">Correction reason (required)</Label><Input id="la-n" maxLength={300} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
         </div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="hero" disabled={busy} onClick={save}>{busy && <Loader2 className="animate-spin" />} Save</Button></DialogFooter>
       </DialogContent>

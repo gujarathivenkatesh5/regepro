@@ -1450,6 +1450,27 @@
       "when": 1797267662929,
       "tag": "0206_wallet_overview_counts_vouchers",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797268552966,
+      "tag": "0207_owner_loyalty_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797268898850,
+      "tag": "0208_unified_loyalty_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1797269038719,
+      "tag": "0209_loyalty_wallet_account_sources",
+      "breakpoints": true
     }
   ]
 }

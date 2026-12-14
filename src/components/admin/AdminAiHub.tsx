@@ -11,7 +11,7 @@ import { AiDiagnostics } from "@/components/admin/ai/AiDiagnostics";
 import { AiAccessManagement } from "@/components/admin/ai/AiAccessManagement";
 import { ModelSpeedSelection } from "@/components/admin/ai/ModelSpeedSelection";
 
-const AREAS = [
+export const ADMIN_AI_AREAS = [
   { id: "hub", label: "AI Provider Hub", sections: [
     { id: "overview", label: "Overview", hint: "Health, spend and requests across the platform." },
     { id: "directory", label: "Provider directory", hint: "Every known provider with its connection type. Search, filter and open its docs." },
@@ -28,15 +28,17 @@ const AREAS = [
     { id: "general", label: "General configuration", hint: "AI setup policy for new businesses." },
   ] },
 ] as const;
-type SectionId = (typeof AREAS)[number]["sections"][number]["id"];
+type SectionId = (typeof ADMIN_AI_AREAS)[number]["sections"][number]["id"];
 
-export function AdminAiHub({ canManage, onOpenAccess }: { canManage: boolean; onOpenAccess?: (() => void) | undefined }) {
-  const [section, setSection] = useState<SectionId>("overview");
+export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSectionChange }: { canManage: boolean; onOpenAccess?: (() => void) | undefined; selectedSection?: string | undefined; onSectionChange?: ((section: string) => void) | undefined }) {
+  const [localSection, setLocalSection] = useState<SectionId>("overview");
+  const section = ADMIN_AI_AREAS.flatMap((a) => [...a.sections]).find((s) => s.id === selectedSection)?.id ?? localSection;
+  const setSection = (next: SectionId) => { setLocalSection(next); onSectionChange?.(next); };
   if (!canManage) return <AiLogManagementPanel />;
-  const meta = AREAS.flatMap((a) => a.sections as readonly { id: SectionId; label: string; hint: string }[]).find((s) => s.id === section)!;
+  const meta = ADMIN_AI_AREAS.flatMap((a) => a.sections as readonly { id: SectionId; label: string; hint: string }[]).find((s) => s.id === section)!;
   return <div className="grid gap-4">
     <nav aria-label="AI platform sections" className="grid gap-3 sm:grid-cols-2">
-      {AREAS.map((a) => <div key={a.id} className="rounded-xl border bg-card p-3">
+      {ADMIN_AI_AREAS.map((a) => <div key={a.id} className="rounded-xl border bg-card p-3">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.label}</p>
         <div className="flex flex-wrap gap-1.5">
           {a.sections.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}

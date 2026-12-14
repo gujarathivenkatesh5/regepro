@@ -17,6 +17,7 @@ import { ConfigPanel } from "@/components/smart-connect/ConfigPanel";
 // this screen only shows the tabs the admin's role allows.
 export const Route = createFileRoute("/_authenticated/admin_/smart-connect")({
   staticData: { sitemap: false },
+  validateSearch: (s: Record<string, unknown>): { tab?: string } => typeof s["tab"] === "string" ? { tab: s["tab"] } : {},
   head: () => ({
     meta: [
       { title: "Physical Products & Smart Connect — ReviewGeniePro Admin" },
@@ -44,6 +45,8 @@ const TABS = [
 ] as const;
 
 function SmartConnectPage() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { user } = useSession();
   const { data: access, isLoading } = usePlatformAccess(user?.id);
   const tabs = access ? TABS.filter((t) => t.can(access)) : [];
@@ -67,7 +70,7 @@ function SmartConnectPage() {
         <Link to="/admin" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Admin dashboard</Link>
         <h1 className="mt-2 text-3xl font-bold">Physical Products &amp; Smart Connect</h1>
         <p className="text-muted-foreground">Printed QR codes, NFC cards and tags, stock and orders — run by the platform, not by businesses.</p>
-        <Tabs defaultValue={tabs[0]?.key ?? "overview"} className="mt-6">
+        <Tabs value={tabs.find((t) => t.key === search.tab)?.key ?? tabs[0]?.key ?? "overview"} onValueChange={(tab) => void navigate({ search: { tab } })} className="mt-6">
           <div className="overflow-x-auto"><TabsList>{tabs.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label}</TabsTrigger>)}</TabsList></div>
           {tabs.map((t) => <TabsContent key={t.key} value={t.key} className="mt-4">{t.el}</TabsContent>)}
         </Tabs>

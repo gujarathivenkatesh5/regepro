@@ -55,6 +55,7 @@ import { Route as IndustriesIndexRouteImport } from './routes/industries.index'
 import { Route as IndustriesSlugRouteImport } from './routes/industries.$slug'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as JoinProgramIdRouteImport } from './routes/join.$programId'
+import { Route as LoyaltyCardCodeRouteImport } from './routes/loyalty-card.$code'
 import { Route as MyVoucherCodeRouteImport } from './routes/my-voucher.$code'
 import { Route as OfferCodeRouteImport } from './routes/offer.$code'
 import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
@@ -346,6 +347,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const JoinProgramIdRoute = JoinProgramIdRouteImport.update({
   id: '/join/$programId',
   path: '/join/$programId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoyaltyCardCodeRoute = LoyaltyCardCodeRouteImport.update({
+  id: '/loyalty-card/$code',
+  path: '/loyalty-card/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyVoucherCodeRoute = MyVoucherCodeRouteImport.update({
@@ -726,6 +732,7 @@ export interface FileRoutesByFullPath {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -835,6 +842,7 @@ export interface FileRoutesByTo {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -946,6 +954,7 @@ export interface FileRoutesById {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -1057,6 +1066,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/loyalty-card/$code'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1166,6 +1176,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/loyalty-card/$code'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1276,6 +1287,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/loyalty-card/$code'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1380,6 +1392,7 @@ export interface RootRouteChildren {
   IndustriesSlugRoute: typeof IndustriesSlugRoute
   InviteTokenRoute: typeof InviteTokenRoute
   JoinProgramIdRoute: typeof JoinProgramIdRoute
+  LoyaltyCardCodeRoute: typeof LoyaltyCardCodeRoute
   MyVoucherCodeRoute: typeof MyVoucherCodeRoute
   OfferCodeRoute: typeof OfferCodeRoute
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
@@ -1757,6 +1770,13 @@ declare module '@tanstack/react-router' {
       path: '/join/$programId'
       fullPath: '/join/$programId'
       preLoaderRoute: typeof JoinProgramIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/loyalty-card/$code': {
+      id: '/loyalty-card/$code'
+      path: '/loyalty-card/$code'
+      fullPath: '/loyalty-card/$code'
+      preLoaderRoute: typeof LoyaltyCardCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my-voucher/$code': {
@@ -2283,6 +2303,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndustriesSlugRoute: IndustriesSlugRoute,
   InviteTokenRoute: InviteTokenRoute,
   JoinProgramIdRoute: JoinProgramIdRoute,
+  LoyaltyCardCodeRoute: LoyaltyCardCodeRoute,
   MyVoucherCodeRoute: MyVoucherCodeRoute,
   OfferCodeRoute: OfferCodeRoute,
   OrderBusinessIdRoute: OrderBusinessIdRoute,

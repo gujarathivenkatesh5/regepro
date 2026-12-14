@@ -22,6 +22,10 @@ describe("unified Growth & Revenue navigation", () => {
     expect(growthSectionsFor(["promotions.view"]).map((item) => item.id)).toEqual(["offers"]);
     expect(growthSectionsFor([])).toEqual([]);
   });
+  it("makes implemented affiliate configuration and reports reachable", () => {
+    const sections = growthSectionsFor(["growth.manage"]).map((s) => s.id);
+    expect(sections).toEqual(expect.arrayContaining(["disputes", "attribution", "commission-rules", "affiliate-leads", "coupon-report"]));
+  });
   it("retains referrals, payouts and fraud tools and keeps SaaS pricing separate", () => {
     const sections = growthSectionsFor(["growth.manage", "businesses.view"]).map((item) => item.id);
     expect(sections).toEqual(expect.arrayContaining(["gifts", "offers", "coupons", "discounts", "marketing", "deals", "plans", "referrals", "affiliates", "fraud"]));

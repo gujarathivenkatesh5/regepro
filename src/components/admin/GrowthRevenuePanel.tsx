@@ -32,7 +32,7 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
-export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" | "referrals" | "affiliates" | "fraud" } = {}) {
+export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" | "referrals" | "affiliates" | "fraud" | "disputes" | "attribution" | "commission-rules" | "affiliate-leads" | "coupon-report" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
   const [range, setRange] = useState({ from: "", to: "" });
@@ -42,7 +42,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
   const o = data.overview;
   return (
-    <Tabs defaultValue={section ?? "overview"} className="grid gap-4">
+    <Tabs {...(section ? { value: section } : { defaultValue: "overview" })} className="grid gap-4">
       <div className={section ? "hidden" : "overflow-x-auto"}><TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons</TabsTrigger><TabsTrigger value="vouchers">Vouchers</TabsTrigger>
         <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="disputes">Referral disputes</TabsTrigger><TabsTrigger value="attribution">Attribution</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>

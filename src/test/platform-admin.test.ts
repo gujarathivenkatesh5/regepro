@@ -13,6 +13,10 @@ describe("platform admin roles", () => {
     expect(visibleAdminTabs(acc([], true))).toContain("deleted");
     expect(visibleAdminTabs(acc([], true))).toContain("team");
   });
+  it("allows revoked-record viewers to reach Smart Connect without gaining other permissions", () => {
+    expect(canOpenTab(acc(["revoked.view"]), "smart")).toBe(true);
+    expect(canOpenTab(acc(["revoked.view"]), "businesses")).toBe(false);
+  });
   it("finance admin sees payments but not HR-adjacent or security areas", () => {
     const f = acc(["businesses.view", "payments.view"]);
     expect(canOpenTab(f, "finance")).toBe(true);

@@ -167,3 +167,68 @@ export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: 
     linksModuleData: { uris: [{ id: "pack", uri: o.packUrl, description: "Open your visit pack" }] },
   };
 }
+
+// ---- Personal vouchers (Google Wallet). The voucher's own state decides what the pass shows. ----
+export type WalletVoucher = {
+  id: string; code: string; first_name: string; title: string; offer: string; min_order: number; used_count: number; max_uses: number;
+  status: string; valid_from: string | null; expires_at: string | null; business_id: string; business_name: string;
+};
+
+/** Mirrors voucherState in src/lib/customer-vouchers.ts (kept local so this file stays dependency-free). */
+export function walletVoucherState(v: WalletVoucher, now: number = Date.now()): "active" | "scheduled" | "used_up" | "expired" | "revoked" {
+  if (v.status === "revoked") return "revoked";
+  if (v.expires_at && new Date(v.expires_at).getTime() <= now) return "expired";
+  if (v.used_count >= v.max_uses) return "used_up";
+  if (v.valid_from && new Date(v.valid_from).getTime() > now) return "scheduled";
+  return "active";
+}
+
+export function googleVoucherState(v: WalletVoucher, now: number = Date.now()): "ACTIVE" | "COMPLETED" | "EXPIRED" | "INACTIVE" {
+  const st = walletVoucherState(v, now);
+  return st === "revoked" ? "INACTIVE" : st === "used_up" ? "COMPLETED" : st === "expired" ? "EXPIRED" : "ACTIVE";
+}
+
+export function voucherStatusText(v: WalletVoucher, now: number = Date.now()): string {
+  const st = walletVoucherState(v, now);
+  if (st === "revoked") return "Cancelled by the business";
+  if (st === "expired") return "Expired";
+  if (st === "used_up") return "Used";
+  if (st === "scheduled") return "Not valid yet";
+  const left = Math.max(0, v.max_uses - v.used_count);
+  return v.max_uses > 1 ? `${left} use${left === 1 ? "" : "s"} left — show this pass at the counter` : "Ready — show this pass at the counter";
+}
+
+export function googleVoucherClassId(issuerId: string, businessId: string) { return `${issuerId}.rgp_vouch_biz_${businessId.replace(/[^A-Za-z0-9]/g, "")}`; }
+export function googleVoucherObjectId(issuerId: string, voucherId: string) { return `${issuerId}.rgp_vouch_${voucherId.replace(/[^A-Za-z0-9]/g, "")}`; }
+
+export function googleVoucherClass(v: WalletVoucher, o: { issuerId: string; issuerName: string; logoUrl: string }) {
+  return {
+    id: googleVoucherClassId(o.issuerId, v.business_id),
+    issuerName: v.business_name.slice(0, 40) || o.issuerName,
+    programName: "Vouchers",
+    programLogo: { sourceUri: { uri: o.logoUrl }, contentDescription: { defaultValue: { language: "en", value: v.business_name } } },
+    hexBackgroundColor: "#101827",
+    reviewStatus: "UNDER_REVIEW",
+    countryCode: "IN",
+  };
+}
+
+export function googleVoucherObject(v: WalletVoucher, o: { issuerId: string; voucherUrl: string; now?: number }) {
+  return {
+    id: googleVoucherObjectId(o.issuerId, v.id),
+    classId: googleVoucherClassId(o.issuerId, v.business_id),
+    state: googleVoucherState(v, o.now),
+    accountId: v.code,
+    accountName: v.first_name.slice(0, 30),
+    loyaltyPoints: { label: v.title.slice(0, 20), balance: { string: v.offer.slice(0, 40) } },
+    barcode: { type: "QR_CODE", value: v.code, alternateText: v.code },
+    ...(v.expires_at ? { validTimeInterval: { ...(v.valid_from ? { start: { date: new Date(v.valid_from).toISOString() } } : {}), end: { date: new Date(v.expires_at).toISOString() } } } : {}),
+    textModulesData: [
+      { id: "offer", header: v.title.slice(0, 40), body: v.offer.slice(0, 200) },
+      { id: "status", header: "Status", body: voucherStatusText(v, o.now) },
+      ...(v.min_order > 0 ? [{ id: "min", header: "Minimum order", body: String(v.min_order) }] : []),
+      { id: "valid", header: "Valid until", body: v.expires_at ? new Date(v.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
+    ],
+    linksModuleData: { uris: [{ id: "voucher", uri: o.voucherUrl, description: "Open your voucher" }] },
+  };
+}

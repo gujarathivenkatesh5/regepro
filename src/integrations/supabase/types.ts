@@ -6475,6 +6475,241 @@ export type Database = {
           },
         ]
       }
+      customer_voucher_events: {
+        Row: {
+          amount: number
+          business_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          note: string
+          request_id: string | null
+          reverses_event_id: string | null
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          business_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          note?: string
+          request_id?: string | null
+          reverses_event_id?: string | null
+          voucher_id: string
+        }
+        Update: {
+          amount?: number
+          business_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          note?: string
+          request_id?: string | null
+          reverses_event_id?: string | null
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_voucher_events_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_voucher_events_reverses_event_id_fkey"
+            columns: ["reverses_event_id"]
+            isOneToOne: false
+            referencedRelation: "customer_voucher_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_voucher_events_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "customer_vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_voucher_wallet_passes: {
+        Row: {
+          created_at: string
+          id: string
+          last_synced_at: string | null
+          object_id: string
+          platform: string
+          status: string
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id: string
+          platform?: string
+          status?: string
+          voucher_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_synced_at?: string | null
+          object_id?: string
+          platform?: string
+          status?: string
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_voucher_wallet_passes_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "customer_vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_voucher_wallet_queue: {
+        Row: {
+          attempts: number
+          last_error: string | null
+          queued_at: string
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          last_error?: string | null
+          queued_at?: string
+          voucher_id: string
+        }
+        Update: {
+          attempts?: number
+          last_error?: string | null
+          queued_at?: string
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_voucher_wallet_queue_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: true
+            referencedRelation: "customer_vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_vouchers: {
+        Row: {
+          business_id: string
+          code: string
+          customer_id: string | null
+          discount_type: string | null
+          expires_at: string | null
+          id: string
+          issued_at: string
+          issued_by: string | null
+          kind: string
+          max_uses: number
+          min_order: number
+          name: string
+          phone: string
+          phone_key: string
+          revoke_reason: string | null
+          revoked_at: string | null
+          reward: string
+          status: string
+          template_id: string | null
+          terms: string
+          title: string
+          used_count: number
+          valid_from: string | null
+          value: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          code: string
+          customer_id?: string | null
+          discount_type?: string | null
+          expires_at?: string | null
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          kind?: string
+          max_uses?: number
+          min_order?: number
+          name: string
+          phone: string
+          phone_key: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          reward?: string
+          status?: string
+          template_id?: string | null
+          terms?: string
+          title: string
+          used_count?: number
+          valid_from?: string | null
+          value?: number | null
+        }
+        Update: {
+          business_id?: string
+          code?: string
+          customer_id?: string | null
+          discount_type?: string | null
+          expires_at?: string | null
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          kind?: string
+          max_uses?: number
+          min_order?: number
+          name?: string
+          phone?: string
+          phone_key?: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          reward?: string
+          status?: string
+          template_id?: string | null
+          terms?: string
+          title?: string
+          used_count?: number
+          valid_from?: string | null
+          value?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_vouchers_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_vouchers_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_vouchers_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           address: string
@@ -17826,6 +18061,42 @@ export type Database = {
           subtotal: number
           table_label: string
         }[]
+      }
+      customer_voucher_issue: {
+        Args: {
+          _business_id: string
+          _discount_type: string
+          _expires_at: string
+          _kind: string
+          _max_uses: number
+          _min_order: number
+          _name: string
+          _phone: string
+          _reward: string
+          _template_id: string
+          _terms: string
+          _title: string
+          _value: number
+        }
+        Returns: Json
+      }
+      customer_voucher_public: { Args: { _code: string }; Returns: Json }
+      customer_voucher_redeem: {
+        Args: {
+          _amount?: number
+          _code: string
+          _note?: string
+          _request_id: string
+        }
+        Returns: Json
+      }
+      customer_voucher_reverse: {
+        Args: { _event_id: string; _reason: string }
+        Returns: Json
+      }
+      customer_voucher_revoke: {
+        Args: { _code: string; _reason: string }
+        Returns: Json
       }
       decide_affiliate_payout_request: {
         Args: {

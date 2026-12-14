@@ -49,6 +49,7 @@ export function DigitalWalletsPanel() {
           {stat("iPhones registered", counts["apple_devices"])}
           {stat("Google stamp card passes", counts["google_passes"])}
           {stat("Google visit pack passes", counts["google_pack_passes"])}
+          {stat("Google voucher passes", counts["google_voucher_passes"])}
           {stat("Google updates waiting", counts["queue"])}
         </div>
         <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">

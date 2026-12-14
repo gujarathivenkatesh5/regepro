@@ -55,6 +55,7 @@ import { Route as IndustriesIndexRouteImport } from './routes/industries.index'
 import { Route as IndustriesSlugRouteImport } from './routes/industries.$slug'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as JoinProgramIdRouteImport } from './routes/join.$programId'
+import { Route as MyVoucherCodeRouteImport } from './routes/my-voucher.$code'
 import { Route as OfferCodeRouteImport } from './routes/offer.$code'
 import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
 import { Route as ProductsIndexRouteImport } from './routes/products.index'
@@ -345,6 +346,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const JoinProgramIdRoute = JoinProgramIdRouteImport.update({
   id: '/join/$programId',
   path: '/join/$programId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyVoucherCodeRoute = MyVoucherCodeRouteImport.update({
+  id: '/my-voucher/$code',
+  path: '/my-voucher/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OfferCodeRoute = OfferCodeRouteImport.update({
@@ -720,6 +726,7 @@ export interface FileRoutesByFullPath {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -828,6 +835,7 @@ export interface FileRoutesByTo {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -938,6 +946,7 @@ export interface FileRoutesById {
   '/industries/$slug': typeof IndustriesSlugRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
+  '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
   '/products/$slug': typeof ProductsSlugRoute
@@ -1048,6 +1057,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -1156,6 +1166,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -1265,6 +1276,7 @@ export interface FileRouteTypes {
     | '/industries/$slug'
     | '/invite/$token'
     | '/join/$programId'
+    | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
     | '/products/$slug'
@@ -1368,6 +1380,7 @@ export interface RootRouteChildren {
   IndustriesSlugRoute: typeof IndustriesSlugRoute
   InviteTokenRoute: typeof InviteTokenRoute
   JoinProgramIdRoute: typeof JoinProgramIdRoute
+  MyVoucherCodeRoute: typeof MyVoucherCodeRoute
   OfferCodeRoute: typeof OfferCodeRoute
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
@@ -1744,6 +1757,13 @@ declare module '@tanstack/react-router' {
       path: '/join/$programId'
       fullPath: '/join/$programId'
       preLoaderRoute: typeof JoinProgramIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-voucher/$code': {
+      id: '/my-voucher/$code'
+      path: '/my-voucher/$code'
+      fullPath: '/my-voucher/$code'
+      preLoaderRoute: typeof MyVoucherCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/offer/$code': {
@@ -2263,6 +2283,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndustriesSlugRoute: IndustriesSlugRoute,
   InviteTokenRoute: InviteTokenRoute,
   JoinProgramIdRoute: JoinProgramIdRoute,
+  MyVoucherCodeRoute: MyVoucherCodeRoute,
   OfferCodeRoute: OfferCodeRoute,
   OrderBusinessIdRoute: OrderBusinessIdRoute,
   ProductsSlugRoute: ProductsSlugRoute,

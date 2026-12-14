@@ -1436,6 +1436,20 @@
       "when": 1797266045509,
       "tag": "0204_visit_pack_wallet_service_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797267442700,
+      "tag": "0205_customer_vouchers",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797267662929,
+      "tag": "0206_wallet_overview_counts_vouchers",
+      "breakpoints": true
     }
   ]
 }

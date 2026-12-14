@@ -124,6 +124,63 @@ export const pushWalletCard = createServerFn({ method: "POST" })
     }
   });
 
+/** Signed "Add to Google Wallet" link for a personal voucher. The private voucher code is the customer's access key (same as the voucher page). */
+export const googleWalletVoucherLink = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => codeSchema.parse(d))
+  .handler(async ({ data }): Promise<{ url: string } | { error: string }> => {
+    const { googleConfig } = await import("./wallet-config.server");
+    const g = googleConfig();
+    if (!g) return { error: "Google Wallet isn't set up yet." };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const w = await import("./wallet.server");
+    const sa = supabaseAdmin as never;
+    const v = await w.loadWalletVoucher(sa, { code: data.code });
+    if (!v) return { error: "This voucher wasn't found." };
+    const { data: listed } = await supabaseAdmin.rpc("business_publicly_listed", { _business_id: v.business_id });
+    if (listed !== true) return { error: "This voucher wasn't found." };
+    const { walletVoucherState } = await import("./wallet-pass");
+    const st = walletVoucherState(v);
+    if (st !== "active" && st !== "scheduled") return { error: "Only a voucher that can still be used can be added to Google Wallet." };
+    const obj = w.googleVoucherObject(v, { issuerId: g.issuerId, voucherUrl: w.voucherUrl(v.code) });
+    let created = false;
+    try { created = await w.ensureVoucherPass(sa, v, obj.id); } catch { return { error: "This wallet pass has been turned off." }; }
+    const { saveUrl } = await import("./google-wallet.server");
+    const cls = w.googleVoucherClass(v, { issuerId: g.issuerId, issuerName: "ReviewGeniePro", logoUrl: w.googleLogoUrl() });
+    const url = await saveUrl(g, w.siteOrigin(), cls, obj);
+    if (created) await w.logWallet(sa, "pass_created", true, "Voucher Google Wallet pass created.");
+    return { url };
+  });
+
+/** Counter staff / owner: push a voucher's change to Google Wallet right away (the queue job retries anything missed). */
+export const pushWalletVoucher = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => codeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    // RLS: the caller must be able to see the voucher (business manager/staff).
+    const { data: v } = await context.supabase.from("customer_vouchers").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
+    if (!v) return { ok: false };
+    const [earn, manage] = await Promise.all([
+      context.supabase.rpc("has_business_permission", { _business_id: v.business_id, _permission: "loyalty.earn" } as never),
+      context.supabase.rpc("has_business_permission", { _business_id: v.business_id, _permission: "loyalty.manage" } as never),
+    ]);
+    if (earn.data !== true && manage.data !== true) return { ok: false };
+    const { googleConfig } = await import("./wallet-config.server");
+    const g = googleConfig();
+    if (!g) return { ok: true, skipped: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: q } = await supabaseAdmin.from("customer_voucher_wallet_queue").select("queued_at").eq("voucher_id", v.id).maybeSingle();
+    if (!q) return { ok: true };
+    const { syncGoogleVoucher } = await import("./wallet.server");
+    try {
+      await syncGoogleVoucher(supabaseAdmin as never, g, v.id);
+      await supabaseAdmin.from("customer_voucher_wallet_queue").delete().eq("voucher_id", v.id).eq("queued_at", q.queued_at);
+      return { ok: true };
+    } catch (e) {
+      console.error("wallet voucher push", e instanceof Error ? e.message : e);
+      return { ok: false };
+    }
+  });
+
 type WalletLogRow = { kind: string; ok: boolean; message: string; created_at: string };
 type Rpc = { supabase: { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> } };
 

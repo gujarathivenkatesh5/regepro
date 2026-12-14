@@ -63,3 +63,17 @@ export const getVisitPack = createServerFn({ method: "GET" })
     if (error) { console.error("visit_pack_public", error.message); return null; }
     return (row as PublicVisitPack | null) ?? null;
   });
+
+export type PublicCustomerVoucher = { code: string; first_name: string; title: string; kind: string; discount_type: string | null; value: number | null; reward: string;
+  min_order: number; terms: string; valid_from: string | null; expires_at: string | null; max_uses: number; used_count: number; status: string; issued_at: string;
+  business_name: string; logo_url: string | null; history: { kind: string; at: string }[] };
+
+/** Customer's own personal voucher by its private code (first name only, no phone, no staff notes). */
+export const getCustomerVoucher = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{6,12}$/) }).parse(d))
+  .handler(async ({ data }): Promise<PublicCustomerVoucher | null> => {
+    const { createPublicClient } = await import("./public-client.server");
+    const { data: row, error } = await createPublicClient().rpc("customer_voucher_public", { _code: data.code });
+    if (error) { console.error("customer_voucher_public", error.message); return null; }
+    return (row as PublicCustomerVoucher | null) ?? null;
+  });

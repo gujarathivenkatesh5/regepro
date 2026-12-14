@@ -1,5 +1,11 @@
 # Roadmap
 
+## Brief "Unified Voucher & Loyalty Wallet" (file-117 / file-118)
+- [x] Personal (customer-specific) vouchers: own private code + link /my-voucher/<code>, issue from a shop voucher or typed offer, use once at the counter (double-tap safe, min order), owner undo-a-use and cancel with reason, full history, Google Wallet pass with instant push + retry queue, Master Admin pass counts
+- [ ] Points cards, gift/prepaid balance cards, memberships/tiers, referral reward cards — each with owner corrections and a Google Wallet pass
+- [ ] Stamp-card owner corrections (remove an extra stamp) without Master Admin
+- [ ] Apple Wallet for visit packs and vouchers — waits on Apple Developer details
+
 ## Brief file-107 (8-type card wizard + customer campaigns + consent)
 - [x] Loyalty screen → "Create a loyalty card": all 8 card types with icon, explanation and example; Stamp Card opens a 5-step wizard (name & reward, rules, share with a friend, look & terms, review) with live card preview, defaults (10 stamps, 60 min apart, no expiry), per-step checks against platform limits, autosaved drafts with Continue/Delete, Skip on optional steps, Publish and activate → join link + QR; Points Card points to the existing points programme
 - [x] Visit Pack (file-108): wizard (name & service, visits/price/validity/visits per use, look, review), sell at counter (agreed price, customer matched by mobile), use visits (double-tap safe), undo a visit once with reason, refund with amount ≤ paid and reason, sell another pack (renew), pause/resume sales, sold packs list + stats, customer private page /visit-pack/<code> with QR, visits left, expiry, history

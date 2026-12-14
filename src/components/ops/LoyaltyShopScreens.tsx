@@ -13,6 +13,7 @@ import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
 import { StampCards } from "@/components/loyalty/StampCards";
 import { LoyaltyCardsHub } from "@/components/loyalty/CardWizard";
 import { VisitPacks } from "@/components/loyalty/VisitPacks";
+import { CustomerVouchers } from "@/components/loyalty/CustomerVouchers";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
@@ -55,6 +56,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
       <LoyaltyCardsHub businessId={businessId} canWrite={write} />
       <StampCards businessId={businessId} canWrite={write} />
       <VisitPacks businessId={businessId} canWrite={write} currency={currency} />
+      <CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={has(perms, "loyalty.earn")} currency={currency} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
         <Stat label="Points outstanding" value={outstanding} hint={formatMoney(outstanding * s.point_value, currency)} />

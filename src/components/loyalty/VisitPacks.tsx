@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { pushWalletPack } from "@/lib/wallet.functions";
 import { toast } from "sonner";
 import { Camera, Loader2, Package, RotateCcw, ShoppingBag, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -162,7 +164,9 @@ function PackDialog({ code, programs, canWrite, money, onClose, onChanged, onRen
   const [count, setCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [reasonFor, setReasonFor] = useState<{ kind: "undo"; eventId: string } | { kind: "refund" } | null>(null);
-  const reload = () => { void qc.invalidateQueries({ queryKey: key }); onChanged(); };
+  const pushWallet = useServerFn(pushWalletPack);
+  // Refresh the screen, then send the change to the customer's Google Wallet pass (the scheduled job retries anything missed).
+  const reload = () => { void qc.invalidateQueries({ queryKey: key }); onChanged(); if (data?.pack) void pushWallet({ data: { code: data.pack.code } }).catch(() => undefined); };
   async function use(n: number) {
     if (!data?.pack) return;
     setBusy(true);

@@ -30,3 +30,34 @@ describe("wallet passes", () => {
     expect(textOn("#101827")).toBe("#FFFFFF");
   });
 });
+
+import { googlePackObject, googlePackObjectId, googlePackState, packStatusText, walletPackState, type WalletPack } from "@/lib/wallet-pass";
+
+const pack: WalletPack = { id: "99999999-2222-3333-4444-555555555555", code: "PACK1234", first_name: "Asha", visits_total: 10, visits_used: 3, status: "active",
+  expires_at: null, program_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", program_name: "Haircut pack", service: "Haircut", color: "#26D9E8", business_name: "Style Studio" };
+const NOW = Date.parse("2026-12-14T12:00:00Z");
+
+describe("visit pack wallet passes", () => {
+  it("shows visits left on an active pack", () => {
+    const o = googlePackObject(pack, { issuerId: "3388", packUrl: "https://x/visit-pack/PACK1234", now: NOW });
+    expect(o.state).toBe("ACTIVE");
+    expect(o.loyaltyPoints.balance.string).toBe("7/10");
+    expect(o.barcode.value).toBe("PACK1234");
+    expect(o.id).toBe(googlePackObjectId("3388", pack.id));
+    expect(o.id).toMatch(/^3388\.[A-Za-z0-9._-]+$/);
+    expect(packStatusText(pack, NOW)).toBe("7 visits left — show this pass at the counter");
+  });
+  it("a used-up pack is completed, a refunded pack is switched off, an expired pack is expired", () => {
+    expect(googlePackState({ ...pack, visits_used: 10 }, NOW)).toBe("COMPLETED");
+    expect(googlePackState({ ...pack, status: "refunded" }, NOW)).toBe("INACTIVE");
+    expect(googlePackState({ ...pack, expires_at: "2026-12-14T11:59:59Z" }, NOW)).toBe("EXPIRED");
+    // Refund wins over expiry and used-up.
+    expect(walletPackState({ ...pack, status: "refunded", visits_used: 10, expires_at: "2020-01-01T00:00:00Z" }, NOW)).toBe("refunded");
+  });
+  it("an expiry date is sent so Google expires the pass even without another change", () => {
+    const o = googlePackObject({ ...pack, expires_at: "2027-01-31T00:00:00Z" }, { issuerId: "3388", packUrl: "https://x", now: NOW });
+    expect("validTimeInterval" in o && o.validTimeInterval.end.date).toBe("2027-01-31T00:00:00.000Z");
+    const none = googlePackObject(pack, { issuerId: "3388", packUrl: "https://x", now: NOW });
+    expect("validTimeInterval" in none).toBe(false);
+  });
+});

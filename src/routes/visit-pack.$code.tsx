@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import QRCode from "qrcode";
+import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getVisitPack } from "@/lib/loyalty-public.functions";
 import { PACK_EVENT_LABEL, PACK_STATE_LABEL, packState, remainingVisits } from "@/lib/visit-packs";
@@ -43,6 +44,7 @@ function PackPage() {
           <p className="text-xs text-muted-foreground">Bookmark this page or add it to your home screen to keep your pack.</p>
         </div>
       )}
+      {st === "active" && <AddToWallet code={pack.code} kind="pack" />}
       {pack.description && <p className="glass rounded-2xl p-4 text-xs text-muted-foreground">{pack.description}</p>}
       {pack.history.length > 0 && (
         <div className="glass grid gap-1 rounded-2xl p-4">

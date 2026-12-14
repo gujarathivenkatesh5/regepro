@@ -24,10 +24,74 @@ export const googleWalletLink = createServerFn({ method: "POST" })
     const card = await w.loadWalletCard(supabaseAdmin as never, { code: data.code });
     if (!card) return { error: "This card wasn't found." };
     const obj = w.googleLoyaltyObject(card, { issuerId: g.issuerId, cardUrl: w.cardUrl(card.code) });
-    try { await w.ensurePass(supabaseAdmin as never, card, "google", obj.id); } catch { return { error: "This wallet pass has been turned off." }; }
+    let isNew = false;
+    try {
+      const before = await supabaseAdmin.from("wallet_passes").select("serial").eq("card_id", card.id).eq("platform", "google").maybeSingle();
+      isNew = !before.data;
+      await w.ensurePass(supabaseAdmin as never, card, "google", obj.id);
+    } catch { return { error: "This wallet pass has been turned off." }; }
+    if (isNew) await w.logWallet(supabaseAdmin as never, "pass_created", true, "Stamp card Google Wallet pass created.");
     const { saveUrl } = await import("./google-wallet.server");
     const cls = w.googleLoyaltyClass(card, { issuerId: g.issuerId, issuerName: "ReviewGeniePro", logoUrl: w.googleLogoUrl() });
     return { url: await saveUrl(g, w.siteOrigin(), cls, obj) };
+  });
+
+/** Signed "Add to Google Wallet" link for a visit pack. The private pack code is the customer's access key (same as the pack page). */
+export const googleWalletPackLink = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => codeSchema.parse(d))
+  .handler(async ({ data }): Promise<{ url: string } | { error: string }> => {
+    const { googleConfig } = await import("./wallet-config.server");
+    const g = googleConfig();
+    if (!g) return { error: "Google Wallet isn't set up yet." };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const w = await import("./wallet.server");
+    const sa = supabaseAdmin as never;
+    const pack = await w.loadWalletPack(sa, { code: data.code });
+    if (!pack) return { error: "This pack wasn't found." };
+    const { walletPackState } = await import("./wallet-pass");
+    if (walletPackState(pack) !== "active") return { error: "Only an active pack can be added to Google Wallet." };
+    // Public pages hide packs of businesses that aren't publicly listed; the wallet link follows the same rule.
+    const { data: owner } = await supabaseAdmin.from("loyalty_visit_packs").select("business_id").eq("id", pack.id).single();
+    const { data: listed } = owner ? await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+    if (listed !== true) return { error: "This pack wasn't found." };
+    const obj = w.googlePackObject(pack, { issuerId: g.issuerId, packUrl: w.packUrl(pack.code) });
+    let created = false;
+    try { created = await w.ensurePackPass(sa, pack, obj.id); } catch { return { error: "This wallet pass has been turned off." }; }
+    const { saveUrl } = await import("./google-wallet.server");
+    const cls = w.googlePackClass(pack, { issuerId: g.issuerId, issuerName: "ReviewGeniePro", logoUrl: w.googleLogoUrl() });
+    const url = await saveUrl(g, w.siteOrigin(), cls, obj);
+    if (created) await w.logWallet(sa, "pass_created", true, "Visit pack Google Wallet pass created.");
+    return { url };
+  });
+
+/** Counter staff: push a visit pack's change to Google Wallet right away (the queue job catches anything missed). */
+export const pushWalletPack = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => codeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    // RLS: the caller must be able to see the pack (business manager/staff).
+    const { data: pack } = await context.supabase.from("loyalty_visit_packs").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
+    if (!pack) return { ok: false };
+    const [earn, manage] = await Promise.all([
+      context.supabase.rpc("has_business_permission", { _business_id: pack.business_id, _permission: "loyalty.earn" } as never),
+      context.supabase.rpc("has_business_permission", { _business_id: pack.business_id, _permission: "loyalty.manage" } as never),
+    ]);
+    if (earn.data !== true && manage.data !== true) return { ok: false };
+    const { googleConfig } = await import("./wallet-config.server");
+    const g = googleConfig();
+    if (!g) return { ok: true, skipped: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: q } = await supabaseAdmin.from("visit_pack_wallet_queue").select("queued_at").eq("pack_id", pack.id).maybeSingle();
+    if (!q) return { ok: true };
+    const { syncGooglePack } = await import("./wallet.server");
+    try {
+      await syncGooglePack(supabaseAdmin as never, g, pack.id);
+      await supabaseAdmin.from("visit_pack_wallet_queue").delete().eq("pack_id", pack.id).eq("queued_at", q.queued_at);
+      return { ok: true };
+    } catch (e) {
+      console.error("wallet pack push", e instanceof Error ? e.message : e);
+      return { ok: false };
+    }
   });
 
 /** Counter staff: push this card's change to Google Wallet right away (the queue job catches anything missed). */
@@ -60,6 +124,7 @@ export const pushWalletCard = createServerFn({ method: "POST" })
     }
   });
 
+type WalletLogRow = { kind: string; ok: boolean; message: string; created_at: string };
 type Rpc = { supabase: { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> } };
 
 /** Master Admin → Apple & Google Wallet status. */
@@ -72,7 +137,7 @@ export const adminWalletStatus = createServerFn({ method: "POST" })
     let apple: { ok: boolean; problems: string[]; expires: string | null } | null = null;
     const a = appleConfig();
     if (a) { const { checkSigner } = await import("./apple-wallet.server"); apple = checkSigner(a); }
-    return { counts: data as Record<string, number | string | null>, secrets: walletSecretStatus(), apple };
+    return { counts: data as Record<string, number | string | null | WalletLogRow[]>, secrets: walletSecretStatus(), apple };
   });
 
 export const adminTestGoogleWallet = createServerFn({ method: "POST" })
@@ -84,5 +149,9 @@ export const adminTestGoogleWallet = createServerFn({ method: "POST" })
     const g = googleConfig();
     if (!g) return { ok: false, message: "Add GOOGLE_WALLET_ISSUER_ID and GOOGLE_WALLET_SERVICE_ACCOUNT first." };
     const { testIssuer } = await import("./google-wallet.server");
-    return testIssuer(g);
+    const r = await testIssuer(g);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { logWallet } = await import("./wallet.server");
+    await logWallet(supabaseAdmin as never, "test", r.ok, r.message);
+    return r;
   });

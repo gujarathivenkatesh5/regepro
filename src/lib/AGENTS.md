@@ -110,3 +110,5 @@
 
 - Loyalty card wizard: card types, defaults and step checks in `src/lib/card-wizard.ts` (tests `src/test/card-wizard.test.ts`); progress autosaves to `loyalty_program_drafts` and publishing goes only through the invoker `publish_loyalty_draft` so RLS and loyalty limit triggers apply exactly as for a manual save; card types not yet built show "Coming soon", never a working-looking screen.
 - Visit packs: programmes are `loyalty_programs` rows with `card_type = visit_pack` (`reward` = what each visit covers); each sale is its own `loyalty_visit_packs` row with its own visit counts (never a shared balance) and `loyalty_visit_pack_events` history; changes only via `visit_pack_sell/_redeem/_reverse/_refund` definer functions; rules in `src/lib/visit-packs.ts` (tests `src/test/visit-packs.test.ts`). Stamp-only screens and functions filter `card_type = stamp`.
+
+- Visit pack Google Wallet: builders in `wallet-pass.ts` (pack state decides object state; expiry sent as `validTimeInterval` so it shows without a row update); trigger queues into `visit_pack_wallet_queue`, drained by the same `wallet-sync` job as stamp cards.

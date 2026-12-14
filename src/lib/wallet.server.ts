@@ -1,7 +1,7 @@
 // Shared wallet sync service: loads a stamp card from the database (source of truth), issues pass records,
 // and pushes changes to Google Wallet. Apple devices fetch the newest pass through the PassKit web service.
 import { BRAND } from "./brand";
-import { googleLoyaltyClass, googleLoyaltyObject, type WalletCard } from "./wallet-pass";
+import { googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, type WalletCard, type WalletPack } from "./wallet-pass";
 import { googleConfig, type GoogleConfig } from "./wallet-config.server";
 import { updateLoyaltyObject } from "./google-wallet.server";
 
@@ -10,6 +10,7 @@ type Admin = { from: (t: string) => any };
 
 export const siteOrigin = () => BRAND.website.replace(/\/$/, "");
 export const cardUrl = (code: string) => `${siteOrigin()}/stamp-card/${code}`;
+export const packUrl = (code: string) => `${siteOrigin()}/visit-pack/${code}`;
 export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png`;
 
 export async function loadWalletCard(sa: Admin, by: { code: string } | { id: string }): Promise<WalletCard | null> {
@@ -54,12 +55,52 @@ export async function syncGoogleCard(sa: Admin, g: GoogleConfig, cardId: string)
   return r;
 }
 
-/** Drains queued Google updates (oldest first). Failed items stay queued with their error and an attempt count. */
+/** Short entry for Master Admin → Apple & Google Wallet. Never contains keys or customer details. */
+export async function logWallet(sa: Admin, kind: "test" | "pass_created" | "sync" | "error", ok: boolean, message: string) {
+  try { await sa.from("wallet_integration_log").insert({ kind, ok, message: message.slice(0, 300) }); } catch { /* logging must never block the customer */ }
+}
+
+export async function loadWalletPack(sa: Admin, by: { code: string } | { id: string }): Promise<WalletPack | null> {
+  const q = sa.from("loyalty_visit_packs").select("id, code, name, visits_total, visits_used, status, expires_at, program_id, loyalty_programs(name, reward, color), businesses(name, deleted_at)");
+  const { data, error } = await ("code" in by ? q.eq("code", by.code.toUpperCase()) : q.eq("id", by.id)).maybeSingle();
+  if (error || !data) return null;
+  const p = data.loyalty_programs as { name: string; reward: string; color: string } | null;
+  const b = data.businesses as { name: string; deleted_at: string | null } | null;
+  if (!p || !b || b.deleted_at) return null;
+  return {
+    id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", visits_total: data.visits_total, visits_used: data.visits_used,
+    status: data.status, expires_at: data.expires_at, program_id: data.program_id, program_name: p.name, service: p.reward, color: p.color, business_name: b.name,
+  };
+}
+
+/** One Google pass record per pack, so later changes are queued for it. Returns whether it was new. */
+export async function ensurePackPass(sa: Admin, pack: WalletPack, objectId: string): Promise<boolean> {
+  const { data: existing } = await sa.from("visit_pack_wallet_passes").select("status").eq("pack_id", pack.id).eq("platform", "google").maybeSingle();
+  if (existing) {
+    if (existing.status !== "active") throw new Error("pass_inactive");
+    return false;
+  }
+  const { error } = await sa.from("visit_pack_wallet_passes").upsert({ pack_id: pack.id, platform: "google", object_id: objectId }, { onConflict: "pack_id,platform" });
+  if (error) throw new Error("Couldn't record the wallet pass.");
+  return true;
+}
+
+export async function syncGooglePack(sa: Admin, g: GoogleConfig, packId: string): Promise<"updated" | "not_saved" | "missing"> {
+  const pack = await loadWalletPack(sa, { id: packId });
+  if (!pack) return "missing";
+  const r = await updateLoyaltyObject(g, googlePackObject(pack, { issuerId: g.issuerId, packUrl: packUrl(pack.code) }));
+  await sa.from("visit_pack_wallet_passes").update({ last_synced_at: new Date().toISOString() }).eq("pack_id", packId).eq("platform", "google");
+  return r;
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : "Update failed").slice(0, 300);
+
+/** Drains queued Google updates for stamp cards and visit packs (oldest first). Failed items stay queued with their error and an attempt count. */
 export async function drainWalletQueue(sa: Admin, limit = 50) {
   const g = googleConfig();
   if (!g) return { processed: 0, skipped: "google_not_configured" as const };
-  const { data: rows } = await sa.from("wallet_sync_queue").select("card_id, queued_at, attempts").lt("attempts", 10).order("queued_at", { ascending: true }).limit(limit);
   let processed = 0, failed = 0;
+  const { data: rows } = await sa.from("wallet_sync_queue").select("card_id, queued_at, attempts").lt("attempts", 10).order("queued_at", { ascending: true }).limit(limit);
   for (const r of (rows ?? []) as { card_id: string; queued_at: string; attempts: number }[]) {
     try {
       await syncGoogleCard(sa, g, r.card_id);
@@ -68,10 +109,22 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       processed++;
     } catch (e) {
       failed++;
-      await sa.from("wallet_sync_queue").update({ attempts: r.attempts + 1, last_error: (e instanceof Error ? e.message : "Update failed").slice(0, 300) }).eq("card_id", r.card_id);
+      await sa.from("wallet_sync_queue").update({ attempts: r.attempts + 1, last_error: errText(e) }).eq("card_id", r.card_id);
     }
   }
+  const { data: packs } = await sa.from("visit_pack_wallet_queue").select("pack_id, queued_at, attempts").lt("attempts", 10).order("queued_at", { ascending: true }).limit(limit);
+  for (const r of (packs ?? []) as { pack_id: string; queued_at: string; attempts: number }[]) {
+    try {
+      await syncGooglePack(sa, g, r.pack_id);
+      await sa.from("visit_pack_wallet_queue").delete().eq("pack_id", r.pack_id).eq("queued_at", r.queued_at);
+      processed++;
+    } catch (e) {
+      failed++;
+      await sa.from("visit_pack_wallet_queue").update({ attempts: r.attempts + 1, last_error: errText(e) }).eq("pack_id", r.pack_id);
+    }
+  }
+  if (processed + failed > 0) await logWallet(sa, failed ? "error" : "sync", failed === 0, `Google Wallet updates: ${processed} sent, ${failed} failed.`);
   return { processed, failed };
 }
 
-export { googleLoyaltyClass, googleLoyaltyObject };
+export { googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject };

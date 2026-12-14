@@ -101,3 +101,69 @@ export function googleLoyaltyObject(c: WalletCard, o: { issuerId: string; cardUr
     linksModuleData: { uris: [{ id: "card", uri: o.cardUrl, description: "Open your card" }] },
   };
 }
+
+// ---- Visit packs (Google Wallet). The pack's own state decides what the pass shows. ----
+export type WalletPack = {
+  id: string; code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null;
+  program_id: string; program_name: string; service: string; color: string; business_name: string;
+};
+export type WalletPackState = "active" | "used_up" | "expired" | "refunded";
+
+/** Mirrors packState in src/lib/visit-packs.ts (kept local so this file stays dependency-free). */
+export function walletPackState(p: WalletPack, now: number = Date.now()): WalletPackState {
+  if (p.status === "refunded") return "refunded";
+  if (p.expires_at && new Date(p.expires_at).getTime() <= now) return "expired";
+  if (p.visits_used >= p.visits_total) return "used_up";
+  return "active";
+}
+
+export function packStatusText(p: WalletPack, now: number = Date.now()): string {
+  const st = walletPackState(p, now);
+  if (st === "refunded") return "Refunded — this pack can no longer be used";
+  if (st === "expired") return "Expired";
+  if (st === "used_up") return "All visits used";
+  const left = Math.max(0, p.visits_total - p.visits_used);
+  return `${left} visit${left === 1 ? "" : "s"} left — show this pass at the counter`;
+}
+
+/** Google object state: refunded → INACTIVE, used up → COMPLETED, expired → EXPIRED. */
+export function googlePackState(p: WalletPack, now: number = Date.now()): "ACTIVE" | "COMPLETED" | "EXPIRED" | "INACTIVE" {
+  const st = walletPackState(p, now);
+  return st === "refunded" ? "INACTIVE" : st === "used_up" ? "COMPLETED" : st === "expired" ? "EXPIRED" : "ACTIVE";
+}
+
+export function googlePackClassId(issuerId: string, programId: string) { return `${issuerId}.rgp_pack_prog_${programId.replace(/[^A-Za-z0-9]/g, "")}`; }
+export function googlePackObjectId(issuerId: string, packId: string) { return `${issuerId}.rgp_pack_${packId.replace(/[^A-Za-z0-9]/g, "")}`; }
+
+export function googlePackClass(p: WalletPack, o: { issuerId: string; issuerName: string; logoUrl: string }) {
+  return {
+    id: googlePackClassId(o.issuerId, p.program_id),
+    issuerName: p.business_name.slice(0, 40) || o.issuerName,
+    programName: p.program_name.slice(0, 40),
+    programLogo: { sourceUri: { uri: o.logoUrl }, contentDescription: { defaultValue: { language: "en", value: p.business_name } } },
+    hexBackgroundColor: hexColor(p.color),
+    reviewStatus: "UNDER_REVIEW",
+    countryCode: "IN",
+  };
+}
+
+export function googlePackObject(p: WalletPack, o: { issuerId: string; packUrl: string; now?: number }) {
+  const left = Math.max(0, p.visits_total - p.visits_used);
+  return {
+    id: googlePackObjectId(o.issuerId, p.id),
+    classId: googlePackClassId(o.issuerId, p.program_id),
+    state: googlePackState(p, o.now),
+    accountId: p.code,
+    accountName: p.first_name.slice(0, 30),
+    loyaltyPoints: { label: "Visits left", balance: { string: `${left}/${p.visits_total}` } },
+    barcode: { type: "QR_CODE", value: p.code, alternateText: p.code },
+    // Google shows the pass as expired on its own once this passes, even if nothing else changes.
+    ...(p.expires_at ? { validTimeInterval: { end: { date: new Date(p.expires_at).toISOString() } } } : {}),
+    textModulesData: [
+      { id: "service", header: "Includes", body: p.service.slice(0, 200) },
+      { id: "status", header: "Status", body: packStatusText(p, o.now) },
+      { id: "valid", header: "Valid until", body: p.expires_at ? new Date(p.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "No expiry" },
+    ],
+    linksModuleData: { uris: [{ id: "pack", uri: o.packUrl, description: "Open your visit pack" }] },
+  };
+}

@@ -30,10 +30,12 @@ export function DigitalWalletsPanel() {
   const status = useServerFn(adminWalletStatus);
   const test = useServerFn(adminTestGoogleWallet);
   const q = useQuery({ queryKey: ["admin-wallet-status"], queryFn: () => status() });
-  const g = useMutation({ mutationFn: () => test() });
+  const g = useMutation({ mutationFn: () => test(), onSettled: () => void q.refetch() });
   if (q.isLoading) return <div className="glass rounded-2xl p-5 text-sm text-muted-foreground">Loading…</div>;
   if (q.error || !q.data) return <div className="glass rounded-2xl p-5 text-sm text-destructive">{q.error instanceof Error ? q.error.message : "Couldn't load wallet status."}</div>;
   const { counts, secrets, apple } = q.data;
+  const recentRaw = counts["recent"];
+  const recent = Array.isArray(recentRaw) ? recentRaw : [];
   const appleReady = Object.entries(secrets.apple).every(([k, v]) => v || k === "APPLE_WALLET_P12_PASSWORD");
   const googleReady = secrets.google.GOOGLE_WALLET_ISSUER_ID && secrets.google.serviceAccountReadable;
   const stat = (label: string, v: unknown) => <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold">{String(v ?? 0)}</p></div>;
@@ -41,14 +43,32 @@ export function DigitalWalletsPanel() {
     <div className="grid gap-4">
       <div className="glass rounded-2xl p-5">
         <h2 className="text-lg font-semibold">Apple & Google Wallet</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Platform wallet accounts for customer stamp cards. Customers see "Add to Apple Wallet" / "Add to Google Wallet" on their card page once a platform is set up. Card balances always come from ReviewGeniePro; passes update when stamps, rewards or a hold change.</p>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <p className="mt-1 text-sm text-muted-foreground">Platform wallet accounts for customer stamp cards and visit packs. Customers see "Add to Apple Wallet" / "Add to Google Wallet" on their card page (visit packs: Google Wallet) once a platform is set up. Balances always come from ReviewGeniePro; passes update when stamps, rewards, visits, refunds or a hold change.</p>
+        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
           {stat("Apple passes", counts["apple_passes"])}
           {stat("iPhones registered", counts["apple_devices"])}
-          {stat("Google passes", counts["google_passes"])}
+          {stat("Google stamp card passes", counts["google_passes"])}
+          {stat("Google visit pack passes", counts["google_pack_passes"])}
           {stat("Google updates waiting", counts["queue"])}
         </div>
+        <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+          {([["Last successful test", "last_test_ok_at"], ["Last pass created", "last_pass_created_at"], ["Last update sent", "last_synced_at"]] as const).map(([label, k]) => (
+            <div key={k} className="rounded-xl bg-muted/50 p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium">{counts[k] ? new Date(String(counts[k])).toLocaleString() : "Not yet"}</dd></div>
+          ))}
+        </dl>
         {Number(counts["queue_errors"] ?? 0) > 0 && <p className="mt-3 rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{String(counts["queue_errors"])} Google update(s) failing. Latest: {String(counts["last_error"] ?? "")}</p>}
+        {recent.length > 0 && (
+          <div className="mt-4">
+            <p className="text-sm font-medium">Recent Wallet activity</p>
+            <ul className="mt-1 divide-y divide-border text-sm">{recent.map((r, i) => (
+              <li key={`${r.created_at}-${i}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-1.5">
+                {r.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" /> : <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
+                <span className="min-w-0 truncate">{r.message}</span>
+                <span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</span>
+              </li>
+            ))}</ul>
+          </div>
+        )}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="glass rounded-2xl p-5">

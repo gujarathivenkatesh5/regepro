@@ -1429,6 +1429,13 @@
       "when": 1797178504738,
       "tag": "0203_visit_pack_google_wallet_and_log",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797266045509,
+      "tag": "0204_visit_pack_wallet_service_grants",
+      "breakpoints": true
     }
   ]
 }

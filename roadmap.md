@@ -4,7 +4,7 @@
 - [x] Expose registered admin modules plus Growth, AI and API subsections; preserve deep links and verify all 31 admin sections, refresh and phone navigation.
 - [x] Add audited owner stamp/points corrections and balance/membership cards; preserve history and reuse existing visit-pack/voucher corrections.
 - [x] Add customer Google Wallet links for balance/membership cards, owner synchronization status/retry and bounded queue handling.
-- [x] Verify owner balance correction, overspend refusal, use, cancellation/restoration, stamp correction and signed-out customer-card privacy; remove temporary grants and suspend test fixtures.
+- [x] Verify owner balance correction, overspend refusal, use, cancellation/restoration, stamp correction and signed-out customer-card privacy; remove temporary grants and pause test programmes.
 - [ ] Real-device Wallet saves and Apple support for additional types wait on Apple Developer credentials and authorized phone testing; Google publishing approval remains external.
 - [ ] Broader brief remains: complete specialized wizards/Design Studio, all-type customer-wallet aggregation, campaigns/consent, import/merge, multi-location and near-location reminders. These are not completed by this change.
 

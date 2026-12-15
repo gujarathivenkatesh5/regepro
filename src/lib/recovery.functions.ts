@@ -618,7 +618,7 @@ export const bulkForceDeleteEntities = createServerFn({ method: "POST" })
             _typed_id: item.entityId,
             _reason: reason,
           });
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
         } else if (item.entityType === "agency" || item.entityType === "enterprise") {
           const { error } = await context.supabase.rpc("force_purge_organization", {
             _group_id: item.entityId,

@@ -218,7 +218,7 @@ export const purgeBusiness = createServerFn({ method: "POST" })
     if (docsError) throw new Error("Could not list the business's files. Nothing was removed.");
     const { count: qr } = await admin.from("smart_codes" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId);
     const { error } = await context.supabase.rpc("purge_business", { _business_id: data.businessId, _typed_id: data.confirm });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
     const paths = (docs ?? []).map((d) => d.file_path).filter(Boolean);
     let filesLeft = 0;
     for (let i = 0; i < paths.length; i += 100) {

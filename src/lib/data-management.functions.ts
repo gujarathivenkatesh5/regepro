@@ -34,7 +34,7 @@ export const forcePurgeBusiness = createServerFn({ method: "POST" })
     const { data: docs, error: docsError } = await db.from("staff_documents").select("file_path").eq("business_id", data.businessId);
     if (docsError) throw new Error("Could not list the business's files. Nothing was removed.");
     const { data: result, error } = await (context.supabase as Rpc).rpc("force_purge_business", { _business_id: data.businessId, _typed_id: data.confirm, _reason: data.reason });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
     const r = (result ?? {}) as { reference?: string; qr_retired?: number; ai_logs_cleared?: number; ai_keys_revoked?: number; credentials_revoked?: number; bypassed_window?: boolean };
     // Files live outside the database: remove them and report anything left behind accurately.
     const paths = ((docs ?? []) as { file_path: string | null }[]).map((d) => d.file_path).filter((p): p is string => !!p);

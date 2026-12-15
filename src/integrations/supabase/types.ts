@@ -18133,6 +18133,10 @@ export type Database = {
         Args: { _business_id: string; _key: string }
         Returns: number
       }
+      business_loyalty_holdings: {
+        Args: { _business_id: string }
+        Returns: Json
+      }
       business_module_access: { Args: { _business_id: string }; Returns: Json }
       business_open_for_public: {
         Args: { _business_id: string }

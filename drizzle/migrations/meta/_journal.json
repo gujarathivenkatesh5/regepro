@@ -1478,6 +1478,20 @@
       "when": 1797308673795,
       "tag": "0210_security_fix_batch_dec15",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1797310193153,
+      "tag": "0211_customer_delete_loyalty_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1797310380924,
+      "tag": "0212_customer_delete_retain_fix",
+      "breakpoints": true
     }
   ]
 }

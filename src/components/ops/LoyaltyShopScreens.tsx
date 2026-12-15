@@ -60,8 +60,8 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <LoyaltyCardsHub businessId={businessId} canWrite={write} />
       <LoyaltyAccounts businessId={businessId} canWrite={write} canRedeem={has(perms, "loyalty.earn")} currency={currency} />
-      <StampCards businessId={businessId} canWrite={write} />
-      <VisitPacks businessId={businessId} canWrite={write} currency={currency} />
+      <div id="stamp-cards" className="scroll-mt-20"><StampCards businessId={businessId} canWrite={write} /></div>
+      <div id="visit-packs" className="scroll-mt-20"><VisitPacks businessId={businessId} canWrite={write} currency={currency} /></div>
       <div id="personal-vouchers" className="scroll-mt-20"><CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={has(perms, "loyalty.earn")} currency={currency} /></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
@@ -90,7 +90,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         )}
       </SectionCard>
       <SectionCard title="Points history" description="Last 200 changes. History can't be edited — add a correcting entry instead.">
-        <ul className="divide-y divide-border text-sm">{data.led.map((l) => <li key={l.id} className="flex justify-between gap-2 py-2"><span>{new Date(String(l["created_at"])).toLocaleDateString()} · {cn.get(String(l["customer_id"])) ?? "Customer"} · {String(l["reason"])}{l["reference"] ? ` · ${String(l["reference"])}` : ""}</span><span className={Number(l["points"]) < 0 ? "text-destructive" : ""}>{Number(l["points"]) > 0 ? "+" : ""}{String(l["points"])}</span></li>)}</ul>
+        <ul className="divide-y divide-border text-sm">{data.led.map((l) => <li key={l.id} className="flex justify-between gap-2 py-2"><span>{new Date(String(l["created_at"])).toLocaleDateString()} · {l["customer_id"] ? cn.get(String(l["customer_id"])) ?? "Customer" : "Deleted customer"} · {String(l["reason"])}{l["reference"] ? ` · ${String(l["reference"])}` : ""}</span><span className={Number(l["points"]) < 0 ? "text-destructive" : ""}>{Number(l["points"]) > 0 ? "+" : ""}{String(l["points"])}</span></li>)}</ul>
       </SectionCard>
       <RecordTable businessId={businessId} table="vouchers" title="Vouchers & coupons" canWrite={write} order={{ column: "created_at" }} currency={currency}
         fields={[

@@ -9,6 +9,7 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { PermissionSet } from "@/lib/people-rules";
 import { activityLabel, followUpBucket, formatMoney, isOpen, pipelineValue, stageLabel, targetProgress } from "@/lib/crm-rules";
+import { CustomerDeletePolicySetting } from "./CustomerDeletePolicySetting";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 const CURRENCIES = ["INR", "USD", "AED", "EUR", "GBP", "SGD", "AUD", "NPR", "BDT", "LKR"];
@@ -118,6 +119,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
               <Switch checked={refs.data.autoAssign} onCheckedChange={(v) => saveSettings({ auto_assign: v })} aria-label="Auto-assign new leads" />
               <span><span className="font-medium">Auto-assign new leads (round robin)</span><br /><span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span></span>
             </label>
+            <CustomerDeletePolicySetting businessId={businessId} />
             <SimpleSelect id="crm-cur" label="Currency" value={currency} onChange={(v) => saveSettings({ currency: v })} className="max-w-[200px]" options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
           </div>
         </SectionCard>

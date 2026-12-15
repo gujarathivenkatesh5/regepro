@@ -4,21 +4,22 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { AccountProgram, LoyaltyAccount, PublicLoyaltyAccount } from "./loyalty-accounts";
 const common = { reason: z.string().trim().min(3).max(300), requestId: z.string().uuid() };
 export const listLoyaltyAccounts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40), offset: z.number().int().min(0).default(0), query: z.string().trim().max(100).default("") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40), offset: z.number().int().min(0).default(0), query: z.string().trim().max(100).default(""), unlinked: z.boolean().default(false) }).parse(d))
   .handler(async ({ data, context }) => {
     const [manage, earn] = await Promise.all([context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.manage" }), context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.earn" })]);
     if (manage.data !== true && earn.data !== true) throw new Error("not_allowed");
     const q = context.supabase.from("loyalty_accounts").select("id,code,program_id,customer_id,card_type,balance,tier,expires_at,status,created_at,customer:customers(name,phone)", { count: "exact" }).eq("business_id", data.businessId).order("created_at", { ascending: false }).order("id").range(data.offset, data.offset + 49);
+    if (data.unlinked) q.is("customer_id", null);
     if (data.query) q.ilike("code", `%${data.query.replace(/[%_]/g, "")}%`);
     const [accounts, programs] = await Promise.all([q, context.supabase.from("loyalty_programs").select("id,name,card_type,description,reward,color,active,account_tiers").eq("business_id", data.businessId).in("card_type", ["points", "prepaid", "gift", "membership", "rewards", "cashback", "custom"]).order("created_at", { ascending: false })]);
     if (accounts.error) throw new Error(accounts.error.message); if (programs.error) throw new Error(programs.error.message);
     const rows = (accounts.data ?? []) as unknown as LoyaltyAccount[];
-    const ids = rows.filter((a) => a.card_type === "points").map((a) => a.customer_id);
+    const ids = rows.filter((a) => a.card_type === "points" && a.customer_id).map((a) => a.customer_id as string);
     if (ids.length) {
       const points = await context.supabase.from("customer_points").select("customer_id,balance").eq("business_id", data.businessId).in("customer_id", ids);
       if (points.error) throw new Error(points.error.message);
       const map = new Map((points.data ?? []).map((p) => [p.customer_id, p.balance]));
-      for (const a of rows) if (a.card_type === "points") a.balance = Number(map.get(a.customer_id) ?? 0);
+      for (const a of rows) if (a.card_type === "points") a.balance = a.customer_id ? Number(map.get(a.customer_id) ?? 0) : 0;
     }
     return { rows, total: accounts.count ?? 0, programs: (programs.data ?? []) as AccountProgram[] };
   });

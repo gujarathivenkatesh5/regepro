@@ -82,3 +82,4 @@ use the editor.
 - Promotions use action-specific server permissions plus SQL tenant checks; manual redemption is separate from paid checkout so an entered sale cannot change settled payments. Permission-client calls retain their receiver, and promotion reports use complete-read pagination so failures or API ceilings never appear as valid zero totals.
 - Public promotion availability and business names use narrow definer functions, not public business-table grants; this preserves private fields while allowing lifecycle checks in offer policies.
 - AI providers: registry `src/lib/ai/provider-registry.ts`; `endpointProblem` guards saves/tests (avoids silent 401s).
+- Customer deletion rule: trigger `customers_loyalty_delete_policy` + `customer_delete_policy_for`, mirrored in `src/lib/customer-delete-policy.ts` (tested) — one rule for every delete path.

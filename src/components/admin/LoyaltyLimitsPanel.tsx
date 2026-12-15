@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { supabase } from "@/integrations/supabase/client";
+import { CustomerDeletePolicyPanel } from "./CustomerDeletePolicyPanel";
 import { NUMERIC_LIMITS, OVERRIDE_LIMITS, overrideProblems, settingsProblems, type LoyaltyOverride, type LoyaltySettings } from "@/lib/loyalty-limits";
 
 type OverrideRow = LoyaltyOverride & { business_id: string; name: string; bid: string | null; reason: string; active: boolean; updated_at: string };
@@ -76,6 +77,8 @@ export function LoyaltyLimitsPanel() {
         {can ? <Button className="mt-4" variant="hero" disabled={save.isPending || problems.length > 0} onClick={() => save.mutate(s)}>Save limits</Button> : <p className="mt-3 text-xs text-muted-foreground">You can view these limits. Changing them needs the Growth & Revenue permission.</p>}
         <p className="mt-2 text-xs text-muted-foreground">Last changed {new Date(data.settings.updated_at).toLocaleString("en-IN")}</p>
       </div>
+
+      <CustomerDeletePolicyPanel />
 
       <div className="glass rounded-2xl p-5">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">

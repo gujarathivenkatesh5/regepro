@@ -18,6 +18,7 @@ import type { PermissionSet } from "@/lib/people-rules";
 import { CUSTOMER_STATUSES, findDuplicates, formatMoney, LEAD_SOURCES, phoneKey, sourceLabel, stageLabel } from "@/lib/crm-rules";
 import { ActivityPanel, type TimelineExtra } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
+import { CustomerDeleteDialog } from "./CustomerDeleteDialog";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
 
 type Customer = Tables<"customers">;
@@ -171,11 +172,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
     onSaved();
     if (!customer) onClose();
   }
-  async function remove() {
-    if (!customer || !confirm(`Delete ${customer.name}? Their history is deleted too; leads and quotations are kept.`)) return;
-    const { error } = await supabase.from("customers").delete().eq("id", customer.id);
-    if (error) toast.error(error.message); else { onSaved(); onClose(); }
-  }
+  const [deleting, setDeleting] = useState(false);
 
   const details = (
     <form id="cust-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
@@ -224,10 +221,11 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
           </Tabs>
         ) : details}
         <DialogFooter className="gap-2">
-          {customer && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>}
+          {customer && acc.manage && <Button variant="ghost" className="mr-auto text-destructive" onClick={() => setDeleting(true)}><Trash2 /> Delete</Button>}
           <Button variant="ghost" onClick={onClose}>Close</Button>
           {canEdit && <Button type="submit" form="cust-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} {customer ? "Save details" : "Add customer"}</Button>}
         </DialogFooter>
+        {deleting && customer && <CustomerDeleteDialog businessId={businessId} customer={customer} onClose={() => setDeleting(false)} onDeleted={() => { toast.success("Customer deleted"); setDeleting(false); onSaved(); onClose(); }} />}
       </DialogContent>
     </Dialog>
   );

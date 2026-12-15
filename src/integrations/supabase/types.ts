@@ -6246,6 +6246,7 @@ export type Database = {
           auto_assign: boolean
           business_id: string
           currency: string
+          customer_delete_policy: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -6253,12 +6254,14 @@ export type Database = {
           auto_assign?: boolean
           business_id: string
           currency?: string
+          customer_delete_policy?: string | null
           updated_at?: string
         }
         Update: {
           auto_assign?: boolean
           business_id?: string
           currency?: string
+          customer_delete_policy?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -8899,7 +8902,7 @@ export type Database = {
           code: string
           created_at: string
           created_by: string
-          customer_id: string
+          customer_id: string | null
           expires_at: string | null
           id: string
           program_id: string
@@ -8916,7 +8919,7 @@ export type Database = {
           code?: string
           created_at?: string
           created_by: string
-          customer_id: string
+          customer_id?: string | null
           expires_at?: string | null
           id?: string
           program_id: string
@@ -8931,7 +8934,7 @@ export type Database = {
           code?: string
           created_at?: string
           created_by?: string
-          customer_id?: string
+          customer_id?: string | null
           expires_at?: string | null
           id?: string
           program_id?: string
@@ -9202,7 +9205,7 @@ export type Database = {
           business_id: string
           created_at: string
           created_by: string | null
-          customer_id: string
+          customer_id: string | null
           id: string
           note: string
           points: number
@@ -9215,7 +9218,7 @@ export type Database = {
           business_id: string
           created_at?: string
           created_by?: string | null
-          customer_id: string
+          customer_id?: string | null
           id?: string
           note?: string
           points: number
@@ -9227,7 +9230,7 @@ export type Database = {
           business_id?: string
           created_at?: string
           created_by?: string | null
-          customer_id?: string
+          customer_id?: string | null
           id?: string
           note?: string
           points?: number
@@ -9254,6 +9257,8 @@ export type Database = {
       }
       loyalty_platform_settings: {
         Row: {
+          customer_delete_allowed: string[]
+          customer_delete_default: string
           id: boolean
           max_friend_bonus: number
           max_points_per_txn: number
@@ -9273,6 +9278,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          customer_delete_allowed?: string[]
+          customer_delete_default?: string
           id?: boolean
           max_friend_bonus?: number
           max_points_per_txn?: number
@@ -9291,6 +9298,8 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          customer_delete_allowed?: string[]
+          customer_delete_default?: string
           id?: boolean
           max_friend_bonus?: number
           max_points_per_txn?: number
@@ -17659,6 +17668,10 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_customer_delete_policy: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       admin_delete_plan: {
         Args: { _confirm_name: string; _plan_id: string; _reason?: string }
         Returns: Json
@@ -17689,6 +17702,10 @@ export type Database = {
       }
       admin_remove_loyalty_override: {
         Args: { _business_id: string; _reason: string }
+        Returns: undefined
+      }
+      admin_save_customer_delete_policy: {
+        Args: { _allowed: string[]; _default: string }
         Returns: undefined
       }
       admin_save_loyalty_override: {
@@ -18286,6 +18303,10 @@ export type Database = {
         Args: { _assigned: string; _branch_id: string; _business_id: string }
         Returns: boolean
       }
+      crm_customer_delete_preview: {
+        Args: { _customer_id: string }
+        Returns: Json
+      }
       crm_parent_access: {
         Args: { _customer: string; _edit: boolean; _lead: string }
         Returns: boolean
@@ -18298,6 +18319,12 @@ export type Database = {
           full_name: string
           id: string
         }[]
+      }
+      customer_active_loyalty: { Args: { _customer_id: string }; Returns: Json }
+      customer_delete_options: { Args: { _business_id: string }; Returns: Json }
+      customer_delete_policy_for: {
+        Args: { _business_id: string }
+        Returns: string
       }
       customer_order_status: {
         Args: { _order_id: string }
@@ -19316,6 +19343,10 @@ export type Database = {
       set_appreciation_qr: {
         Args: { _enabled: boolean; _regenerate: boolean; _staff_id: string }
         Returns: string
+      }
+      set_customer_delete_policy: {
+        Args: { _business_id: string; _policy: string }
+        Returns: undefined
       }
       setup_module_table: {
         Args: {

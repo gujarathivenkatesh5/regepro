@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { forcePurgeBusiness } from "@/lib/data-management.functions";
+import { closeOutBusinessLoyalty, forcePurgeBusiness } from "@/lib/data-management.functions";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ALWAYS_KEPT, forceDeleteBlockReason, retentionDaysLeft, summariseDependencies, type DependencyReport } from "@/lib/deletion-rules";
 import { errorMessage } from "@/lib/db";
 
@@ -22,6 +23,9 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
   const run = useServerFn(forcePurgeBusiness);
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
+  const runCloseOut = useServerFn(closeOutBusinessLoyalty);
+  const [closeReason, setCloseReason] = useState("");
+  const [settled, setSettled] = useState(false);
   const report = useQuery({
     queryKey: ["business-dependencies", business.id],
     queryFn: async () => {
@@ -54,6 +58,16 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
     },
     onError: (e) => { toast.error(errorMessage(e)); void report.refetch(); },
   });
+  const closeOut = useMutation({
+    mutationFn: () => runCloseOut({ data: { businessId: business.id, confirm: typed.trim(), reason: closeReason.trim() } }),
+    onSuccess: (r) => {
+      toast.success(`Closed out ${r.stampCards} stamp card(s), ${r.balanceCards} balance card(s), ${r.visitPacks} visit pack(s), ${r.vouchers} voucher(s) and ${r.pointsEntries} points entr${r.pointsEntries === 1 ? "y" : "ies"}. Full copies are kept in closed-out records.`);
+      setSettled(false);
+      void report.refetch();
+    },
+    onError: (e) => { toast.error(errorMessage(e)); void report.refetch(); },
+  });
+  const closeBlocked = !business.deletedAt ? "Move the business to Deleted items first." : closeReason.trim().length < 3 ? "Give a reason." : !settled ? "Confirm the customers' benefits are settled." : typed.trim() !== business.id ? "Type the business ID below." : null;
   const s = report.data;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -74,7 +88,26 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
         ) : s ? (
           <div className="space-y-2 rounded-xl border p-3 text-sm">
             {protectedRows.length > 0 && (
-              <p role="alert" className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-destructive"><AlertTriangle className="size-4 shrink-0" /> Permanent deletion is blocked: customers still hold {protectedRows.map((r) => `${r.count} ${r.label.toLowerCase()}`).join(", ")}. Deleting would wipe their balances and history. Move the business to Deleted items (archive) instead — everything is kept and can be restored.</p>
+              <p role="alert" className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-destructive"><AlertTriangle className="size-4 shrink-0" /> Permanent deletion is blocked: customers still hold {protectedRows.map((r) => `${r.count} ${r.label.toLowerCase()}`).join(", ")}. Deleting would wipe their balances and history. Keep it archived in Deleted items, or close out the customer items below once they are settled.</p>
+            )}
+            {protectedRows.length > 0 && (
+              <div className="space-y-2 rounded-lg border p-2">
+                <p className="font-medium">Close out customer loyalty items</p>
+                <p className="text-xs text-muted-foreground">Use this only after each customer's balance or benefit has been settled (refunded, honoured or agreed). A full copy of every card, balance, customer name and phone, transaction history and wallet pass ID is kept permanently in closed-out records that only the main admin can read. Then the cards stop working and permanent deletion can go ahead.</p>
+                {!business.deletedAt ? (
+                  <p className="text-xs text-destructive">Move the business to Deleted items first, then open Force delete from Deleted items.</p>
+                ) : (
+                  <>
+                    <Label htmlFor="closeout-reason">How were the customers settled?</Label>
+                    <Textarea id="closeout-reason" rows={2} maxLength={500} value={closeReason} onChange={(e) => setCloseReason(e.target.value)} placeholder="e.g. Gift card balance refunded in cash on 14 Dec" />
+                    <label className="flex items-start gap-2 text-xs"><Checkbox checked={settled} onCheckedChange={(v) => setSettled(v === true)} aria-label="Customer benefits are settled" /> I confirm these customers' balances and benefits have been settled. Their cards will stop working.</label>
+                    <Button variant="outline" size="sm" className="w-full" disabled={!!closeBlocked || closeOut.isPending} title={closeBlocked ?? undefined} onClick={() => closeOut.mutate()}>
+                      {closeOut.isPending ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Close out customer loyalty items
+                    </Button>
+                    {closeBlocked && <p className="text-xs text-muted-foreground">{closeBlocked}</p>}
+                  </>
+                )}
+              </div>
             )}
             <ul aria-label="Linked records" className="grid max-h-64 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto sm:grid-cols-2">
               {s.all.map((r) => <li key={r.key} className="flex justify-between gap-2"><span className={r.count ? "text-muted-foreground" : "text-muted-foreground/60"}>{r.label}</span><span className={r.count ? "font-medium" : "text-muted-foreground/60"}>{r.count}</span></li>)}

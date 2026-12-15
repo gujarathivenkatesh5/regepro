@@ -4752,6 +4752,70 @@ export type Database = {
           },
         ]
       }
+      business_loyalty_retention: {
+        Row: {
+          balance_at_close: NonNullable<Json>
+          business_bid: string | null
+          business_id: string
+          business_name: string
+          closed_at: string
+          closed_by: string
+          closeout_id: string
+          customer_snapshot: Json | null
+          history: NonNullable<Json>
+          id: string
+          item_code: string | null
+          item_id: string
+          item_type: string
+          program_id: string | null
+          program_snapshot: Json | null
+          reason: string
+          record: NonNullable<Json>
+          wallet_passes: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          balance_at_close?: NonNullable<Json>
+          business_bid?: string | null
+          business_id: string
+          business_name?: string
+          closed_at?: string
+          closed_by: string
+          closeout_id: string
+          customer_snapshot?: Json | null
+          history?: NonNullable<Json>
+          id?: string
+          item_code?: string | null
+          item_id: string
+          item_type: string
+          program_id?: string | null
+          program_snapshot?: Json | null
+          reason: string
+          record: NonNullable<Json>
+          wallet_passes?: NonNullable<Json>
+        }
+        Update: {
+          balance_at_close?: NonNullable<Json>
+          business_bid?: string | null
+          business_id?: string
+          business_name?: string
+          closed_at?: string
+          closed_by?: string
+          closeout_id?: string
+          customer_snapshot?: Json | null
+          history?: NonNullable<Json>
+          id?: string
+          item_code?: string | null
+          item_id?: string
+          item_type?: string
+          program_id?: string | null
+          program_snapshot?: Json | null
+          reason?: string
+          record?: NonNullable<Json>
+          wallet_passes?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       business_marketing_plans: {
         Row: {
           assigned_by: string | null
@@ -17669,6 +17733,10 @@ export type Database = {
           _scope_id: string
         }
         Returns: number
+      }
+      admin_close_out_business_loyalty: {
+        Args: { _business_id: string; _reason: string; _typed_id: string }
+        Returns: Json
       }
       admin_correct_referral: {
         Args: {

@@ -1520,6 +1520,13 @@
       "when": 1797312151594,
       "tag": "0216_archive_loyalty_on_any_business_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1797313138675,
+      "tag": "0217_business_loyalty_closeout",
+      "breakpoints": true
     }
   ]
 }

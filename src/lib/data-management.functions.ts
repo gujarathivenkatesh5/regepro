@@ -155,3 +155,15 @@ export const setAiLogRetention = createServerFn({ method: "POST" })
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_logs.retention_changed", details: { days: data.days } });
     return { ok: true };
   });
+
+/** Explicitly close out a deleted business's customer loyalty items: full copies are kept in the closed-out records, then live cards are removed so permanent deletion can pass. */
+export const closeOutBusinessLoyalty = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId, confirm: z.string().max(20), reason: z.string().trim().min(3).max(500) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await mainAdmin(context);
+    const { data: result, error } = await (context.supabase as Rpc).rpc("admin_close_out_business_loyalty", { _business_id: data.businessId, _typed_id: data.confirm, _reason: data.reason });
+    if (error) throw new Error(error.message);
+    const r = (result ?? {}) as Record<string, number | string>;
+    return { closeoutId: String(r["closeout_id"] ?? ""), stampCards: Number(r["stamp_cards"] ?? 0), balanceCards: Number(r["balance_cards"] ?? 0), visitPacks: Number(r["visit_packs"] ?? 0), vouchers: Number(r["vouchers"] ?? 0), pointsEntries: Number(r["points_entries"] ?? 0) };
+  });

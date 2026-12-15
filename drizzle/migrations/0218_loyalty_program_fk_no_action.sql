@@ -1,0 +1,5 @@
+SET LOCAL lock_timeout = '20s';
+ALTER TABLE public.loyalty_cards DROP CONSTRAINT loyalty_cards_program_id_fkey, ADD CONSTRAINT loyalty_cards_program_id_fkey FOREIGN KEY (program_id) REFERENCES public.loyalty_programs(id) ON DELETE NO ACTION NOT VALID;
+ALTER TABLE public.loyalty_referrals DROP CONSTRAINT loyalty_referrals_program_id_fkey, ADD CONSTRAINT loyalty_referrals_program_id_fkey FOREIGN KEY (program_id) REFERENCES public.loyalty_programs(id) ON DELETE NO ACTION NOT VALID;
+ALTER TABLE public.loyalty_accounts DROP CONSTRAINT loyalty_accounts_program_id_fkey, ADD CONSTRAINT loyalty_accounts_program_id_fkey FOREIGN KEY (program_id) REFERENCES public.loyalty_programs(id) ON DELETE NO ACTION NOT VALID;
+ALTER TABLE public.loyalty_visit_packs DROP CONSTRAINT loyalty_visit_packs_program_id_fkey, ADD CONSTRAINT loyalty_visit_packs_program_id_fkey FOREIGN KEY (program_id) REFERENCES public.loyalty_programs(id) ON DELETE NO ACTION NOT VALID;

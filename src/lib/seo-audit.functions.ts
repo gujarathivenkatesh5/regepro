@@ -41,6 +41,15 @@ async function get(url: string, timeoutMs = 8000): Promise<{ status: number; tex
   } catch { return null; }
 }
 
+/** The homepage must show the business's name or phone before more pages are fetched, so the checker cannot be pointed at someone else's site. */
+function siteMentionsBusiness(html: string, marks: { name: string; phones: string[] }): boolean {
+  const text = html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").toLowerCase().replace(/\s+/g, " ");
+  const name = marks.name.toLowerCase().replace(/\s+/g, " ").trim();
+  if (name.length >= 3 && text.includes(name)) return true;
+  const digits = html.replace(/\D/g, "");
+  return marks.phones.some((p) => { const d = p.replace(/\D/g, "").slice(-10); return d.length >= 8 && digits.includes(d); });
+}
+
 export const runSeoAudit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), url: z.string().trim().max(300), maxPages: z.number().int().min(1).max(MAX_PAGES).default(10) }).parse(d))
@@ -53,7 +62,9 @@ export const runSeoAudit = createServerFn({ method: "POST" })
     if (!/^https?:\/\//i.test(start)) start = `https://${start}`;
     if (!isPublicHttpUrl(start)) throw new Error("Enter a public website address, like https://yourbusiness.com");
     // Audits only run on the website saved in this business's profile, never on a site the caller names.
-    const { data: biz } = await sb.from("businesses").select("website").eq("id", data.businessId).maybeSingle();
+    const { data: biz } = await sb.from("businesses").select("website, name, phone, whatsapp").eq("id", data.businessId).maybeSingle();
+    const b = (biz ?? {}) as { name?: string | null; phone?: string | null; whatsapp?: string | null };
+    const ownerMarks = { name: String(b.name ?? ""), phones: [b.phone, b.whatsapp].map((v) => String(v ?? "")) };
     const host = (u: string) => { try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
     const saved = host(String((biz as { website?: string } | null)?.website ?? "").trim());
     if (!saved) throw new Error("Add your website in the business profile first, then run the check.");
@@ -77,6 +88,7 @@ export const runSeoAudit = createServerFn({ method: "POST" })
         if (robotsTxt && !robotsAllows(robotsTxt, new URL(url).pathname)) continue;
         const r = await get(url);
         if (!r) { if (pages.length === 0) throw new Error("Couldn't open that website. Check the address and that it is online."); continue; }
+        if (pages.length === 0 && !siteMentionsBusiness(r.text, ownerMarks)) throw new Error("We couldn't confirm this website belongs to your business. Make sure your homepage shows your business name or phone number.");
         const facts = analyzeHtml(r.finalUrl, r.text, r.status, r.ms);
         pages.push(facts);
         for (const l of facts.internalLinks) if (!/\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|mp4|mp3|css|js|xml)(\?|$)/i.test(l) && queue.length < 200) queue.push(l);

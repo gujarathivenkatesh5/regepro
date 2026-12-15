@@ -243,6 +243,9 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
       business.account_status as AccountStatus,
     );
     if (!avail.available) throw new Error("This review page is not active right now.");
+    // Also closes once a paid period has ended.
+    const open = await createPublicClient().rpc("business_service_open", { _business_id: data.businessId });
+    if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     const step = stepFor(journey, data.rating);
     if (!step || !canSendPrivateFeedback(journey, data.rating)) {
       throw new Error("Private feedback isn't available for this rating.");

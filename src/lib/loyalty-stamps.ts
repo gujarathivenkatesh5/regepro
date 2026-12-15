@@ -38,6 +38,8 @@ const MESSAGES: Record<string, string> = {
   invalid_count: "Add between 1 and 10 stamps at a time.",
   program_unavailable: "This stamp card isn't open right now.",
   already_joined: "This number already has a card here. Open the link you saved, or ask at the counter to see your card.",
+  join_unconfirmed: "We couldn't create a new card with these details. If you've joined before, open the link you saved or ask at the counter.",
+  own_card: "You can't add stamps to your own card. Ask a colleague or the owner.",
   invalid_name: "Please enter your name.",
   invalid_phone: "Please enter a valid mobile number.",
   not_signed_in: "Please sign in again.",

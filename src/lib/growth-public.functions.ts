@@ -106,6 +106,9 @@ export const getLandingPage = createServerFn({ method: "GET" })
       throw new Error("Couldn't load this page right now. Please try again.");
     }
     if (!page.data || !business.data || ["suspended", "archived", "inactive"].includes(business.data.account_status)) return null;
+    // Pages close when the business's plan or demo has ended.
+    const open = await sb.rpc("business_service_open", { _business_id: data.businessId });
+    if (open.error || open.data !== true) return null;
     return {
       business: business.data,
       customLinks: customLinksRes.data ?? [],
@@ -172,6 +175,5 @@ export const submitLead = createServerFn({ method: "POST" })
     if (result === "limited") throw new Error("You've sent several enquiries in a few minutes. Please wait a little.");
     if (result === "invalid") throw new Error("Please fill in your name and a phone number or email.");
     if (result === "unavailable") throw new Error("This page isn't accepting enquiries right now.");
-    // "duplicate" is treated as success for the visitor: their enquiry is already saved.
-    return { ok: true, duplicate: result === "duplicate" };
+    return { ok: true };
   });

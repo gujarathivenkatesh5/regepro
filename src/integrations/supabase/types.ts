@@ -18133,6 +18133,10 @@ export type Database = {
         Args: { _business_id: string }
         Returns: boolean
       }
+      business_service_open: {
+        Args: { _business_id: string }
+        Returns: boolean
+      }
       business_usage: {
         Args: { _business_id: string }
         Returns: {

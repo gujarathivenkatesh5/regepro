@@ -10,7 +10,7 @@ import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-revi
 import { cleanSource } from "@/lib/growth-rules";
 import { reviewDestination, businessAvailability, type AccountStatus, type SubscriptionStatus } from "@/lib/review-rules";
 import { trackEvent } from "@/lib/growth-public.functions";
-import { reviewDestinationClickSource } from "@/lib/review-platforms";
+import { isTrustedReviewHost, reviewDestinationClickSource } from "@/lib/review-platforms";
 
 type Destination = {
   destination_id: string;
@@ -109,6 +109,10 @@ function ReviewDestinationsPage() {
   const logoUrl = business.logo_url && (/^https:\/\//i.test(business.logo_url) || /^data:image\//i.test(business.logo_url)) ? business.logo_url : "";
 
   async function openDestination(destination: Destination) {
+    // Links to a site outside the known review platforms ask the visitor first, showing where they're going.
+    let host = "";
+    try { host = new URL(destination.destination_url).hostname.toLowerCase(); } catch { return; }
+    if (!isTrustedReviewHost(host, business.website ?? "") && !window.confirm(`This button opens ${host}. Continue?`)) return;
     const source = reviewDestinationClickSource(destination.destination_id, data.source);
     try {
       await openClick({ data: { businessId: business.id, event: "review_destination_click", source } });

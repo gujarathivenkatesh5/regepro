@@ -213,9 +213,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     };
     preparationMs = Date.now() - preparationStarted;
 
+    // Owner guidance is private: when there is any, the text is checked before the visitor sees it, so it is not streamed.
+    const hasPrivateGuidance = customInstructions.trim().length > 0;
     const onDelta = (text: string) => {
       if (firstTokenMs === null) firstTokenMs = Date.now() - startedAt;
-      stream?.onDelta(text);
+      if (!hasPrivateGuidance) stream?.onDelta(text);
     };
     const streamHooks: AiStreamHooks = {
       onDelta,
@@ -250,8 +252,8 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       console.warn("review_script_check", JSON.stringify({ language: choice.language, changed: scriptCheck.changed, problem: scriptCheck.problem }));
     }
     if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
-    const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE } = await import("./review-safety");
-    const unsafe = unsafeContentReason(review);
+    const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE, revealsPrivateGuidance } = await import("./review-safety");
+    const unsafe = unsafeContentReason(review) ?? (revealsPrivateGuidance(review, customInstructions) ? "private_guidance" : null);
     if (unsafe) {
       // Never show or save it; close the job so recovery cannot bring it back.
       console.warn("ai_output_blocked", JSON.stringify({ where: "review", reason: unsafe }));

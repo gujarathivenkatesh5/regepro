@@ -44,9 +44,11 @@ export const joinStampCard = createServerFn({ method: "POST" })
     const { data: code, error } = await supabaseAdmin.rpc("loyalty_enroll_ref", { _program_id: data.programId, _name: data.name, _phone: data.phone, _ref: data.ref ?? "" });
     if (error || typeof code !== "string") {
       if (error?.message.includes("loyalty_stamp_cards_disabled")) return { error: "program_unavailable" };
-      const known = ["program_unavailable", "invalid_name", "invalid_phone", "already_joined"].find((k) => error?.message.includes(k));
+      // "already_joined" gets the same neutral answer as other refusals so the form never reveals who has a card.
+      if (error?.message.includes("already_joined")) return { error: "join_unconfirmed" };
+      const known = ["program_unavailable", "invalid_name", "invalid_phone"].find((k) => error?.message.includes(k));
       if (!known) console.error("loyalty_enroll", error?.message);
-      return { error: known ?? "unavailable" };
+      return { error: known ?? "join_unconfirmed" };
     }
     return { code };
   });

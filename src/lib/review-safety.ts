@@ -54,3 +54,14 @@ export function assertSafeContent(text: string, where: string): string {
   }
   return text;
 }
+
+
+/** True when the text repeats six or more consecutive words of the business's private writing guidance. */
+export function revealsPrivateGuidance(text: string, guidance: string): boolean {
+  const words = (v: string) => v.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const g = words(guidance);
+  if (g.length < 6) return false;
+  const body = ` ${words(text).join(" ")} `;
+  for (let i = 0; i + 6 <= g.length; i++) if (body.includes(` ${g.slice(i, i + 6).join(" ")} `)) return true;
+  return false;
+}

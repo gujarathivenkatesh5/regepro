@@ -69,6 +69,21 @@ export function validateReviewDestinationUrl(value: string): URL | null {
   }
 }
 
+const TRUSTED_REVIEW_HOSTS = ["google.com", "g.page", "goo.gl", "maps.app.goo.gl", "facebook.com", "instagram.com", "yelp.com", "tripadvisor.com", "tripadvisor.in",
+  "justdial.com", "practo.com", "zomato.com", "swiggy.com", "booking.com", "airbnb.com", "zillow.com", "avvo.com", "healthgrades.com", "ratemds.com", "glassdoor.com",
+  "sitejabber.com", "amazon.com", "amazon.in", "flipkart.com", "etsy.com", "trustpilot.com", "myshopify.com", "linkedin.com", "youtube.com"];
+
+/** Known review platforms, or the business's own saved website, open without a "leaving" prompt. */
+export function isTrustedReviewHost(host: string, website = ""): boolean {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  const matches = (d: string) => h === d || h.endsWith(`.${d}`);
+  if (TRUSTED_REVIEW_HOSTS.some(matches)) return true;
+  try {
+    const own = new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`).hostname.toLowerCase().replace(/^www\./, "");
+    return own.length > 3 && matches(own);
+  } catch { return false; }
+}
+
 export function reviewDestinationClickSource(destinationId: string, attribution = ""): string {
   const id = destinationId.toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 12);
   const source = attribution.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 12);

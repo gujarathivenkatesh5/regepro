@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { BusinessIdentifiers } from "@/components/ids/BusinessIdentifiers";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { ArrowLeft, ExternalLink, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ import { customerWord, toolVisible } from "@/lib/category-features";
 import { BusinessSwitcher } from "@/components/manage/BusinessSwitcher";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { buildManageNav, splitNavId } from "@/lib/manage-nav";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
@@ -202,18 +203,29 @@ function ManagePage() {
   const isLoading = dataLoading || viewAsLoading;
   const requested: Tab = tab ?? (data?.business?.setup_completed === false && !viewing ? "setup" : "overview");
   const current: Tab = viewing && hiddenInViewAs(requested) ? "overview" : requested;
-  const go = (t: Tab, tpl?: string) => navigate({ search: tpl ? { tab: t, template: tpl } : { tab: t }, replace: true });
+  const go = (t: Tab, tpl?: string) => {
+    const { tab: base, anchor } = splitNavId(t);
+    void navigate({ search: tpl ? { tab: base as Tab, template: tpl } : { tab: base as Tab }, ...(anchor ? { hash: anchor } : {}), replace: true });
+  };
+  // Sections open lazily, so wait for a menu shortcut's target before scrolling to it.
+  useEffect(() => {
+    const anchor = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+    if (!anchor) return;
+    let tries = 0; let frame = 0;
+    const seek = () => { const el = document.getElementById(anchor); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); else if (tries++ < 120) frame = requestAnimationFrame(seek); };
+    frame = requestAnimationFrame(seek);
+    return () => cancelAnimationFrame(frame);
+  });
   const biz = data?.business;
   const word = customerWord(biz?.business_type);
   const [menuQuery, setMenuQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const moduleAccess = useModuleAccess(data?.allowed ? businessId : undefined);
-  const nav = NAV.map((g) => ({
-    group: g.group,
-    items: g.items
-      .filter((i) => !(viewing && hiddenInViewAs(i.id)) && !sectionHidden(i.id, moduleAccess) && (i.id === current || toolVisible(biz?.business_type, i.id, biz?.tool_overrides)))
-      .map((i) => (i.id === "customers" ? { ...i, label: word.many } : i)),
-  })).filter((g) => g.items.length > 0);
+  const nav = buildManageNav(NAV, {
+    current,
+    allowed: (id) => !(viewing && hiddenInViewAs(id as Tab)) && !sectionHidden(id, moduleAccess),
+    inMenu: (id) => toolVisible(biz?.business_type, id, biz?.tool_overrides),
+  }).map((g) => ({ group: g.group, items: g.items.map((i) => (i.id === "customers" ? { ...i, label: word.many } : i)) }));
   const paused = data?.business && !data.allowed && ["suspended", "archived"].includes(data.business.account_status);
 
   return (
@@ -291,7 +303,7 @@ function ManagePage() {
                             <li key={i.id}>
                               <button
                                 type="button"
-                                onClick={() => go(i.id)}
+                                onClick={() => go(i.id as Tab)}
                                 aria-current={current === i.id ? "page" : undefined}
                                 className={cn("w-full rounded-lg px-2 py-1.5 text-left text-sm transition-colors", current === i.id ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground")}
                               >

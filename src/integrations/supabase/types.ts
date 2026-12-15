@@ -9365,6 +9365,7 @@ export type Database = {
         Row: {
           account_tiers: string[]
           active: boolean
+          archive_reason: string | null
           archived_at: string | null
           business_id: string
           card_type: string
@@ -9385,6 +9386,7 @@ export type Database = {
           reward: string
           stamps_required: number
           status: string
+          status_before_archive: string | null
           updated_at: string
           visits_per_redeem: number
         }
@@ -9392,6 +9394,7 @@ export type Database = {
         Insert: {
           account_tiers?: string[]
           active?: boolean
+          archive_reason?: string | null
           archived_at?: string | null
           business_id: string
           card_type?: string
@@ -9412,12 +9415,14 @@ export type Database = {
           reward: string
           stamps_required?: number
           status?: string
+          status_before_archive?: string | null
           updated_at?: string
           visits_per_redeem?: number
         }
         Update: {
           account_tiers?: string[]
           active?: boolean
+          archive_reason?: string | null
           archived_at?: string | null
           business_id?: string
           card_type?: string
@@ -9438,6 +9443,7 @@ export type Database = {
           reward?: string
           stamps_required?: number
           status?: string
+          status_before_archive?: string | null
           updated_at?: string
           visits_per_redeem?: number
         }

@@ -29,6 +29,7 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
       if (error) throw error;
       return summariseDependencies((data ?? {}) as DependencyReport);
     },
+    refetchInterval: 15_000,
   });
   const hold = useQuery({
     queryKey: ["legal-hold", "business", business.id],
@@ -39,7 +40,8 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
     },
   });
   const daysLeft = business.deletedAt ? retentionDaysLeft(business.deletedAt, new Date()) : null;
-  const blocked = forceDeleteBlockReason({ legalHold: hold.data === true, reason, typed, expected: business.id });
+  const protectedRows = report.data?.protectedRows ?? [];
+  const blocked = protectedRows.length ? "Customers still hold loyalty items, so this business can only be archived." : forceDeleteBlockReason({ legalHold: hold.data === true, reason, typed, expected: business.id });
   const mut = useMutation({
     mutationFn: () => run({ data: { businessId: business.id, confirm: typed.trim(), reason: reason.trim() } }),
     onSuccess: (r) => {
@@ -50,12 +52,12 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
       onDone?.();
       onClose();
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => { toast.error(errorMessage(e)); void report.refetch(); },
   });
   const s = report.data;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Force delete {business.name || `#${business.id}`} permanently now?</DialogTitle>
           <DialogDescription>
@@ -71,9 +73,11 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
           <p className="text-sm text-destructive">Could not load linked records: {errorMessage(report.error)}</p>
         ) : s ? (
           <div className="space-y-2 rounded-xl border p-3 text-sm">
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-1">
-              {s.rows.map((r) => <li key={r.key} className="flex justify-between gap-2"><span className="text-muted-foreground">{r.label}</span><span className="font-medium">{r.count}</span></li>)}
-              {!s.rows.length && <li className="text-muted-foreground">No linked records.</li>}
+            {protectedRows.length > 0 && (
+              <p role="alert" className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-destructive"><AlertTriangle className="size-4 shrink-0" /> Permanent deletion is blocked: customers still hold {protectedRows.map((r) => `${r.count} ${r.label.toLowerCase()}`).join(", ")}. Deleting would wipe their balances and history. Move the business to Deleted items (archive) instead — everything is kept and can be restored.</p>
+            )}
+            <ul aria-label="Linked records" className="grid max-h-64 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto sm:grid-cols-2">
+              {s.all.map((r) => <li key={r.key} className="flex justify-between gap-2"><span className={r.count ? "text-muted-foreground" : "text-muted-foreground/60"}>{r.label}</span><span className={r.count ? "font-medium" : "text-muted-foreground/60"}>{r.count}</span></li>)}
             </ul>
             {s.financial.length > 0 && (
               <p className="flex gap-2 text-xs"><AlertTriangle className="size-4 shrink-0 text-destructive" /> It has money records ({s.financial.map((r) => r.label.toLowerCase()).join(", ")}). Export anything needed for tax before deleting.</p>

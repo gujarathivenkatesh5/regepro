@@ -381,7 +381,8 @@ export const restoreRecoveryEntity = createServerFn({ method: "POST" })
         const { error } = await context.supabase.rpc("restore_business", { _business_id: biz.id });
         if (error) throw new Error(error.message);
       }
-      must(await supabaseAdmin.from("businesses").update({ account_status: "active", archived_at: null, deleted_by: null, deletion_type: null, recovery_until: null, deletion_reference_id: null }).eq("id", biz.id));
+      // restore_business already put back the status from before deletion (e.g. suspended); only archived-only rows go back to active.
+      must(await supabaseAdmin.from("businesses").update({ ...(biz.deleted_at ? {} : { account_status: "active" }), archived_at: null, deleted_by: null, deletion_type: null, recovery_until: null, deletion_reference_id: null }).eq("id", biz.id));
       must(await supabaseAdmin.from("deletion_audit_logs").insert({
         reference_id: refId, entity_type: "business", entity_id: biz.id, entity_public_id: biz.bid, entity_name: biz.name,
         action: "restore", reason: "Restored from Recovery Center", previous_status: biz.account_status, actor_id: context.userId, actor_email: actorEmail,

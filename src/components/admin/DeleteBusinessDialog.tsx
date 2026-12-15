@@ -52,12 +52,13 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
     onError: (e) => toast.error(e.message),
   });
 
+  if (forcing) return <ForceDeleteBusinessDialog business={{ id: business.id, name: business.name }} onClose={() => setForcing(false)} onDone={onClose} />;
   const busy = setStatus.isPending || softDelete.isPending;
   const s = report.data;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Remove {business.name || `business #${business.id}`}?</DialogTitle>
           <DialogDescription>Choose how. Only the last option deletes data straight away.</DialogDescription>
@@ -70,7 +71,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
           ) : report.error ? (
             <p className="mt-2 text-destructive">Could not load the report: {report.error.message}</p>
           ) : s && s.rows.length ? (
-            <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+            <ul className="mt-2 grid max-h-56 grid-cols-1 gap-x-4 gap-y-1 overflow-y-auto sm:grid-cols-2">
               {s.rows.map((r) => (
                 <li key={r.key} className="flex justify-between gap-2"><span className="text-muted-foreground">{r.label}</span><span className="font-medium">{r.count}</span></li>
               ))}
@@ -106,7 +107,6 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
         </DialogFooter>
       </DialogContent>
-      {forcing && <ForceDeleteBusinessDialog business={{ id: business.id, name: business.name }} onClose={() => setForcing(false)} onDone={onClose} />}
     </Dialog>
   );
 }

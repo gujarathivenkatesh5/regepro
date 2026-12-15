@@ -41,3 +41,16 @@ describe("confirmIdMatches", () => {
     expect(confirmIdMatches("BUSINESS-A82K9", "BUSINESS-A82K91")).toBe(false);
   });
 });
+
+describe("protected loyalty records", () => {
+  it("lists customer loyalty items that block permanent deletion and keeps zero rows in the full list", async () => {
+    const { summariseDependencies } = await import("@/lib/deletion-rules");
+    const s = summariseDependencies({ stamp_cards: 2, gift_cards: 1, loyalty_programs: 3, customers: 0 });
+    expect(s.protectedRows.map((r) => r.key)).toEqual(["stamp_cards", "gift_cards"]);
+    expect(s.all.find((r) => r.key === "customers")?.count).toBe(0);
+  });
+  it("does not block when only programmes exist", async () => {
+    const { summariseDependencies } = await import("@/lib/deletion-rules");
+    expect(summariseDependencies({ loyalty_programs: 3 }).protectedRows).toHaveLength(0);
+  });
+});

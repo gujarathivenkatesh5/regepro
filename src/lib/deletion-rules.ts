@@ -6,7 +6,10 @@ export const RETENTION_DAYS = 30;
 export type DependencyKey =
   | "owners" | "branches" | "staff" | "customers" | "leads" | "crm_activities" | "quotations" | "invoices" | "appointments" | "orders"
   | "bookings" | "studio_payments" | "payroll_runs" | "platform_payments" | "feedback" | "review_drafts"
-  | "landing_pages" | "hr_files" | "qr_codes" | "nfc_chips" | "physical_orders" | "ai_usage" | "ai_keys";
+  | "landing_pages" | "hr_files" | "qr_codes" | "nfc_chips" | "physical_orders" | "ai_usage" | "ai_keys"
+  | "loyalty_programs" | "stamp_cards" | "points_cards" | "prepaid_cards" | "gift_cards" | "membership_cards" | "visit_packs"
+  | "vouchers_issued" | "vouchers_active" | "voucher_redemptions" | "loyalty_transactions" | "outstanding_stamps" | "outstanding_points"
+  | "outstanding_money" | "referrals" | "google_wallet_passes" | "apple_wallet_passes" | "wallet_pending" | "audit_logs";
 
 export const DEPENDENCY_LABELS: Record<DependencyKey, string> = {
   owners: "Owner logins",
@@ -32,7 +35,29 @@ export const DEPENDENCY_LABELS: Record<DependencyKey, string> = {
   physical_orders: "Physical product orders",
   ai_usage: "AI usage records",
   ai_keys: "Own AI keys",
+  loyalty_programs: "Loyalty programmes",
+  stamp_cards: "Stamp cards",
+  points_cards: "Points cards",
+  prepaid_cards: "Prepaid balance cards",
+  gift_cards: "Gift cards",
+  membership_cards: "Membership cards",
+  visit_packs: "Visit packs",
+  vouchers_issued: "Vouchers issued",
+  vouchers_active: "Vouchers still active",
+  voucher_redemptions: "Voucher redemptions",
+  loyalty_transactions: "Loyalty transactions",
+  outstanding_stamps: "Unused stamps",
+  outstanding_points: "Unused points",
+  outstanding_money: "Unused card balances (money)",
+  referrals: "Referrals",
+  google_wallet_passes: "Google Wallet passes",
+  apple_wallet_passes: "Apple Wallet passes",
+  wallet_pending: "Pending wallet updates",
+  audit_logs: "Audit log entries",
 };
+
+/** Customer loyalty records the database refuses to delete; any count above zero blocks permanent deletion. */
+export const PROTECTED_KEYS: DependencyKey[] = ["stamp_cards", "points_cards", "prepaid_cards", "gift_cards", "membership_cards", "visit_packs", "vouchers_issued"];
 
 /** Money and tax records the business may need to keep — shown as a warning before permanent removal. */
 export const FINANCIAL_KEYS: DependencyKey[] = ["quotations", "invoices", "orders", "studio_payments", "payroll_runs"];
@@ -59,12 +84,13 @@ export function purgeConfirmed(typed: string, businessId: string): boolean {
 export type DependencyReport = Partial<Record<DependencyKey, number>>;
 
 export function summariseDependencies(report: DependencyReport) {
-  const rows = (Object.keys(DEPENDENCY_LABELS) as DependencyKey[])
-    .map((k) => ({ key: k, label: DEPENDENCY_LABELS[k], count: Number(report[k] ?? 0) }))
-    .filter((r) => r.count > 0);
+  const all = (Object.keys(DEPENDENCY_LABELS) as DependencyKey[])
+    .map((k) => ({ key: k, label: DEPENDENCY_LABELS[k], count: Number(report[k] ?? 0) }));
+  const rows = all.filter((r) => r.count > 0);
+  const protectedRows = rows.filter((r) => PROTECTED_KEYS.includes(r.key));
   const financial = rows.filter((r) => FINANCIAL_KEYS.includes(r.key));
   const printed = rows.filter((r) => RETIRED_KEYS.includes(r.key));
-  return { rows, financial, printed, total: rows.reduce((a, r) => a + r.count, 0) };
+  return { all, rows, protectedRows, financial, printed, total: rows.reduce((a, r) => a + r.count, 0) };
 }
 
 /**

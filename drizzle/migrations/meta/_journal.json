@@ -1506,6 +1506,20 @@
       "when": 1797311625114,
       "tag": "0214_business_delete_protects_loyalty",
       "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1797312100507,
+      "tag": "0215_business_archive_loyalty_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1797312151594,
+      "tag": "0216_archive_loyalty_on_any_business_archive",
+      "breakpoints": true
     }
   ]
 }

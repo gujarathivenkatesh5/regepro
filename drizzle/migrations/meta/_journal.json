@@ -1492,6 +1492,13 @@
       "when": 1797310380924,
       "tag": "0212_customer_delete_retain_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1797311136312,
+      "tag": "0213_loyalty_program_lifecycle",
+      "breakpoints": true
     }
   ]
 }

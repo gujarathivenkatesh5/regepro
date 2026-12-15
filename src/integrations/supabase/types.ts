@@ -9365,6 +9365,7 @@ export type Database = {
         Row: {
           account_tiers: string[]
           active: boolean
+          archived_at: string | null
           business_id: string
           card_type: string
           color: string
@@ -9383,6 +9384,7 @@ export type Database = {
           referrer_bonus_stamps: number
           reward: string
           stamps_required: number
+          status: string
           updated_at: string
           visits_per_redeem: number
         }
@@ -9390,6 +9392,7 @@ export type Database = {
         Insert: {
           account_tiers?: string[]
           active?: boolean
+          archived_at?: string | null
           business_id: string
           card_type?: string
           color?: string
@@ -9408,12 +9411,14 @@ export type Database = {
           referrer_bonus_stamps?: number
           reward: string
           stamps_required?: number
+          status?: string
           updated_at?: string
           visits_per_redeem?: number
         }
         Update: {
           account_tiers?: string[]
           active?: boolean
+          archived_at?: string | null
           business_id?: string
           card_type?: string
           color?: string
@@ -9432,6 +9437,7 @@ export type Database = {
           referrer_bonus_stamps?: number
           reward?: string
           stamps_required?: number
+          status?: string
           updated_at?: string
           visits_per_redeem?: number
         }
@@ -18650,7 +18656,13 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      loyalty_program_delete: { Args: { _id: string }; Returns: string }
+      loyalty_program_dependencies: { Args: { _id: string }; Returns: Json }
       loyalty_program_public: { Args: { _program_id: string }; Returns: Json }
+      loyalty_program_set_status: {
+        Args: { _id: string; _status: string }
+        Returns: string
+      }
       loyalty_redeem: { Args: { _code: string; _note?: string }; Returns: Json }
       loyalty_stamp: {
         Args: { _code: string; _count: number; _note?: string }

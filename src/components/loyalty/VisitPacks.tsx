@@ -15,9 +15,10 @@ import { ShareLink } from "@/components/operations/ShareLink";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
+import { ProgramLifecycle } from "./ProgramLifecycle";
 import { canUseVisits, PACK_EVENT_LABEL, PACK_STATE_LABEL, packCodeFrom, packErrorMessage, packState, remainingVisits } from "@/lib/visit-packs";
 
-type Program = { id: string; name: string; reward: string; color: string; active: boolean; pack_visits: number; pack_price: number; pack_valid_days: number | null; visits_per_redeem: number };
+type Program = { id: string; name: string; status?: string; reward: string; color: string; active: boolean; pack_visits: number; pack_price: number; pack_valid_days: number | null; visits_per_redeem: number };
 type Pack = { id: string; program_id: string; name: string; phone: string; code: string; visits_total: number; visits_used: number; price_paid: number; status: string; expires_at: string | null; refunded_amount: number | null; sold_at: string };
 type PackEvent = { id: string; kind: string; visits: number; amount: number; note: string; reverses_event_id: string | null; created_at: string };
 const PACK_COLS = "id, program_id, name, phone, code, visits_total, visits_used, price_paid, status, expires_at, refunded_amount, sold_at";
@@ -30,7 +31,7 @@ export function VisitPacks({ businessId, canWrite, currency }: { businessId: str
     queryKey: key,
     queryFn: async () => {
       const [p, k] = await Promise.all([
-        db.from("loyalty_programs").select("id, name, reward, color, active, pack_visits, pack_price, pack_valid_days, visits_per_redeem").eq("business_id", businessId).eq("card_type", "visit_pack").order("created_at", { ascending: false }),
+        db.from("loyalty_programs").select("id, name, reward, color, active, status, pack_visits, pack_price, pack_valid_days, visits_per_redeem").eq("business_id", businessId).eq("card_type", "visit_pack").order("created_at", { ascending: false }),
         db.from("loyalty_visit_packs").select(PACK_COLS).eq("business_id", businessId).order("sold_at", { ascending: false }).limit(200),
       ]);
       if (p.error) throw p.error;
@@ -65,8 +66,8 @@ export function VisitPacks({ businessId, canWrite, currency }: { businessId: str
         <ul className="grid gap-2">{data.programs.map((p) => (
           <li key={p.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border p-3">
             <span className="h-8 w-8 shrink-0 rounded-lg" style={{ background: p.color }} aria-hidden />
-            <div className="min-w-0"><p className="truncate font-medium">{p.name} {!p.active && <span className="text-xs text-muted-foreground">(paused)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.pack_visits} × {p.reward} · {money(Number(p.pack_price))} · {p.pack_valid_days ? `${p.pack_valid_days} days` : "no expiry"} · {data.packs.filter((k) => k.program_id === p.id).length} sold</p></div>
-            {canWrite && <label className="flex items-center gap-2 text-xs">On sale<Switch checked={p.active} onCheckedChange={(c) => void toggle(p, c)} aria-label={`${p.name} on sale`} /></label>}
+            <div className="min-w-0"><p className="truncate font-medium">{p.name} {p.status === "archived" ? <span className="text-xs text-muted-foreground">(archived)</span> : !p.active && <span className="text-xs text-muted-foreground">(paused)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.pack_visits} × {p.reward} · {money(Number(p.pack_price))} · {p.pack_valid_days ? `${p.pack_valid_days} days` : "no expiry"} · {data.packs.filter((k) => k.program_id === p.id).length} sold</p></div>
+            {canWrite && <span className="flex items-center gap-1">{p.status !== "archived" && <label className="flex items-center gap-2 text-xs">On sale<Switch checked={p.active} onCheckedChange={(c) => void toggle(p, c)} aria-label={`${p.name} on sale`} /></label>}<ProgramLifecycle program={p} onChanged={() => void refresh()} /></span>}
           </li>
         ))}</ul>
       </SectionCard>

@@ -14,11 +14,12 @@ import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
 import { useServerFn } from "@tanstack/react-start";
 import { OwnerCorrectionDialog } from "./OwnerCorrectionDialog";
+import { ProgramLifecycle } from "./ProgramLifecycle";
 import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
-type Program = { id: string; name: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
+type Program = { id: string; name: string; status?: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null };
 const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true, referral_enabled: true, referrer_bonus_stamps: 1, friend_bonus_stamps: 1, referral_monthly_limit: 10 };
 
@@ -30,7 +31,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
     queryKey: key,
     queryFn: async () => {
       const [p, c] = await Promise.all([
-        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).eq("card_type", "stamp").order("created_at", { ascending: false }),
+        db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, status, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).eq("card_type", "stamp").order("created_at", { ascending: false }),
         db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500),
       ]);
       if (p.error) throw p.error;
@@ -68,8 +69,8 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
             <li key={p.id} className="grid gap-2 rounded-xl border border-border p-3">
               <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
                 <span className="h-8 w-8 shrink-0 rounded-lg" style={{ background: p.color }} aria-hidden />
-                <div className="min-w-0"><p className="truncate font-medium">{p.name} {!p.active && <span className="text-xs text-muted-foreground">(off)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.stamps_required} stamps → {p.reward} · wait {p.cooldown_minutes} min between stamps · {data.cards.filter((c) => c.program_id === p.id).length} members</p></div>
-                {canWrite && <Button size="icon" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => setEdit(p)}><Pencil /></Button>}
+                <div className="min-w-0"><p className="truncate font-medium">{p.name} {p.status === "archived" ? <span className="text-xs text-muted-foreground">(archived)</span> : !p.active && <span className="text-xs text-muted-foreground">(off)</span>}</p><p className="truncate text-xs text-muted-foreground">{p.stamps_required} stamps → {p.reward} · wait {p.cooldown_minutes} min between stamps · {data.cards.filter((c) => c.program_id === p.id).length} members</p></div>
+                {canWrite && <span className="flex shrink-0">{p.status !== "archived" && <Button size="icon" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => setEdit(p)}><Pencil /></Button>}<ProgramLifecycle program={p} onChanged={refresh} /></span>}
               </div>
               {p.active && <ShareLink path={`/join/${p.id}`} label="Join link" fileName={`join-${p.name.replace(/\W+/g, "-").toLowerCase()}`} />}
             </li>

@@ -1,5 +1,13 @@
 # Roadmap
 
+## Current request: backup, offline fallback and failover (file-129)
+- [x] Outage detection that ignores ordinary refusals (sign-in, permission, validation, limits), with a site-wide "not saved to the cloud" notice, spaced reconnect checks and automatic refresh on recovery.
+- [x] On-device pending queue (per person and business, one key per action, removed only after cloud confirmation, credentials refused) with tests. Not yet connected to any counter action.
+- [ ] Connect counter actions (stamps first) to the pending queue and add the sync history: needs the hosted database running to confirm each action is repeat-safe and to add tables. Waits on Cloud credits.
+- [ ] Automatic off-site backup copies with retention, verification and failure alerts: waits on the owner's choice of outside storage and its access keys, and on the database running.
+- [ ] Standby PostgreSQL database, failover and failback: waits on the owner's answer and connection details.
+- [ ] Master Admin "Database Health & Recovery" screen and the 12 recovery scenarios: after the items above.
+
 ## Current request: Google sign-in failure (file-128)
 - [x] Reproduce the managed Google handoff; identify the paused Lovable Cloud backend and exhausted Cloud credits as the current sign-in outage.
 - [x] Add shared safe OAuth error messages, callback-error handling, saved-session confirmation and duplicate-click guards on both `/auth` and `/wallet`.

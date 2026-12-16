@@ -11,6 +11,7 @@ import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
 import { useSession } from "@/hooks/use-auth";
+import { CloudStatusBanner } from "@/components/system/CloudStatusBanner";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -168,6 +169,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <CloudStatusBanner />
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
         <BrandFloatingContact />

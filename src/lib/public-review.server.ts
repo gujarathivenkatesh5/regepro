@@ -2,7 +2,7 @@ import { createPublicClient } from "./public-client.server";
 import { enforceScript } from "./language-script";
 import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
-import { AiRequestRejected, generateText, hashIdempotencyKey, type AiStreamHooks } from "./ai.server";
+import { AiRequestRejected, generateText, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
 import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
 import { loadReviewSettings } from "./review-settings.server";
@@ -126,13 +126,14 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
   }
   let inferenceStarted = false;
   let provider = "";
+  let model = "";
   const startedAt = Date.now();
   let firstTokenMs: number | null = null;
   let preparationMs = 0;
   let generationMs = 0;
   let similarityMs = 0;
   let persistenceMs = 0;
-  let outcome: "ok" | "failed" = "failed";
+  let outcome: "ok" | "failed" | "unknown" = "failed";
 
   try {
     const preparationStarted = Date.now();
@@ -222,11 +223,10 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const streamHooks: AiStreamHooks = {
       onDelta,
       ...(stream?.signal ? { signal: stream.signal } : {}),
-      onRoute: (info) => { provider = info.provider; stream?.onRoute?.(info); },
+      onRoute: (info) => { provider = info.provider; model = info.model; stream?.onRoute?.(info); },
     };
     const plan = pickDiversity();
     const prompt = buildReviewPrompt({ ...input, diversity: plan });
-    const aiRequestKey = await hashIdempotencyKey(`${business.id}\u0000-\u0000review\u0000review\u0000low\u0000${data.requestKey}\u0000${prompt}`);
     const draftId = crypto.randomUUID();
     const token = crypto.randomUUID();
     const payload = {
@@ -236,11 +236,15 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       length: choice.length, experience: data.experience, checklist: ticked,
       similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
     };
-    const prepared = await claim.db.from("review_generation_jobs").update({ ai_request_key: aiRequestKey, draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
+    const prepared = await claim.db.from("review_generation_jobs").update({ draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
     if (prepared.error) throw new Error("Couldn't safely prepare this review. No AI request was started.");
     const generationStarted = Date.now();
     const written = cleanReviewText(await generateText(prompt, "low", "review", {
       businessId: business.id, feature: "review", requestKey: data.requestKey,
+      onRequestClaim: async key => {
+        const linked = await claim.db.from("review_generation_jobs").update({ ai_request_key: key }).eq("request_id", claim.requestId).eq("status", "running").select("request_id").maybeSingle();
+        if (linked.error || !linked.data) throw new Error("Couldn't safely link this review for recovery. No AI request was started.");
+      },
       singleAttempt: true, onProviderStart: () => { inferenceStarted = true; }, stream: streamHooks,
     }));
     generationMs = Date.now() - generationStarted;
@@ -275,10 +279,16 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     return savedReviewSchema.parse(saved.data);
   } catch (error) {
     const uncertain = inferenceStarted && !(error instanceof AiRequestRejected);
+    outcome = uncertain ? "unknown" : "failed";
     await claim.db.from("review_generation_jobs").update({ status: uncertain ? "unknown" : "failed", error: uncertain ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
     throw error;
   } finally {
     console.info("review_generation_performance", JSON.stringify({
+      requestId: claim.requestId,
+      businessId: data.businessId,
+      provider, model,
+      startedAt: new Date(startedAt).toISOString(),
+      completedAt: new Date().toISOString(),
       outcome,
       totalMs: Date.now() - startedAt,
       preparationMs,

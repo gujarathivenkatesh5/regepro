@@ -74,8 +74,12 @@ const cleanPath = (p: string | null | undefined, fallback: string) => {
   return s.startsWith("/") ? s : `/${s}`;
 };
 
+export class ProviderResponseFailure extends Error {
+  constructor(message: string, readonly retryAfterMs: number | null) { super(message); }
+}
+
 /** Keep the provider's useful reason, never its credential or arbitrary response fields. */
-function responseFailure(status: number, body: string, headers: HeadersInit, credential: string): Error {
+function responseFailure(status: number, body: string, headers: HeadersInit, credential: string, responseHeaders?: Headers): Error {
   let detail = "";
   try {
     const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
@@ -88,7 +92,10 @@ function responseFailure(status: number, body: string, headers: HeadersInit, cre
       if (value.startsWith("Bearer ")) detail = detail.split(value.slice(7)).join("[REDACTED]");
     }
   });
-  return new Error(redactProviderCredential(`Provider error ${status}${detail ? `: ${detail}` : ""}`, credential));
+  const after = responseHeaders?.get("retry-after");
+  const seconds = after ? Number(after) : NaN;
+  const delay = after ? (Number.isFinite(seconds) ? seconds * 1000 : Date.parse(after) - Date.now()) : NaN;
+  return new ProviderResponseFailure(redactProviderCredential(`Provider error ${status}${detail ? `: ${detail}` : ""}`, credential), Number.isFinite(delay) ? Math.max(0, delay) : null);
 }
 
 function headersFor(p: ProviderRow, key: string): Record<string, string> {
@@ -108,7 +115,7 @@ function headersFor(p: ProviderRow, key: string): Record<string, string> {
   return h;
 }
 
-async function req(p: ProviderRow, path: string, init: RequestInit, credential: string): Promise<unknown> {
+async function req(p: ProviderRow, path: string, init: RequestInit, credential: string, awaitCompletion = false): Promise<unknown> {
   const safe = safeEndpoint(`${base(p.base_url)}${path}`);
   if (!safe.ok) throw new Error(`Address not allowed: ${safe.reason}`);
   const ac = new AbortController();
@@ -119,37 +126,38 @@ async function req(p: ProviderRow, path: string, init: RequestInit, credential: 
     else parentSignal.addEventListener("abort", onAbort, { once: true });
   }
   let timedOut = false;
-  const t = setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
+  const t = awaitCompletion ? null : setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
     const r = await fetch(safe.url, { ...init, redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
     if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
     const text = await r.text();
-    if (!r.ok) throw responseFailure(r.status, text, init.headers ?? {}, credential);
+    if (!r.ok) throw responseFailure(r.status, text, init.headers ?? {}, credential, r.headers);
     return text ? JSON.parse(text) : {};
   } catch (e) {
+    if (e instanceof ProviderResponseFailure) throw e;
     const message = timedOut ? "Provider request timed out" : e instanceof Error ? e.message : String(e);
     throw new Error(redactProviderCredential(message, credential));
   } finally {
-    clearTimeout(t);
+    if (t !== null) clearTimeout(t);
     parentSignal?.removeEventListener("abort", onAbort);
   }
 }
 
-export async function providerGenerateFull(p: ProviderRow, key: string, model: string, input: string, generation: GenerateOptions = {}, signal?: AbortSignal): Promise<GenResult> {
+export async function providerGenerateFull(p: ProviderRow, key: string, model: string, input: string, generation: GenerateOptions = {}, signal?: AbortSignal, awaitCompletion = false): Promise<GenResult> {
   const h = headersFor(p, key);
   const signalOption = signal ? { signal } : {};
   let text = ""; let inTok: number | null = null; let outTok: number | null = null; let actualModel = model; let rawResponse: unknown = null;
   const sys = generation.systemPrompt?.trim();
   if (p.protocol === "anthropic") {
-    const j = (await req(p, cleanPath(p.chat_path, "/messages"), { method: "POST", headers: h, body: JSON.stringify({ model, max_tokens: generation.maxTokens ?? 4096, ...(sys ? { system: sys } : {}), ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] }), ...signalOption }, key)) as { model?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; stop_reason?: string | null };
+    const j = (await req(p, cleanPath(p.chat_path, "/messages"), { method: "POST", headers: h, body: JSON.stringify({ model, max_tokens: generation.maxTokens ?? 4096, ...(sys ? { system: sys } : {}), ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), messages: [{ role: "user", content: input }] }), ...signalOption }, key, awaitCompletion)) as { model?: string; content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; stop_reason?: string | null };
     rawResponse = j; if (j.model) actualModel = j.model;
     if (j.stop_reason === "max_tokens") throw new Error("Provider answer was truncated at its output-token limit");
     text = (j.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
     inTok = j.usage?.input_tokens ?? null; outTok = j.usage?.output_tokens ?? null;
   } else if (p.protocol === "gemini") {
     const generationConfig = { ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { maxOutputTokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { responseMimeType: "application/json" } : {}) };
-    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(model)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
+    const j = (await req(p, cleanPath(p.chat_path, `/models/${encodeURIComponent(model)}:generateContent`), { method: "POST", headers: h, body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: [{ role: "user", parts: [{ text: input }] }], ...(Object.keys(generationConfig).length ? { generationConfig } : {}) }), ...signalOption }, key, awaitCompletion)) as { modelVersion?: string; candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
     rawResponse = j; if (j.modelVersion) actualModel = j.modelVersion;
     const candidate = j.candidates?.[0];
     if (candidate?.finishReason === "MAX_TOKENS") throw new Error("Provider answer was truncated at its output-token limit");
@@ -157,7 +165,7 @@ export async function providerGenerateFull(p: ProviderRow, key: string, model: s
     inTok = j.usageMetadata?.promptTokenCount ?? null; outTok = j.usageMetadata?.candidatesTokenCount ?? null;
   } else {
     const messages = [...(sys ? [{ role: "system", content: sys }] : []), { role: "user", content: input }];
-    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    const j = (await req(p, cleanPath(p.chat_path, "/chat/completions"), { method: "POST", headers: h, body: JSON.stringify({ model, ...(generation.temperature !== undefined ? { temperature: generation.temperature } : {}), ...(generation.maxTokens !== undefined ? { max_tokens: generation.maxTokens } : {}), ...(generation.jsonMode ? { response_format: { type: "json_object" } } : {}), messages }), ...signalOption }, key, awaitCompletion)) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     rawResponse = j; if (j.model) actualModel = j.model;
     if (j.choices?.[0]?.finish_reason === "length") throw new Error("Provider answer was truncated at its output-token limit");
     text = responseText(j.choices?.[0]?.message?.content);
@@ -202,14 +210,14 @@ export async function providerModels(p: ProviderRow, key: string): Promise<strin
   throw new Error("The provider model list exceeded the safe page limit. The incomplete list was not saved.");
 }
 
-export type StreamControl = { onDelta: (text: string) => void; signal?: AbortSignal | undefined };
+export type StreamControl = { onDelta: (text: string) => void; signal?: AbortSignal | undefined; awaitCompletion?: boolean };
 
 /** Genuine streaming generation. Text pieces are forwarded as they arrive; nothing is buffered first.
  * Gemini providers with a custom chat path can't stream, so they fall back to one honest final piece (streamed=false). */
 export async function providerStreamFull(p: ProviderRow, key: string, model: string, input: string, generation: AiGenerationOverrides, ctl: StreamControl): Promise<GenResult & { streamed: boolean }> {
   const { createSseParser, pieceFromProviderEvent, providerStreamOutcomeError } = await import("./ai-sse");
   if (p.protocol === "gemini" && p.chat_path?.trim()) {
-    const r = await providerGenerateFull(p, key, model, input, generation, ctl.signal);
+    const r = await providerGenerateFull(p, key, model, input, generation, ctl.signal, ctl.awaitCompletion);
     ctl.onDelta(r.text);
     return { ...r, streamed: false };
   }
@@ -233,14 +241,14 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   if (ctl.signal) { if (ctl.signal.aborted) ac.abort(); else ctl.signal.addEventListener("abort", onAbort, { once: true }); }
   // The configured timeout covers DNS preflight and first byte; after that, 30 s of silence ends the stream.
   let timedOut = false;
-  let timer = setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
-  const idle = () => { clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, 30_000); };
+  let timer = ctl.awaitCompletion ? null : setTimeout(() => { timedOut = true; ac.abort(); }, p.timeout_ms ?? 45_000);
+  const idle = () => { if (ctl.awaitCompletion) return; if (timer !== null) clearTimeout(timer); timedOut = false; timer = setTimeout(() => { timedOut = true; ac.abort(); }, 30_000); };
   let text = ""; let inTok: number | null = null; let outTok: number | null = null; let streamError = ""; let completed = false; let truncated = false;
   try {
     await assertPublicHost(safe.url.hostname, ac.signal);
     const r = await fetch(safe.url, { method: "POST", headers: { ...h, accept: "text/event-stream" }, body: JSON.stringify(body), redirect: "manual", signal: ac.signal }).catch((e: unknown) => { throw connectionError(e, ac.signal); });
     if (r.status >= 300 && r.status < 400) throw new Error(`Provider error ${r.status}: redirects are not allowed`);
-    if (!r.ok) throw responseFailure(r.status, await r.text(), h, key);
+    if (!r.ok) throw responseFailure(r.status, await r.text(), h, key, r.headers);
     if (!r.body) throw new Error("Provider returned no response body");
     const reader = r.body.getReader(); const dec = new TextDecoder();
     const push = createSseParser((e) => {
@@ -262,10 +270,11 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
     }
   } catch (e) {
     if (ctl.signal?.aborted) throw new Error("Stopped by the user");
+    if (e instanceof ProviderResponseFailure) throw e;
     const message = timedOut ? "Provider request timed out" : e instanceof Error ? e.message : String(e);
     throw new Error(redactDiagnosticText(message, key, h));
   } finally {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     ctl.signal?.removeEventListener("abort", onAbort);
   }
   if (streamError) throw new Error(redactDiagnosticText(`Provider stream error: ${streamError}`, key, h));

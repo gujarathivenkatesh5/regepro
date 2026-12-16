@@ -9,7 +9,7 @@ import { branchSettingsSchema, keyMatchesScope, resolveBranchStrategy, type Bran
 import { providerStreamOutcomeError } from "./ai-sse";
 import { applyModePolicy, billingOwner, effectiveStoredMode, modeBlockMessage, resolveHybridOrder } from "./ai-access-modes";
 import { loadModePolicy } from "./ai-access-policy.server";
-import { confirmedReviewRejection } from "./review-job";
+import { confirmedReviewRejection, safeReviewRetryDelay } from "./review-job";
 import { needsPlaceProtection, repairPlaceSpellings, withPlaceProtection } from "./place-names";
 import { loadProtectedPlaces } from "./place-names.server";
 
@@ -17,7 +17,7 @@ export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
 /** Live-writing hooks: when onDelta is set, text is streamed piece by piece from the provider. */
 export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: { provider: string; model: string; streaming: boolean }) => void; signal?: AbortSignal | undefined };
-export type AiCallOptions = { /** Force place-name protection for a feature outside the review/reply list (e.g. the Studio translator). */ protectPlaces?: boolean; businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
+export type AiCallOptions = { /** Force place-name protection for a feature outside the review/reply list (e.g. the Studio translator). */ protectPlaces?: boolean; businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onRequestClaim?: (key: string) => Promise<void>; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
 type Db = { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
 type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
@@ -66,7 +66,7 @@ async function businessGate(db: Db, businessId: string, feature: string): Promis
 
 type ProviderFull = import("./ai-providers.server").ProviderRow & { catalogue_only?: boolean; max_retries?: number; circuit_open_until?: string | null; consecutive_failures?: number | null };
 
-async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean }): Promise<string | null> {
+async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: { task: string; feature: string; businessId: string | null; branchId: string | null; keyGroup: string; fallback: boolean; fallbackReason: FallbackReason | null; strategy: string; requestId: string; generation: AiGenerationOverrides; access: BusinessAiAccess | null; onError: (kind: string) => void; onProviderStart: () => void; onProviderRejected: () => void; stream?: AiStreamHooks | undefined; singleAttempt?: boolean }): Promise<string | null> {
   if (ctx.stream?.signal?.aborted) throw new AiStop("Stopped.");
   if (ctx.access && (!providerAllowedForBusiness(ctx.access, t.providerId) || !modelAllowedForBusiness(ctx.access, t.model) || !capabilityAllowedForBusiness(ctx.access, "text"))) return null;
   const { data: provider } = await db.from("ai_providers").select("*").eq("id", t.providerId).is("deleted_at", null).maybeSingle() as { data: ProviderFull | null };
@@ -78,7 +78,7 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   const { data: m } = await db.from("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle();
   if (!m || !modelApproved(m.status) || !isTextGenerationModelType(m.model_type)) { ctx.onError("unverified"); return null; }
   const { decryptSecret, monthKey } = await import("./ai-crypto");
-  const { providerGenerateFull, providerStreamFull } = await import("./ai-providers.server");
+  const { providerGenerateFull, providerStreamFull, ProviderResponseFailure } = await import("./ai-providers.server");
   const month = monthKey(); const day = todayKey();
   let q = db.from("ai_provider_keys").select("*").eq("provider_id", t.providerId).eq("scope", t.scope);
   q = t.scope === "business" ? q.eq("business_id", ctx.businessId) : q.is("business_id", null);
@@ -124,12 +124,12 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
           const hooks = ctx.stream;
           hooks.onRoute?.({ provider: provider.name, model: t.model, streaming: true });
           ctx.onProviderStart();
-          const sr = await providerStreamFull(provider, plain, t.model, input, ctx.generation, { onDelta: (d) => { if (ttft === null && d.trim()) ttft = Date.now() - t0; emitted = true; hooks.onDelta(d); }, signal: hooks.signal });
+          const sr = await providerStreamFull(provider, plain, t.model, input, ctx.generation, { onDelta: (d) => { if (ttft === null && d.trim()) ttft = Date.now() - t0; emitted = true; hooks.onDelta(d); }, signal: hooks.signal, awaitCompletion: ctx.singleAttempt === true });
           if (!sr.streamed) ttft = null;
           r = sr;
         } else {
           ctx.onProviderStart();
-          r = await providerGenerateFull(provider, plain, t.model, input, ctx.generation);
+          r = await providerGenerateFull(provider, plain, t.model, input, ctx.generation, undefined, ctx.singleAttempt === true);
         }
       } catch (e) {
         const msg = redactErrorText(e instanceof Error ? e.message : String(e));
@@ -168,6 +168,15 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
         const cooldown = keyCooldown(kind, Date.now());
         if (cooldown) await db.from("ai_provider_keys").update({ cooldown_until: cooldown, last_error: msg }).eq("id", k.id);
         // Provider policy/access denials and credit failures are terminal, not a reason to rotate keys.
+        if (ctx.singleAttempt) {
+          const delay = safeReviewRetryDelay(provider.protocol, msg, attempt, maxRetries, e instanceof ProviderResponseFailure ? e.retryAfterMs : null);
+          if (delay !== null) {
+            ctx.onProviderRejected();
+            console.info("review_provider_retry", JSON.stringify({ requestId: ctx.requestId, businessId: ctx.businessId, provider: provider.name, model: t.model, attempt: attempt + 1, delayMs: delay, reason: kind, outcome: "rejected_before_writing" }));
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+        }
         if (ctx.singleAttempt && confirmedReviewRejection(provider.protocol, msg)) {
           throw new AiRequestRejected("The review writer could not accept this request. No review was written. You can choose to try again later.");
         }
@@ -297,7 +306,7 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
       const isFallback = !!access && (managedFirst ? t.scope === "business" : t.scope === "platform" && access.preferred_mode !== "platform");
       let text: string | null;
       try {
-      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, singleAttempt: opts.singleAttempt ?? false,
+      text = await tryTarget(db, secret, t, input, { task, feature, businessId, branchId, keyGroup: branchRoute?.key_group ?? "", fallback: isFallback, fallbackReason: reason, stream: opts.stream, strategy: t.scope === "business" ? resolveBranchStrategy(String((access as (typeof access & { key_strategy?: string }))?.key_strategy ?? "priority"), branchSettings) : settings.strategy ?? "priority", requestId, generation, access, onProviderStart, onProviderRejected, singleAttempt: opts.singleAttempt ?? false,
         onError: (kind) => { lastErrorKind = kind; lastModel = t.model; if (t.scope === "business") { ownTried = true; reason = reasonFromError(kind); } } });
       } catch (e) {
         if (!(opts.singleAttempt && e instanceof AiRequestRejected)) throw e;
@@ -341,6 +350,8 @@ export async function generateText(rawInput: string, effort: "low" | "medium" = 
     if (enabled === false) throw new AiStop("This AI task is turned off for this business.");
   }
   if (idemKey) {
+    // Publish the exact post-protection identity before claiming or starting inference.
+    await opts.onRequestClaim?.(idemKey);
     const db = guardedDb ?? await adminDb();
     const claimResult = await db.rpc("claim_ai_idempotency", { _request_key: idemKey, _business_id: opts.businessId ?? null, _feature: opts.feature ?? task });
     if (claimResult.error) {
@@ -412,20 +423,12 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
         if (parentSignal.aborted) controller.abort();
         else parentSignal.addEventListener("abort", onAbort, { once: true });
       }
-      let timedOut = false;
-      let timer = setTimeout(() => { timedOut = true; controller.abort(); }, 45_000);
-      const resetIdleTimeout = () => {
-        clearTimeout(timer);
-        timedOut = false;
-        timer = setTimeout(() => { timedOut = true; controller.abort(); }, 30_000);
-      };
       let text = ""; let usage: unknown = null; let completed = false; let truncated = false;
       try {
         if (parentSignal?.aborted) throw new Error("Stopped.");
         onProviderStart();
         const events = await streamResponse({ model: TEXT_MODEL, input: prompt, reasoning: { effort }, ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}) }, { signal: controller.signal, maxRetries: 0 });
         for await (const ev of events) {
-          resetIdleTimeout();
           const e = ev as { type?: string; delta?: string; response?: { usage?: unknown; incomplete_details?: { reason?: string } | null } };
           if (e.type === "response.output_text.delta" && e.delta) { text += e.delta; hooks.onDelta(e.delta); }
           else if (e.type === "response.completed") { completed = true; usage = e.response?.usage ?? null; }
@@ -434,12 +437,10 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
       } catch (e) {
         // The outer handler logs the failure once.
         if (parentSignal?.aborted) throw new Error("Stopped.");
-        if (timedOut) throw new Error(text ? "The AI answer timed out. The text received so far is kept." : "Built-in AI timed out");
         if (truncated) throw new Error("The answer reached its output-token limit. The partial text is kept; try asking for a shorter answer.");
         if (text) throw new Error("The connection to the AI was interrupted. The text received so far is kept.");
         throw e;
       } finally {
-        clearTimeout(timer);
         parentSignal?.removeEventListener("abort", onAbort);
       }
       const outcomeError = providerStreamOutcomeError({ completed, truncated, text });
@@ -450,8 +451,6 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
       void logBuiltin(task, opts, Date.now() - t0, usage, info, requestId, null);
       return text.trim();
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45_000);
     let r: Awaited<ReturnType<typeof generateResponse>>;
     try {
       onProviderStart();
@@ -460,12 +459,9 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
         input: prompt,
         reasoning: { effort },
         ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
-      }, { signal: controller.signal });
+      });
     } catch (e) {
-      if (controller.signal.aborted) throw new Error("Built-in AI timed out");
       throw e;
-    } finally {
-      clearTimeout(timeout);
     }
     if (r.status !== "completed") {
       if (r.incomplete_details?.reason === "max_output_tokens") throw new Error("The answer reached its output-token limit. Please try a shorter request.");

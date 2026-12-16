@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { providerGenerateFull, providerModels, type ProviderRow } from "@/lib/ai-providers.server";
+import { providerGenerateFull, providerStreamFull, ProviderResponseFailure, providerModels, type ProviderRow } from "@/lib/ai-providers.server";
 import { estimateCost } from "@/lib/ai-hub-rules";
 
 const provider = (protocol: ProviderRow["protocol"], base_url: string): ProviderRow => ({ id: "fixture", name: "Fixture", protocol, base_url, extra_headers: {}, active: false });
@@ -57,5 +57,38 @@ describe("usage estimates", () => {
     expect(estimateCost(100, 100, null, 2)).toBeNull();
     expect(estimateCost(100, 100, 0, 0)).toBe(0);
     expect(estimateCost(1_000_000, 500_000, 0.5, 2)).toBe(1.5);
+  });
+});
+
+describe('review provider transport resilience', () => {
+  it('preserves HTTP rejection and Retry-After without accepting any text', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { message: 'This model is currently experiencing high demand.' } }, { status: 503, headers: { 'retry-after': '2' } })));
+    const p = provider('gemini', 'https://104.18.0.1/v1beta');
+    const error = await providerStreamFull(p, 'fixture-key', 'model-1', 'Input', {}, { onDelta: () => { throw new Error('Unexpected text'); }, awaitCompletion: true }).catch(e => e);
+    expect(error).toBeInstanceOf(ProviderResponseFailure);
+    expect(error.retryAfterMs).toBe(2000);
+    expect(error.message).toContain('Provider error 503: This model is currently experiencing high demand.');
+  });
+  it('allows a slow review stream to finish beyond its configured application timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      let release: (() => void) | undefined;
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+        await new Promise<void>(resolve => { release = resolve; });
+        if (init?.signal?.aborted) throw new Error('Aborted');
+        return new Response('data: {"candidates":[{"content":{"parts":[{"text":"A complete review."}]},"finishReason":"STOP"}]}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      }));
+      const deltas: string[] = [];
+      const pending = providerStreamFull({ ...provider('gemini', 'https://104.18.0.1/v1beta'), timeout_ms: 1 }, 'fixture-key', 'model-1', 'Input', {}, { onDelta: text => deltas.push(text), awaitCompletion: true });
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(release).toBeTypeOf('function');
+      release?.();
+      expect((await pending).text).toBe('A complete review.');
+      expect(deltas).toEqual(['A complete review.']);
+    } finally { vi.useRealTimers(); }
+  });
+  it('rejects an interrupted stream instead of returning a partial saved review', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('data: {"candidates":[{"content":{"parts":[{"text":"Partial"}]}}]}\n\n')));
+    await expect(providerStreamFull(provider('gemini', 'https://104.18.0.1/v1beta'), 'fixture-key', 'model-1', 'Input', {}, { onDelta: () => {}, awaitCompletion: true })).rejects.toThrow('completion marker');
   });
 });

@@ -14,7 +14,7 @@ import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
 import { useServerFn } from "@tanstack/react-start";
 import { getReviewGeneration } from "@/lib/review-job.functions";
-import { committedStreamReview } from "@/lib/review-job";
+import { committedStreamReview, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
 
 export type GeneratedReview = { canRetry?: boolean; notice?: string; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
@@ -106,12 +106,11 @@ export function ReviewDialog({
             const job = await checkJob({ data: { businessId: request.input.businessId, requestId: request.id } });
             if (job.result) return { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
             if (job.status === "failed") return { review: "", draftId: null, token: null, canRetry: true };
-            // An unfinished request is never replayed, but the customer may explicitly write a new one.
-            if (job.status === "unknown") return { review: "", draftId: null, token: null, canRetry: true, notice: "The writer didn't finish in time, so no review arrived. You can write a new one." };
+            // Unknown outcomes get the same read-only reconciliation as running requests.
           } catch { /* Status reads may be retried; inference is never replayed. */ }
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
-        return { review: streamed?.text ?? "", draftId: null, token: null, partial: true, canRetry: false };
+        return { review: streamed?.text ?? "", draftId: null, token: null, partial: true, canRetry: false, notice: REVIEW_RECOVERY_NOTICE };
       })();
       starts.current.set(request.id, promise);
     }
@@ -274,7 +273,7 @@ export function ReviewDialog({
             </Button>
           </div>
         )}
-        {data && (
+        {data && data.review.trim() && (
           <div className="grid gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -343,7 +342,7 @@ export function ReviewDialog({
           </div>
         )}
 
-        {data && !loading && onRefine && (
+        {data && data.review.trim() && !loading && onRefine && (
           <div className="grid gap-2">
             <p className="flex items-center gap-1.5 text-sm font-medium"><Wand2 className="size-4 text-primary" /> Polish your words (nothing new is added)</p>
             <div className="flex flex-wrap gap-1.5">
@@ -379,9 +378,11 @@ export function ReviewDialog({
           <Button variant="glass" disabled={!data || loading || !text.trim()} onClick={copyOnly}>
             <Copy /> Copy only
           </Button>
-          <Button variant="glass" disabled={loading} onClick={onRegenerate}>
-            <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Write another"}
-          </Button>
+          {!(error && data?.canRetry === false) && (
+            <Button variant="glass" disabled={loading} onClick={onRegenerate}>
+              <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Write another"}
+            </Button>
+          )}
         </div>
         {destination.kind === "maps_search" && (
           <p className="text-xs text-muted-foreground">

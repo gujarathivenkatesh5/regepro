@@ -21,7 +21,7 @@ import { OtherPlatforms, PhoneAndMaps, type PublicDestination } from "@/componen
 import { reviewDestinationClickSource } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
-import { mayStartNewReview, nextReviewAction } from "@/lib/review-job";
+import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
 import { approveReviewDraft, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
@@ -165,7 +165,7 @@ function ReviewPage() {
     setDialogOpen(true); setLoading(true);
     try {
       let job = await checkJob({ data: { businessId: business.id, requestId } });
-      for (let attempt = 0; attempt < 15 && (job.status === "running" || job.status === "generated"); attempt++) {
+      for (let attempt = 0; attempt < 15 && reviewNeedsRecovery(job.status); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         job = await checkJob({ data: { businessId: business.id, requestId } });
       }
@@ -176,12 +176,12 @@ function ReviewPage() {
       } else if (mayStartNewReview(job.status)) {
         inFlight.current = false; activeStreamId.current = null;
         sessionStorage.removeItem(pendingKey);
-        setError(job.status === "unknown"
-          ? "The writer didn't finish in time, so no review arrived. You can write a new one."
-          : job.error ?? "This request did not start. You may try again.");
+        setReview(previous => previous ? { ...previous, canRetry: true } : null);
+        setError("The review could not be generated. You can safely try again.");
       } else {
         inFlight.current = true; activeStreamId.current = requestId;
-        setError("Your original request is still pending recovery. Check it again without generating another.");
+        setReview(previous => previous?.draftId ? { ...previous, canRetry: false } : { review: "", draftId: null, token: null, canRetry: false });
+        setError(REVIEW_RECOVERY_NOTICE);
       }
     } catch { setError("Couldn't check the original request. Please check again when connected."); }
     finally { recovering.current = false; setLoading(false); }
@@ -284,6 +284,7 @@ function ReviewPage() {
           ? "The connection ended early. You can edit or copy the text received so far."
           : null));
     } else {
+      if (result) setReview(previous => previous?.draftId ? { ...previous, canRetry: result.canRetry === true } : result.canRetry === false ? result : null);
       setError(streamError ?? "Couldn't write the review. Please try again.");
     }
   }

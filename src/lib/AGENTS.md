@@ -123,3 +123,6 @@
 - Archiving a business (any path that sets account_status='archived') archives its loyalty programmes via trigger `businesses_loyalty_archive_sync`, saving `status_before_archive`; leaving archived restores exactly that status. Recovery restore keeps the status `restore_business` puts back.
 - Permanent delete with customer loyalty items: main admin must first run `admin_close_out_business_loyalty` (business in Deleted items, reason, typed ID), which copies every card/balance/history/wallet ID into immutable `business_loyalty_retention` before removing live rows — never cascade or zero balances silently.
 - Loyalty child→programme FKs are ON DELETE NO ACTION (not RESTRICT): direct programme deletes stay blocked, but a business delete can cascade programmes and cards in one statement without FK-order errors.
+
+- Review-only provider calls await completion without application deadline/idle aborts; typed HTTP refusal metadata preserves Retry-After for bounded pre-execution retries, while ambiguous outcomes never replay inference.
+- Review recovery stores the exact AI claim identity supplied by generateText after place protection and task preferences, never a separately rebuilt prompt hash, so interrupted persistence finds the completed original answer.

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Current request: Review Writer recovery (file-127)
+- [x] Repair unresolved-request handling on live and refreshed customer pages.
+- [x] Remove premature review-provider timers; add bounded retries only for confirmed pre-execution refusals.
+- [x] Verify focused tests, browser recovery and one real customer generation; document remaining external-provider limits.
+- [ ] Full production termination/reliability certification and new automated alerts remain unverified; Gemini incomplete streams and historical unknown outcomes cannot safely be replayed.
+
 ## Current request: file-119 — navigation and loyalty management
 - [x] Expose registered admin modules plus Growth, AI and API subsections; preserve deep links and verify all 31 admin sections, refresh and phone navigation.
 - [x] Add audited owner stamp/points corrections and balance/membership cards; preserve history and reuse existing visit-pack/voucher corrections.

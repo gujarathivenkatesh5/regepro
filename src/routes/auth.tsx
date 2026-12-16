@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { signInWithIdentifier } from "@/lib/account.functions";
 import { isEmailIdentifier, isValidMobile } from "@/lib/account-rules";
+import { oauthCallbackMessage, oauthErrorMessage, type OAuthProvider } from "@/lib/auth-errors";
 
 const searchSchema = z.object({ redirect: z.string().optional() });
 
@@ -60,15 +61,30 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: safeRedirect(redirect), replace: true });
+    let active = true;
+    const callbackError = oauthCallbackMessage(window.location.search, window.location.hash);
+    if (callbackError) setOauthError(callbackError);
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setOauthError(oauthErrorMessage(error, null));
+        return;
+      }
+      if (data.session) void navigate({ to: safeRedirect(redirect), replace: true });
+    }).catch((error: unknown) => {
+      if (active) setOauthError(oauthErrorMessage(error, null));
     });
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
-      if (e === "SIGNED_IN" && s) navigate({ to: safeRedirect(redirect), replace: true });
+      if (e === "SIGNED_IN" && s) void navigate({ to: safeRedirect(redirect), replace: true });
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, [navigate, redirect]);
 
   async function submit(e: FormEvent) {
@@ -132,11 +148,28 @@ function AuthPage() {
     }
   }
 
-  async function oauth(provider: "google" | "lovable") {
-    const returnUrl = new URL("/auth", window.location.origin);
-    if (redirect) returnUrl.searchParams.set("redirect", safeRedirect(redirect));
-    const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: returnUrl.toString() });
-    if (result.error) toast.error("Sign-in failed. Please try again.");
+  async function oauth(provider: OAuthProvider) {
+    if (oauthBusy || busy) return;
+    setOauthBusy(provider);
+    setOauthError(null);
+    try {
+      const returnUrl = new URL("/auth", window.location.origin);
+      if (redirect) returnUrl.searchParams.set("redirect", safeRedirect(redirect));
+      const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: returnUrl.toString() });
+      if (result.redirected) return;
+      if (result.error) {
+        setOauthError(oauthErrorMessage(result.error, provider));
+        return;
+      }
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!data.session) throw new Error("Sign-in session was not saved");
+      await navigate({ to: safeRedirect(redirect), replace: true });
+    } catch (error) {
+      setOauthError(oauthErrorMessage(error, provider));
+    } finally {
+      setOauthBusy(null);
+    }
   }
 
   return (
@@ -157,13 +190,14 @@ function AuthPage() {
                 : "Use the email your admin registered for your business."}
           </p>
           <div className="mt-6 grid gap-2">
-            <Button type="button" variant="outline" className="h-10" onClick={() => oauth("google")}>
-              <GoogleLogo /> Continue with Google
+            <Button type="button" variant="outline" className="h-10" disabled={busy || oauthBusy !== null} onClick={() => oauth("google")}>
+              <GoogleLogo /> {oauthBusy === "google" ? "Opening Google…" : "Continue with Google"}
             </Button>
-            <Button type="button" variant="outline" className="h-10" onClick={() => oauth("lovable")}>
-              <LovableMark className="size-[18px]" /> Continue with Lovable
+            <Button type="button" variant="outline" className="h-10" disabled={busy || oauthBusy !== null} onClick={() => oauth("lovable")}>
+              <LovableMark className="size-[18px]" /> {oauthBusy === "lovable" ? "Opening Lovable…" : "Continue with Lovable"}
             </Button>
           </div>
+          {oauthError && <p role="alert" className="mt-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{oauthError}</p>}
           <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
@@ -196,7 +230,7 @@ function AuthPage() {
               )}
             </div>
             )}
-            <Button type="submit" variant="hero" className="h-10" disabled={busy}>
+            <Button type="submit" variant="hero" className="h-10" disabled={busy || oauthBusy !== null}>
               {busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "forgot" ? "Send reset link" : "Create account"}
             </Button>
           </form>

@@ -1,5 +1,11 @@
 # Roadmap
 
+## Current request: Google sign-in failure (file-128)
+- [x] Reproduce the managed Google handoff; identify the paused Lovable Cloud backend and exhausted Cloud credits as the current sign-in outage.
+- [x] Add shared safe OAuth error messages, callback-error handling, saved-session confirmation and duplicate-click guards on both `/auth` and `/wallet`.
+- [x] Verify cancellation, callback refresh, sensitive-detail redaction and wallet behavior in the browser; the production Google button reaches Google's real sign-in page.
+- [ ] After Cloud credits are available and the backend is resumed, verify new/existing Google account sign-in, production/preview callbacks, session persistence and logout. This cannot be certified while auth is paused.
+
 ## Current request: Review Writer recovery (file-127)
 - [x] Repair unresolved-request handling on live and refreshed customer pages.
 - [x] Remove premature review-provider timers; add bounded retries only for confirmed pre-execution refusals.

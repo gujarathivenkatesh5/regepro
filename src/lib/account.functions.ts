@@ -3,7 +3,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { createPublicClient } from "./public-client.server";
-import { isEmailIdentifier, normalizeMobile, passwordStrongEnough, tempPasswordExpired } from "./account-rules";
+import { isEmailIdentifier, normalizeMobile, passwordStrongEnough, signInServiceDown, SIGN_IN_UNAVAILABLE, tempPasswordExpired } from "./account-rules";
 
 const WRONG = "Wrong email/mobile number or password.";
 
@@ -30,19 +30,22 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
 
     let email = data.identifier.toLowerCase();
     if (!isEmailIdentifier(data.identifier)) {
-      const { data: acc } = await supabaseAdmin
+      const { data: acc, error: accError } = await supabaseAdmin
         .from("owner_accounts")
         .select("login_email")
         .eq("mobile", normalizeMobile(data.identifier))
         .maybeSingle();
+      // A failed lookup is a service problem, never proof that the number is unknown.
+      if (accError) throw new Error(SIGN_IN_UNAVAILABLE);
       if (acc) email = acc.login_email;
       else {
-        const { data: staff } = await supabaseAdmin
+        const { data: staff, error: staffError } = await supabaseAdmin
           .from("staff_members")
           .select("login_email")
           .eq("login_mobile", normalizeMobile(data.identifier))
           .neq("login_email", "")
           .limit(1);
+        if (staffError) throw new Error(SIGN_IN_UNAVAILABLE);
         if (!staff?.[0]) throw new Error(WRONG);
         email = staff[0].login_email;
       }
@@ -50,6 +53,7 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
 
     const { data: auth, error } = await createPublicClient().auth.signInWithPassword({ email, password: data.password });
     if (error || !auth.session) {
+      if (signInServiceDown(error)) throw new Error(SIGN_IN_UNAVAILABLE);
       if (error?.message?.toLowerCase().includes("confirm")) throw new Error("Please confirm your email first, then sign in.");
       throw new Error(WRONG);
     }
@@ -89,7 +93,10 @@ export const changeMyPassword = createServerFn({ method: "POST" })
     const email = String((context.claims as { email?: string }).email ?? "");
     if (!email) throw new Error("This account has no email address.");
     const check = await createPublicClient().auth.signInWithPassword({ email, password: data.currentPassword });
-    if (check.error) throw new Error("Your current password is not correct.");
+    if (check.error) {
+      if (signInServiceDown(check.error)) throw new Error("The service is temporarily unavailable. Your password was not changed. Please try again shortly.");
+      throw new Error("Your current password is not correct.");
+    }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.auth.admin.updateUserById(context.userId, { password: data.newPassword });
     if (error) throw new Error("Couldn't change the password. Please try again.");

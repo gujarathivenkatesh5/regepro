@@ -1,5 +1,5 @@
 /** Browser-side service monitor: enters "unavailable" only on a real outage and re-checks with growing gaps. */
-import { classifyFailure, failureInputFrom, isOutage, probeDelayMs } from "./cloud-health";
+import { answerSuggestsOutage, classifyFailure, failureInputFrom, isOutage, probeDelayMs, watchedRequest } from "./cloud-health";
 
 export type CloudStatus = "ok" | "offline" | "cloud_unavailable";
 export type CloudHealth = { status: CloudStatus; since: number | null; checking: boolean };
@@ -73,8 +73,14 @@ export async function checkCloudNow(): Promise<void> {
 /** Tell the monitor about a failed request. Ordinary refusals are ignored. */
 export function reportCloudFailure(error: unknown): void {
   if (typeof window === "undefined") return;
-  const kind = classifyFailure(failureInputFrom(error, navigator.onLine));
-  if (kind === "none") { timeouts = 0; return; }
+  const input = failureInputFrom(error, navigator.onLine);
+  const kind = classifyFailure(input);
+  if (kind === "none") {
+    timeouts = 0;
+    // A server call that failed without saying why may hide an outage: confirm quietly, show nothing if healthy.
+    if (input.status === undefined && !input.code) suspectCloudFailure();
+    return;
+  }
   if (kind === "timeout") timeouts += 1;
   if (!isOutage(kind, timeouts)) return;
   if (state.status !== "ok") return;
@@ -83,9 +89,52 @@ export function reportCloudFailure(error: unknown): void {
   void checkCloudNow();
 }
 
+let lastSuspect = 0;
+/** Something looked like an outage: confirm with one health check, at most every 30 seconds. Shows nothing if healthy. */
+export function suspectCloudFailure(): void {
+  if (typeof window === "undefined" || state.status !== "ok") return;
+  const now = Date.now();
+  if (now - lastSuspect < 30_000) return;
+  lastSuspect = now;
+  void checkCloudNow();
+}
+
+/**
+ * Watches every browser request to the backend and to this app's server calls, so
+ * screens that handle their own errors (sign-in, counter buttons, toasts) are covered
+ * without changing them. It never alters a request or its answer.
+ */
+function watchFetch() {
+  const marked = window as unknown as { __rgpFetchWatched?: boolean };
+  if (marked.__rgpFetchWatched) return;
+  marked.__rgpFetchWatched = true;
+  const original = window.fetch.bind(window);
+  const backendUrl = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+  window.fetch = async (input, init) => {
+    let watched: ReturnType<typeof watchedRequest> = null;
+    try {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      watched = watchedRequest(url, backendUrl, window.location.origin);
+    } catch { /* unreadable request: not watched */ }
+    try {
+      const response = await original(input, init);
+      if (answerSuggestsOutage(watched, response.status)) suspectCloudFailure();
+      return response;
+    } catch (error) {
+      const aborted = error instanceof DOMException && error.name === "AbortError";
+      if (watched && !aborted) {
+        if (!navigator.onLine) set({ status: "offline", since: state.since ?? Date.now() });
+        else suspectCloudFailure();
+      }
+      throw error;
+    }
+  };
+}
+
 function wire() {
   if (wired || typeof window === "undefined") return;
   wired = true;
+  watchFetch();
   window.addEventListener("offline", () => set({ status: "offline", since: state.since ?? Date.now() }));
   window.addEventListener("online", () => { attempt = 0; void checkCloudNow(); });
   if (!navigator.onLine) set({ status: "offline", since: Date.now() });

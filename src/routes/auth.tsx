@@ -12,6 +12,7 @@ import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { signInWithIdentifier } from "@/lib/account.functions";
+import { reportCloudFailure } from "@/lib/cloud-health-store";
 import { isEmailIdentifier, isValidMobile } from "@/lib/account-rules";
 import { oauthCallbackMessage, oauthErrorMessage, type OAuthProvider } from "@/lib/auth-errors";
 
@@ -118,6 +119,7 @@ function AuthPage() {
         const { error } = await supabase.auth.setSession(tokens);
         if (error) throw error;
       } catch (err) {
+        reportCloudFailure(err);
         toast.error(err instanceof Error ? err.message : "Couldn't sign in");
       } finally {
         setBusy(false);

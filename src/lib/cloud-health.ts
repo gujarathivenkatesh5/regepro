@@ -16,7 +16,7 @@ export type FailureInput = {
 const OUTAGE_STATUS = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530, 540, 544]);
 const NETWORK_TEXT = /failed to fetch|networkerror|load failed|network request failed|fetch failed|err_network|econnrefused|enotfound|getaddrinfo/i;
 const TIMEOUT_TEXT = /timed? ?out|timeout|aborterror|the operation was aborted/i;
-const PAUSED_TEXT = /project (is )?paused|backend is paused|service unavailable|bad gateway|origin (dns|is unreachable)|upstream connect|error code: (10\d\d|5\d\d)/i;
+const PAUSED_TEXT = /project (is )?paused|backend is paused|service unavailable|temporarily unavailable|bad gateway|origin (dns|is unreachable)|upstream connect|error code: (10\d\d|5\d\d)/i;
 /** Database, API and sign-in refusals: the service answered, so it is up. */
 const ANSWERED_CODE = /^(PGRST\d+|\d{5}|[0-9A-Z]{5}|invalid_credentials|invalid_grant|user_not_found|email_not_confirmed|over_request_rate_limit|weak_password)$/;
 
@@ -71,4 +71,22 @@ export const SAVE_STATE_LABEL: Record<SaveState, string> = {
 /** Only a confirmed cloud commit may be shown as saved to the cloud. */
 export function isCloudSaved(state: SaveState): boolean {
   return state === "synced";
+}
+
+export type WatchedRequest = "backend" | "server" | null;
+/** Which requests the monitor watches: the hosted backend and this app's own server calls (never the health check itself). */
+export function watchedRequest(url: string, backendUrl: string | undefined, origin: string): WatchedRequest {
+  const backend = backendUrl?.replace(/\/+$/, "");
+  if (backend && url.startsWith(`${backend}/`)) return url.includes("/auth/v1/health") ? null : "backend";
+  const path = url.startsWith(origin) ? url.slice(origin.length) : url.startsWith("/") ? url : "";
+  return path.startsWith("/_serverFn/") ? "server" : null;
+}
+/**
+ * Whether an answer is worth one confirming health check. A server-call 5xx may be an
+ * ordinary fault, so it only ever triggers a check, never the notice by itself.
+ */
+export function answerSuggestsOutage(watched: WatchedRequest, status: number): boolean {
+  if (watched === "backend") return classifyFailure({ status }) === "cloud_unavailable";
+  if (watched === "server") return status >= 500;
+  return false;
 }

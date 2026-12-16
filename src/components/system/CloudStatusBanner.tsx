@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { CloudOff, RefreshCw, WifiOff } from "lucide-react";
-import { checkCloudNow, getCloudHealth, getServerCloudHealth, onCloudRecovered, subscribeCloudHealth } from "@/lib/cloud-health-store";
+import { checkCloudNow, getCloudHealth, getServerCloudHealth, subscribeCloudHealth } from "@/lib/cloud-health-store";
 import { supabase } from "@/integrations/supabase/client";
 
 /** Counts actions waiting on this device for the signed-in person, across their businesses. */
@@ -33,13 +32,11 @@ function usePendingCount(active: boolean) {
   return active ? count : 0;
 }
 
+/** Needs no providers, so the root error screen can show it too. */
 export function CloudStatusBanner() {
   const health = useSyncExternalStore(subscribeCloudHealth, getCloudHealth, getServerCloudHealth);
-  const queryClient = useQueryClient();
   const down = health.status !== "ok";
   const pending = usePendingCount(down);
-
-  useEffect(() => onCloudRecovered(() => { void queryClient.invalidateQueries(); }), [queryClient]);
 
   if (!down) return null;
   const offline = health.status === "offline";

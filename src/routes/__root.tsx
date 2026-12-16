@@ -12,6 +12,7 @@ import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
 import { useSession } from "@/hooks/use-auth";
 import { CloudStatusBanner } from "@/components/system/CloudStatusBanner";
+import { onCloudRecovered, suspectCloudFailure } from "@/lib/cloud-health-store";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -48,10 +49,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const { user } = useSession();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    // A page that failed to load may be an outage: check once so the notice can say so.
+    suspectCloudFailure();
   }, [error]);
+  useEffect(() => onCloudRecovered(() => { void router.invalidate().then(() => reset()); }), [router, reset]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="min-h-screen bg-background">
+    <CloudStatusBanner />
+    <div className="flex min-h-[80vh] items-center justify-center px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           This page didn't load
@@ -77,6 +83,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           </a>
         </div>
       </div>
+    </div>
     </div>
   );
 }
@@ -159,6 +166,9 @@ function RootComponent() {
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);
+
+  // When the service comes back, reload what is on screen instead of leaving stale or failed data.
+  useEffect(() => onCloudRecovered(() => { void router.invalidate(); void queryClient.invalidateQueries(); }), [router, queryClient]);
 
   useEffect(() => {
     let code: string | null = null;

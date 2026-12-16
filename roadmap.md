@@ -3,9 +3,12 @@
 ## Current request: backup, offline fallback and failover (file-129)
 - [x] Outage detection that ignores ordinary refusals (sign-in, permission, validation, limits), with a site-wide "not saved to the cloud" notice, spaced reconnect checks and automatic refresh on recovery.
 - [x] On-device pending queue (per person and business, one key per action, removed only after cloud confirmation, credentials refused) with tests. Not yet connected to any counter action.
+- [x] Outage is detected on every screen (backend calls, failed page loads, saves), and sign-in / change-password say "service unavailable" instead of "wrong password" during an outage.
+- [ ] Found, not fixed: during the outage the public review page (/r/<id>) takes about a minute to answer before showing an error, on the published site too. The data reads fail within seconds; the cause of the wait is not identified.
+- [ ] Not covered: a screen that saves only through a server call and handles its own error shows that call's message; the notice then appears at the next read or page load, not instantly.
 - [ ] Connect counter actions (stamps first) to the pending queue and add the sync history: needs the hosted database running to confirm each action is repeat-safe and to add tables. Waits on Cloud credits.
-- [ ] Automatic off-site backup copies with retention, verification and failure alerts: waits on the owner's choice of outside storage and its access keys, and on the database running.
-- [ ] Standby PostgreSQL database, failover and failback: waits on the owner's answer and connection details.
+- [ ] Automatic off-site backup copies with retention, verification and failure alerts: owner chose their own cloud storage (S3 / R2 / Backblaze). Waits on its access keys (bucket, region/endpoint, key ID, secret) and on the database running.
+- [ ] Standby PostgreSQL database, failover and failback: owner answered "No, skip it for now" — not being built.
 - [ ] Master Admin "Database Health & Recovery" screen and the 12 recovery scenarios: after the items above.
 
 ## Current request: Google sign-in failure (file-128)

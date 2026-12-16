@@ -49,3 +49,14 @@ export function generateTempPassword(random: (n: number) => Uint32Array = (n) =>
 export function tempPasswordExpired(mustChange: boolean, expiresAt: string | null, now: Date): boolean {
   return mustChange && !!expiresAt && Date.parse(expiresAt) < now.getTime();
 }
+
+export const SIGN_IN_UNAVAILABLE = "The sign-in service is temporarily unavailable. Your password was not checked. Please try again shortly.";
+/**
+ * True when a sign-in failed because the service did not answer properly (no status,
+ * or a server-side status), so it must never be reported as a wrong password.
+ */
+export function signInServiceDown(error: { status?: number | undefined; name?: string | undefined } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.name === "AuthRetryableFetchError") return true;
+  return error.status === undefined || error.status === 0 || error.status >= 500;
+}

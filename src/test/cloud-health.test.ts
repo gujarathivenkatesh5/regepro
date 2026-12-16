@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { classifyFailure, failureInputFrom, isCloudSaved, isOutage, probeDelayMs } from "@/lib/cloud-health";
+import { signInServiceDown } from "@/lib/account-rules";
+import { answerSuggestsOutage, classifyFailure, failureInputFrom, isCloudSaved, isOutage, probeDelayMs, watchedRequest } from "@/lib/cloud-health";
 
 describe("cloud failure classification", () => {
   it("treats a paused or unreachable backend as an outage", () => {
@@ -39,5 +40,32 @@ describe("cloud failure classification", () => {
     expect(isCloudSaved("saved_locally")).toBe(false);
     expect(isCloudSaved("sync_pending")).toBe(false);
     expect(isCloudSaved("sync_failed")).toBe(false);
+  });
+  it("watches backend and server calls, but not the health check or other sites", () => {
+    const backend = "https://db.example.cloud/";
+    const origin = "https://app.example";
+    expect(watchedRequest("https://db.example.cloud/rest/v1/customers", backend, origin)).toBe("backend");
+    expect(watchedRequest("https://db.example.cloud/auth/v1/health", backend, origin)).toBe(null);
+    expect(watchedRequest("https://app.example/_serverFn/abc", backend, origin)).toBe("server");
+    expect(watchedRequest("/_serverFn/abc", backend, origin)).toBe("server");
+    expect(watchedRequest("https://fonts.googleapis.com/css2", backend, origin)).toBe(null);
+    expect(watchedRequest("https://app.example/pricing", backend, origin)).toBe(null);
+  });
+  it("asks for a health check only on answers that look like an outage", () => {
+    expect(answerSuggestsOutage("backend", 530)).toBe(true);
+    expect(answerSuggestsOutage("backend", 500)).toBe(false);
+    expect(answerSuggestsOutage("backend", 401)).toBe(false);
+    expect(answerSuggestsOutage("backend", 200)).toBe(false);
+    expect(answerSuggestsOutage("server", 500)).toBe(true);
+    expect(answerSuggestsOutage("server", 403)).toBe(false);
+    expect(answerSuggestsOutage(null, 530)).toBe(false);
+  });
+  it("never calls a service failure a wrong password", () => {
+    expect(signInServiceDown({ status: 400, name: "AuthApiError" })).toBe(false);
+    expect(signInServiceDown({ status: 530, name: "AuthApiError" })).toBe(true);
+    expect(signInServiceDown({ status: 0, name: "AuthRetryableFetchError" })).toBe(true);
+    expect(signInServiceDown({ name: "AuthUnknownError" })).toBe(true);
+    expect(signInServiceDown(null)).toBe(false);
+    expect(classifyFailure({ message: "The sign-in service is temporarily unavailable." })).toBe("cloud_unavailable");
   });
 });

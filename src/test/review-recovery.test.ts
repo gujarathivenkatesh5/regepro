@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mayStartNewReview, reviewNeedsRecovery, safeReviewRetryDelay, reviewCallsConfirmRejection } from '@/lib/review-job';
+import { mayStartNewReview, reviewNeedsRecovery, safeReviewRetryDelay, reviewCallsConfirmRejection, reviewCallsEndedWithoutReview, customerReviewNotice } from '@/lib/review-job';
 
 describe('billing-safe review recovery', () => {
   it.each(['running', 'generated', 'unknown'])('retains the original capability for %s', status => {
@@ -35,5 +35,23 @@ describe('reconciliation of multiple recorded refusal attempts', () => {
     expect(reviewCallsConfirmRejection([busy, { ...busy, ok: true, error: null }])).toBe(false);
     expect(reviewCallsConfirmRejection([busy, { ...busy, error: 'Provider stream ended before its completion marker' }])).toBe(false);
     expect(reviewCallsConfirmRejection([])).toBe(false);
+  });
+});
+
+describe('a writer call that ended without a review', () => {
+  const cut = { ok: false, error: 'Provider stream ended before its completion marker (212 characters received)' };
+  it('lets the customer write again once every recorded call has ended with an error', () => {
+    expect(reviewCallsEndedWithoutReview([cut])).toBe(true);
+    expect(reviewCallsEndedWithoutReview([{ ok: false, error: 'Provider error 503' }, { ok: false, error: 'fetch failed' }])).toBe(true);
+  });
+  it('stays locked when a call succeeded, timed out, or nothing was recorded', () => {
+    expect(reviewCallsEndedWithoutReview([cut, { ok: true, error: null }])).toBe(false);
+    expect(reviewCallsEndedWithoutReview([{ ok: false, error: 'Provider request timed out' }])).toBe(false);
+    expect(reviewCallsEndedWithoutReview([])).toBe(false);
+  });
+  it('shows customers only messages written for them', () => {
+    expect(customerReviewNotice("You've written several drafts in a few minutes. Please wait a little and try again.")).toContain('several drafts');
+    expect(customerReviewNotice('AI is temporarily unavailable for this business. Check your AI key and model in AI settings.')).toBeNull();
+    expect(customerReviewNotice(null)).toBeNull();
   });
 });

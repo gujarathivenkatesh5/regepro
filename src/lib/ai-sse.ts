@@ -77,6 +77,8 @@ export function pieceFromProviderEvent(protocol: StreamProtocol, e: SseEvent): S
   if (protocol === "gemini") {
     const candidate = (j["candidates"] as { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[] | undefined)?.[0];
     const parts = candidate?.content?.parts ?? [];
+    const blocked = (j["promptFeedback"] as { blockReason?: string } | undefined)?.blockReason;
+    if (!candidate && blocked) return { text: "", error: `Request blocked by the provider (${String(blocked).slice(0, 40)})` };
     const u = j["usageMetadata"] as { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
     return {
       text: parts.filter((p) => !p.thought).map((p) => p.text ?? "").join(""),

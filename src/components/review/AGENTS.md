@@ -7,3 +7,5 @@
 - Live text is revealed smoothly from what actually streamed and continues from that point once the saved result arrives; reduced-motion users see it at once.
 
 - Unknown outcomes retain their private pending capability on live delivery and refresh; only confirmed failed or committed results unlock another request. Bounded retries apply solely to explicit pre-execution refusals.
+- Opening or reloading the page is silent: one read-only status check of a pending request, no writer window, spinner or polling; a still-unsettled request is checked when the customer next taps Write.
+- A request whose every recorded writer call ended with an error (not a timeout) is closed as failed on the next status read, and a request the server never recorded is released after three empty reads, so the customer is not left waiting for a review that cannot arrive.

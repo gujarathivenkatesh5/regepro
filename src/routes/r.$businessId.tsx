@@ -173,18 +173,39 @@ function ReviewPage() {
       if (job.result) {
         activeStreamId.current = requestId;
         finishStream(requestId, { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }, null);
-      } else if (mayStartNewReview(job.status)) {
+      } else if (mayStartNewReview(job.status) || job.status === "not_found") {
         inFlight.current = false; activeStreamId.current = null;
         sessionStorage.removeItem(pendingKey);
         setReview(previous => previous ? { ...previous, canRetry: true } : null);
         setError("The review could not be generated. You can safely try again.");
       } else {
-        inFlight.current = true; activeStreamId.current = requestId;
+        activeStreamId.current = requestId;
         setReview(previous => previous?.draftId ? { ...previous, canRetry: false } : { review: "", draftId: null, token: null, canRetry: false });
         setError(REVIEW_RECOVERY_NOTICE);
       }
     } catch { setError("Couldn't check the original request. Please check again when connected."); }
-    finally { recovering.current = false; setLoading(false); }
+    finally { recovering.current = false; inFlight.current = false; setLoading(false); }
+  }
+  // Opening or reloading the page stays quiet: one status read, no window, no spinner, no waiting loop.
+  async function settlePending(requestId: string) {
+    try {
+      const job = await checkJob({ data: { businessId: business.id, requestId } });
+      if (job.result) {
+        const saved: GeneratedReview = { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
+        sessionStorage.removeItem(pendingKey);
+        setHistory(previous => [saved, ...previous.filter(row => row.draftId !== saved.draftId)]);
+        const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+        const ids = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+        sessionStorage.setItem(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
+      } else if (mayStartNewReview(job.status) || job.status === "not_found") {
+        sessionStorage.removeItem(pendingKey);
+      } else if (!streamingRequest.current && !activeStreamId.current) {
+        // Still being written: nothing is shown now; the customer's next tap on Write checks it first.
+        activeStreamId.current = requestId;
+      }
+    } catch {
+      if (!streamingRequest.current && !activeStreamId.current) activeStreamId.current = requestId;
+    }
   }
   useEffect(() => {
     const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
@@ -194,8 +215,8 @@ function ReviewPage() {
       }).catch(() => setError("Couldn't load your review history. Please check your connection."));
     }
     const pending = sessionStorage.getItem(pendingKey);
-    if (pending) { inFlight.current = true; activeStreamId.current = pending; void recoverOriginal(pending); }
-  }, [business.id]); // Recovery reads only: page opening never starts generation.
+    if (pending) void settlePending(pending);
+  }, [business.id]); // Read-only and silent: opening or reloading the page never opens the writer or starts generation.
 
 
   const visibleServices = useMemo(
@@ -221,9 +242,11 @@ function ReviewPage() {
   const categoryDisplay = classificationLabel(business) || business.custom_business_type_name || typeInfo.label;
 
   function write(input: WriterInput, opts: WriterOptions = options) {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    if (inFlight.current || streamingRequest.current) return;
     lastInput.current = input;
+    // An earlier request that is still unsettled is checked first (read-only), never written a second time.
+    if (activeStreamId.current) { void recoverOriginal(activeStreamId.current); return; }
+    inFlight.current = true;
     const requestKey = crypto.randomUUID();
     sessionStorage.setItem(pendingKey, requestKey);
     activeStreamId.current = requestKey;
@@ -264,7 +287,7 @@ function ReviewPage() {
     streamingRequest.current = null;
     const resolved = !!result?.draftId || result?.canRetry === true;
     activeStreamId.current = resolved ? null : requestId;
-    inFlight.current = !resolved;
+    inFlight.current = false;
     if (resolved) sessionStorage.removeItem(pendingKey);
     setLoading(false);
     setStreamRequest(null);

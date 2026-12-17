@@ -14,7 +14,7 @@ import { copyText } from "@/components/review/copy-text";
 import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
 import { useServerFn } from "@tanstack/react-start";
 import { getReviewGeneration } from "@/lib/review-job.functions";
-import { committedStreamReview, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
+import { committedStreamReview, customerReviewNotice, REVIEW_MISSING_READS, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { REFINE_ACTIONS, type RefineAction } from "@/lib/growth-prompts";
 
 export type GeneratedReview = { canRetry?: boolean; notice?: string; review: string; draftId: string | null; token: string | null; partial?: boolean; cancelled?: boolean };
@@ -101,11 +101,20 @@ export function ReviewDialog({
         const saved = committedStreamReview(streamed);
         if (saved) return saved;
         // Only interrupted streams need recovery reads; never replay inference.
+        const released = (reason: string | null | undefined): GeneratedReview => {
+          const notice = customerReviewNotice(reason);
+          return { review: "", draftId: null, token: null, canRetry: true, ...(notice ? { notice } : {}) };
+        };
+        let missing = 0;
         for (let attempt = 0; attempt < 15; attempt++) {
           try {
             const job = await checkJob({ data: { businessId: request.input.businessId, requestId: request.id } });
             if (job.result) return { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
-            if (job.status === "failed") return { review: "", draftId: null, token: null, canRetry: true };
+            // A confirmed failure ends the wait at once instead of polling for a review that cannot arrive.
+            if (job.status === "failed") return released(job.error);
+            // The server never recorded this request, so nothing was started.
+            if (job.status === "not_found") { if (++missing >= REVIEW_MISSING_READS) return released(streamed?.error); }
+            else missing = 0;
             // Unknown outcomes get the same read-only reconciliation as running requests.
           } catch { /* Status reads may be retried; inference is never replayed. */ }
           await new Promise(resolve => setTimeout(resolve, 1000));

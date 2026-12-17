@@ -279,6 +279,7 @@ export async function providerStreamFull(p: ProviderRow, key: string, model: str
   }
   if (streamError) throw new Error(redactDiagnosticText(`Provider stream error: ${streamError}`, key, h));
   const outcomeError = providerStreamOutcomeError({ completed, truncated, text });
-  if (outcomeError) throw new Error(outcomeError);
+  // The count tells a cut-off answer from one that never began; the text itself is never logged.
+  if (outcomeError) throw new Error(completed ? outcomeError : `${outcomeError} (${text.length} characters received)`);
   return { text: text.trim(), inputTokens: inTok, outputTokens: outTok, streamed: true };
 }

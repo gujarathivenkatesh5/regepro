@@ -33,6 +33,23 @@ export function committedStreamReview(result: { text: string; draftId?: string |
 
 export const REVIEW_RECOVERY_NOTICE = "Checking whether your review was generated. Please check the original request again; no new review has been started.";
 
+/** Every recorded writer call ended with an error and none succeeded, so no review can still arrive.
+ * Timeouts are excluded: an aborted wait does not prove the writer stopped. */
+export function reviewCallsEndedWithoutReview(calls: readonly { ok: boolean; error: string | null }[]): boolean {
+  return calls.length > 0 && calls.every(call => call.ok === false && !/timed? ?out/i.test(call.error ?? ''));
+}
+
+export const REVIEW_STOPPED_NOTICE = "The review writer stopped before finishing, so no review arrived. You can write a new one.";
+
+/** Only messages written for customers are shown; owner-facing or technical reasons fall back to a generic line. */
+export function customerReviewNotice(message: string | null | undefined): string | null {
+  const text = (message ?? '').trim();
+  return /^(You've written several drafts|The review writer |Pick a service|This review page is not active|Please check the review details)/.test(text) ? text.slice(0, 300) : null;
+}
+
+/** A request the server never recorded was never started: three empty status reads in a row release it. */
+export const REVIEW_MISSING_READS = 3;
+
 export function reviewNeedsRecovery(status: string): boolean {
   return status === 'running' || status === 'generated' || status === 'unknown';
 }

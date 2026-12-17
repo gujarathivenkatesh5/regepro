@@ -8,6 +8,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import {
   checklistForServices,
   hasEnoughToWrite,
+  joinList,
   MIN_EXPERIENCE_LENGTH,
   type ChecklistItem,
   type ReviewSettings,
@@ -24,7 +25,7 @@ export type WriterInput = {
 };
 
 const chip =
-  "rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex min-h-11 items-center rounded-full border px-4 py-2 text-sm transition-[color,background-color,border-color,transform] active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const chipOn = "border-primary bg-primary/15 text-foreground";
 const chipOff = "border-border bg-secondary/40 text-muted-foreground hover:border-primary/50 hover:text-foreground";
 
@@ -57,7 +58,7 @@ export function ReviewWriter({
   const [experience, setExperience] = useState("");
 
   const chosen = services.filter((s) => serviceIds.includes(s.id));
-  const subChoices = [...new Set(chosen.flatMap((s) => s.sub_services))];
+  const withItems = chosen.filter((s) => s.sub_services.length > 0);
   const visibleChecklist = checklistForServices(checklist, serviceIds);
   const tickedVisible = ticked.filter((id) => visibleChecklist.some((c) => c.id === id));
   const ready = hasEnoughToWrite(serviceIds.length, experience, tickedVisible.length);
@@ -103,28 +104,36 @@ export function ReviewWriter({
         </fieldset>
       )}
 
-      {subChoices.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium">Anything specific? (optional)</legend>
-          <div className="flex flex-wrap gap-2">
-            {subChoices.map((x) => {
-              const on = subs.includes(x);
-              return (
-                <button
-                  key={x}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setSubs((c) => (on ? c.filter((y) => y !== x) : [...c, x]))}
-                  className={`${chip} ${on ? chipOn : chipOff}`}
-                >
-                  <ServiceIcon name={x} className="mr-1 size-3.5" />
-                  {x}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
+      {withItems.map((s) => {
+        const picked = s.sub_services.filter((x) => subs.includes(x));
+        return (
+          <fieldset key={s.id} className="grid gap-2 rounded-xl border border-border/60 bg-secondary/20 p-3">
+            <legend className="px-1 text-sm font-medium">Which {s.name}? (optional)</legend>
+            <div className="flex flex-wrap gap-2">
+              {[...new Set(s.sub_services)].map((x) => {
+                const on = subs.includes(x);
+                return (
+                  <button
+                    key={x}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSubs((c) => (on ? c.filter((y) => y !== x) : [...c, x]))}
+                    className={`${chip} ${on ? chipOn : chipOff}`}
+                  >
+                    <ServiceIcon name={x} className="mr-1 size-3.5" />
+                    {x}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="px-1 text-xs text-muted-foreground" aria-live="polite">
+              {picked.length
+                ? `Your review will mention ${joinList(picked)}.`
+                : `Your review will mention ${s.name}. Pick one for more detail.`}
+            </p>
+          </fieldset>
+        );
+      })}
 
       {visibleChecklist.length > 0 && (
         <fieldset className="grid gap-3">

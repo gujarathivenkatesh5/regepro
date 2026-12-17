@@ -139,17 +139,46 @@ export function joinList(items: string[]): string {
   return `${u.slice(0, -1).join(", ")} and ${u[u.length - 1]}`;
 }
 
+const selectionKey = (name: string) => name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+/**
+ * The names a review may mention: for each chosen service, the specific items picked under it replace
+ * the service's own name (the main category is never named next to its item); a service with no item
+ * picked keeps its name. Works on the owner's own hierarchy, so it holds for any trade and language.
+ */
+export function specificSelection(
+  chosen: Pick<ServiceItem, "name" | "sub_services">[],
+  chosenSubs: string[],
+): string[] {
+  const picked = new Set(chosenSubs);
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const service of chosen) {
+    const own = service.sub_services.filter((x) => picked.has(x));
+    for (const raw of own.length ? own : [service.name]) {
+      const name = raw.trim().replace(/\s+/g, " ");
+      const key = selectionKey(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+  }
+  return names;
+}
+
 /**
  * The "services experienced" phrase: only the services and items the customer picked, never extras.
- * Sub-services are kept only when they belong to one of the chosen services.
+ * Sub-services are kept only when they belong to one of the chosen services, and a chosen item
+ * stands in for its main category instead of being listed beside it.
  */
 export function describeSelection(
   chosen: Pick<ServiceItem, "name" | "sub_services">[],
   chosenSubs: string[],
-): { combined: string; subServices: string[] } {
+): { combined: string; subServices: string[]; primary: string } {
   const allowed = new Set(chosen.flatMap((s) => s.sub_services));
   const subs = [...new Set(chosenSubs.filter((x) => allowed.has(x)))];
-  return { combined: joinList([...chosen.map((s) => s.name), ...subs]), subServices: subs };
+  const names = specificSelection(chosen, subs);
+  return { combined: joinList(names), subServices: subs, primary: names[0] ?? "" };
 }
 
 /** Owner dashboard numbers: 4+ star count, 1–2 star "low" count, average to one decimal. */

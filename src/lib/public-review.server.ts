@@ -181,7 +181,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       business.is_gender_specific,
     );
     const picked = eligibleServices.filter((service) => data.serviceIds.includes(service.id));
-    const { combined, subServices } = describeSelection(picked, data.subServices);
+    const { combined, subServices, primary } = describeSelection(picked, data.subServices);
     const main = picked[0];
     const staffList: StaffMember[] = [
       ...(business.owner_name ? [{ name: business.owner_name, gender: business.owner_gender, role: "Owner" }] : []),
@@ -200,6 +200,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       reviewerGender: gender,
       rating: data.rating,
       serviceName: main?.name ?? "",
+      mainItem: primary,
       combinedServices: combined,
       serviceType: main?.service_type ?? "",
       serviceCategory: main?.service_category ?? "",

@@ -151,8 +151,30 @@ describe("staff mentioned in the review", () => {
 
 describe("services in the review", () => {
   const biryani = { name: "Biryani", sub_services: ["Chicken Biryani", "Mutton Biryani"] };
+  const said = (chosen: { name: string; sub_services: string[] }[], subs: string[]) =>
+    describeSelection(chosen, subs).combined;
   it("uses only what the customer picked, never extra items", () => {
-    expect(describeSelection([biryani], ["Mutton Biryani"]).combined).toBe("Biryani and Mutton Biryani");
+    expect(said([biryani], ["Mutton Biryani"])).toBe("Mutton Biryani");
+  });
+  it("names the chosen item instead of its main category, in any trade", () => {
+    expect(said([{ name: "Necklace", sub_services: ["Long Necklace", "Choker"] }], ["Long Necklace"])).toBe("Long Necklace");
+    expect(said([{ name: "Idli", sub_services: ["Ghee Idli", "Podi Idli"] }], ["Ghee Idli"])).toBe("Ghee Idli");
+    expect(said([{ name: "Starters", sub_services: ["Paneer Tikka"] }], ["Paneer Tikka"])).toBe("Paneer Tikka");
+    expect(said([{ name: "ఇడ్లీ", sub_services: ["నెయ్యి ఇడ్లీ"] }], ["నెయ్యి ఇడ్లీ"])).toBe("నెయ్యి ఇడ్లీ");
+  });
+  it("keeps a main service that has no item picked under it", () => {
+    const haircut = { name: "Haircut", sub_services: ["Layer Cut"] };
+    const spa = { name: "Hair Spa", sub_services: ["Keratin Spa"] };
+    expect(said([{ name: "Necklace", sub_services: ["Long Necklace"] }], [])).toBe("Necklace");
+    expect(said([haircut, spa], ["Layer Cut"])).toBe("Layer Cut and Hair Spa");
+    expect(said([{ name: "Idli", sub_services: [] }, { name: "Vada", sub_services: ["Sambar Vada"] }], ["Sambar Vada"])).toBe("Idli and Sambar Vada");
+  });
+  it("never lists the same item twice and reports the first specific item as the main one", () => {
+    const a = { name: "Tiffins", sub_services: ["Ghee Idli"] };
+    const b = { name: "Specials", sub_services: ["ghee idli", "Ghee Idli"] };
+    expect(said([a, b], ["Ghee Idli", "ghee idli"])).toBe("Ghee Idli");
+    expect(describeSelection([biryani], ["Mutton Biryani"]).primary).toBe("Mutton Biryani");
+    expect(describeSelection([biryani], []).primary).toBe("Biryani");
   });
   it("drops items that don't belong to a chosen service", () => {
     expect(describeSelection([biryani], ["Paneer Tikka"]).subServices).toEqual([]);

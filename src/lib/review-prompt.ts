@@ -65,6 +65,8 @@ export type PromptInput = {
   reviewerGender: Gender;
   rating: number;
   serviceName: string;
+  /** The specific item to name in the review; the chosen item when one was picked under the main service. */
+  mainItem?: string;
   combinedServices: string;
   serviceType: string;
   serviceCategory: string;
@@ -123,12 +125,12 @@ export function buildReviewPrompt(p: PromptInput): string {
     `**Location:** ${p.location ? `"${p.location}" (the business's saved location; protected proper noun, mention only if natural)` : "not on record (do not invent one)"}`,
     `**Staff to Praise:** ${praise}`,
     `**Star Rating Given:** ${p.rating} out of 5`,
-    `**Main Service Received:** "${p.serviceName || "not specified"}"`,
+    `**Main Service Received:** "${p.mainItem || p.serviceName || "not specified"}"`,
     `**Services Experienced (Combined):** "${p.combinedServices || "not specified"}"`,
     `**Service Type:** "${p.serviceType || "repeat"}"`,
-    `**Business Category:** "${getBusinessType(p.businessType).label}"`,
+    `**Business Category (background only, never write this label in the review):** "${getBusinessType(p.businessType).label}"`,
     `**Review Angle:** "${angle.title}" (Instruction: ${angle.instruction})`,
-    `**Service Category:** "${p.serviceCategory || "General"}"`,
+    `**Service Category (background only, never write this label in the review):** "${p.serviceCategory || "General"}"`,
     `**Is Business Gender Specific:** "${p.isGenderSpecific ? "Yes" : "No"}"`,
   ];
   if (p.reviewerGender) context.push(`**Reviewer's Gender (chosen by the customer):** "${p.reviewerGender}"`);
@@ -196,7 +198,8 @@ ${ownerInstruction}
 13. **Clean, Respectful & Family-Friendly:** ${REVIEW_CONDUCT_RULES} ${PROFESSIONAL_CONTENT_RULES}
     **Who Is Who & Grammar:** ${IDENTITY_GRAMMAR_RULES} The writer is the customer (first person); the staff member and owner are other people.
 14. **Connected, Coherent Writing:** Write complete, connected sentences that flow logically from one to the next, in one consistent tense, tone, language and script. Never write a list of fragments like "Service very good. Staff nice. Fast delivery." Use the customer's chosen points naturally; it is fine to leave one out rather than force every point into the review. No keyword stuffing, no repeated phrases, no unrelated statements and no word-for-word translation.
-${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-14, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
+15. **Name Each Item Once, Specifically:** "Services Experienced (Combined)" already holds the exact items the customer chose. Name each item as written there, and never put a broader category, group, menu section or type name beside it (never patterns like "Necklace and Long Necklace", "Idli and Ghee Idli", "Biryani and Mutton Biryani", "Haircut and Layer Haircut"). After the first mention, refer to it naturally ("it", "the dish", "the piece", "the service") instead of repeating the same words. Business Category and Service Category are background only: never write those labels, and never describe the visit as a category.
+${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-15, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
 Write the review now:`;
 }
 

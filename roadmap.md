@@ -1,5 +1,13 @@
 # Roadmap
 
+## Current request: cloud cost and background jobs (file-130, part 1 of 3)
+- [x] Audit of all 8 jobs; schedules reduced as the owner's table asked: wallet pass updates every 15 min → daily, Google review sync every 30 min → daily, AI model refresh hourly → weekly (Sunday), automations hourly → every 6 hours; the four daily database jobs now run in one window (02:23–02:39 UTC). About 196 scheduled starts a day → about 10.
+- [x] One shared runner for the four app jobs: records each run, refuses overlapping starts, honours a Master Admin pause switch; Master Admin → Jobs & Health lists all 8 jobs with Run now and Pause/Resume for the four app jobs. Checked by calling each job as the scheduler does (done / already running / paused). The screen itself was not opened in a browser (no admin login available).
+- [ ] Not possible from the app: reading or changing the real schedule (the platform blocks it), so "schedule configuration" and pausing the four database jobs stay with Lovable's Jobs page / chat.
+- [ ] Not done: database size change (documented sizes start at Tiny; current size not confirmed), credit-per-job tracking (the app has no access to billing figures), screens that refresh every 5–30 s while open were left as they are.
+- [ ] Found, not fixed: the AI model refresh reported 20 providers checked, 20 errors and took 47 s when run from the test environment; not yet checked on the published site.
+- [ ] Remaining parts of file-130: full UI/UX redesign; expanded owner control over loyalty and referrals.
+
 ## Current request: backup, offline fallback and failover (file-129)
 - [x] Outage detection that ignores ordinary refusals (sign-in, permission, validation, limits), with a site-wide "not saved to the cloud" notice, spaced reconnect checks and automatic refresh on recovery.
 - [x] On-device pending queue (per person and business, one key per action, removed only after cloud confirmation, credentials refused) with tests. Not yet connected to any counter action.

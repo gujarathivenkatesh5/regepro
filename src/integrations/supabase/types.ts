@@ -3033,6 +3033,62 @@ export type Database = {
           },
         ]
       }
+      background_job_runs: {
+        Row: {
+          finished_at: string | null
+          id: string
+          job: string
+          ok: boolean | null
+          started_at: string
+          started_by: string | null
+          summary: string | null
+          trigger: string
+        }
+        ComputedFields: never
+        Insert: {
+          finished_at?: string | null
+          id?: string
+          job: string
+          ok?: boolean | null
+          started_at?: string
+          started_by?: string | null
+          summary?: string | null
+          trigger: string
+        }
+        Update: {
+          finished_at?: string | null
+          id?: string
+          job?: string
+          ok?: boolean | null
+          started_at?: string
+          started_by?: string | null
+          summary?: string | null
+          trigger?: string
+        }
+        Relationships: []
+      }
+      background_job_settings: {
+        Row: {
+          enabled: boolean
+          job: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          job: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          enabled?: boolean
+          job?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       billing_records: {
         Row: {
           amount: number
@@ -17798,6 +17854,10 @@ export type Database = {
         Returns: undefined
       }
       admin_save_loyalty_settings: { Args: { _s: Json }; Returns: undefined }
+      admin_set_background_job: {
+        Args: { _enabled: boolean; _job: string }
+        Returns: Json
+      }
       admin_wallet_adjust: {
         Args: {
           _card_id: string

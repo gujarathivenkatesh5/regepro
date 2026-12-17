@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AiBulkImport } from "@/components/manage/AiBulkImport";
+import { BackgroundJobsPanel } from "@/components/admin/BackgroundJobsPanel";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { OrderDetail } from "@/components/ops/ServiceScreens";
@@ -260,7 +261,7 @@ export function PlatformHealthPanel() {
         <Stat label="Google-linked businesses" value={h.googleLinked} hint={h.googleLastSync ? `last sync ${new Date(h.googleLastSync).toLocaleString()}` : undefined} />
         <Stat label="Google sync errors" value={h.googleErrors} /><Stat label="Webhooks (24 h)" value={h.webhooks24h} /><Stat label="Webhook failures (24 h)" value={h.webhookFailures24h} />
       </div>
-      <p className="text-xs text-muted-foreground">Background jobs: Google review sync every 30 minutes; automations every 15 minutes.</p>
+      <BackgroundJobsPanel />
     </div>
   );
 }

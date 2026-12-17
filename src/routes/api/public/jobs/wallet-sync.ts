@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
-// Scheduled every 15 minutes: pushes queued stamp-card changes to Google Wallet (counter actions push immediately).
+// Scheduled: retries queued Google Wallet pass updates (counter actions push immediately).
+// The work lives in src/lib/background-job-runner.server.ts so Master Admin "Run now" runs exactly the same code.
 export const Route = createFileRoute("/api/public/jobs/wallet-sync")({
   staticData: { sitemap: false },
   server: {
@@ -9,9 +10,9 @@ export const Route = createFileRoute("/api/public/jobs/wallet-sync")({
       POST: async ({ request }) => {
         const authFailure = await authenticateCronRequest(request);
         if (authFailure) return authFailure;
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { drainWalletQueue } = await import("@/lib/wallet.server");
-        return Response.json(await drainWalletQueue(supabaseAdmin as never));
+        const { runBackgroundJob } = await import("@/lib/background-job-runner.server");
+        const outcome = await runBackgroundJob("wallet-sync", "schedule");
+        return Response.json(outcome, { status: outcome.status === "failed" ? 500 : 200 });
       },
     },
   },

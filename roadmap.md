@@ -1,6 +1,7 @@
 # Roadmap
 
 ## Current request: locations + QR code system (file-139, owner answered "Full attachment")
+- [x] Independent review follow-up: replaced QR history no longer consumes the live marketing-plan allowance; active and switched-off codes still count. Setup-team staff identity is retained on direct QR requests and review steps, including earlier events in the same session. Rollback-only database regressions passed; no test records remain. All businesses have BIDs, so the review-destination redirect concern does not apply to current data.
 - [x] One Main Business QR and one QR per customer-visible location/service area, created automatically and never duplicated; staff, location-linked and custom QR codes; permanent `/qr/<code>` links; replace, switch off, PNG/SVG/print PDF and multi-QR sheet. Checked signed in as a test owner (10 checks).
 - [x] Scanning: location and service-area QR choose their own location, Main QR asks; switched-off, replaced, unknown and unavailable-location codes stop with a message. Checked on a phone-sized screen.
 - [x] Locations inside Business Setup (same records as the dashboard); platform switched off per location; optional Google Place ID per location.

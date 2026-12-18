@@ -40,6 +40,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   m("links", "Public links & QR codes", "Business Management", null, { core: true }),
   m("access", "Access & permissions", "Business Management", null, { core: true }),
   m("activity", "Activity log", "Business Management", null, { core: true }),
+  m("locations", "Locations & Service Areas", "Business Management", null, { core: true }),
   m("organisation", "Branches & departments", "Business Management", null, { limits: ["branches", "departments"] }),
   m("org_units", "Regions, zones & teams", "Business Management", null),
   m("approvals", "Approvals", "Business Management", null),

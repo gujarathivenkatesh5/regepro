@@ -28,7 +28,9 @@ describe("direct review link returns", () => {
     expect(mocks.returned).not.toHaveBeenCalled();
     act(() => { window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); });
     await waitFor(() => expect(mocks.returned).toHaveBeenCalledTimes(1));
-    expect(mocks.returned.mock.calls[0]?.[0]).toEqual(mocks.open.mock.calls[0]?.[0]);
+    // The open carries the customer's location (none here); the return reuses the same business, destination and session.
+    const returned = mocks.returned.mock.calls[0]?.[0] as { data: Record<string, unknown> };
+    expect(mocks.open.mock.calls[0]?.[0]).toEqual({ data: { ...returned.data, locationId: null } });
   });
   it("does not replay another page's pending return", () => {
     sessionStorage.setItem("review-link-returns", JSON.stringify([{ businessId: "TESTBIZ123", destinationId: "google", sessionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", path: "/different-page", away: true }]));

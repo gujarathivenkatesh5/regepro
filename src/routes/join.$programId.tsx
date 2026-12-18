@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Stamp } from "lucide-react";
+import { Gift, Loader2, Stamp, UserPlus } from "lucide-react";
+import { StampCardFace } from "@/components/loyalty/StampCardFace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,24 +45,20 @@ function JoinPage() {
     } finally { setBusy(false); }
   }
   return (
-    <PublicShell title={p.business_name} subtitle={p.name}>
-      <div className="rounded-2xl p-5 text-white shadow-lg" style={{ background: p.color }}>
-        <div className="flex items-center gap-3">
-          {p.logo_url && <img src={p.logo_url} alt="" className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1" />}
-          <div className="min-w-0"><p className="truncate font-display text-lg font-bold">{p.name}</p><p className="text-sm opacity-90">Collect {p.stamps_required} stamps → {p.reward}</p></div>
-        </div>
-        <div className="mt-4 grid grid-cols-5 gap-2" aria-hidden>
-          {Array.from({ length: p.stamps_required }, (_, i) => <span key={i} className="grid aspect-square place-items-center rounded-full border-2 border-white/60"><Stamp className="h-4 w-4 opacity-40" /></span>)}
-        </div>
-      </div>
-      {ref && p.referral_enabled && <p className="glass rounded-2xl p-4 text-center text-sm font-medium">A friend invited you.{p.friend_bonus_stamps ? ` You'll get ${p.friend_bonus_stamps} bonus stamp${p.friend_bonus_stamps > 1 ? "s" : ""} on your first visit.` : ""}</p>}
-      {p.description && <p className="text-center text-sm text-muted-foreground">{p.description}</p>}
-      <form onSubmit={submit} className="glass grid gap-3 rounded-2xl p-5">
-        <div className="grid gap-1.5"><Label htmlFor="sc-name">Your name</Label><Input id="sc-name" autoComplete="name" maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="sc-phone">Mobile number</Label><Input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" maxLength={20} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+    <PublicShell title={p.business_name} subtitle={p.name}
+      mark={p.logo_url
+        ? <img src={p.logo_url} alt="" className="size-12 rounded-2xl border border-primary/40 bg-surface-alt object-contain p-1" />
+        : <span className="grid size-12 place-items-center rounded-2xl border border-primary/40 bg-primary/15 text-primary"><Stamp className="size-6" aria-hidden /></span>}>
+      <StampCardFace title={`Collect ${p.stamps_required} stamps → ${p.reward}`} subtitle={`${p.stamps_required}-visit reward`}
+        stamps={0} required={p.stamps_required} color={p.color} aside={<Gift className="size-5 shrink-0 text-primary" aria-hidden />} />
+      {ref && p.referral_enabled && <p className="rounded-2xl border border-primary/35 bg-primary/10 p-4 text-center text-sm font-medium">A friend invited you.{p.friend_bonus_stamps ? ` You'll get ${p.friend_bonus_stamps} bonus stamp${p.friend_bonus_stamps > 1 ? "s" : ""} on your first visit.` : ""}</p>}
+      {p.description && <p className="text-center text-[13px] leading-[18px] text-muted-foreground">{p.description}</p>}
+      <form onSubmit={submit} className="grid gap-3 rounded-2xl border border-border bg-card p-5">
+        <div className="grid gap-1.5"><Label htmlFor="sc-name">Your name</Label><Input id="sc-name" autoComplete="name" maxLength={80} placeholder="e.g. Ananya Sharma" className="h-11 rounded-lg bg-surface-alt" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="sc-phone">Mobile number</Label><Input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" maxLength={20} placeholder="+91 98765 43210" className="h-11 rounded-lg bg-surface-alt tabular-nums" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
         {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-        <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Get my stamp card</Button>
-        <p className="text-xs text-muted-foreground">Your number is shared only with {p.business_name} to keep your card. Already joined? Enter the same number to open your card.</p>
+        <Button type="submit" className="mt-1 h-12 rounded-lg font-semibold" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />} Get my stamp card</Button>
+        <p className="text-center text-[11px] leading-4 text-muted-foreground">Your number is shared only with {p.business_name} to keep your card. Already joined? Enter the same number to open your card.</p>
       </form>
     </PublicShell>
   );

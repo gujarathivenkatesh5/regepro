@@ -1,0 +1,1 @@
+- The reference dark look is the default palette's dark block in `src/styles.css`, written with `:where()` so side-menu styles, other palettes and personal colours still override it; inset fields/tiles use `surface-alt`, codes use `code-text` — keeps one source for the look without breaking theme options.

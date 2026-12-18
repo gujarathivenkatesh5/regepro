@@ -1,5 +1,14 @@
 # Roadmap
 
+## Current request: adopt the reference design across the app (file-133/134/135, owner answered "all")
+- [x] Shared look: exact reference dark colours for the default theme, Inter + JetBrains Mono, inset/raised surface and second-accent tokens, "tile" button; every screen picks these up. Other palettes, light mode and personal colours still work.
+- [x] Customer loyalty card (/stamp-card/<code>) and join page (/join/<id>) rebuilt to the reference layout with real data; checked on a 390px screen in dark and light, no sideways scroll, copy-code and form validation work.
+- [ ] Owner dashboard rebuilt to the reference layout (sticky business bar, quick actions, KPI cards, review inbox, QR performance, promotions, leaderboard, loyalty activity, bottom phone navigation) — not started; it currently only has the new colours and fonts.
+- [ ] Customer review page (/r/<id>) rebuilt to the fourth reference layout — not started.
+- [ ] Other customer cards (visit pack, voucher, balance card, wallet) moved to the same card layout — not started.
+- [ ] Screen-by-screen pass of owner modules and Master Admin for spacing, tables and phone layouts — not started; signed-in screens were not opened in a browser this turn.
+- [ ] Not published: the owner asked for no publishing without explicit go-ahead.
+
 ## Current request: cloud cost and background jobs (file-130, part 1 of 3)
 - [x] Audit of all 8 jobs; schedules reduced as the owner's table asked: wallet pass updates every 15 min → daily, Google review sync every 30 min → daily, AI model refresh hourly → weekly (Sunday), automations hourly → every 6 hours; the four daily database jobs now run in one window (02:23–02:39 UTC). About 196 scheduled starts a day → about 10.
 - [x] One shared runner for the four app jobs: records each run, refuses overlapping starts, honours a Master Admin pause switch; Master Admin → Jobs & Health lists all 8 jobs with Run now and Pause/Resume for the four app jobs. Checked by calling each job as the scheduler does (done / already running / paused). The screen itself was not opened in a browser (no admin login available).

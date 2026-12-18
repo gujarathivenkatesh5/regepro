@@ -30,8 +30,9 @@
  */
 
 @theme inline {
-  --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -62,6 +63,9 @@
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-star: var(--star);
+  --color-surface-alt: var(--surface-alt);
+  --color-surface-high: var(--surface-high);
+  --color-brand-2: var(--brand-2);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -118,6 +122,10 @@
   --info: oklch(0.55 0.14 245);
   --info-foreground: oklch(0.99 0.01 245);
   --star: oklch(0.76 0.16 80);
+  /* Inset surface (fields, tiles inside a card), raised surface, and the second brand accent. */
+  --surface-alt: oklch(0.965 calc(0.008 * var(--tint)) var(--neutral-h));
+  --surface-high: oklch(0.93 calc(0.012 * var(--tint)) var(--neutral-h));
+  --brand-2: oklch(0.52 0.19 270);
   --border: oklch(0.22 calc(0.035 * var(--tint)) var(--neutral-h) / 13%);
   --input: oklch(0.22 calc(0.035 * var(--tint)) var(--neutral-h) / 20%);
   --ring: oklch(0.52 var(--brand-c) var(--brand-h));
@@ -167,6 +175,9 @@
   --info: oklch(0.75 0.12 245);
   --info-foreground: oklch(0.18 0.04 245);
   --star: oklch(0.85 0.16 85);
+  --surface-alt: oklch(0.185 calc(0.03 * var(--tint)) var(--neutral-h));
+  --surface-high: oklch(0.3 calc(0.04 * var(--tint)) var(--neutral-h));
+  --brand-2: oklch(0.68 0.17 270);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.8 var(--brand-c) var(--brand-h));
@@ -190,6 +201,61 @@
   --shadow-glow: 0 10px 40px -10px oklch(0.8 var(--brand-c) var(--brand-h) / 45%);
   --shadow-card: 0 20px 50px -20px oklch(0 0 0 / 60%);
   --glass-alpha: 70%;
+}
+
+/*
+ * ReviewGeniePro premium dark theme (the default palette in dark mode): the exact reference colours.
+ * :where() keeps this at the same weight as .dark, so the side-menu styles, other palettes and a
+ * person's own colours still override it.
+ */
+.dark:where([data-palette="default"], :not([data-palette])) {
+  --background: oklch(0.18 0.032 266.6); /* #0B1120 */
+  --foreground: oklch(0.984 0.003 247.9); /* #F8FAFC */
+  --card: oklch(0.279 0.037 260); /* #1E293B */
+  --card-foreground: oklch(0.984 0.003 247.9);
+  --popover: oklch(0.279 0.037 260);
+  --popover-foreground: oklch(0.984 0.003 247.9);
+  --primary: oklch(0.81 0.133 204.1); /* #26D9E8 */
+  --primary-foreground: oklch(0.222 0.038 203.7); /* #002023 */
+  --secondary: oklch(0.326 0.04 257.3); /* #273549 */
+  --secondary-foreground: oklch(0.984 0.003 247.9);
+  --muted: oklch(0.326 0.04 257.3);
+  --muted-foreground: oklch(0.711 0.035 256.8); /* #94A3B8 */
+  --accent: oklch(0.326 0.04 257.3);
+  --accent-foreground: oklch(0.984 0.003 247.9);
+  --destructive: oklch(0.711 0.166 22.2); /* #F87171 */
+  --destructive-foreground: oklch(0.2 0.06 22);
+  --success: oklch(0.773 0.153 163.2); /* #34D399 */
+  --success-foreground: oklch(0.2 0.05 163);
+  --warning: oklch(0.769 0.165 70.1); /* #F59E0B */
+  --warning-foreground: oklch(0.22 0.05 70);
+  --star: oklch(0.769 0.165 70.1);
+  --surface-alt: oklch(0.209 0.032 262.4); /* #101827 */
+  --surface-high: oklch(0.326 0.04 257.3); /* #273549 */
+  --brand-2: oklch(0.613 0.209 269.7); /* #5574FF */
+  --border: oklch(0.372 0.039 257.3 / 70%); /* #334155, kept fine and low-contrast */
+  --input: oklch(0.372 0.039 257.3);
+  --ring: oklch(0.81 0.133 204.1);
+  --chart-1: oklch(0.81 0.133 204.1);
+  --chart-2: oklch(0.613 0.209 269.7);
+  --chart-3: oklch(0.773 0.153 163.2);
+  --chart-4: oklch(0.769 0.165 70.1);
+  --chart-5: oklch(0.711 0.166 22.2);
+  --sidebar: oklch(0.209 0.032 262.4);
+  --sidebar-foreground: oklch(0.984 0.003 247.9);
+  --sidebar-primary: oklch(0.81 0.133 204.1);
+  --sidebar-primary-foreground: oklch(0.222 0.038 203.7);
+  --sidebar-accent: oklch(0.279 0.037 260);
+  --sidebar-accent-foreground: oklch(0.984 0.003 247.9);
+  --sidebar-border: oklch(0.372 0.039 257.3 / 60%);
+  --sidebar-ring: oklch(0.81 0.133 204.1);
+
+  --gradient-brand: linear-gradient(120deg, oklch(0.81 0.133 204.1), oklch(0.72 0.15 245));
+  --gradient-glow: radial-gradient(60% 45% at 50% 0%, oklch(0.81 0.133 204.1 / 9%), transparent 70%),
+    radial-gradient(40% 40% at 92% 28%, oklch(0.613 0.209 269.7 / 9%), transparent 70%);
+  --shadow-glow: 0 8px 28px -12px oklch(0.81 0.133 204.1 / 40%);
+  --shadow-card: 0 16px 40px -22px oklch(0 0 0 / 65%);
+  --glass-alpha: 94%;
 }
 
 /* Colour palettes: brand hue/strength and the tint of greys. */
@@ -260,6 +326,13 @@
   border: 1px solid var(--color-border);
   backdrop-filter: blur(14px);
   box-shadow: var(--shadow-card);
+}
+
+/* Codes, IDs and counted figures: fixed-width digits that line up. */
+@utility code-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
 }
 
 @utility text-gradient {

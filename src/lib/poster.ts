@@ -73,7 +73,7 @@ function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) 
   ctx.fill();
 }
 
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight = 800, family = "Sora") {
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight = 800, family = "Inter") {
   let s = size;
   do {
     ctx.font = `${weight} ${s}px ${family}, sans-serif`;
@@ -124,7 +124,7 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   ctx.fillText(o.name || "Our Business", W / 2, y);
   if (o.location) {
     ctx.fillStyle = posterTextColor(o, "location");
-    ctx.font = `500 44px Manrope, sans-serif`;
+    ctx.font = `500 44px Inter, sans-serif`;
     y += 64;
     ctx.fillText(o.location, W / 2, y);
   }
@@ -134,7 +134,7 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   for (let i = 0; i < 5; i++) star(ctx, W / 2 - 200 + i * 100, y + 20, 38);
   y += 110;
   ctx.fillStyle = posterTextColor(o, "heading");
-  ctx.font = `800 60px Sora, sans-serif`;
+  ctx.font = `800 60px Inter, sans-serif`;
   ctx.fillText(o.showGoogle ? "Review us on Google" : "Review us", W / 2, y);
 
   const qrSize = 620;
@@ -149,6 +149,6 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   ctx.fillText(o.message || "Scan to leave a review!", W / 2, y);
 
   ctx.fillStyle = posterTextColor(o, "footer");
-  ctx.font = `600 30px Manrope, sans-serif`;
+  ctx.font = `600 30px Inter, sans-serif`;
   ctx.fillText(o.platformLine?.trim() || "Powered by ReviewGeniePro", W / 2, H - 120);
 }

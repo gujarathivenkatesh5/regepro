@@ -22,24 +22,30 @@ export function ShareWithFriend({ programId, refCode, businessName, programName,
   }, [programId, refCode]);
   const text = referralMessage({ businessName, programName, reward, friendBonus, url });
   const enc = encodeURIComponent(text);
+  const copyLink = async () => { if (await copyText(url)) toast.success("Link copied"); else toast.error("Could not copy the link"); };
   return (
-    <section className="glass grid gap-3 rounded-2xl p-5" aria-labelledby={`share-${refCode}`}>
-      <div className="flex items-center gap-2"><Users className="h-5 w-5 shrink-0 text-primary" /><h2 id={`share-${refCode}`} className="font-display text-lg font-semibold">Share with a friend</h2></div>
-      <p className="text-sm text-muted-foreground">
-        {referrerBonus > 0 ? `You get ${referrerBonus} bonus stamp${referrerBonus > 1 ? "s" : ""}` : "Your friend joins"}
-        {friendBonus > 0 ? ` and your friend gets ${friendBonus}` : ""} when your friend collects their first stamp at {businessName}.
-        {typeof friendsRewarded === "number" && friendsRewarded > 0 ? ` Friends rewarded so far: ${friendsRewarded}.` : ""}
-      </p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Button variant="glass" asChild><a href={`https://wa.me/?text=${enc}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>
-        <Button variant="glass" asChild><a href={`sms:?&body=${enc}`}><MessageSquare /> SMS</a></Button>
-        <Button variant="glass" asChild><a href={`mailto:?subject=${encodeURIComponent(`Join ${businessName}'s ${programName}`)}&body=${enc}`}><Mail /> Email</a></Button>
-        <Button variant="glass" onClick={async () => { if (await copyText(url)) toast.success("Link copied"); else toast.error("Could not copy the link"); }}><Copy /> Copy link</Button>
+    <section className="grid gap-3 rounded-2xl border border-border bg-card p-4" aria-labelledby={`share-${refCode}`}>
+      <div className="flex items-start gap-2">
+        <Users className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0">
+          <h2 id={`share-${refCode}`} className="text-sm font-semibold">Share with a friend</h2>
+          <p className="text-[13px] leading-[18px] text-muted-foreground">
+            {referrerBonus > 0 ? `You get ${referrerBonus} bonus stamp${referrerBonus > 1 ? "s" : ""}` : "Your friend joins"}
+            {friendBonus > 0 ? ` and your friend gets ${friendBonus}` : ""} when your friend collects their first stamp at {businessName}.
+            {typeof friendsRewarded === "number" && friendsRewarded > 0 ? ` Friends rewarded so far: ${friendsRewarded}.` : ""}
+          </p>
+        </div>
       </div>
-      {canShare && <Button variant="hero" onClick={() => { void navigator.share({ title: programName, text, url }).catch(() => undefined); }}><Share2 /> Share</Button>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`https://wa.me/?text=${enc}`} target="_blank" rel="noreferrer"><MessageCircle className="text-success" /> WhatsApp</a></Button>
+        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`sms:?&body=${enc}`}><MessageSquare className="text-primary" /> SMS</a></Button>
+        <Button variant="tile" className="h-11 rounded-lg" asChild><a href={`mailto:?subject=${encodeURIComponent(`Join ${businessName}'s ${programName}`)}&body=${enc}`}><Mail className="text-brand-2" /> Email</a></Button>
+        <Button variant="tile" className="h-11 rounded-lg" onClick={copyLink}><Copy className="text-muted-foreground" /> Copy link</Button>
+      </div>
+      <Button className="h-12 rounded-lg font-semibold" onClick={() => { if (canShare) void navigator.share({ title: programName, text, url }).catch(() => undefined); else void copyLink(); }}><Share2 /> Share referral link</Button>
       <div className="grid justify-items-center gap-1 text-center">
         {qr ? <img src={qr} alt="Share QR code for a friend to scan" className="h-36 w-36 rounded-lg bg-white p-2" /> : <div className="h-36 w-36 animate-pulse rounded-lg bg-muted" />}
-        <p className="text-xs text-muted-foreground">Your share code: <span className="font-mono tracking-widest">{refCode}</span></p>
+        <p className="text-xs text-muted-foreground">Your share code: <span className="code-text text-foreground">{refCode}</span></p>
       </div>
     </section>
   );

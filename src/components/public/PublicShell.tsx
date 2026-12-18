@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 
-export function PublicShell({ title, subtitle, children, wide }: { title: string; subtitle?: string; children: ReactNode; wide?: boolean }) {
+export function PublicShell({ title, subtitle, children, wide, mark }: { title: string; subtitle?: string; children: ReactNode; wide?: boolean; mark?: ReactNode }) {
   return (
-    <div className="min-h-screen px-4 py-8">
-      <main className={`mx-auto grid gap-5 ${wide ? "max-w-5xl" : "max-w-xl"}`}>
-        <header className="text-center">
-          <h1 className="font-display text-2xl font-bold">{title}</h1>
-          {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+    <div className="min-h-screen px-4 py-6 sm:py-8">
+      <main className={`mx-auto grid gap-4 ${wide ? "max-w-5xl" : "max-w-md"}`}>
+        <header className="grid justify-items-center gap-2 text-center">
+          {mark}
+          <div className="grid gap-1">
+            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            {subtitle && <p className="text-[13px] leading-[18px] text-muted-foreground">{subtitle}</p>}
+          </div>
         </header>
         {children}
         <PlatformSupportCta />

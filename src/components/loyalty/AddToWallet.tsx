@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { walletAvailability, googleWalletLink, googleWalletPackLink, googleWalletVoucherLink } from "@/lib/wallet.functions";
 
@@ -26,15 +27,15 @@ export function AddToWallet({ code, kind = "card" }: { code: string; kind?: "car
   const apple = !!data?.apple && kind === "card";
   if (!data || (!apple && !data.google)) return null;
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid gap-2">
       {apple && (
-        <Button asChild className="h-12 rounded-xl bg-foreground text-background hover:bg-foreground/90">
-          <a href={`/api/public/wallet/apple/${code}`} aria-label="Add to Apple Wallet"> Add to Apple Wallet</a>
+        <Button asChild variant="tile" className="h-12 rounded-lg font-semibold">
+          <a href={`/api/public/wallet/apple/${code}`} aria-label="Add to Apple Wallet"><Wallet className="text-primary" /> Add to Apple Wallet</a>
         </Button>
       )}
       {data.google && (
-        <Button onClick={() => google.mutate()} disabled={busy} className="h-12 rounded-xl bg-foreground text-background hover:bg-foreground/90" aria-label="Add to Google Wallet">
-          {busy ? "Opening…" : "Add to Google Wallet"}
+        <Button onClick={() => google.mutate()} disabled={busy} variant="tile" className="h-12 rounded-lg font-semibold" aria-label="Add to Google Wallet">
+          <Wallet className="text-primary" /> {busy ? "Opening…" : "Add to Google Wallet"}
         </Button>
       )}
     </div>

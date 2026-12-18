@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanQrPublicId, dropOffRate, groupQrRows, parseQrContext, parseQrResolved, qrPermanentLink, qrPlace, qrRowState, qrTypeLabel, type QrReportRow } from "@/lib/review-qr";
-import { linkStatus, locationOff, resolveLocationPlatforms, rowsForLocation, parsePublicLocations, type PublicLocations } from "@/lib/review-locations";
+import { resolveInherited, locationOff, resolveLocationPlatforms, rowsForLocation, parsePublicLocations, type PublicLocations } from "@/lib/review-locations";
 import type { PublicPlatformRow } from "@/lib/review-platforms";
 
 const LOC_A = "11111111-1111-4111-8111-111111111111";
@@ -71,7 +71,7 @@ describe("platform switched off for one location", () => {
   it("reads the switched-off list from the public data and labels it for the owner", () => {
     const parsed = parsePublicLocations({ allowOther: false, locations: [{ id: LOC_B, name: "North", off: ["zomato", 7] }] });
     expect(parsed.locations[0]?.off).toEqual(["zomato"]);
-    expect(linkStatus("", "https://example.com/biz", true)).toEqual({ status: "off", url: "" });
+    expect(resolveInherited([{ name: "this location", setting: { mode: "off" } }], "https://example.com/biz")).toEqual({ status: "off", value: "", from: "this location" });
   });
 });
 

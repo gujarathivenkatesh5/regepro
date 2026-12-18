@@ -199,16 +199,6 @@ export function locationOff(p: PublicLocations, locationId: string | null): stri
   return locationId ? p.locations.find((l) => l.id === locationId)?.off ?? [] : [];
 }
 
-export type LinkStatus = "custom" | "inherited" | "none" | "off";
-export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { custom: "Custom for this location", inherited: "Inherited from the business default", none: "Not configured", off: "Switched off for this location" };
-/** How one platform resolves for a location, for the owner's screen. */
-export function linkStatus(customUrl: string, businessUrl: string, switchedOff = false): { status: LinkStatus; url: string } {
-  if (switchedOff) return { status: "off", url: "" };
-  if (customUrl.trim()) return { status: "custom", url: customUrl.trim() };
-  if (businessUrl.trim()) return { status: "inherited", url: businessUrl.trim() };
-  return { status: "none", url: "" };
-}
-
 /**
  * One inheritance rule for every setting: Main Business → Location → Service Area.
  * Each level may hold its own value or be switched off; a level with nothing looks one step up.
@@ -245,8 +235,6 @@ export function parseSocialOverrides(raw: unknown): SocialOverrides {
   }
   return out;
 }
-/** A service area's own settings on top of its parent location's; the nearer level wins per platform. */
-export const mergeSocial = (parent: SocialOverrides, own: SocialOverrides): SocialOverrides => ({ ...parent, ...own });
 /** The social links a customer sees for a location: its effective settings laid over the business's own. */
 export function applySocial<T extends Record<SocialKey, string>>(business: T, effective: SocialOverrides | null | undefined): T {
   if (!effective) return business;

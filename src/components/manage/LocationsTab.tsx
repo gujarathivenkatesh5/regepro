@@ -167,6 +167,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     const index = all.findIndex((x) => x.id === b.id);
     const own = data.platforms.filter((r) => r.branch_id === b.id && r.enabled && urlOf(r));
     const visible = customerVisible(b);
+    const parentNow = inEffectParent(b, all);
     const area = [b.locality, b.city].filter(Boolean).join(", ") || [b.district, b.state].filter(Boolean).join(", ");
     return (
       <li key={b.id} className="rounded-2xl border border-border bg-card p-4">
@@ -185,8 +186,9 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           {b.is_default && <Badge>Default</Badge>}
           <Badge variant="outline">{visible ? "Shown to customers" : !b.is_active ? "Hidden (inactive)" : b.show_on_review_page && b.collect_reviews ? "Hidden (outside its dates)" : "Hidden from customers"}</Badge>
           {own.map((r) => <Badge key={r.id} variant="outline">{r.display_label || r.name} link</Badge>)}
-          {!own.length && <Badge variant="outline">{b.parent_id && all.some((x) => x.id === b.parent_id) ? "Inherits review links" : "Uses business review links"}</Badge>}
-          {b.parent_id && all.some((x) => x.id === b.parent_id) && <Badge variant="outline">Under {all.find((x) => x.id === b.parent_id)?.name}</Badge>}
+          {!own.length && <Badge variant="outline">{parentNow ? "Inherits review links" : "Uses business review links"}</Badge>}
+          {parentNow && <Badge variant="outline">Under {parentNow.display_name || parentNow.name}</Badge>}
+          {b.location_type === "service_area" && b.parent_id && !parentNow && <Badge variant="outline">Parent not in effect</Badge>}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
@@ -222,8 +224,8 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
         </label>
         <div className="mt-4 grid gap-1.5 sm:max-w-sm">
           <SimpleSelect id="loc-default-social" label="Default social link (optional)" value={data.business?.default_social || "none"} onChange={(v) => void setDefaultSocial(v === "none" ? "" : v)}
-            options={[{ value: "none", label: "None" }, ...SOCIAL_KEYS.filter((k) => businessSocial(k) || data.business?.default_social === k).map((k) => ({ value: k, label: SOCIAL_LABEL[k] }))]} />
-          <p className="text-xs text-muted-foreground">Shown first to customers. Add your social links in Business Setup; every location uses them unless you give it its own.</p>
+            options={[{ value: "none", label: "None" }, ...SOCIAL_KEYS.map((k) => ({ value: k, label: SOCIAL_LABEL[k] }))]} />
+          <p className="text-xs text-muted-foreground">Shown first to customers wherever that link exists. Add your social links in Business Setup; every location uses them unless you give it its own.</p>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  EMPTY_LOCATION, addressMode, countsTowardBranchLimit, customerVisible, filterLocationRows, initialChoice, linkStatus, locationFormProblem,
+  EMPTY_LOCATION, addressMode, countsTowardBranchLimit, customerVisible, filterLocationRows, initialChoice, locationFormProblem,
   locationFormValues, locationGroup, locationLine, locationPromptLines, locationTypeLabel, needsLocationChoice, parsePublicLocations, pickerMode,
   resolveLocationPlatforms, rowsForLocation, searchLocations, sessionConversion, type LocationRow, type PublicLocation, type PublicLocations,
 } from "@/lib/review-locations";
@@ -130,9 +130,10 @@ describe("review link for the chosen location", () => {
     expect(resolveLocationPlatforms(noGoogle, [row("g-a", "google", "A")], null, "B", true)).toEqual([]);
   });
   it("tells the owner which link a location uses", () => {
-    expect(linkStatus("https://a.example/x", "https://b.example/y")).toEqual({ status: "custom", url: "https://a.example/x" });
-    expect(linkStatus("", "https://b.example/y")).toEqual({ status: "inherited", url: "https://b.example/y" });
-    expect(linkStatus("", "")).toEqual({ status: "none", url: "" });
+    const here = (url: string) => [{ name: "this location", setting: url ? { mode: "own" as const, value: url } : undefined }];
+    expect(resolveInherited(here("https://a.example/x"), "https://b.example/y")).toEqual({ status: "own", value: "https://a.example/x", from: "this location" });
+    expect(resolveInherited(here(""), "https://b.example/y")).toEqual({ status: "inherited", value: "https://b.example/y", from: "the business" });
+    expect(resolveInherited(here(""), "")).toEqual({ status: "none", value: "", from: "" });
   });
 });
 

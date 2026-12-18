@@ -13414,6 +13414,34 @@ export type Database = {
         }
         Relationships: []
       }
+      review_default_platform: {
+        Row: {
+          display_name: string
+          enabled: boolean
+          id: boolean
+          note: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          display_name?: string
+          enabled?: boolean
+          id?: boolean
+          note?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          display_name?: string
+          enabled?: boolean
+          id?: boolean
+          note?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       review_drafts: {
         Row: {
           answers: NonNullable<Json>
@@ -19160,6 +19188,14 @@ export type Database = {
           is_available: boolean
           name: string
           price: number
+        }[]
+      }
+      public_default_review_platform: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          display_name: string
+          enabled: boolean
+          note: string
         }[]
       }
       public_flood_ok: {

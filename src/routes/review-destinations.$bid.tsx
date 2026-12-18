@@ -5,22 +5,12 @@ import { z } from "zod";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
-import { getPublicReviewDestinations, getPublicReviewQrDestination, resolveBid } from "@/lib/public.functions";
+import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewQrDestination, resolveBid } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { cleanSource } from "@/lib/growth-rules";
 import { reviewDestination, businessAvailability, type AccountStatus, type SubscriptionStatus } from "@/lib/review-rules";
 import { trackEvent } from "@/lib/growth-public.functions";
-import { isTrustedReviewHost, reviewDestinationClickSource } from "@/lib/review-platforms";
-
-type Destination = {
-  destination_id: string;
-  platform_key: string;
-  display_name: string;
-  branch_name: string;
-  destination_url: string;
-  sort_order: number;
-  is_default: boolean;
-};
+import { BUILT_IN_DEFAULT_PLATFORM, isTrustedReviewHost, resolveSharePlatforms, reviewDestinationClickSource, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 
 export const Route = createFileRoute("/review-destinations/$bid")({
   staticData: { sitemap: false },
@@ -41,42 +31,31 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       business.account_status as AccountStatus,
     );
     if (!availability.available) {
-      return { business, available: false, destinations: [] as Destination[], selectedDestinationId: null as string | null, source: cleanSource(deps.src) };
+      return { business, available: false, destinations: [] as SharePlatform[], selectedDestinationId: null as string | null, source: cleanSource(deps.src) };
     }
     const source = cleanSource(deps.src);
-    const [destinations, qr] = await Promise.all([
+    const [destinations, qr, defaultPlatform] = await Promise.all([
       getPublicReviewDestinations({ data: { businessId: resolved.id } }),
       source ? getPublicReviewQrDestination({ data: { businessId: resolved.id, code: source } }) : Promise.resolve(null),
+      getDefaultReviewPlatform().catch(() => BUILT_IN_DEFAULT_PLATFORM),
     ]);
     if (source) {
       await trackEvent({ data: { businessId: resolved.id, event: qr?.valid ? "qr_scan" : "review_page_view", source } });
     } else {
       await trackEvent({ data: { businessId: resolved.id, event: "review_page_view", source: "" } });
     }
-    const fallbackGoogle = reviewDestination(
-      business.google_place_id ?? "",
-      business.manual_review_url ?? "",
-      business.name ?? "",
-      business.location ?? "",
+    // Same list as the review page: the owner's own links, else the platform default, else none.
+    const withGoogle = resolveSharePlatforms(
+      reviewDestination(business.google_place_id ?? "", business.manual_review_url ?? "", business.name ?? "", business.location ?? ""),
+      destinations as PublicPlatformRow[],
+      defaultPlatform,
     );
-    const links = destinations as Destination[];
-    const withGoogle = links.some((destination) => destination.platform_key === "google")
-      ? links
-      : [...links, {
-        destination_id: "google-fallback",
-        platform_key: "google",
-        display_name: "Google Reviews",
-        branch_name: "",
-        destination_url: fallbackGoogle.url,
-        sort_order: -1,
-        is_default: true,
-      }];
     const selected = deps.destinationId ?? qr?.destinationId ?? null;
     return {
       business,
       available: true,
       destinations: withGoogle,
-      selectedDestinationId: withGoogle.some((destination) => destination.destination_id === selected) ? selected : null,
+      selectedDestinationId: withGoogle.some((destination) => destination.id === selected) ? selected : null,
       source,
     };
   },
@@ -108,17 +87,18 @@ function ReviewDestinationsPage() {
   const business = data.business;
   const logoUrl = business.logo_url && (/^https:\/\//i.test(business.logo_url) || /^data:image\//i.test(business.logo_url)) ? business.logo_url : "";
 
-  async function openDestination(destination: Destination) {
+  async function openDestination(destination: SharePlatform) {
     // Links to a site outside the known review platforms ask the visitor first, showing where they're going.
-    let host = "";
-    try { host = new URL(destination.destination_url).hostname.toLowerCase(); } catch { return; }
-    if (!isTrustedReviewHost(host, business.website ?? "") && !window.confirm(`This button opens ${host}. Continue?`)) return;
-    const source = reviewDestinationClickSource(destination.destination_id, data.source);
+    if (!isTrustedReviewHost(destination.host, business.website ?? "") && !window.confirm(`This button opens ${destination.host}. Continue?`)) return;
+    const own = destination.id === "google" || destination.id === "default";
     try {
-      await openClick({ data: { businessId: business.id, event: "review_destination_click", source } });
-    } finally {
-      window.location.assign(destination.destination_url);
+      await openClick({ data: own
+        ? { businessId: business.id, event: "google_open", source: data.source }
+        : { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(destination.id, data.source) } });
+    } catch {
+      /* counting the click must never block the visitor */
     }
+    window.location.assign(destination.url);
   }
 
   return (
@@ -139,14 +119,15 @@ function ReviewDestinationsPage() {
         ) : (
           <section className="grid gap-3 border-t border-border pt-6" aria-label="Review destinations">
             <h2 className="text-lg font-medium">Choose a place to leave a review</h2>
-            {(data.destinations as Destination[]).map((destination) => {
-              const selected = destination.destination_id === data.selectedDestinationId;
-              return <div key={destination.destination_id} className={`flex flex-wrap items-center justify-between gap-3 border-b border-border py-4 ${selected ? "border-l-2 border-l-primary pl-3" : ""}`}>
+            {!data.destinations.length && <p className="text-sm text-muted-foreground">This business hasn't added a public review link yet. Please ask the business for its review link.</p>}
+            {data.destinations.map((destination) => {
+              const selected = destination.id === data.selectedDestinationId;
+              return <div key={destination.id} className={`flex flex-wrap items-center justify-between gap-3 border-b border-border py-4 ${selected ? "border-l-2 border-l-primary pl-3" : ""}`}>
                 <div className="min-w-0">
-                  <h3 className="font-medium">{destination.display_name}</h3>
-                  {destination.branch_name && <p className="text-sm text-muted-foreground">{destination.branch_name}</p>}
+                  <h3 className="font-medium">{destination.name}</h3>
+                  {(destination.branch || destination.note) && <p className="text-sm text-muted-foreground">{destination.branch || destination.note}</p>}
                 </div>
-                <Button variant={selected ? "hero" : "glass"} onClick={() => void openDestination(destination)}><ExternalLink /> Open {destination.display_name}</Button>
+                <Button variant={selected ? "hero" : "glass"} className="min-h-11" onClick={() => void openDestination(destination)}><ExternalLink /> Open {destination.name}</Button>
               </div>;
             })}
           </section>

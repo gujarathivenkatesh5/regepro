@@ -17,14 +17,14 @@ import { ReviewWriter, type WriterInput } from "@/components/review/ReviewWriter
 import { writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
 import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
-import { OtherPlatforms, PhoneAndMaps, type PublicDestination } from "@/components/review/ReviewPageExtras";
-import { reviewDestinationClickSource } from "@/lib/review-platforms";
+import { PhoneAndMaps } from "@/components/review/ReviewPageExtras";
+import { BUILT_IN_DEFAULT_PLATFORM, resolveSharePlatforms, reviewDestinationClickSource, sharePlatformLabel, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
-import { approveReviewDraft, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
+import { approveReviewDraft, getDefaultReviewPlatform, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
@@ -64,16 +64,17 @@ export const Route = createFileRoute("/r/$businessId")({
     if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
-    const [data, qrStaff, destinations] = await Promise.all([
+    const [data, qrStaff, destinations, defaultPlatform] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
         ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
         : Promise.resolve<StaffLookup>({ state: "none" }),
       // Links come from the Review Platforms page; a failed lookup only hides this extra section.
-      getPublicReviewDestinations({ data: { businessId: key } }).catch((): PublicDestination[] => []),
+      getPublicReviewDestinations({ data: { businessId: key } }).catch((): PublicPlatformRow[] => []),
+      getDefaultReviewPlatform().catch(() => BUILT_IN_DEFAULT_PLATFORM),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff, destinations: destinations as PublicDestination[] };
+    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -107,7 +108,7 @@ export const Route = createFileRoute("/r/$businessId")({
 });
 
 function ReviewPage() {
-  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations } = Route.useLoaderData();
+  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform } = Route.useLoaderData();
   useBusinessPageTheme(Route.useParams().businessId);
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
   if (!b) throw new Error("Business not found");
@@ -122,8 +123,11 @@ function ReviewPage() {
   const source = cleanSource(Route.useSearch().src) || (scanned ? "staff-qr" : "");
   const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open" | "phone_click" | "directions_click", eventSource = source) =>
     void track({ data: { businessId: business.id, event, source: eventSource, pageId: null } }).catch(() => undefined);
-  const trackPlatform = (d: PublicDestination) =>
-    void track({ data: { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(d.destination_id, source), pageId: null } }).catch(() => undefined);
+  // An opened link is only ever counted as "opened", never as a posted review.
+  const trackShare = (p: SharePlatform) => {
+    if (p.id === "google" || p.id === "default") { trackOnce("google_open"); return; }
+    void track({ data: { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(p.id, source), pageId: null } }).catch(() => undefined);
+  };
 
   useEffect(() => {
     trackOnce("review_page_view");
@@ -232,11 +236,14 @@ function ReviewPage() {
   );
   const writerStaff = useMemo(() => withQrStaff(staffList, scanned), [staffList, scanned]
   );
-  const destination = reviewDestination(
-    business.google_place_id,
-    business.manual_review_url,
-    business.name,
-    business.location,
+  // Owner's own links only; the platform default appears just when there is none (same list for every rating).
+  const platforms = useMemo(
+    () => resolveSharePlatforms(
+      reviewDestination(business.google_place_id, business.manual_review_url, business.name, business.location),
+      destinations,
+      defaultPlatform,
+    ),
+    [business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform],
   );
   const typeInfo = getBusinessType(business.business_type);
   const categoryDisplay = classificationLabel(business) || business.custom_business_type_name || typeInfo.label;
@@ -312,8 +319,9 @@ function ReviewPage() {
     }
   }
 
-  async function approve(finalText: string, googleOpened: boolean) {
-    if (googleOpened) trackOnce("google_open");
+  async function approve(finalText: string, opened: boolean, platform?: SharePlatform) {
+    if (opened && platform) trackShare(platform);
+    const googleOpened = opened && platform?.key === "google";
     if (!review?.draftId || !review.token) return;
     try {
       await approveDraft({ data: { draftId: review.draftId, token: review.token, finalText, googleOpened } });
@@ -347,8 +355,7 @@ function ReviewPage() {
     if (!c.ok) toast.error(c.error);
     return c.ok;
   };
-  const googleLabel =
-    journey.googleLabel.trim() || (destination.kind === "maps_search" ? "Find us on Google Maps" : "Open Google review page");
+  const platformNames = platforms.map((p) => p.name).filter((n, i, all) => all.indexOf(n) === i).join(", ");
 
   return (
     <Shell business={business}>
@@ -440,8 +447,8 @@ function ReviewPage() {
                 rating,
                 submittedAt: r.submittedAt,
                 businessName: business.name,
-                reviewUrl: destination.url,
-                googleLabel: journey.googleLabel.trim(),
+                reviewUrl: platforms[0]?.url ?? "",
+                googleLabel: platforms[0] ? sharePlatformLabel(platforms[0], journey.googleLabel) : "",
                 thankYou: step.thankYou,
                 extraLink: actions.extraLink,
               }),
@@ -454,7 +461,9 @@ function ReviewPage() {
       {rating > 0 && actions && (
         <section className="glass mt-4 grid gap-3 rounded-2xl p-5 text-center">
           <p className="text-sm text-muted-foreground">
-            {active === "google" ? "Share your experience on Google." : "Posting a public review on Google is always your choice."}
+            {!platforms.length
+              ? "This business hasn't added a public review link yet."
+              : active === "google" ? `Share your experience on ${platformNames}.` : "Posting a public review is always your choice."}
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {actions.aiWriter && active !== "ai_review" && (
@@ -467,11 +476,13 @@ function ReviewPage() {
                 <MessageSquareLock /> Send private feedback
               </Button>
             )}
-            <Button variant={active === "google" ? "hero" : "glass"} size={active === "google" ? "lg" : "default"} asChild>
-              <a href={destination.url} target="_blank" rel="noopener noreferrer" onClick={() => trackOnce("google_open")}>
-                <ExternalLink /> {googleLabel}
-              </a>
-            </Button>
+            {platforms.map((p, i) => (
+              <Button key={p.id} variant={active === "google" && i === 0 ? "hero" : "glass"} size={active === "google" && i === 0 ? "lg" : "default"} className="min-h-11" asChild>
+                <a href={p.url} target="_blank" rel="noopener noreferrer" onClick={() => trackShare(p)}>
+                  <ExternalLink /> {sharePlatformLabel(p, journey.googleLabel)}
+                </a>
+              </Button>
+            ))}
             {actions.extraLink && (
               <Button variant="glass" asChild>
                 <a href={actions.extraLink.url} target="_blank" rel="noopener noreferrer">
@@ -483,7 +494,6 @@ function ReviewPage() {
         </section>
       )}
 
-      <OtherPlatforms destinations={destinations} onOpen={trackPlatform} />
       <PhoneAndMaps b={business} onPhone={() => trackOnce("phone_click")} onMaps={() => trackOnce("directions_click", "suggest-edit")} />
       <div className="mt-8">
         <BusinessContact b={business} hidePhone />
@@ -510,7 +520,7 @@ function ReviewPage() {
         options={options}
         onOptionsChange={setOptions}
         onRegenerate={writeAnother}
-        destination={destination}
+        platforms={platforms}
         onApprove={approve}
         settings={settings}
         onRefine={async (text: string, action: RefineAction) => {

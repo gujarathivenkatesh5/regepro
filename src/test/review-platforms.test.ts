@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvToReviews, customPlatformKey, matchPlatform, parseDate, platformOptions, platformStats, reviewDestinationClickCount, reviewDestinationClickSource, reviewPlatformCapability, suggestedFor, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { BUILT_IN_DEFAULT_PLATFORM, resolveSharePlatforms, sharePlatformLabel, csvToReviews, customPlatformKey, matchPlatform, parseDate, platformOptions, platformStats, reviewDestinationClickCount, reviewDestinationClickSource, reviewPlatformCapability, suggestedFor, validateReviewDestinationUrl } from "@/lib/review-platforms";
 
 describe("review platforms", () => {
   it("custom platform keys are safe slugs", () => {
@@ -72,5 +72,67 @@ describe("review platforms", () => {
   it("labels Google as the only live review sync", () => {
     expect(reviewPlatformCapability("google")).toBe("Live sync + public review link");
     expect(reviewPlatformCapability("yelp")).toBe("Public review link + manual import");
+  });
+});
+
+describe("which review platforms a customer is offered", () => {
+  const linked = { url: "https://search.google.com/local/writereview?placeid=ChIJabc", kind: "google_review" as const };
+  const search = { url: "https://www.google.com/maps/search/?api=1&query=Annapurna%20Wanaparthy", kind: "maps_search" as const };
+  const row = (id: string, key: string, url: string, extra: Partial<{ branch_name: string; is_default: boolean; display_name: string }> = {}) =>
+    ({ destination_id: id, platform_key: key, display_name: key, branch_name: "", destination_url: url, ...extra });
+
+  it("shows every valid owner platform and nothing else", () => {
+    const list = resolveSharePlatforms(linked, [row("f1", "facebook", "https://facebook.com/shop/reviews")], BUILT_IN_DEFAULT_PLATFORM);
+    expect(list.map((p) => p.key)).toEqual(["google", "facebook"]);
+    expect(list.every((p) => p.origin === "owner")).toBe(true);
+  });
+
+  it("does not add Google when the owner set up only other platforms", () => {
+    const list = resolveSharePlatforms(search, [row("z1", "zomato", "https://zomato.com/x"), row("s1", "swiggy", "https://swiggy.com/x")], BUILT_IN_DEFAULT_PLATFORM);
+    expect(list.map((p) => p.key)).toEqual(["zomato", "swiggy"]);
+  });
+
+  it("shows a custom platform", () => {
+    const list = resolveSharePlatforms(search, [row("c1", "c-local-guide", "https://localguide.example/review", { display_name: "Local Guide" })], BUILT_IN_DEFAULT_PLATFORM);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ name: "Local Guide", host: "localguide.example" });
+  });
+
+  it("falls back to only the system default when the owner has nothing usable", () => {
+    for (const rows of [[], [row("b1", "yelp", "http://yelp.com/x")], [row("b2", "yelp", "not a link")]]) {
+      const list = resolveSharePlatforms(search, rows, { enabled: true, name: "Google", note: "" });
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ id: "default", origin: "default", url: search.url });
+      expect(list[0]?.note).not.toBe("");
+    }
+  });
+
+  it("keeps the valid platform and drops the invalid one", () => {
+    const list = resolveSharePlatforms(search, [row("ok", "justdial", "https://justdial.com/x"), row("bad", "yelp", "ftp://yelp.com")], BUILT_IN_DEFAULT_PLATFORM);
+    expect(list.map((p) => p.id)).toEqual(["ok"]);
+  });
+
+  it("shows no destination when the default is off or missing", () => {
+    expect(resolveSharePlatforms(search, [], { enabled: false, name: "Google", note: "" })).toEqual([]);
+    expect(resolveSharePlatforms(search, [], null)).toEqual([]);
+  });
+
+  it("puts the owner's main platform first and never repeats a link", () => {
+    const list = resolveSharePlatforms(linked, [
+      row("g2", "google", linked.url),
+      row("t1", "trustpilot", "https://trustpilot.com/review/x", { is_default: true }),
+      row("t2", "trustpilot", "https://trustpilot.com/review/x"),
+      row("g3", "google", "https://g.page/r/branch/review", { branch_name: "Branch 2" }),
+    ], BUILT_IN_DEFAULT_PLATFORM);
+    expect(list.map((p) => p.id)).toEqual(["t1", "google", "g3"]);
+  });
+
+  it("names the button after the chosen platform", () => {
+    const [d] = resolveSharePlatforms(search, [], { enabled: true, name: "Google Maps", note: "" });
+    expect(sharePlatformLabel(d!)).toBe("Find us on Google Maps");
+    const [z] = resolveSharePlatforms(search, [row("z1", "zomato", "https://zomato.com/x", { display_name: "Zomato" })], null);
+    expect(sharePlatformLabel(z!)).toBe("Review on Zomato");
+    const [g] = resolveSharePlatforms(linked, [], null);
+    expect(sharePlatformLabel(g!, "Rate us on Google")).toBe("Rate us on Google");
   });
 });

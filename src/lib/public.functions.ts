@@ -3,6 +3,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { readDefaultReviewPlatform } from "./review-default-platform.server";
 import { visitorHash } from "./visitor.server";
 import { cleanSource } from "./growth-rules";
 import { isValidBid, normaliseBid } from "./bid";
@@ -159,6 +160,8 @@ export const getPublicReviewDestinations = createServerFn({ method: "GET" })
     }
     return destinations ?? [];
   });
+
+export const getDefaultReviewPlatform = createServerFn({ method: "GET" }).handler(async () => readDefaultReviewPlatform());
 
 export const getPublicReviewQrDestination = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ businessId: businessIdSchema, code: z.string().regex(/^[a-z0-9-]{2,40}$/) }).parse(d))

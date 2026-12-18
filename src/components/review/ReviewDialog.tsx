@@ -10,8 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ReviewOptions, type WriterOptions } from "@/components/review/ReviewOptions";
 import { useLiveStream } from "@/hooks/use-live-stream";
 import { AiThinking } from "@/components/ai/AiThinking";
-import { copyText } from "@/components/review/copy-text";
-import type { ReviewDestination, ReviewSettings } from "@/lib/review-rules";
+import { copyText, copyTextNow } from "@/components/review/copy-text";
+import type { SharePlatform } from "@/lib/review-platforms";
+import type { ReviewSettings } from "@/lib/review-rules";
 import { useServerFn } from "@tanstack/react-start";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { committedStreamReview, customerReviewNotice, REVIEW_MISSING_READS, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
@@ -34,7 +35,7 @@ export function ReviewDialog({
   options,
   onOptionsChange,
   onRegenerate,
-  destination,
+  platforms,
   onApprove,
   settings,
   onRefine,
@@ -52,11 +53,15 @@ export function ReviewDialog({
   options: WriterOptions;
   onOptionsChange: (o: WriterOptions) => void;
   onRegenerate: () => void;
-  destination: ReviewDestination;
-  onApprove: (finalText: string, googleOpened: boolean) => Promise<void>;
+  /** Where this business's customers may post, already resolved on the server for this business only. */
+  platforms: SharePlatform[];
+  onApprove: (finalText: string, opened: boolean, platform?: SharePlatform) => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [platformId, setPlatformId] = useState("");
+  const [handoff, setHandoff] = useState<{ id: string; copied: boolean; opened: boolean } | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [refining, setRefining] = useState<RefineAction | null>(null);
   const [typingTarget, setTypingTarget] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
@@ -203,8 +208,10 @@ export function ReviewDialog({
 
   const edited = !!data && text !== data.review;
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
-  const destLabel =
-    destination.kind === "maps_search" ? "Copy & find on Google Maps" : "Copy & open Google review";
+  const platform = platforms.find((p) => p.id === platformId) ?? platforms[0] ?? null;
+
+  // An edit or a different platform makes the last copy stale, so the confirmation is withdrawn.
+  useEffect(() => { setHandoff(null); setCopied(false); }, [text, platformId]);
 
   async function copyOnly() {
     if (!text.trim()) return;
@@ -218,21 +225,36 @@ export function ReviewDialog({
     void onApprove(text.trim(), false);
   }
 
-  async function copyAndGo() {
-    if (!text.trim()) return;
-    const ok = await copyText(text);
-    if (!ok) {
-      toast.error("Couldn't copy automatically. Press and hold the text to copy it, then post on Google.");
+  /** Copies the text as it is now and opens the chosen platform, both inside the customer's own tap. */
+  function copyAndGo() {
+    const finalText = text.trim();
+    if (!finalText || !platform) return;
+    const target = platform;
+    if (!copyTextNow(text, contentRef.current)) {
+      // Nothing opens by itself after a wait; the customer continues with the link shown below.
+      void copyText(text).then((ok) => {
+        setCopied(ok);
+        setHandoff({ id: target.id, copied: ok, opened: false });
+        if (ok) void onApprove(finalText, false);
+      });
       return;
     }
     setCopied(true);
-    await onApprove(text.trim(), true);
-    window.location.href = destination.url;
+    let opened = false;
+    try {
+      const tab = window.open(target.url, "_blank");
+      opened = !!tab;
+      if (tab) tab.opener = null;
+    } catch {
+      /* the link below still works */
+    }
+    setHandoff({ id: target.id, copied: true, opened });
+    void onApprove(finalText, opened, target);
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="glass max-h-[92vh] max-w-lg overflow-y-auto">
+      <DialogContent ref={contentRef} className="glass max-h-[92vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{loading ? "Writing your draft…" : "Your review draft"}</DialogTitle>
           <DialogDescription>
@@ -374,16 +396,49 @@ export function ReviewDialog({
           </details>
         )}
 
+        {data && !loading && platforms.length > 1 && (
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-semibold">Where would you like to share your review?</legend>
+            <div role="radiogroup" aria-label="Review platform" className="grid gap-2 sm:grid-cols-2">
+              {platforms.map((p) => {
+                const on = p.id === platform?.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setPlatformId(p.id)}
+                    className={`grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors active:scale-[0.98] ${on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
+                  >
+                    <span aria-hidden className={`grid size-7 place-items-center rounded-lg text-xs font-bold ${on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{p.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{p.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{p.branch || p.host}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+
         <div className="grid gap-2 sm:grid-cols-2">
-          <Button
-            variant="hero"
-            size="lg"
-            className="sm:col-span-2"
-            disabled={!data || loading || !text.trim()}
-            onClick={copyAndGo}
-          >
-            {copied ? <Check /> : <ExternalLink />} {destLabel}
-          </Button>
+          {platform ? (
+            <Button
+              variant="hero"
+              size="lg"
+              className="h-auto min-h-12 whitespace-normal sm:col-span-2"
+              disabled={!data || loading || !text.trim()}
+              onClick={copyAndGo}
+            >
+              {copied && handoff ? <Check /> : <ExternalLink />} Copy &amp; continue to {platform.name}
+            </Button>
+          ) : (
+            <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground sm:col-span-2">
+              This business hasn't added a public review link yet. You can still copy your review.
+            </p>
+          )}
           <Button variant="glass" disabled={!data || loading || !text.trim()} onClick={copyOnly}>
             <Copy /> Copy only
           </Button>
@@ -393,11 +448,23 @@ export function ReviewDialog({
             </Button>
           )}
         </div>
-        {destination.kind === "maps_search" && (
-          <p className="text-xs text-muted-foreground">
-            This business hasn't linked its Google review page yet, so we'll open a Google Maps search for it.
-          </p>
+        {handoff && platform && handoff.id === platform.id && (
+          <div role="status" className="grid gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
+            <p>
+              {!handoff.copied
+                ? "We couldn't copy the review automatically. Press and hold the text above to copy it, then continue."
+                : handoff.opened
+                  ? `Review copied, and ${platform.name} opened in a new tab. Paste it there and submit it yourself. Nothing is posted for you.`
+                  : `Review copied. Your browser didn't open ${platform.name}, so tap the button below, then paste and submit it there yourself.`}
+            </p>
+            <Button variant="glass" className="min-h-11" asChild>
+              <a href={platform.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!handoff.opened) void onApprove(text.trim(), true, platform); }}>
+                <ExternalLink /> {handoff.opened ? `Open ${platform.name} again` : `Continue to ${platform.name}`}
+              </a>
+            </Button>
+          </div>
         )}
+        {platform?.note && <p className="text-xs text-muted-foreground">{platform.note}</p>}
       </DialogContent>
     </Dialog>
   );

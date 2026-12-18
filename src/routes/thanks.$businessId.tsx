@@ -70,7 +70,7 @@ function ThanksPage() {
           {info?.reviewUrl?.startsWith("https://") && (
             <Button asChild variant="glass">
               <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink /> {info.googleLabel?.trim() || "Post a public Google review"}
+                <ExternalLink /> {info.googleLabel?.trim() || "Post a public review"}
               </a>
             </Button>
           )}

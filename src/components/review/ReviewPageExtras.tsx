@@ -4,14 +4,6 @@ import { Check, Copy, ExternalLink, MapPinned, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mapsListingUrl, primaryPhone } from "@/lib/public-review-links";
 
-export type PublicDestination = {
-  destination_id: string;
-  platform_key: string;
-  display_name: string;
-  branch_name: string;
-  destination_url: string;
-};
-
 type Biz = {
   phone: string | null;
   phone2: string | null;
@@ -28,30 +20,6 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** Platforms the owner set up on the Review Platforms page (Google has its own button above). */
-export function OtherPlatforms({ destinations, onOpen }: { destinations: PublicDestination[]; onOpen: (d: PublicDestination) => void }) {
-  const list = destinations.filter((d) => d.platform_key !== "google" && /^https:\/\//i.test(d.destination_url));
-  if (!list.length) return null;
-  return (
-    <section className="glass mt-4 rounded-2xl p-5" aria-labelledby="other-platforms">
-      <h2 id="other-platforms" className="text-center text-lg font-semibold">Share your experience on our platforms</h2>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {list.map((d) => (
-          <Button key={d.destination_id} variant="glass" className="h-auto justify-between whitespace-normal py-3 text-left" asChild>
-            <a href={d.destination_url} target="_blank" rel="noopener noreferrer" onClick={() => onOpen(d)}>
-              <span className="min-w-0">
-                <span className="block font-medium">{d.display_name}</span>
-                {d.branch_name && <span className="block text-xs text-muted-foreground">{d.branch_name}</span>}
-              </span>
-              <ExternalLink className="shrink-0" />
-            </a>
-          </Button>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 /** Primary number with copy + call, and the optional "Suggest an edit on Google Maps" link. */

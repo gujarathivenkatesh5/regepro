@@ -191,3 +191,55 @@ export function platformStats(reviews: { source: string; rating: number; reply_s
   }
   return [...m.entries()].map(([key, s]) => ({ key, count: s.n, average: Math.round((s.sum / s.n) * 10) / 10, unanswered: s.un, lastDate: s.last })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 }
+
+/** Master Admin's fallback, used only when a business has no usable review link of its own. */
+export type DefaultReviewPlatform = { enabled: boolean; name: string; note: string };
+export const BUILT_IN_DEFAULT_PLATFORM: DefaultReviewPlatform = { enabled: true, name: "Google", note: "" };
+export const DEFAULT_PLATFORM_NOTE = "This business hasn't linked its own review page yet, so this opens a Google Maps search for it.";
+
+export type PublicPlatformRow = { destination_id: string; platform_key: string; display_name: string; branch_name: string; destination_url: string; is_default?: boolean | null };
+export type SharePlatform = { id: string; key: string; name: string; branch: string; url: string; host: string; origin: "owner" | "default"; note: string };
+
+/**
+ * Where a customer may post, in order. Owner links win: the Google link from Business Setup plus every enabled
+ * platform with a valid https link, and nothing else. Only when there is none does the Master Admin default
+ * apply, and it always resolves to this business (a Google Maps search for its own name and place), never a
+ * shared address. An empty list means "no destination" and the page says so instead of showing a dead button.
+ */
+export function resolveSharePlatforms(
+  google: { url: string; kind: "google_review" | "manual" | "maps_search" },
+  rows: PublicPlatformRow[],
+  fallback: DefaultReviewPlatform | null,
+): SharePlatform[] {
+  const out: SharePlatform[] = [];
+  const seen = new Set<string>();
+  const add = (p: Omit<SharePlatform, "host">, first = false) => {
+    const url = validateReviewDestinationUrl(p.url);
+    if (!url || seen.has(url.href)) return;
+    seen.add(url.href);
+    const item = { ...p, url: url.href, host: url.hostname.toLowerCase().replace(/^www\./, "") };
+    if (first) out.unshift(item); else out.push(item);
+  };
+  const setupGoogle = google.kind !== "maps_search";
+  if (setupGoogle) add({ id: "google", key: "google", name: "Google", branch: "", url: google.url, origin: "owner", note: "" });
+  let promoted = false;
+  for (const r of rows) {
+    // The Setup link is the business's Google page; a second, branch-less Google row would only repeat it.
+    if (r.platform_key === "google" && setupGoogle && !r.branch_name.trim()) continue;
+    const first = r.is_default === true && !promoted;
+    const before = out.length;
+    add({ id: r.destination_id, key: r.platform_key, name: r.display_name.trim() || platformLabel(r.platform_key), branch: r.branch_name.trim(), url: r.destination_url ?? "", origin: "owner", note: "" }, first);
+    if (first && out.length > before) promoted = true;
+  }
+  if (out.length) return out;
+  if (!fallback?.enabled || !google.url) return [];
+  add({ id: "default", key: "google", name: fallback.name.trim() || "Google", branch: "", url: google.url, origin: "default", note: fallback.note.trim() || DEFAULT_PLATFORM_NOTE });
+  return out;
+}
+
+/** Button text for one destination; the owner's own Google wording is kept for Google. */
+export function sharePlatformLabel(p: SharePlatform, googleLabel = ""): string {
+  if (p.key === "google" && googleLabel.trim()) return googleLabel.trim();
+  if (p.origin === "default") return `Find us on ${p.name}`;
+  return `Review on ${p.name}${p.branch ? ` (${p.branch})` : ""}`;
+}

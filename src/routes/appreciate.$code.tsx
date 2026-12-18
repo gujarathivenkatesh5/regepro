@@ -170,9 +170,11 @@ function AppreciatePage() {
             <Button asChild variant="hero" className="mt-3 w-full">
               <Link to="/r/$businessId" params={{ businessId: page.business_id }} search={{ staff: code }}><Sparkles /> Write a review about {s.name.split(" ")[0]}</Link>
             </Button>
-            <Button asChild variant="glass" className="mt-2 w-full">
-              <a href={page.reviewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /> Review {page.business_name} on Google</a>
-            </Button>
+            {page.reviewUrl.startsWith("https://") && (
+              <Button asChild variant="glass" className="mt-2 w-full">
+                <a href={page.reviewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /> Review {page.business_name} on {page.reviewPlatform || "Google"}</a>
+              </Button>
+            )}
           </div>
           <PlatformSupportCta />
         </div>

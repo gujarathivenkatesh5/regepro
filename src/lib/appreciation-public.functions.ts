@@ -5,7 +5,8 @@ import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
 import { visitorHash } from "./visitor.server";
 import { generateText } from "./ai.server";
-import { businessAvailability, EMAIL_RE, PHONE_RE, reviewDestination, type AccountStatus, type SubscriptionStatus } from "./review-rules";
+import { loadSharePlatforms } from "./review-default-platform.server";
+import { businessAvailability, EMAIL_RE, PHONE_RE, type AccountStatus, type SubscriptionStatus } from "./review-rules";
 import { CODE_RE, MAX_STAFF_PER_EXPERIENCE, MIN_MESSAGE_LENGTH } from "./appreciation-rules";
 import { buildAppreciationPolishPrompt, POLISH_ACTIONS, type PolishAction } from "./appreciation-prompts";
 
@@ -22,6 +23,7 @@ export type AppreciationPage = {
   staff: AppreciationStaff;
   others: AppreciationStaff[];
   reviewUrl: string;
+  reviewPlatform: string;
 };
 
 export const getAppreciationPage = createServerFn({ method: "GET" })
@@ -31,16 +33,18 @@ export const getAppreciationPage = createServerFn({ method: "GET" })
     const { data: page, error } = await sb.rpc("appreciation_page", { _code: data.code });
     if (error) console.error("Appreciation page failed", error.message);
     if (!page) return null;
-    const p = page as unknown as Omit<AppreciationPage, "reviewUrl">;
+    const p = page as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform">;
     const { data: b } = await sb
       .from("businesses")
-      .select("name, location, google_place_id, manual_review_url, subscription_status, demo_end_date, account_status")
+      .select("id, name, location, google_place_id, manual_review_url, subscription_status, demo_end_date, account_status")
       .eq("id", p.business_id)
       .maybeSingle();
     if (!b) return null;
     const avail = businessAvailability(b.subscription_status as SubscriptionStatus, b.demo_end_date, new Date(), b.account_status as AccountStatus);
     if (!avail.available) return null;
-    return { ...p, reviewUrl: reviewDestination(b.google_place_id ?? "", b.manual_review_url ?? "", b.name, b.location).url };
+    // Same destinations as the review page: the owner's own links, else the platform default, else none.
+    const first = (await loadSharePlatforms(b))[0];
+    return { ...p, reviewUrl: first?.url ?? "", reviewPlatform: first?.name ?? "" };
   });
 
 export const recordAppreciationScan = createServerFn({ method: "POST" })
@@ -130,7 +134,7 @@ export const polishAppreciation = createServerFn({ method: "POST" })
     const sb = createPublicClient();
     const { data: raw } = await sb.rpc("appreciation_page", { _code: data.code });
     if (!raw) throw new Error("This appreciation page isn't active right now.");
-    const page = raw as unknown as Omit<AppreciationPage, "reviewUrl">;
+    const page = raw as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform">;
     const { data: allowed, error } = await sb.rpc("allow_ai_request", { _business_id: page.business_id, _visitor_hash: await visitorHash(page.business_id) });
     if (error) { console.error("Rate limit check failed", error.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
     if (allowed !== true) throw new Error("You've used the AI several times in a few minutes. Please wait a little and try again.");

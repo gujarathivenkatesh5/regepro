@@ -13,7 +13,7 @@ export function correctionMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes("invalid_reason")) return "Give a reason of 3–300 characters.";
   if (raw.includes("wallet_adjust_negative")) return "That would take the balance below zero.";
-  if (raw.includes("loyalty_card_frozen")) return "This card is on hold. Support must release it before corrections.";
+  if (raw.includes("loyalty_card_frozen")) return "This card is on hold. Release the hold under Card holders first; a hold placed by ReviewGeniePro needs support.";
   if (raw.includes("wallet_adjust_range")) return "Change up to 50 stamps or 10 rewards, and at least one of them.";
   if (raw.includes("loyalty_points_limit")) return "This correction exceeds the permitted points per entry.";
   if (raw.includes("loyalty_points_disabled")) return "Points are switched off for this business.";

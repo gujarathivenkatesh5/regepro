@@ -13,14 +13,15 @@ import { SectionCard, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { db, errorMessage } from "@/lib/db";
 import { useServerFn } from "@tanstack/react-start";
-import { OwnerCorrectionDialog } from "./OwnerCorrectionDialog";
+import { CardHolders, ReasonPrompt } from "./CardHolders";
+import { REFERRAL_ACTION_HINT, REFERRAL_ACTION_LABEL, cardHolderMessage, holdState, referralActions, type ReferralAction } from "@/lib/card-holders";
 import { ProgramLifecycle } from "./ProgramLifecycle";
 import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 
 type Program = { id: string; name: string; status?: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
-type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null };
+type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null; frozen_scope?: string | null };
 const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true, referral_enabled: true, referrer_bonus_stamps: 1, friend_bonus_stamps: 1, referral_monthly_limit: 10 };
 
 /** Digital stamp cards: programmes, join links, counter stamping/redeeming and members. */
@@ -47,7 +48,6 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
       return data as unknown as RefLimits;
     },
   });
-  const [correcting, setCorrecting] = useState<Card | null>(null);
   const [edit, setEdit] = useState<(Omit<Program, "id"> & { id?: string }) | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
   if (error) return <SectionCard title="Stamp cards"><p className="text-sm text-destructive">Couldn't load stamp cards: {errorMessage(error)}</p></SectionCard>;
@@ -77,16 +77,8 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
           ))}</ul>
         )}
       </SectionCard>
-      <Referrals businessId={businessId} programs={pmap} />
-      <SectionCard title="Card holders" description="Newest 500 cards.">
-        {data.cards.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No one has joined yet.</p> : (
-          <ul className="divide-y divide-border text-sm">{data.cards.map((c) => {
-            const p = pmap.get(c.program_id);
-            return <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2"><span className="min-w-0 truncate">{c.name} · {c.phone} <span className="text-xs text-muted-foreground">· {p?.name ?? "Programme"} · {c.code}</span></span><span className="flex flex-wrap items-center justify-end gap-2"><span className="font-medium">{c.stamps}/{p?.stamps_required ?? "?"}{c.rewards_available > 0 ? ` · ${c.rewards_available} reward ready` : ""}</span>{canWrite && p && <Button size="sm" variant="outline" onClick={() => setCorrecting(c)} aria-label={`Correct ${c.name}`}>Correct</Button>}</span></li>;
-          })}</ul>
-        )}
-      </SectionCard>
-      {correcting && <OwnerCorrectionDialog businessId={businessId} code={correcting.code} name={correcting.name} stamps={correcting.stamps} rewards={correcting.rewards_available} required={pmap.get(correcting.program_id)?.stamps_required ?? 8} onClose={() => setCorrecting(null)} onSaved={refresh} />}
+      <Referrals businessId={businessId} programs={pmap} canWrite={canWrite} />
+      <CardHolders businessId={businessId} canWrite={canWrite} programs={data.programs} />
       {edit && <ProgramDialog businessId={businessId} limits={limits.data ?? null} value={edit} onClose={() => setEdit(null)} onSaved={refresh} />}
     </div>
   );
@@ -152,7 +144,7 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
     const code = cardCodeFrom(raw);
     if (!code) { toast.error("That doesn't look like a card code"); return; }
     setBusy(true);
-    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at").eq("code", code).maybeSingle();
+    const { data, error } = await db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at, frozen_scope").eq("code", code).maybeSingle();
     setBusy(false);
     if (error) { toast.error(errorMessage(error)); return; }
     if (!data) { toast.error(loyaltyErrorMessage("card_not_found")); setCard(null); return; }
@@ -185,7 +177,7 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
       {card && p && (
         <div className="mt-3 grid gap-3 rounded-xl border border-border p-3">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><div className="min-w-0"><p className="truncate font-medium">{card.name}</p><p className="truncate text-xs text-muted-foreground">{p.name} · {card.phone}</p></div><p className="font-display text-xl font-bold">{card.stamps}/{p.stamps_required}</p></div>
-          {card.frozen_at && <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">This card is on hold by ReviewGeniePro. Stamps and rewards are paused until it's released.</p>}
+          {card.frozen_at && <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">{holdState(card) === "owner_hold" ? "This card is on hold. Stamps and rewards are paused until you release it under Card holders." : "This card is on hold by ReviewGeniePro. Stamps and rewards are paused until it's released."}</p>}
           {card.rewards_available > 0 && <p className="flex items-center gap-2 text-sm font-medium text-primary"><Gift className="h-4 w-4" /> {card.rewards_available} reward ready: {p.reward}</p>}
           {wait > 0 && <p className="text-xs text-muted-foreground">Stamped recently — next stamp allowed in {wait} min.</p>}
           <div className="flex flex-wrap items-center gap-2">
@@ -239,7 +231,9 @@ export function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (
 type Referral = { id: string; program_id: string; status: string; reject_reason: string | null; referrer_bonus: number; friend_bonus: number; created_at: string; rewarded_at: string | null;
   referrer: { name: string } | null; referred: { name: string } | null };
 
-function Referrals({ businessId, programs }: { businessId: string; programs: Map<string, Program> }) {
+function Referrals({ businessId, programs, canWrite }: { businessId: string; programs: Map<string, Program>; canWrite: boolean }) {
+  const qc = useQueryClient();
+  const [act, setAct] = useState<{ id: string; action: ReferralAction } | null>(null);
   const { data, error } = useQuery({
     queryKey: ["stamp-referrals", businessId],
     queryFn: async () => {
@@ -260,10 +254,17 @@ function Referrals({ businessId, programs }: { businessId: string; programs: Map
         <ul className="divide-y divide-border text-sm">{data.map((r) => (
           <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">
             <span className="min-w-0 truncate">{r.referrer?.name ?? "Customer"} → {r.referred?.name ?? "Friend"} <span className="text-xs text-muted-foreground">· {programs.get(r.program_id)?.name ?? "Programme"} · {new Date(r.created_at).toLocaleDateString()}</span></span>
-            <span className="text-xs font-medium">{REFERRAL_STATUS_LABEL[r.status] ?? r.status}{r.reject_reason ? ` (${REFERRAL_REJECT_LABEL[r.reject_reason] ?? r.reject_reason})` : ""}{r.status === "rewarded" ? ` · +${r.referrer_bonus}/+${r.friend_bonus}` : ""}</span>
+            <span className="text-xs font-medium">{REFERRAL_STATUS_LABEL[r.status] ?? r.status}{r.reject_reason ? ` (${REFERRAL_REJECT_LABEL[r.reject_reason] ?? r.reject_reason})` : ""}{r.status === "rewarded" ? ` · +${r.referrer_bonus}/+${r.friend_bonus}` : ""}{canWrite && referralActions(r.status, r.reject_reason).map((a) => <Button key={a} size="sm" variant="ghost" className="ml-1" aria-label={`${REFERRAL_ACTION_LABEL[a]}: ${r.referrer?.name ?? "Customer"} to ${r.referred?.name ?? "Friend"}`} onClick={() => setAct({ id: r.id, action: a })}>{REFERRAL_ACTION_LABEL[a]}</Button>)}</span>
           </li>
         ))}</ul>
       )}
+      {act && <ReasonPrompt title={`${REFERRAL_ACTION_LABEL[act.action]} — friend invite`} hint={REFERRAL_ACTION_HINT[act.action]} confirm={REFERRAL_ACTION_LABEL[act.action]} onClose={() => setAct(null)} onConfirm={async (reason) => {
+        const { error } = await db.rpc("owner_referral_decide", { _referral_id: act.id, _action: act.action, _reason: reason });
+        if (error) { toast.error(cardHolderMessage(error)); return false; }
+        toast.success("Saved");
+        for (const k of ["stamp-referrals", "stamp-cards", "card-holders"]) void qc.invalidateQueries({ queryKey: [k, businessId] });
+        return true;
+      }} />}
     </SectionCard>
   );
 }

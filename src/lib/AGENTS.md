@@ -135,3 +135,4 @@
 - QR codes follow their location through the `branches_qr_follow_location` database triggers (delete, archive, restore, hard delete); screens only change the location row and re-read QR queries — one path for every deletion entry point.
 
 - Location inheritance (business → location → service area) has one rule: `resolveInherited`/`rowsForLocation`/`applySocial` in `review-locations.ts`, fed by `public_review_locations` (parent only while customer-visible, merged social, effective off list); never re-derive it in a screen.
+- Owner card-holder control: cards/referrals change only via `owner_card_add|update|freeze|unlink` and `owner_referral_decide` (`loyalty.manage`, reason required, events + audit kept); `loyalty_cards.frozen_scope='owner'` marks a business hold (guard trigger; only `owner_card_freeze` sets it) and platform holds stay platform-only; rules `src/lib/card-holders.ts` (tests `src/test/card-holders.test.ts`, `src/test/sql/owner-card-holders.sql`).

@@ -9303,6 +9303,7 @@ export type Database = {
           frozen_at: string | null
           frozen_by: string | null
           frozen_reason: string | null
+          frozen_scope: string | null
           id: string
           last_stamp_at: string | null
           name: string
@@ -9326,6 +9327,7 @@ export type Database = {
           frozen_at?: string | null
           frozen_by?: string | null
           frozen_reason?: string | null
+          frozen_scope?: string | null
           id?: string
           last_stamp_at?: string | null
           name: string
@@ -9348,6 +9350,7 @@ export type Database = {
           frozen_at?: string | null
           frozen_by?: string | null
           frozen_reason?: string | null
+          frozen_scope?: string | null
           id?: string
           last_stamp_at?: string | null
           name?: string
@@ -9687,6 +9690,9 @@ export type Database = {
         Row: {
           business_id: string
           created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decided_note: string | null
           friend_bonus: number
           id: string
           program_id: string
@@ -9701,6 +9707,9 @@ export type Database = {
         Insert: {
           business_id: string
           created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_note?: string | null
           friend_bonus?: number
           id?: string
           program_id: string
@@ -9714,6 +9723,9 @@ export type Database = {
         Update: {
           business_id?: string
           created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_note?: string | null
           friend_bonus?: number
           id?: string
           program_id?: string
@@ -18991,6 +19003,10 @@ export type Database = {
         Args: { _code: string; _count: number; _note?: string }
         Returns: Json
       }
+      loyalty_take_back_stamps: {
+        Args: { _card_id: string; _n: number; _note: string }
+        Returns: number
+      }
       manages_any_business: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -19169,6 +19185,27 @@ export type Database = {
         Returns: undefined
       }
       org_role: { Args: { _group_id: string }; Returns: string }
+      owner_card_add: {
+        Args: { _name: string; _phone: string; _program_id: string }
+        Returns: string
+      }
+      owner_card_freeze: {
+        Args: { _card_id: string; _freeze: boolean; _reason: string }
+        Returns: Json
+      }
+      owner_card_unlink: {
+        Args: { _card_id: string; _reason: string }
+        Returns: Json
+      }
+      owner_card_update: {
+        Args: {
+          _card_id: string
+          _name: string
+          _phone: string
+          _reason: string
+        }
+        Returns: Json
+      }
       owner_correct_points: {
         Args: {
           _business_id: string
@@ -19187,6 +19224,10 @@ export type Database = {
           _rewards: number
           _stamps: number
         }
+        Returns: Json
+      }
+      owner_referral_decide: {
+        Args: { _action: string; _reason: string; _referral_id: string }
         Returns: Json
       }
       owner_smart_qr_lifecycle: {

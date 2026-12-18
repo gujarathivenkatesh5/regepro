@@ -1618,6 +1618,34 @@
       "when": 1797603451853,
       "tag": "0230_location_social_link_check_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1797605643539,
+      "tag": "0231_owner_card_holder_control",
+      "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1797605712178,
+      "tag": "0232_owner_card_wallet_unlink",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1797605999368,
+      "tag": "0233_owner_card_update_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1797606077544,
+      "tag": "0234_owner_card_add",
+      "breakpoints": true
     }
   ]
 }

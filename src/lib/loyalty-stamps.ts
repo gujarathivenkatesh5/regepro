@@ -52,7 +52,7 @@ const MESSAGES: Record<string, string> = {
   loyalty_points_disabled: "Points are switched off for this business by ReviewGeniePro. Customers can still use points they have.",
   loyalty_points_limit: "That's more points in one go than allowed for this business.",
   loyalty_referral_bonus_limit: "Those bonus stamps are more than ReviewGeniePro allows for Share with a friend. Choose a smaller number.",
-  loyalty_card_frozen: "This card is on hold by ReviewGeniePro, so stamps and rewards are paused. Please contact support.",
+  loyalty_card_frozen: "This card is on hold, so stamps and rewards are paused. Release it under Card holders; if ReviewGeniePro placed the hold, contact support.",
   loyalty_referral_monthly_limit: "That's more friends per customer than ReviewGeniePro allows. Choose a smaller number.",
 };
 
@@ -113,4 +113,6 @@ export const REFERRAL_REJECT_LABEL: Record<string, string> = {
   monthly_limit: "monthly limit reached",
   lifetime_limit: "customer's overall limit reached",
   referrals_off: "sharing was switched off",
+  owner_declined: "declined by the business",
+  owner_reversed: "reward reversed by the business",
 };

@@ -15,12 +15,13 @@ import type { Tables } from "@/integrations/supabase/types";
 import { friendlyDbError } from "@/lib/db-errors";
 import { readAllPages } from "@/lib/complete-read";
 import { limitState } from "@/lib/plan-limits";
-import { platformLabel, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { PRESET_PLATFORMS, platformLabel, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { reviewDestination } from "@/lib/review-rules";
 import {
-  COVERAGE_KINDS, EMPTY_LOCATION, LINK_STATUS_LABEL, LOCATION_TYPES, addressMode, countsTowardBranchLimit, customerVisible, linkStatus,
-  locationFormProblem, locationFormValues, locationGroup, locationTypeLabel, parseCoverage,
-  type CoverageKind, type LocationForm,
+  COVERAGE_KINDS, EMPTY_LOCATION, INHERIT_LABEL, LOCATION_TYPES, SOCIAL_KEYS, SOCIAL_LABEL, addressMode, countsTowardBranchLimit, customerVisible,
+  locationFormProblem, locationFormValues, locationGroup, locationTypeLabel, parseCoverage, parseSocialOverrides, resolveInherited,
+  type CoverageKind, type LevelSetting, type LocationForm, type SocialKey,
 } from "@/lib/review-locations";
 import { SectionCard, SimpleSelect, Stat } from "./shared";
 import { LocationPerformancePanel } from "./LocationPerformancePanel";
@@ -38,7 +39,7 @@ function toForm(b: Branch): LocationForm {
     name: b.name, display_name: b.display_name, location_type: b.location_type, custom_type: b.custom_type, description: b.description, phone: b.phone, email: b.email,
     address: b.address, locality: b.locality, city: b.city, district: b.district, state: b.state, pin_code: b.pin_code, country: b.country,
     maps_link: b.maps_link, latitude: b.latitude === null ? "" : String(b.latitude), longitude: b.longitude === null ? "" : String(b.longitude),
-    valid_from: b.valid_from ?? "", valid_until: b.valid_until ?? "", coverage: parseCoverage(b.coverage),
+    valid_from: b.valid_from ?? "", valid_until: b.valid_until ?? "", coverage: parseCoverage(b.coverage), parent_id: b.parent_id ?? "",
   };
 }
 
@@ -52,7 +53,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
       const [branches, platforms, business, usage] = await Promise.all([
         readAllPages<Branch>((from, to) => supabase.from("branches").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("created_at").order("id").range(from, to)),
         readAllPages<PlatformRow>((from, to) => supabase.from("review_platforms").select("*").eq("business_id", businessId).order("sort_order").order("id").range(from, to)),
-        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed").eq("id", businessId).maybeSingle(),
+        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed, facebook, instagram, youtube, twitter, linkedin, whatsapp, default_social").eq("id", businessId).maybeSingle(),
         supabase.rpc("business_usage", { _business_id: businessId }),
       ]);
       if (business.error) throw business.error;
@@ -151,6 +152,11 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     if (err) toast.error(saveError(err)); else refresh();
   }
 
+  async function setDefaultSocial(key: string) {
+    const { error: err } = await supabase.from("businesses").update({ default_social: key }).eq("id", businessId);
+    if (err) toast.error(saveError(err)); else { toast.success(key ? "Default social link set" : "Default social link cleared"); refresh(); void qc.invalidateQueries({ queryKey: ["manage", businessId] }); }
+  }
+  const businessSocial = (k: SocialKey) => data.business?.[k] ?? "";
   const mode = form ? addressMode(form.location_type) : "optional";
   const set = (patchForm: Partial<LocationForm>) => form && setForm({ ...form, ...patchForm });
   const field = (id: keyof LocationForm & string, label: string, max: number, extra: { type?: string; placeholder?: string } = {}) => form && (
@@ -179,11 +185,12 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           {b.is_default && <Badge>Default</Badge>}
           <Badge variant="outline">{visible ? "Shown to customers" : !b.is_active ? "Hidden (inactive)" : b.show_on_review_page && b.collect_reviews ? "Hidden (outside its dates)" : "Hidden from customers"}</Badge>
           {own.map((r) => <Badge key={r.id} variant="outline">{r.display_label || r.name} link</Badge>)}
-          {!own.length && <Badge variant="outline">Uses business review links</Badge>}
+          {!own.length && <Badge variant="outline">{b.parent_id && all.some((x) => x.id === b.parent_id) ? "Inherits review links" : "Uses business review links"}</Badge>}
+          {b.parent_id && all.some((x) => x.id === b.parent_id) && <Badge variant="outline">Under {all.find((x) => x.id === b.parent_id)?.name}</Badge>}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
-          <Button size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Review links</Button>
+          <Button size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Links & social</Button>
           {data.business?.setup_completed && <Button size="sm" variant="tile" onClick={() => setQrFor(b.id)}><QrCode /> QR code</Button>}
           {!b.is_default && b.is_active && <Button size="sm" variant="tile" onClick={() => void patch(b, { is_default: true }, "Default location set")}><Star /> Set as default</Button>}
           <Button size="sm" variant="tile" onClick={() => void patch(b, { is_active: !b.is_active }, b.is_active ? "Location deactivated" : "Location activated")}><Power /> {b.is_active ? "Deactivate" : "Activate"}</Button>
@@ -213,6 +220,11 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           <Switch checked={data.business?.review_location_other ?? false} onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
           <span><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
         </label>
+        <div className="mt-4 grid gap-1.5 sm:max-w-sm">
+          <SimpleSelect id="loc-default-social" label="Default social link (optional)" value={data.business?.default_social || "none"} onChange={(v) => void setDefaultSocial(v === "none" ? "" : v)}
+            options={[{ value: "none", label: "None" }, ...SOCIAL_KEYS.filter((k) => businessSocial(k) || data.business?.default_social === k).map((k) => ({ value: k, label: SOCIAL_LABEL[k] }))]} />
+          <p className="text-xs text-muted-foreground">Shown first to customers. Add your social links in Business Setup; every location uses them unless you give it its own.</p>
+        </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
           <SimpleSelect id="loc-filter" label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "visible", label: "Shown to customers" }, { value: "hidden", label: "Hidden from customers" }]} />
@@ -239,6 +251,11 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
               {field("display_name", "Display name for customers (optional)", 120)}
               <SimpleSelect id="loc-type" label="Location type" value={form.location_type} onChange={(v) => set({ location_type: v })} options={LOCATION_TYPES.map((t) => ({ value: t.id, label: t.label }))} />
               {form.location_type === "custom" && field("custom_type", "Your type name", 60, { placeholder: "For example: Pop-up counter" })}
+              {form.location_type === "service_area" && <div className="grid gap-1">
+                <SimpleSelect id="loc-parent" label="Parent location (optional)" value={form.parent_id || "none"} onChange={(v) => set({ parent_id: v === "none" ? "" : v })}
+                  options={[{ value: "none", label: "None — uses the business settings" }, ...all.filter((x) => x.location_type !== "service_area" && x.id !== editingId).map((x) => ({ value: x.id, label: x.display_name || x.name }))]} />
+                <p className="text-xs text-muted-foreground">This area then uses that location's review and social links unless you give it its own.</p>
+              </div>}
               {field("phone", "Contact number (optional)", 20, { type: "tel" })}
               {field("email", "Email (optional)", 200, { type: "email" })}
               <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="loc-description">Description (optional)</Label><Textarea id="loc-description" maxLength={500} rows={2} value={form.description} onChange={(e) => set({ description: e.target.value })} /></div>
@@ -284,7 +301,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
 
       <Dialog open={linksLocation !== null} onOpenChange={(o) => { if (!o) setLinksFor(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          {linksLocation && <LocationLinks businessId={businessId} location={linksLocation} businessRows={businessRows} ownRows={data.platforms.filter((r) => r.branch_id === linksLocation.id)} setupGoogleUrl={setupGoogleUrl} onChanged={refresh} />}
+          {linksLocation && <LocationLinks key={linksLocation.id} businessId={businessId} location={linksLocation} parent={inEffectParent(linksLocation, all)} platforms={data.platforms} setupGoogleUrl={setupGoogleUrl} businessSocial={Object.fromEntries(SOCIAL_KEYS.map((k) => [k, businessSocial(k)])) as Record<SocialKey, string>} onChanged={refresh} />}
         </DialogContent>
       </Dialog>
 
@@ -298,8 +315,23 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   );
 }
 
-/** One row per platform the business already uses; a location link overrides the business link for that location only. */
-function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogleUrl, onChanged }: { businessId: string; location: Branch; businessRows: PlatformRow[]; ownRows: PlatformRow[]; setupGoogleUrl: string; onChanged: () => void }) {
+/** The parent a service area inherits from: one of the business's locations, only while it is active and shown to customers. */
+function inEffectParent(b: Branch, all: Branch[]): Branch | null {
+  if (b.location_type !== "service_area" || !b.parent_id) return null;
+  const p = all.find((x) => x.id === b.parent_id);
+  return p && p.location_type !== "service_area" && customerVisible(p) ? p : null;
+}
+const rowSetting = (r: PlatformRow | undefined): LevelSetting | undefined => !r ? undefined : !r.enabled ? { mode: "off" } : urlOf(r) ? { mode: "own", value: urlOf(r) } : undefined;
+
+/**
+ * Review and social links for one location. Each platform is set on its own: this location's link, switched off
+ * here, or left to inherit (service area → its parent location → the business). Nothing here is required.
+ */
+function LocationLinks({ businessId, location, parent, platforms: allRows, setupGoogleUrl, businessSocial, onChanged }: { businessId: string; location: Branch; parent: Branch | null; platforms: PlatformRow[]; setupGoogleUrl: string; businessSocial: Record<SocialKey, string>; onChanged: () => void }) {
+  const businessRows = useMemo(() => allRows.filter((r) => !r.branch_id), [allRows]);
+  const ownRows = useMemo(() => allRows.filter((r) => r.branch_id === location.id), [allRows, location.id]);
+  const parentRows = useMemo(() => (parent ? allRows.filter((r) => r.branch_id === parent.id) : []), [allRows, parent]);
+  const [added, setAdded] = useState<string[]>([]);
   const platforms = useMemo(() => {
     const map = new Map<string, { key: string; name: string; isCustom: boolean; businessUrl: string }>();
     if (setupGoogleUrl) map.set("google", { key: "google", name: "Google", isCustom: false, businessUrl: setupGoogleUrl });
@@ -308,11 +340,14 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
       const before = map.get(r.platform_key);
       map.set(r.platform_key, { key: r.platform_key, name: r.name || platformLabel(r.platform_key), isCustom: r.is_custom, businessUrl: before?.businessUrl || urlOf(r) });
     }
-    for (const r of ownRows) if (!map.has(r.platform_key)) map.set(r.platform_key, { key: r.platform_key, name: r.name || platformLabel(r.platform_key), isCustom: r.is_custom, businessUrl: "" });
+    for (const r of [...parentRows, ...ownRows]) if (!map.has(r.platform_key)) map.set(r.platform_key, { key: r.platform_key, name: r.name || platformLabel(r.platform_key), isCustom: r.is_custom, businessUrl: "" });
+    for (const key of added) if (!map.has(key)) map.set(key, { key, name: platformLabel(key), isCustom: false, businessUrl: "" });
     return [...map.values()];
-  }, [businessRows, ownRows, setupGoogleUrl]);
+  }, [businessRows, ownRows, parentRows, setupGoogleUrl, added]);
+  const addable = PRESET_PLATFORMS.filter((x) => !platforms.some((p) => p.key === x.key));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState("");
+  const levels = (own: LevelSetting | undefined, up: LevelSetting | undefined) => [{ name: "this location", setting: own }, ...(parent ? [{ name: parent.display_name || parent.name, setting: up }] : [])];
 
   async function saveLink(p: { key: string; name: string; isCustom: boolean }) {
     const own = ownRows.find((r) => r.platform_key === p.key);
@@ -332,9 +367,9 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
     setBusyKey(own.platform_key);
     const { error } = await supabase.from("review_platforms").delete().eq("id", own.id);
     setBusyKey("");
-    if (error) toast.error(saveError(error)); else { toast.success(`${name} now uses the business link`); onChanged(); }
+    if (error) toast.error(saveError(error)); else { toast.success(`${name} now uses the inherited link`); onChanged(); }
   }
-  // Switched off here means customers of this location never see the platform, not even through the business link.
+  // Switched off here means customers of this location never see the platform, not even through an inherited link.
   async function switchOff(p: { key: string; name: string; isCustom: boolean }) {
     const own = ownRows.find((r) => r.platform_key === p.key);
     setBusyKey(p.key);
@@ -346,7 +381,7 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
   }
   async function switchOn(own: PlatformRow, name: string) {
     setBusyKey(own.platform_key);
-    // A row with its own link is switched back on; an empty one is removed so the business link applies again.
+    // A row with its own link is switched back on; an empty one is removed so the inherited link applies again.
     const res = urlOf(own) ? await supabase.from("review_platforms").update({ enabled: true }).eq("id", own.id) : await supabase.from("review_platforms").delete().eq("id", own.id);
     setBusyKey("");
     if (res.error) toast.error(saveError(res.error)); else { toast.success(`${name} is switched back on for this location`); onChanged(); }
@@ -371,9 +406,36 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
     onChanged();
   }
 
+  // Social links live on the location itself; leaving one out means "inherit".
+  const social = parseSocialOverrides(location.social);
+  const parentSocial = parent ? parseSocialOverrides(parent.social) : {};
+  const [socialDrafts, setSocialDrafts] = useState<Partial<Record<SocialKey, string>>>({});
+  async function saveSocial(key: SocialKey, next: LevelSetting | null, done: string) {
+    const { [key]: _old, ...rest } = social;
+    setBusyKey(`social-${key}`);
+    const { error } = await supabase.from("branches").update({ social: next ? { ...rest, [key]: next } : rest }).eq("id", location.id);
+    setBusyKey("");
+    if (error) { toast.error(saveError(error)); return; }
+    toast.success(done);
+    setSocialDrafts((d) => { const { [key]: _done, ...others } = d; return others; });
+    onChanged();
+  }
+  function saveSocialValue(key: SocialKey) {
+    const raw = (socialDrafts[key] ?? "").trim();
+    if (key === "whatsapp") {
+      const n = parseWhatsAppNumber(raw);
+      if (!n.ok || !n.value) { toast.error("Enter a valid WhatsApp phone number, not a URL."); return; }
+      void saveSocial(key, { mode: "own", value: n.value }, "WhatsApp number saved for this location");
+      return;
+    }
+    if (!/^https:\/\/\S{3,490}$/i.test(raw)) { toast.error("Enter the full link, starting with https://"); return; }
+    void saveSocial(key, { mode: "own", value: raw }, `${SOCIAL_LABEL[key]} link saved for this location`);
+  }
+  const badge = (status: keyof typeof INHERIT_LABEL, from: string) => <Badge variant={status === "own" ? "default" : status === "inherited" ? "secondary" : "outline"}>{status === "inherited" ? `Inherited from ${from}` : INHERIT_LABEL[status]}</Badge>;
+
   return <>
-    <DialogHeader><DialogTitle>Review platform links — {location.display_name || location.name}</DialogTitle><DialogDescription>A customer who chooses this location is sent to its own link when you add one, otherwise to your business link. Platforms come from Review platforms and Business Setup.</DialogDescription></DialogHeader>
-    {!platforms.length && <p className="text-sm text-muted-foreground">No review platform is set up for this business yet. Add your Google link in Business Setup or a platform in Review platforms first.</p>}
+    <DialogHeader><DialogTitle>Links & social — {location.display_name || location.name}</DialogTitle><DialogDescription>Everything here is optional. Each platform is set on its own: give this location its own link, switch it off here, or leave it to use {parent ? `the link of ${parent.display_name || parent.name}, then your business link` : "your business link"}.</DialogDescription></DialogHeader>
+    {location.location_type === "service_area" && location.parent_id && !parent && <p className="rounded-xl bg-surface-alt p-3 text-sm text-muted-foreground">This area's parent location is not active or not shown to customers right now, so it uses your business settings.</p>}
     <div className="grid gap-2 rounded-xl border border-border p-3">
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <div className="grid gap-1.5"><Label htmlFor="loc-place-id">Google Place ID for this location (optional)</Label><Input id="loc-place-id" maxLength={200} value={placeId} onChange={(e) => setPlaceId(e.target.value)} placeholder="ChIJ…" /></div>
@@ -381,25 +443,54 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
       </div>
       <p className="text-xs text-muted-foreground">Only add one if this location has its own Google listing. Leave it empty when it shares your business listing. We don't verify the ID with Google, so open the link once after saving.</p>
     </div>
+    <h4 className="font-semibold">Review platforms</h4>
+    {!platforms.length && <p className="text-sm text-muted-foreground">No review platform is set up yet. Add one below for this location, or add your business links in Business Setup or Review platforms.</p>}
     <ul className="grid gap-4">
       {platforms.map((p) => {
         const own = ownRows.find((r) => r.platform_key === p.key);
         const off = !!own && !own.enabled;
-        const state = linkStatus(own && own.enabled ? urlOf(own) : "", p.businessUrl, off);
+        const state = resolveInherited(levels(rowSetting(own), rowSetting(parentRows.find((r) => r.platform_key === p.key))), p.businessUrl);
         const value = drafts[p.key] ?? (own ? urlOf(own) : "");
         return (
           <li key={p.key} className="grid gap-2 rounded-xl border border-border p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{p.name}</p><Badge variant={state.status === "custom" ? "default" : state.status === "inherited" ? "secondary" : "outline"}>{LINK_STATUS_LABEL[state.status]}</Badge></div>
-            {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently opens: {state.url}</p>}
-            {off && <p className="text-xs text-muted-foreground">Customers who choose this location are not offered {p.name}.</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{p.name}</p>{badge(state.status, state.from)}</div>
+            {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently opens: {state.value}</p>}
+            {state.status === "off" && <p className="text-xs text-muted-foreground">Customers who choose this location are not offered {p.name}{off ? "" : ` (switched off at ${state.from})`}.</p>}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
               <div className="grid gap-1.5"><Label htmlFor={`loc-link-${p.key}`}>{p.name} link for this location</Label><Input id={`loc-link-${p.key}`} type="url" maxLength={500} placeholder="https://…" value={value} onChange={(e) => setDrafts({ ...drafts, [p.key]: e.target.value })} /></div>
               <Button variant="tile" disabled={busyKey === p.key || !value.trim() || value === (own ? urlOf(own) : "")} onClick={() => void saveLink(p)}>Save</Button>
-              {own && !off && <Button variant="ghost" disabled={busyKey === p.key} onClick={() => void removeLink(own, p.name)}>Use business link</Button>}
+              {own && !off && <Button variant="ghost" disabled={busyKey === p.key} onClick={() => void removeLink(own, p.name)}>Use inherited link</Button>}
             </div>
             <div>{off && own
               ? <Button size="sm" variant="tile" disabled={busyKey === p.key} onClick={() => void switchOn(own, p.name)}>Switch {p.name} back on here</Button>
               : <Button size="sm" variant="ghost" disabled={busyKey === p.key} onClick={() => void switchOff(p)}>Switch {p.name} off for this location</Button>}</div>
+          </li>
+        );
+      })}
+    </ul>
+    {addable.length > 0 && <div className="sm:max-w-sm"><SimpleSelect id="loc-add-platform" label="Add another review platform for this location" value="none" onChange={(v) => { if (v !== "none") setAdded((a) => [...a, v]); }} options={[{ value: "none", label: "Choose a platform…" }, ...addable.map((x) => ({ value: x.key, label: x.name }))]} /></div>}
+
+    <h4 className="font-semibold">Social links</h4>
+    <ul className="grid gap-4">
+      {SOCIAL_KEYS.map((key) => {
+        const own = social[key];
+        const state = resolveInherited(levels(own, parentSocial[key]), businessSocial[key]);
+        const saved = own?.mode === "own" ? own.value : "";
+        const value = socialDrafts[key] ?? saved;
+        const label = SOCIAL_LABEL[key];
+        const busyHere = busyKey === `social-${key}`;
+        return (
+          <li key={key} className="grid gap-2 rounded-xl border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{label}</p>{badge(state.status, state.from)}</div>
+            {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently uses: {state.value}</p>}
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+              <div className="grid gap-1.5"><Label htmlFor={`loc-social-${key}`}>{key === "whatsapp" ? "WhatsApp number for this location" : `${label} link for this location`}</Label><Input id={`loc-social-${key}`} type={key === "whatsapp" ? "tel" : "url"} maxLength={key === "whatsapp" ? 20 : 500} placeholder={key === "whatsapp" ? "+91 98765 43210" : "https://…"} value={value} onChange={(e) => setSocialDrafts({ ...socialDrafts, [key]: e.target.value })} /></div>
+              <Button variant="tile" disabled={busyHere || !value.trim() || value === saved} onClick={() => saveSocialValue(key)}>Save</Button>
+              {own?.mode === "own" && <Button variant="ghost" disabled={busyHere} onClick={() => void saveSocial(key, null, `${label} now uses the inherited setting`)}>Use inherited</Button>}
+            </div>
+            <div>{own?.mode === "off"
+              ? <Button size="sm" variant="tile" disabled={busyHere} onClick={() => void saveSocial(key, null, `${label} is switched back on for this location`)}>Switch {label} back on here</Button>
+              : <Button size="sm" variant="ghost" disabled={busyHere} onClick={() => void saveSocial(key, { mode: "off" }, `${label} is switched off for this location`)}>Switch {label} off for this location</Button>}</div>
           </li>
         );
       })}

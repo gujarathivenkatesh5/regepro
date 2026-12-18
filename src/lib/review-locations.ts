@@ -51,12 +51,12 @@ export function parseCoverage(raw: unknown): Coverage[] {
 export type LocationForm = {
   name: string; display_name: string; location_type: string; custom_type: string; description: string; phone: string; email: string;
   address: string; locality: string; city: string; district: string; state: string; pin_code: string; country: string;
-  maps_link: string; latitude: string; longitude: string; valid_from: string; valid_until: string; coverage: Coverage[];
+  maps_link: string; latitude: string; longitude: string; valid_from: string; valid_until: string; coverage: Coverage[]; parent_id: string;
 };
 export const EMPTY_LOCATION: LocationForm = {
   name: "", display_name: "", location_type: "branch", custom_type: "", description: "", phone: "", email: "",
   address: "", locality: "", city: "", district: "", state: "", pin_code: "", country: "",
-  maps_link: "", latitude: "", longitude: "", valid_from: "", valid_until: "", coverage: [],
+  maps_link: "", latitude: "", longitude: "", valid_from: "", valid_until: "", coverage: [], parent_id: "",
 };
 /** First problem with the form, or null. Address is never required: many businesses have no storefront. */
 export function locationFormProblem(f: LocationForm): string | null {
@@ -85,6 +85,8 @@ export function locationFormValues(f: LocationForm) {
     maps_link: geo ? "" : t(f.maps_link), latitude: geo || !t(f.latitude) ? null : Number(f.latitude), longitude: geo || !t(f.longitude) ? null : Number(f.longitude),
     valid_from: f.location_type === "event" && f.valid_from ? f.valid_from : null, valid_until: f.location_type === "event" && f.valid_until ? f.valid_until : null,
     coverage: mode === "none" ? [] : f.coverage,
+    // Only a service area can sit under a location; any other type stands on its own.
+    parent_id: f.location_type === "service_area" && f.parent_id ? f.parent_id : null,
   };
 }
 
@@ -97,7 +99,7 @@ export function customerVisible(l: OwnerLocation, today = new Date().toISOString
 
 /** What a customer may see of a location: never an ID label, contact detail or setting. */
 /** off: platforms the owner switched off for this location; they never fall back to the business link. */
-export type PublicLocation = { id: string; name: string; area: string; type: string; typeLabel: string; isDefault: boolean; coverage: string[]; off?: string[] };
+export type PublicLocation = { id: string; name: string; area: string; type: string; typeLabel: string; isDefault: boolean; coverage: string[]; off?: string[]; parent?: string | null; social?: SocialOverrides };
 export type PublicLocations = { locations: PublicLocation[]; allowOther: boolean };
 export const NO_LOCATIONS: PublicLocations = { locations: [], allowOther: false };
 export function parsePublicLocations(raw: unknown): PublicLocations {
@@ -115,6 +117,8 @@ export function parsePublicLocations(raw: unknown): PublicLocations {
       typeLabel: typeof r["typeLabel"] === "string" ? r["typeLabel"] : "", isDefault: r["isDefault"] === true,
       coverage: Array.isArray(r["coverage"]) ? r["coverage"].filter((x): x is string => typeof x === "string").slice(0, 50) : [],
       off: Array.isArray(r["off"]) ? r["off"].filter((x): x is string => typeof x === "string").slice(0, 60) : [],
+      parent: typeof r["parent"] === "string" ? r["parent"] : null,
+      social: parseSocialOverrides(r["social"]),
     });
   }
   return { locations, allowOther: o["allowOther"] === true && locations.length > 0 };
@@ -160,12 +164,15 @@ export function searchLocations(list: PublicLocation[], query: string): PublicLo
  * Review links for the chosen location: its own link per platform, else the business-wide one; links that belong
  * to a different location are never offered. Without any location set up, the list is left exactly as it was.
  */
-export function rowsForLocation(rows: PublicPlatformRow[], locationId: string | null, hasLocations: boolean, off: string[] = []): PublicPlatformRow[] {
+export function rowsForLocation(rows: PublicPlatformRow[], locationId: string | null, hasLocations: boolean, off: string[] = [], parentId: string | null = null): PublicPlatformRow[] {
   if (!hasLocations) return rows;
   const own = locationId ? rows.filter((r) => r.location_id === locationId) : [];
   const covered = new Set(own.map((r) => r.platform_key));
+  // A service area without its own link uses its parent location's link before the business one.
+  const fromParent = locationId && parentId ? rows.filter((r) => r.location_id === parentId && !covered.has(r.platform_key) && !off.includes(r.platform_key)) : [];
+  for (const r of fromParent) covered.add(r.platform_key);
   // The customer already chose this location, so its name is not repeated on the button.
-  return [...own.map((r) => ({ ...r, branch_name: "" })), ...rows.filter((r) => !r.location_id && !covered.has(r.platform_key) && !off.includes(r.platform_key))];
+  return [...[...own, ...fromParent].map((r) => ({ ...r, branch_name: "" })), ...rows.filter((r) => !r.location_id && !covered.has(r.platform_key) && !off.includes(r.platform_key))];
 }
 export function resolveLocationPlatforms(
   google: { url: string; kind: "google_review" | "manual" | "maps_search" },
@@ -174,13 +181,18 @@ export function resolveLocationPlatforms(
   locationId: string | null,
   hasLocations: boolean,
   off: string[] = [],
+  parentId: string | null = null,
 ): SharePlatform[] {
-  const scoped = rowsForLocation(rows, locationId, hasLocations, off);
-  // A location with its own Google link replaces the business-wide Google link from Setup.
-  const ownGoogle = hasLocations && !!locationId && scoped.some((r) => r.location_id === locationId && r.platform_key === "google");
+  const scoped = rowsForLocation(rows, locationId, hasLocations, off, parentId);
+  // A location (or its parent) with its own Google link replaces the business-wide Google link from Setup.
+  const ownGoogle = hasLocations && !!locationId && scoped.some((r) => !!r.location_id && r.platform_key === "google");
   const list = resolveSharePlatforms(ownGoogle ? { url: google.url, kind: "maps_search" } : google, scoped, fallback);
   // A platform switched off for this location stays off: neither the business link nor the platform default replaces it.
   return hasLocations && locationId && off.length ? list.filter((p) => !off.includes(p.key)) : list;
+}
+/** The parent location whose settings a service area inherits; only sent while that parent is shown to customers. */
+export function locationParent(p: PublicLocations, locationId: string | null): string | null {
+  return locationId ? p.locations.find((l) => l.id === locationId)?.parent ?? null : null;
 }
 /** Platforms the owner switched off for one location. */
 export function locationOff(p: PublicLocations, locationId: string | null): string[] {
@@ -195,6 +207,55 @@ export function linkStatus(customUrl: string, businessUrl: string, switchedOff =
   if (customUrl.trim()) return { status: "custom", url: customUrl.trim() };
   if (businessUrl.trim()) return { status: "inherited", url: businessUrl.trim() };
   return { status: "none", url: "" };
+}
+
+/**
+ * One inheritance rule for every setting: Main Business → Location → Service Area.
+ * Each level may hold its own value or be switched off; a level with nothing looks one step up.
+ * "Off" stops the search, so a switched-off setting never comes back from a parent or the business.
+ */
+export type LevelSetting = { mode: "own"; value: string } | { mode: "off" };
+export type InheritStatus = "own" | "inherited" | "off" | "none";
+export type Resolved = { status: InheritStatus; value: string; from: string };
+export function resolveInherited(levels: { name: string; setting: LevelSetting | undefined }[], businessValue: string): Resolved {
+  for (const [i, level] of levels.entries()) {
+    const s = level.setting;
+    if (!s) continue;
+    if (s.mode === "off") return { status: "off", value: "", from: level.name };
+    if (s.value.trim()) return { status: i === 0 ? "own" : "inherited", value: s.value.trim(), from: level.name };
+  }
+  return businessValue.trim() ? { status: "inherited", value: businessValue.trim(), from: "the business" } : { status: "none", value: "", from: "" };
+}
+export const INHERIT_LABEL: Record<InheritStatus, string> = { own: "Own setting", inherited: "Inherited", off: "Switched off here", none: "Not configured" };
+
+export const SOCIAL_KEYS = ["facebook", "instagram", "youtube", "twitter", "linkedin", "whatsapp"] as const;
+export type SocialKey = typeof SOCIAL_KEYS[number];
+export const SOCIAL_LABEL: Record<SocialKey, string> = { facebook: "Facebook", instagram: "Instagram", youtube: "YouTube", twitter: "X / Twitter", linkedin: "LinkedIn", whatsapp: "WhatsApp" };
+export type SocialOverrides = Partial<Record<SocialKey, LevelSetting>>;
+export function parseSocialOverrides(raw: unknown): SocialOverrides {
+  const out: SocialOverrides = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const o = raw as Record<string, unknown>;
+  for (const key of SOCIAL_KEYS) {
+    const v = o[key];
+    if (!v || typeof v !== "object") continue;
+    const mode = (v as Record<string, unknown>)["mode"], value = (v as Record<string, unknown>)["value"];
+    if (mode === "off") out[key] = { mode: "off" };
+    else if (mode === "own" && typeof value === "string" && (key === "whatsapp" ? /^\+[1-9][0-9]{7,14}$/.test(value) : /^https:\/\/\S+$/i.test(value))) out[key] = { mode: "own", value };
+  }
+  return out;
+}
+/** A service area's own settings on top of its parent location's; the nearer level wins per platform. */
+export const mergeSocial = (parent: SocialOverrides, own: SocialOverrides): SocialOverrides => ({ ...parent, ...own });
+/** The social links a customer sees for a location: its effective settings laid over the business's own. */
+export function applySocial<T extends Record<SocialKey, string>>(business: T, effective: SocialOverrides | null | undefined): T {
+  if (!effective) return business;
+  const out = { ...business } as Record<SocialKey, string>;
+  for (const key of SOCIAL_KEYS) {
+    const s = effective[key];
+    if (s) out[key] = s.mode === "off" ? "" : s.value;
+  }
+  return out as T;
 }
 
 /** Background for the AI writer. It is context about where the experience happened, never a fact to embellish. */

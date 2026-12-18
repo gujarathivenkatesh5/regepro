@@ -3318,11 +3318,13 @@ export type Database = {
           maps_link: string
           name: string
           opening_hours: string
+          parent_id: string | null
           phone: string
           pin_code: string
           position: number
           recovery_until: string | null
           show_on_review_page: boolean
+          social: NonNullable<Json>
           state: string
           updated_at: string
           valid_from: string | null
@@ -3359,11 +3361,13 @@ export type Database = {
           maps_link?: string
           name: string
           opening_hours?: string
+          parent_id?: string | null
           phone?: string
           pin_code?: string
           position?: number
           recovery_until?: string | null
           show_on_review_page?: boolean
+          social?: NonNullable<Json>
           state?: string
           updated_at?: string
           valid_from?: string | null
@@ -3399,11 +3403,13 @@ export type Database = {
           maps_link?: string
           name?: string
           opening_hours?: string
+          parent_id?: string | null
           phone?: string
           pin_code?: string
           position?: number
           recovery_until?: string | null
           show_on_review_page?: boolean
+          social?: NonNullable<Json>
           state?: string
           updated_at?: string
           valid_from?: string | null
@@ -3415,6 +3421,13 @@ export type Database = {
             columns: ["business_id"]
             isOneToOne: false
             referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "branches_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
             referencedColumns: ["id"]
           },
         ]
@@ -5480,6 +5493,7 @@ export type Database = {
           created_at: string
           custom_business_type_name: string
           custom_subcategory: string
+          default_social: string
           delete_reason: string
           deleted_at: string | null
           deleted_by: string | null
@@ -5545,6 +5559,7 @@ export type Database = {
           created_at?: string
           custom_business_type_name?: string
           custom_subcategory?: string
+          default_social?: string
           delete_reason?: string
           deleted_at?: string | null
           deleted_by?: string | null
@@ -5609,6 +5624,7 @@ export type Database = {
           created_at?: string
           custom_business_type_name?: string
           custom_subcategory?: string
+          default_social?: string
           delete_reason?: string
           deleted_at?: string | null
           deleted_by?: string | null

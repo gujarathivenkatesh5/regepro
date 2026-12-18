@@ -1604,6 +1604,20 @@
       "when": 1797602582094,
       "tag": "0228_location_delete_retires_qr",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1797603204755,
+      "tag": "0229_location_inheritance_social",
+      "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1797603451853,
+      "tag": "0230_location_social_link_check_fix",
+      "breakpoints": true
     }
   ]
 }

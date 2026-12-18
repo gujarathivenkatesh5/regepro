@@ -24,7 +24,7 @@ import { PhoneAndMaps } from "@/components/review/ReviewPageExtras";
 import { BUILT_IN_DEFAULT_PLATFORM, sharePlatformLabel, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { LocationPicker } from "@/components/review/LocationPicker";
-import { NO_LOCATIONS, initialChoice, locationLine, locationOff, needsLocationChoice, pickerMode, resolveLocationPlatforms, type LocationChoice, type PublicLocations } from "@/lib/review-locations";
+import { NO_LOCATIONS, applySocial, chosenLocation, initialChoice, locationLine, locationOff, locationParent, needsLocationChoice, pickerMode, resolveLocationPlatforms, type LocationChoice, type PublicLocations } from "@/lib/review-locations";
 import { QR_MESSAGES, qrPlace, type QrContext } from "@/lib/review-qr";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
@@ -312,6 +312,7 @@ function ReviewPage() {
       place.kind === "location" ? place.id : null,
       locations.locations.length > 0,
       locationOff(locations, place.kind === "location" ? place.id : null),
+      locationParent(locations, place.kind === "location" ? place.id : null),
     ),
     [business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform, place, locations],
   );
@@ -324,6 +325,7 @@ function ReviewPage() {
       draftPlaces[review.draftId] ?? null,
       true,
       locationOff(locations, draftPlaces[review.draftId] ?? null),
+      locationParent(locations, draftPlaces[review.draftId] ?? null),
     ),
     [platforms, locations, review?.draftId, draftPlaces, business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform],
   );
@@ -600,7 +602,7 @@ function ReviewPage() {
 
       <PhoneAndMaps b={business} onPhone={() => trackOnce("phone_click")} onMaps={() => trackOnce("directions_click", "suggest-edit")} />
       <div className="mt-8">
-        <BusinessContact b={business} hidePhone />
+        <BusinessContact b={applySocial(business, chosenLocation(locations, place)?.social)} hidePhone />
       </div>
       <p className="mt-6 text-center text-xs text-muted-foreground">
         <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {team.length + (business.owner_name ? 1 : 0)}

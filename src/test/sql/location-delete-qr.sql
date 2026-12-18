@@ -66,7 +66,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.review_qr_codes WHERE (business_id = 'LDQ18TEST1' AND (kind = 'main' OR id IN (qa.id, qfree.id)) OR id = qother.id) AND deleted_at IS NULL;
   IF n <> 4 THEN RAISE EXCEPTION 'Unrelated QR codes changed after permanent deletion (%)', n; END IF;
 
-  RAISE EXCEPTION 'LOCATION_DELETE_QR_OK';
+  RAISE EXCEPTION 'LOCATION_DELETE_QR_OK'; -- reaching this line means every check passed; the error undoes the fixtures
 EXCEPTION WHEN OTHERS THEN
   IF SQLERRM <> 'LOCATION_DELETE_QR_OK' THEN RAISE; END IF;
   RAISE NOTICE 'location delete QR regression passed; fixtures rolled back';

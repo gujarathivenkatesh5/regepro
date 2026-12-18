@@ -51,7 +51,7 @@ describe("customer location question", () => {
   });
   it("drops malformed entries and exposes only public fields", () => {
     const parsed = parsePublicLocations({ allowOther: false, locations: [{ id: "a", name: "A", phone: "999" }, { id: 3 }, null] });
-    expect(parsed.locations).toEqual([{ id: "a", name: "A", area: "", type: "branch", typeLabel: "", isDefault: false, coverage: [], off: [] }]);
+    expect(parsed.locations).toEqual([{ id: "a", name: "A", area: "", type: "branch", typeLabel: "", isDefault: false, coverage: [], off: [], parent: null, social: {} }]);
   });
 });
 
@@ -172,5 +172,55 @@ describe("location reports", () => {
     expect(filterLocationRows(rows, "service_areas").map((x) => x.key)).toEqual(["s"]);
     expect(filterLocationRows(rows, "other").map((x) => x.key)).toEqual(["other", "none"]);
     expect(filterLocationRows(rows, "all", "s").map((x) => x.key)).toEqual(["s"]);
+  });
+});
+
+import { applySocial, locationFormValues as formValues2, EMPTY_LOCATION as EMPTY2, parsePublicLocations as parse2, parseSocialOverrides, resolveInherited, rowsForLocation as rows2 } from "@/lib/review-locations";
+
+describe("inheritance: Main Business → Location → Service Area", () => {
+  const own = (value: string) => ({ mode: "own" as const, value });
+  const off = { mode: "off" as const };
+  it("a location without its own setting inherits the business default", () => {
+    expect(resolveInherited([{ name: "this location", setting: undefined }], "https://biz")).toEqual({ status: "inherited", value: "https://biz", from: "the business" });
+  });
+  it("a location's own setting wins over the business", () => {
+    expect(resolveInherited([{ name: "this location", setting: own("https://loc") }], "https://biz").status).toBe("own");
+  });
+  it("a service area inherits its parent location's effective value, then the business", () => {
+    expect(resolveInherited([{ name: "this location", setting: undefined }, { name: "Main", setting: own("https://main") }], "https://biz")).toEqual({ status: "inherited", value: "https://main", from: "Main" });
+    expect(resolveInherited([{ name: "this location", setting: undefined }, { name: "Main", setting: undefined }], "https://biz").from).toBe("the business");
+  });
+  it("a service area's own setting wins over its parent", () => {
+    expect(resolveInherited([{ name: "this location", setting: own("https://area") }, { name: "Main", setting: off }], "https://biz").value).toBe("https://area");
+  });
+  it("switched off never reappears through inheritance", () => {
+    expect(resolveInherited([{ name: "this location", setting: off }, { name: "Main", setting: own("https://main") }], "https://biz").status).toBe("off");
+    expect(resolveInherited([{ name: "this location", setting: undefined }, { name: "Main", setting: off }], "https://biz")).toEqual({ status: "off", value: "", from: "Main" });
+  });
+  it("nothing anywhere is 'not configured'", () => {
+    expect(resolveInherited([{ name: "this location", setting: undefined }], "").status).toBe("none");
+  });
+  it("review links: own, then parent location, then business; never another location", () => {
+    const row = (key: string, loc: string | null, url: string) => ({ destination_id: `${key}-${loc}`, platform_key: key, display_name: key, branch_name: loc ?? "", destination_url: url, location_id: loc });
+    const rows = [row("google", null, "https://biz/g"), row("zomato", null, "https://biz/z"), row("google", "main", "https://main/g"), row("zomato", "area", "https://area/z"), row("justdial", "other", "https://other/j")];
+    const got = rows2(rows, "area", true, [], "main").map((r) => r.destination_url);
+    expect(got).toEqual(["https://area/z", "https://main/g"]);
+    expect(rows2(rows, "area", true, ["google"], "main").map((r) => r.destination_url)).toEqual(["https://area/z"]);
+    expect(rows2(rows, "area", true, [], null).map((r) => r.destination_url)).toEqual(["https://area/z", "https://biz/g"]);
+  });
+  it("social links: effective settings replace or blank the business ones, mixed per platform", () => {
+    const biz = { facebook: "https://fb/biz", instagram: "https://ig/biz", youtube: "", twitter: "", linkedin: "", whatsapp: "+919999999999" };
+    const eff = parseSocialOverrides({ instagram: { mode: "own", value: "https://ig/loc" }, whatsapp: { mode: "off" }, bogus: { mode: "own", value: "https://x" }, youtube: { mode: "own", value: "javascript:alert(1)" } });
+    expect(applySocial(biz, eff)).toEqual({ ...biz, instagram: "https://ig/loc", whatsapp: "" });
+    expect(applySocial(biz, undefined)).toBe(biz);
+  });
+  it("only a service area keeps a parent location", () => {
+    expect(formValues2({ ...EMPTY2, name: "A", location_type: "service_area", parent_id: "p1", city: "X" }).parent_id).toBe("p1");
+    expect(formValues2({ ...EMPTY2, name: "A", location_type: "branch", parent_id: "p1" }).parent_id).toBeNull();
+  });
+  it("reads the parent and social settings the customer page receives", () => {
+    const p = parse2({ locations: [{ id: "a", name: "Area", parent: "m", social: { facebook: { mode: "off" } } }] });
+    expect(p.locations[0]?.parent).toBe("m");
+    expect(p.locations[0]?.social).toEqual({ facebook: { mode: "off" } });
   });
 });

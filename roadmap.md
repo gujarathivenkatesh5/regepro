@@ -1,5 +1,13 @@
 # Roadmap
 
+## Current request: universal review tracking (file-137)
+- [x] Existing growth_events now records repeat-safe per-session/destination lifecycle events; generation/job triggers record actual starts, completion and failure. Historical acceptance/open flags preserved separately, never inferred copies/submissions.
+- [x] Customer selection, copy, open-attempt, return, instructions and explicit customer-reported submission wired for all configured platforms. Direct public links share the same events and pending return recovery; reload never opens the writer or starts inference.
+- [x] Owner overview/drafts/growth and destination counters use universal tracking; Master Admin Jobs & Health has global platform/business aggregates and paginated event history. Counts use SQL aggregates, owner/global authorization enforced in the database.
+- [x] Browser: Google/Facebook/Justdial/Zomato/Swiggy/custom synthetic-review flows and direct links; return/reload, repeat deduplication, owner drafts/counters and Master Admin. Wrong token/business/destination and unauthorized global/other-business/anonymous reports refused. Full suite 152 files / 1338 tests passed, plus three retained direct-return tests; compilation passed. Independent review's three findings fixed and checked. Temporary business/data and admin grant removed.
+- [ ] External publication verification is not claimed: external destinations were intercepted during tests, no real reviews submitted. Live platform publication requires each business's legitimate supported integration.
+- [ ] Not published: waits for explicit owner go-ahead.
+
 ## Current request: adopt the reference design across the app (file-133/134/135, owner answered "all")
 - [x] Shared look: exact reference dark colours for the default theme, Inter + JetBrains Mono, inset/raised surface and second-accent tokens, "tile" button; every screen picks these up. Other palettes, light mode and personal colours still work.
 - [x] Customer loyalty card (/stamp-card/<code>) and join page (/join/<id>) rebuilt to the reference layout with real data; checked on a 390px screen in dark and light, no sideways scroll, copy-code and form validation work.

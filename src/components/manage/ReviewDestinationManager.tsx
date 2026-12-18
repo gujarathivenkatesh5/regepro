@@ -10,14 +10,15 @@ import { Switch } from "@/components/ui/switch";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
-import { PRESET_PLATFORMS, reviewDestinationClickCount, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { PRESET_PLATFORMS, reviewDestinationTrackingCounts, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { readAllPages } from "@/lib/complete-read";
 import { errorMessage } from "@/lib/db";
 import { copyText } from "@/components/review/copy-text";
 import { publicOrigin } from "@/lib/public-origin";
 
 type PlatformRow = Tables<"review_platforms">;
 type BranchOption = { id: string; name: string };
-type ClickEvent = { event: string; source: string };
+type ClickEvent = { event: string; source: string; destination_id: string };
 
 export function ReviewDestinationManager({ businessId, rows, onChanged }: { businessId: string; rows: PlatformRow[]; onChanged: () => void }) {
   const { data: business } = useQuery({
@@ -36,12 +37,10 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
       return (data ?? []) as BranchOption[];
     },
   });
-  const { data: clicks = [] } = useQuery({
+  const { data: clicks = [], error: clicksError } = useQuery({
     queryKey: ["review-destination-clicks", businessId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("growth_events").select("event, source").eq("business_id", businessId).eq("event", "review_destination_click").order("created_at", { ascending: false }).limit(5000);
-      if (error) throw error;
-      return (data ?? []) as ClickEvent[];
+      return await readAllPages((from, to) => supabase.from("growth_events").select("event, source, destination_id").eq("business_id", businessId).in("event", ["review_destination_click", "review_platform_open"]).order("created_at", { ascending: false }).order("id").range(from, to)) as ClickEvent[];
     },
   });
   const options = useMemo(() => {
@@ -144,9 +143,9 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
       {linkedRows.length > 0 && <ul className="divide-y divide-border border-t border-border">
         {linkedRows.map((row) => {
           const branch = branches.find((item) => item.id === row.branch_id)?.name;
-          const count = reviewDestinationClickCount(clicks, row.id);
+          const count = reviewDestinationTrackingCounts(clicks, row.id);
           return <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-            <div className="min-w-0"><p className="font-medium">{row.display_label || row.name}{branch ? ` · ${branch}` : ""}</p><p className="truncate text-xs text-muted-foreground">{row.direct_review_url || row.profile_url}</p><p className="text-xs text-muted-foreground">{count} destination click{count === 1 ? "" : "s"}</p></div>
+            <div className="min-w-0"><p className="font-medium">{row.display_label || row.name}{branch ? ` · ${branch}` : ""}</p><p className="truncate text-xs text-muted-foreground">{row.direct_review_url || row.profile_url}</p><p className="text-xs text-muted-foreground">{clicksError ? "Click history unavailable" : `${count.opens} open attempts · ${count.legacyClicks} legacy clicks`}</p></div>
             <div className="flex flex-wrap items-center gap-2">
               <Switch checked={row.enabled} aria-label={`Show ${row.display_label || row.name}`} onCheckedChange={async (enabled) => { const { error } = await supabase.from("review_platforms").update({ enabled }).eq("id", row.id); if (error) toast.error(errorMessage(error)); else onChanged(); }} />
               {business?.bid && <Button size="sm" variant="ghost" onClick={() => void createQr(row)}><QrCode /> QR</Button>}

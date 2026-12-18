@@ -1548,6 +1548,27 @@
       "when": 1797570936233,
       "tag": "0220_review_default_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 221,
+      "version": "7",
+      "when": 1797581542894,
+      "tag": "0221_universal_review_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1797581898690,
+      "tag": "0222_universal_review_link_clicks",
+      "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1797582285184,
+      "tag": "0223_review_direct_link_returns",
+      "breakpoints": true
     }
   ]
 }

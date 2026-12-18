@@ -1,3 +1,4 @@
+import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { useEffect, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
@@ -90,6 +91,7 @@ function AppreciatePage() {
   const submit = useServerFn(submitAppreciation);
   const polish = useServerFn(polishAppreciation);
   const scan = useServerFn(recordAppreciationScan);
+  const trackLink = useReviewLinkTracking();
   const s = page.staff;
   const role = s.designation || s.job_title || "";
 
@@ -172,7 +174,7 @@ function AppreciatePage() {
             </Button>
             {page.reviewUrl.startsWith("https://") && (
               <Button asChild variant="glass" className="mt-2 w-full">
-                <a href={page.reviewUrl} target="_blank" rel="noopener noreferrer"><ExternalLink /> Review {page.business_name} on {page.reviewPlatform || "Google"}</a>
+                <a href={page.reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => { if (page.reviewDestinationId) void trackLink(page.business_id, page.reviewDestinationId).catch(() => toast.error("This platform click couldn't be recorded.")); }}><ExternalLink /> Review {page.business_name} on {page.reviewPlatform || "Google"}</a>
               </Button>
             )}
           </div>

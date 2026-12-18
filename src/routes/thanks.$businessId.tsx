@@ -1,3 +1,5 @@
+import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
+import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
@@ -25,6 +27,8 @@ type Stored = {
   submittedAt: string;
   businessName: string;
   reviewUrl?: string;
+  reviewDestinationId?: string;
+  businessId?: string;
   googleLabel?: string;
   thankYou?: string;
   extraLink?: { label: string; url: string } | null;
@@ -42,6 +46,7 @@ function ThanksPage() {
       /* ignore */
     }
   }, []);
+  const trackLink = useReviewLinkTracking();
   const rating = info?.rating ?? 0;
   return (
     <div className="grid min-h-screen place-items-center px-4">
@@ -69,7 +74,7 @@ function ThanksPage() {
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {info?.reviewUrl?.startsWith("https://") && (
             <Button asChild variant="glass">
-              <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer">
+              <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => { if (info.reviewDestinationId && info.businessId) void trackLink(info.businessId, info.reviewDestinationId).catch(() => toast.error("This platform click couldn't be recorded.")); }}>
                 <ExternalLink /> {info.googleLabel?.trim() || "Post a public review"}
               </a>
             </Button>

@@ -7752,26 +7752,41 @@ export type Database = {
         Row: {
           business_id: string
           created_at: string
+          destination_id: string
+          draft_id: string | null
           event: string
           id: number
           landing_page_id: string | null
+          platform_key: string
+          platform_name: string
+          session_id: string | null
           source: string
         }
         ComputedFields: never
         Insert: {
           business_id: string
           created_at?: string
+          destination_id?: string
+          draft_id?: string | null
           event: string
           id?: never
           landing_page_id?: string | null
+          platform_key?: string
+          platform_name?: string
+          session_id?: string | null
           source?: string
         }
         Update: {
           business_id?: string
           created_at?: string
+          destination_id?: string
+          draft_id?: string | null
           event?: string
           id?: never
           landing_page_id?: string | null
+          platform_key?: string
+          platform_name?: string
+          session_id?: string | null
           source?: string
         }
         Relationships: [
@@ -13449,6 +13464,7 @@ export type Database = {
           business_id: string
           checklist: string[]
           client_token: string
+          copied: boolean
           created_at: string
           draft: string
           experience: string
@@ -13474,6 +13490,7 @@ export type Database = {
           business_id: string
           checklist?: string[]
           client_token?: string
+          copied?: boolean
           created_at?: string
           draft?: string
           experience?: string
@@ -13498,6 +13515,7 @@ export type Database = {
           business_id?: string
           checklist?: string[]
           client_token?: string
+          copied?: boolean
           created_at?: string
           draft?: string
           experience?: string
@@ -19347,6 +19365,25 @@ export type Database = {
         }
         Returns: string
       }
+      record_review_event: {
+        Args: {
+          _business_id: string
+          _destination: string
+          _event: string
+          _final_text?: string
+          _id: string
+          _token: string
+        }
+        Returns: boolean
+      }
+      record_review_link_open: {
+        Args: { _business_id: string; _destination: string; _session: string }
+        Returns: boolean
+      }
+      record_review_link_return: {
+        Args: { _business_id: string; _destination: string; _session: string }
+        Returns: boolean
+      }
       redeem_promotion_code: {
         Args: {
           _business_id?: string
@@ -19468,6 +19505,15 @@ export type Database = {
       }
       review_qr_team_staff: {
         Args: { _business_id: string; _src: string }
+        Returns: Json
+      }
+      review_tracking_report: {
+        Args: {
+          _business_id?: string
+          _page?: number
+          _since?: string
+          _until?: string
+        }
         Returns: Json
       }
       rooms_free: {

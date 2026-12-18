@@ -1,6 +1,7 @@
+import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
+import { toast } from "sonner";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
-import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-revi
 import { cleanSource } from "@/lib/growth-rules";
 import { reviewDestination, businessAvailability, type AccountStatus, type SubscriptionStatus } from "@/lib/review-rules";
 import { trackEvent } from "@/lib/growth-public.functions";
-import { BUILT_IN_DEFAULT_PLATFORM, isTrustedReviewHost, resolveSharePlatforms, reviewDestinationClickSource, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
+import { BUILT_IN_DEFAULT_PLATFORM, isTrustedReviewHost, resolveSharePlatforms, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 
 export const Route = createFileRoute("/review-destinations/$bid")({
   staticData: { sitemap: false },
@@ -83,20 +84,17 @@ export const Route = createFileRoute("/review-destinations/$bid")({
 function ReviewDestinationsPage() {
   useBusinessPageTheme(Route.useParams().bid);
   const data = Route.useLoaderData();
-  const openClick = useServerFn(trackEvent);
+  const openClick = useReviewLinkTracking();
   const business = data.business;
   const logoUrl = business.logo_url && (/^https:\/\//i.test(business.logo_url) || /^data:image\//i.test(business.logo_url)) ? business.logo_url : "";
 
   async function openDestination(destination: SharePlatform) {
     // Links to a site outside the known review platforms ask the visitor first, showing where they're going.
     if (!isTrustedReviewHost(destination.host, business.website ?? "") && !window.confirm(`This button opens ${destination.host}. Continue?`)) return;
-    const own = destination.id === "google" || destination.id === "default";
     try {
-      await openClick({ data: own
-        ? { businessId: business.id, event: "google_open", source: data.source }
-        : { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(destination.id, data.source) } });
+      await openClick(business.id, destination.id);
     } catch {
-      /* counting the click must never block the visitor */
+      toast.error("This click couldn't be recorded. Continuing to your chosen platform.");
     }
     window.location.assign(destination.url);
   }

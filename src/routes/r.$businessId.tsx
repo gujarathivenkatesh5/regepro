@@ -1,3 +1,6 @@
+import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
+import { recordReviewEvent } from "@/lib/review-tracking.functions";
+import type { ReviewTrackingEvent } from "@/lib/review-tracking";
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -18,13 +21,13 @@ import { writerDefaults, type WriterOptions } from "@/components/review/ReviewOp
 import { StarPicker } from "@/components/review/StarPicker";
 import { BusinessContact } from "@/components/review/BusinessContact";
 import { PhoneAndMaps } from "@/components/review/ReviewPageExtras";
-import { BUILT_IN_DEFAULT_PLATFORM, resolveSharePlatforms, reviewDestinationClickSource, sharePlatformLabel, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
+import { BUILT_IN_DEFAULT_PLATFORM, resolveSharePlatforms, sharePlatformLabel, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
-import { approveReviewDraft, getDefaultReviewPlatform, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
+import { getDefaultReviewPlatform, getPublicReviewDestinations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
@@ -116,23 +119,31 @@ function ReviewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const checkJob = useServerFn(getReviewGeneration);
-  const approveDraft = useServerFn(approveReviewDraft);
+  const saveReviewEvent = useServerFn(recordReviewEvent);
   const sendFeedback = useServerFn(submitPrivateFeedback);
   const refine = useServerFn(refineReviewDraft);
   const track = useServerFn(trackEvent);
+  const trackLink = useReviewLinkTracking();
   const source = cleanSource(Route.useSearch().src) || (scanned ? "staff-qr" : "");
   const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open" | "phone_click" | "directions_click", eventSource = source) =>
     void track({ data: { businessId: business.id, event, source: eventSource, pageId: null } }).catch(() => undefined);
   // An opened link is only ever counted as "opened", never as a posted review.
   const trackShare = (p: SharePlatform) => {
-    if (p.id === "google" || p.id === "default") { trackOnce("google_open"); return; }
-    void track({ data: { businessId: business.id, event: "review_destination_click", source: reviewDestinationClickSource(p.id, source), pageId: null } }).catch(() => undefined);
+    void trackLink(business.id, p.id).catch(() => toast.error("Your platform click couldn't be recorded. The link still works."));
   };
 
   useEffect(() => {
     trackOnce("review_page_view");
     if (source) trackOnce("qr_scan");
   }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const key = `review-return:${business.id}`;
+    try {
+      const stored = z.object({ draftId: z.string().uuid(), token: z.string().uuid(), destinationId: z.string().min(1).max(40) }).safeParse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
+      if (stored.success) void saveReviewEvent({ data: { businessId: business.id, ...stored.data, event: "review_returned", finalText: null } }).then(() => sessionStorage.removeItem(key)).catch(() => toast.error("Your return update couldn't be saved. Your review is unchanged."));
+    } catch { sessionStorage.removeItem(key); }
+  }, [business.id, saveReviewEvent]);
 
   const availability = businessAvailability(
     business.subscription_status as SubscriptionStatus,
@@ -319,15 +330,13 @@ function ReviewPage() {
     }
   }
 
-  async function approve(finalText: string, opened: boolean, platform?: SharePlatform) {
-    if (opened && platform) trackShare(platform);
-    const googleOpened = opened && platform?.key === "google";
+  async function recordProgress(event: ReviewTrackingEvent, platform?: SharePlatform, finalText?: string) {
     if (!review?.draftId || !review.token) return;
-    try {
-      await approveDraft({ data: { draftId: review.draftId, token: review.token, finalText, googleOpened } });
-    } catch {
-      /* recording the approval must never block the customer */
+    if (event === "review_platform_open" && platform) {
+      sessionStorage.setItem(`review-return:${business.id}`, JSON.stringify({ draftId: review.draftId, token: review.token, destinationId: platform.id }));
     }
+    await saveReviewEvent({ data: { businessId: business.id, draftId: review.draftId, token: review.token, destinationId: platform?.id ?? "", event, finalText: finalText ?? null } });
+    if (event === "review_returned") sessionStorage.removeItem(`review-return:${business.id}`);
   }
 
   if (!availability.available) {
@@ -448,6 +457,8 @@ function ReviewPage() {
                 submittedAt: r.submittedAt,
                 businessName: business.name,
                 reviewUrl: platforms[0]?.url ?? "",
+                reviewDestinationId: platforms[0]?.id ?? "",
+                businessId: business.id,
                 googleLabel: platforms[0] ? sharePlatformLabel(platforms[0], journey.googleLabel) : "",
                 thankYou: step.thankYou,
                 extraLink: actions.extraLink,
@@ -521,7 +532,7 @@ function ReviewPage() {
         onOptionsChange={setOptions}
         onRegenerate={writeAnother}
         platforms={platforms}
-        onApprove={approve}
+        onTrack={recordProgress}
         settings={settings}
         onRefine={async (text: string, action: RefineAction) => {
           const r = await refine({ data: { businessId: business.id, text, action, language: options.language as "English", rating } });

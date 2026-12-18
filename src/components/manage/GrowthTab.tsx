@@ -1,3 +1,4 @@
+import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Info } from "lucide-react";
@@ -32,7 +33,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         supabase.from("growth_events").select("event, source, landing_page_id, created_at").eq("business_id", businessId).gte("created_at", startIso).lte("created_at", endIso).limit(20000),
         supabase.from("leads").select("status, landing_page_id, campaign, created_at").eq("business_id", businessId).gte("created_at", startIso).lte("created_at", endIso).limit(5000),
         supabase.from("review_inbox").select("rating, reply_status, review_date").eq("business_id", businessId).gte("review_date", start).lte("review_date", end).limit(5000),
-        supabase.from("review_drafts").select("approved, google_opened, created_at").eq("business_id", businessId).gte("created_at", startIso).lte("created_at", endIso).limit(5000),
+        supabase.from("review_drafts").select("created_at").eq("business_id", businessId).gte("created_at", startIso).lte("created_at", endIso).limit(5000),
         supabase.from("feedback").select("created_at").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).gte("created_at", startIso).lte("created_at", endIso).limit(5000),
         supabase.from("landing_pages").select("id, title, slug").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).neq("status", "archived"),
       ]);
@@ -48,7 +49,6 @@ export function GrowthTab({ businessId }: { businessId: string }) {
     return {
       reviewViews: c("review_page_view"),
       qrScans: c("qr_scan"),
-      googleOpens: c("google_open"),
       landingViews: c("landing_view"),
       whatsapp: c("whatsapp_click"),
       phone: c("phone_click"),
@@ -108,7 +108,6 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         <Stat label="Review page visits" value={v(m.reviewViews)} />
         <Stat label="Review QR scans" value={v(m.qrScans)} />
         <Stat label="Review drafts" value={v(m.drafts)} />
-        <Stat label="Opened Google review" value={v(m.googleOpens)} />
         <Stat label="Private feedback" value={v(m.feedback)} />
         <Stat label="Landing page visits" value={v(m.landingViews)} />
         <Stat label="Landing page leads" value={v(m.bookings)} />
@@ -120,6 +119,8 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         <Stat label="All enquiries" value={v(m.leads)} />
         <Stat label="Won customers" value={v(m.won)} hint={m.leads ? `${conversionRate(m.leads, m.won)}% of enquiries` : undefined} />
       </div>
+
+      <ReviewTrackingPanel key={`${startIso}:${endIso}`} businessId={businessId} since={startIso} until={endIso} />
 
       <SectionCard title="Visits, clicks and leads per day">
         <div className="h-72">

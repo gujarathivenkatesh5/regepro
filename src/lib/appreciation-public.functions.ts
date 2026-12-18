@@ -24,6 +24,7 @@ export type AppreciationPage = {
   others: AppreciationStaff[];
   reviewUrl: string;
   reviewPlatform: string;
+  reviewDestinationId: string;
 };
 
 export const getAppreciationPage = createServerFn({ method: "GET" })
@@ -33,7 +34,7 @@ export const getAppreciationPage = createServerFn({ method: "GET" })
     const { data: page, error } = await sb.rpc("appreciation_page", { _code: data.code });
     if (error) console.error("Appreciation page failed", error.message);
     if (!page) return null;
-    const p = page as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform">;
+    const p = page as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform" | "reviewDestinationId">;
     const { data: b } = await sb
       .from("businesses")
       .select("id, name, location, google_place_id, manual_review_url, subscription_status, demo_end_date, account_status")
@@ -44,7 +45,7 @@ export const getAppreciationPage = createServerFn({ method: "GET" })
     if (!avail.available) return null;
     // Same destinations as the review page: the owner's own links, else the platform default, else none.
     const first = (await loadSharePlatforms(b))[0];
-    return { ...p, reviewUrl: first?.url ?? "", reviewPlatform: first?.name ?? "" };
+    return { ...p, reviewUrl: first?.url ?? "", reviewPlatform: first?.name ?? "", reviewDestinationId: first?.id ?? "" };
   });
 
 export const recordAppreciationScan = createServerFn({ method: "POST" })
@@ -134,7 +135,7 @@ export const polishAppreciation = createServerFn({ method: "POST" })
     const sb = createPublicClient();
     const { data: raw } = await sb.rpc("appreciation_page", { _code: data.code });
     if (!raw) throw new Error("This appreciation page isn't active right now.");
-    const page = raw as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform">;
+    const page = raw as unknown as Omit<AppreciationPage, "reviewUrl" | "reviewPlatform" | "reviewDestinationId">;
     const { data: allowed, error } = await sb.rpc("allow_ai_request", { _business_id: page.business_id, _visitor_hash: await visitorHash(page.business_id) });
     if (error) { console.error("Rate limit check failed", error.message); throw new Error("AI is temporarily unavailable. Please try again later."); }
     if (allowed !== true) throw new Error("You've used the AI several times in a few minutes. Please wait a little and try again.");

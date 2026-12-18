@@ -1,3 +1,4 @@
+import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
 import { readAllPages } from "@/lib/complete-read";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
@@ -22,7 +23,7 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
   const { data, isLoading } = useQuery({
     queryKey: ["overview", business.id],
     refetchInterval: 5000,
-    queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("created_at, services, checklist, language, approved, google_opened").eq("business_id", business.id).order("created_at", { ascending: false }).order("id").range(from, to)),
+    queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("created_at, services, checklist, language, copied").eq("business_id", business.id).order("created_at", { ascending: false }).order("id").range(from, to)),
   });
   const rows = data ?? [];
   const now = new Date();
@@ -32,8 +33,7 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
     { label: "Review drafts (total)", value: rows.length },
     { label: "Today", value: rows.filter((r) => r.created_at.slice(0, 10) === today).length },
     { label: "This month", value: rows.filter((r) => r.created_at.slice(0, 7) === month).length },
-    { label: "Approved by customers", value: rows.filter((r) => r.approved).length },
-    { label: "Opened Google", value: rows.filter((r) => r.google_opened).length },
+    { label: "Copied by customers", value: rows.filter((r) => r.copied).length },
   ];
   const completion = profileCompletion(business);
   const lists = [
@@ -104,6 +104,7 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
         ))}
       </div>
 
+      <ReviewTrackingPanel businessId={business.id} />
       <div className="grid gap-3 md:grid-cols-3">
         {lists.map((l) => (
           <div key={l.title} className="glass rounded-2xl p-4">

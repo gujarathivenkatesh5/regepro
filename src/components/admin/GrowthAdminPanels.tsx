@@ -1,3 +1,4 @@
+import { ReviewTrackingPanel } from "@/components/manage/ReviewTrackingPanel";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { fetchBusinessIdLabels } from "@/lib/business-ref";
 import { useState } from "react";
@@ -262,6 +263,7 @@ export function PlatformHealthPanel() {
         <Stat label="Google-linked businesses" value={h.googleLinked} hint={h.googleLastSync ? `last sync ${new Date(h.googleLastSync).toLocaleString()}` : undefined} />
         <Stat label="Google sync errors" value={h.googleErrors} /><Stat label="Webhooks (24 h)" value={h.webhooks24h} /><Stat label="Webhook failures (24 h)" value={h.webhookFailures24h} />
       </div>
+      <ReviewTrackingPanel />
       <DefaultReviewPlatformPanel />
       <BackgroundJobsPanel />
     </div>

@@ -1,3 +1,5 @@
+import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
+import { reviewEventLabel } from "@/lib/review-tracking";
 import { useMemo, useState } from "react";
 import { csvCell } from "@/components/manage/shared";
 import { languageLabel } from "@/lib/language-script";
@@ -36,8 +38,9 @@ export function DraftsTab({ businessId }: { businessId: string }) {
     );
   }, [data, search]);
 
-  const approved = data.filter((d) => d.approved).length;
-  const opened = data.filter((d) => d.google_opened).length;
+  const events = useQuery({ queryKey: ["draft-tracking-events", businessId], queryFn: () => readAllPages((from, to) => supabase.from("growth_events").select("draft_id,event,platform_name,destination_id,created_at").eq("business_id", businessId).not("draft_id", "is", null).order("created_at", { ascending: false }).order("id").range(from, to)) });
+  const eventsFor = (id: string) => (events.data ?? []).filter(e => e.draft_id === id);
+
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
@@ -53,9 +56,9 @@ export function DraftsTab({ businessId }: { businessId: string }) {
   });
 
   function exportCsv() {
-    const head = ["Created", "Rating", "Services", "Items", "Staff", "Language", "Style", "Length", "Approved", "Opened Google", "Final text"];
+    const head = ["Created", "Rating", "Services", "Items", "Staff", "Language", "Style", "Length", "Copied", "Tracking events", "Final text"];
     const lines = data.map((d) =>
-      [d.created_at, d.rating, d.services.join("; "), d.sub_services.join("; "), d.staff_name, d.language, d.tone, d.length, d.approved, d.google_opened, d.final_text || d.draft]
+      [d.created_at, d.rating, d.services.join("; "), d.sub_services.join("; "), d.staff_name, d.language, d.tone, d.length, d.copied, eventsFor(d.id).map(e => reviewEventLabel(e.event, e.platform_name)).join("; "), d.final_text || d.draft]
         .map(csvCell)
         .join(","),
     );
@@ -70,20 +73,10 @@ export function DraftsTab({ businessId }: { businessId: string }) {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">
-        Drafts customers wrote with the AI. A draft is not a published review — customers post on Google themselves.
+        Drafts customers wrote with the AI. A draft is not a published review — customers post on their chosen platform themselves.
       </p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          ["Drafts written", data.length],
-          ["Approved by customer", approved],
-          ["Opened Google review page", opened],
-        ].map(([k, v]) => (
-          <div key={k} className="glass rounded-2xl p-4">
-            <p className="text-sm text-muted-foreground">{k}</p>
-            <p className="font-display text-3xl font-bold">{v}</p>
-          </div>
-        ))}
-      </div>
+      <ReviewTrackingPanel businessId={businessId} />
+      {events.isError && <p role="alert">Draft progress couldn't be loaded. Please refresh.</p>}
       <div className="flex flex-wrap gap-2">
         <div className="relative min-w-56 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -130,8 +123,11 @@ export function DraftsTab({ businessId }: { businessId: string }) {
                 <td className="p-3">{languageLabel(d.language)}</td>
                 <td className="p-3">
                   <div className="flex flex-wrap gap-1">
-                    {d.approved ? <Badge>Approved</Badge> : <Badge variant="secondary">Draft only</Badge>}
-                    {d.google_opened && <Badge variant="outline">Opened Google</Badge>}
+                    <Badge variant="secondary">Generated</Badge>
+                    {d.copied && <Badge>Copied</Badge>}
+                    {eventsFor(d.id).filter(e => ["review_platform_open", "review_returned", "review_submission_confirmed", "review_copy_failed", "review_open_failed"].includes(e.event)).map(e => <Badge key={`${e.destination_id}:${e.event}`} variant="outline">{reviewEventLabel(e.event, e.platform_name)}</Badge>)}
+                    {d.approved && <Badge variant="outline">Legacy text accepted</Badge>}
+                    {d.google_opened && <Badge variant="outline">Legacy Google open flag</Badge>}
                   </div>
                 </td>
                 <td className="whitespace-nowrap p-3 text-right">
@@ -152,7 +148,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
         <DialogContent className="glass max-w-lg">
           <DialogHeader>
             <DialogTitle>Review draft</DialogTitle>
-            <DialogDescription>Written with AI from what the customer chose. Not a published review.</DialogDescription>
+            <DialogDescription>Written with AI from what the customer chose. Customer-reported submission is not verified publication.</DialogDescription>
           </DialogHeader>
           {detail && (
             <div className="space-y-3 text-sm">

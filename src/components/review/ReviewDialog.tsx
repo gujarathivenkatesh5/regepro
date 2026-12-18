@@ -11,6 +11,8 @@ import { ReviewOptions, type WriterOptions } from "@/components/review/ReviewOpt
 import { useLiveStream } from "@/hooks/use-live-stream";
 import { AiThinking } from "@/components/ai/AiThinking";
 import { copyText, copyTextNow } from "@/components/review/copy-text";
+import type { ReviewTrackingEvent } from "@/lib/review-tracking";
+import { captureReviewProgress } from "@/lib/review-tracking";
 import type { SharePlatform } from "@/lib/review-platforms";
 import type { ReviewSettings } from "@/lib/review-rules";
 import { useServerFn } from "@tanstack/react-start";
@@ -36,7 +38,7 @@ export function ReviewDialog({
   onOptionsChange,
   onRegenerate,
   platforms,
-  onApprove,
+  onTrack,
   settings,
   onRefine,
 }: {
@@ -55,11 +57,19 @@ export function ReviewDialog({
   onRegenerate: () => void;
   /** Where this business's customers may post, already resolved on the server for this business only. */
   platforms: SharePlatform[];
-  onApprove: (finalText: string, opened: boolean, platform?: SharePlatform) => Promise<void>;
+  onTrack: (event: ReviewTrackingEvent, platform?: SharePlatform, finalText?: string) => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
   const [platformId, setPlatformId] = useState("");
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [returned, setReturned] = useState<Record<string, boolean>>({});
+  const [trackingError, setTrackingError] = useState(false);
+  const failedWrites = useRef<(() => Promise<void>)[]>([]);
+  const writes = useRef(Promise.resolve());
+  const trackingRef = useRef(onTrack);
+  trackingRef.current = onTrack;
+  const returnTarget = useRef<{ platform: SharePlatform; away: boolean } | null>(null);
   const [handoff, setHandoff] = useState<{ id: string; copied: boolean; opened: boolean } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [refining, setRefining] = useState<RefineAction | null>(null);
@@ -210,6 +220,44 @@ export function ReviewDialog({
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
   const platform = platforms.find((p) => p.id === platformId) ?? platforms[0] ?? null;
 
+  function record(event: ReviewTrackingEvent, target?: SharePlatform, finalText?: string) {
+    const save = captureReviewProgress(trackingRef.current, event, target, finalText);
+    writes.current = writes.current.then(async () => {
+      try { await save(); }
+      catch {
+        try { await save(); }
+        catch { failedWrites.current.push(save); setTrackingError(true); }
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (open && data?.draftId && platform) record("review_selected", platform);
+  }, [open, data?.draftId, platform?.id]); // Tracking is deduplicated in the database.
+
+  useEffect(() => {
+    setConfirmed({}); setReturned({}); setHandoff(null); returnTarget.current = null;
+  }, [data?.draftId]);
+
+  useEffect(() => {
+    const leave = () => { if (returnTarget.current) returnTarget.current.away = true; };
+    const back = () => {
+      const target = returnTarget.current;
+      if (document.visibilityState !== "visible" || !target?.away) return;
+      target.away = false;
+      record("review_returned", target.platform);
+      setReturned(r => ({ ...r, [target.platform.id]: true }));
+    };
+    const visibility = () => document.visibilityState === "hidden" ? leave() : back();
+    window.addEventListener("blur", leave); window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", visibility);
+    return () => { window.removeEventListener("blur", leave); window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", visibility); };
+  }, []);
+
+  useEffect(() => {
+    if (handoff && platform && handoff.id === platform.id) record("review_instructions", platform);
+  }, [handoff?.id, platform?.id]);
+
   // An edit or a different platform makes the last copy stale, so the confirmation is withdrawn.
   useEffect(() => { setHandoff(null); setCopied(false); }, [text, platformId]);
 
@@ -217,12 +265,13 @@ export function ReviewDialog({
     if (!text.trim()) return;
     const ok = await copyText(text);
     if (!ok) {
+      record("review_copy_failed", platform ?? undefined);
       toast.error("Couldn't copy automatically. Press and hold the text to copy it.");
       return;
     }
     setCopied(true);
     toast.success("Copied");
-    void onApprove(text.trim(), false);
+    record("review_copied", platform ?? undefined, text.trim());
   }
 
   /** Copies the text as it is now and opens the chosen platform, both inside the customer's own tap. */
@@ -235,7 +284,7 @@ export function ReviewDialog({
       void copyText(text).then((ok) => {
         setCopied(ok);
         setHandoff({ id: target.id, copied: ok, opened: false });
-        if (ok) void onApprove(finalText, false);
+        record(ok ? "review_copied" : "review_copy_failed", target, ok ? finalText : undefined);
       });
       return;
     }
@@ -249,7 +298,9 @@ export function ReviewDialog({
       /* the link below still works */
     }
     setHandoff({ id: target.id, copied: true, opened });
-    void onApprove(finalText, opened, target);
+    record("review_copied", target, finalText);
+    record(opened ? "review_platform_open" : "review_open_failed", target);
+    if (opened) returnTarget.current = { platform: target, away: false };
   }
 
   return (
@@ -458,12 +509,18 @@ export function ReviewDialog({
                   : `Review copied. Your browser didn't open ${platform.name}, so tap the button below, then paste and submit it there yourself.`}
             </p>
             <Button variant="glass" className="min-h-11" asChild>
-              <a href={platform.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!handoff.opened) void onApprove(text.trim(), true, platform); }}>
+              <a href={platform.url} target="_blank" rel="noopener noreferrer" onClick={() => { record("review_platform_open", platform); returnTarget.current = { platform, away: false }; setHandoff({ ...handoff, opened: true }); }}>
                 <ExternalLink /> {handoff.opened ? `Open ${platform.name} again` : `Continue to ${platform.name}`}
               </a>
             </Button>
+            {returned[platform.id] && <p>Returned to your review page.</p>}
+            {handoff.opened && (confirmed[platform.id]
+              ? <p>Submission Confirmed (Customer Reported). We haven't independently verified publication.</p>
+              : <Button variant="glass" onClick={() => { record("review_submission_confirmed", platform); setConfirmed(c => ({ ...c, [platform.id]: true })); }}>I submitted my review on {platform.name}</Button>)}
+            <p className="text-xs text-muted-foreground">An open attempt doesn't prove the platform loaded or the review was submitted.</p>
           </div>
         )}
+        {trackingError && <div role="alert" className="grid gap-2 text-sm"><p>Your review is safe here, but some progress updates haven't been saved.</p><Button variant="glass" onClick={() => { const pending = failedWrites.current.splice(0); setTrackingError(false); for (const save of pending) writes.current = writes.current.then(async () => { try { await save(); } catch { failedWrites.current.push(save); setTrackingError(true); } }); }}>Retry saving progress</Button></div>}
         {platform?.note && <p className="text-xs text-muted-foreground">{platform.note}</p>}
       </DialogContent>
     </Dialog>

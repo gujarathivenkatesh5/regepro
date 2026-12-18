@@ -95,6 +95,13 @@ export function reviewDestinationClickCount(events: { event: string; source: str
   return events.filter((event) => event.event === "review_destination_click" && event.source.startsWith(prefix)).length;
 }
 
+export function reviewDestinationTrackingCounts(events: { event: string; source: string; destination_id?: string }[], destinationId: string): { opens: number; legacyClicks: number } {
+  return {
+    opens: events.filter(e => e.event === "review_platform_open" && e.destination_id === destinationId).length,
+    legacyClicks: reviewDestinationClickCount(events, destinationId),
+  };
+}
+
 export function reviewPlatformCapability(platformKey: string): "Live sync + public review link" | "Public review link + manual import" {
   return platformKey === "google" ? "Live sync + public review link" : "Public review link + manual import";
 }

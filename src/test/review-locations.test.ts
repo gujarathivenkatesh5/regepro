@@ -51,7 +51,7 @@ describe("customer location question", () => {
   });
   it("drops malformed entries and exposes only public fields", () => {
     const parsed = parsePublicLocations({ allowOther: false, locations: [{ id: "a", name: "A", phone: "999" }, { id: 3 }, null] });
-    expect(parsed.locations).toEqual([{ id: "a", name: "A", area: "", type: "branch", typeLabel: "", isDefault: false, coverage: [] }]);
+    expect(parsed.locations).toEqual([{ id: "a", name: "A", area: "", type: "branch", typeLabel: "", isDefault: false, coverage: [], off: [] }]);
   });
 });
 

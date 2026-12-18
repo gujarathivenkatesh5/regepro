@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useBrand } from "@/hooks/use-brand";
 import { platformQrLine } from "@/lib/brand-contact";
 import { Link } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { qrPermanentLink } from "@/lib/review-qr";
 import { toast } from "sonner";
 import { Copy, CreditCard, Download, ExternalLink, Image as ImageIcon, Loader2, MessageCircle, Save, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,8 +32,17 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   const preview = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => setOrigin(publicOrigin()), []);
-  // Printed posters carry the short BID link; ?src=qr counts scans (attribution only).
-  const url = origin ? reviewLink(origin, business.bid, "qr") : "";
+  // The poster carries the Main Business QR's permanent link once that QR exists; until then the short BID link
+  // (?src=qr counts scans, attribution only). Posters printed earlier keep working either way.
+  const mainQr = useQuery({
+    queryKey: ["main-review-qr", business.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("review_qr_codes").select("public_id").eq("business_id", business.id).eq("kind", "main").eq("active", true).is("deleted_at", null).is("archived_at", null).is("replaced_at", null).maybeSingle();
+      if (error) throw error;
+      return data?.public_id ?? "";
+    },
+  });
+  const url = !origin || mainQr.isPending ? "" : mainQr.data ? qrPermanentLink(origin, mainQr.data) : reviewLink(origin, business.bid, "qr");
   const link = origin ? reviewLink(origin, business.bid) : "";
 
   const platformLine = platformQrLine(useBrand().settings);

@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, QrCode, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/review-locations";
 import { SectionCard, SimpleSelect, Stat } from "./shared";
 import { LocationPerformancePanel } from "./LocationPerformancePanel";
+import { QrPerformancePanel, ReviewQrPanel } from "./ReviewQrPanel";
 
 type Branch = Tables<"branches">;
 type PlatformRow = Tables<"review_platforms">;
@@ -41,7 +42,8 @@ function toForm(b: Branch): LocationForm {
   };
 }
 
-export function LocationsTab({ businessId }: { businessId: string }) {
+/** One screen for Business Setup (embedded: no reports) and the dashboard; both edit the same saved locations. */
+export function LocationsTab({ businessId, embedded = false }: { businessId: string; embedded?: boolean }) {
   const qc = useQueryClient();
   const key = ["locations", businessId];
   const { data, isPending, error, refetch } = useQuery({
@@ -50,7 +52,7 @@ export function LocationsTab({ businessId }: { businessId: string }) {
       const [branches, platforms, business, usage] = await Promise.all([
         readAllPages<Branch>((from, to) => supabase.from("branches").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("created_at").order("id").range(from, to)),
         readAllPages<PlatformRow>((from, to) => supabase.from("review_platforms").select("*").eq("business_id", businessId).order("sort_order").order("id").range(from, to)),
-        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other").eq("id", businessId).maybeSingle(),
+        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed").eq("id", businessId).maybeSingle(),
         supabase.rpc("business_usage", { _business_id: businessId }),
       ]);
       if (business.error) throw business.error;
@@ -62,12 +64,15 @@ export function LocationsTab({ businessId }: { businessId: string }) {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["organisation", businessId] });
     void qc.invalidateQueries({ queryKey: ["review-destination-branches", businessId] });
+    // A new or re-opened location gets its QR in the database straight away; show it without a reload.
+    void qc.invalidateQueries({ queryKey: ["review-qr-panel", businessId] });
   };
 
   const [form, setForm] = useState<LocationForm | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [linksFor, setLinksFor] = useState<string | null>(null);
+  const [qrFor, setQrFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Branch | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -176,6 +181,7 @@ export function LocationsTab({ businessId }: { businessId: string }) {
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
           <Button size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Review links</Button>
+          {data.business?.setup_completed && <Button size="sm" variant="tile" onClick={() => setQrFor(b.id)}><QrCode /> QR code</Button>}
           {!b.is_default && b.is_active && <Button size="sm" variant="tile" onClick={() => void patch(b, { is_default: true }, "Default location set")}><Star /> Set as default</Button>}
           <Button size="sm" variant="tile" onClick={() => void patch(b, { is_active: !b.is_active }, b.is_active ? "Location deactivated" : "Location activated")}><Power /> {b.is_active ? "Deactivate" : "Activate"}</Button>
           <Button size="sm" variant="tile" onClick={() => void patch(b, { show_on_review_page: !b.show_on_review_page }, b.show_on_review_page ? "Hidden from the customer review page" : "Shown on the customer review page")}>{b.show_on_review_page ? <><EyeOff /> Hide from customers</> : <><Eye /> Show to customers</>}</Button>
@@ -216,7 +222,9 @@ export function LocationsTab({ businessId }: { businessId: string }) {
         {areas.length ? <ul className="mt-3 grid gap-3 lg:grid-cols-2">{areas.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">No service areas{all.length ? " match" : " yet"}. Add one with the type “Service area”.</p>}
       </SectionCard>
 
-      <LocationPerformancePanel businessId={businessId} />
+      <ReviewQrPanel businessId={businessId} businessName={data.business?.name ?? ""} setupCompleted={data.business?.setup_completed === true} openFor={qrFor} onOpened={() => setQrFor(null)} />
+      {!embedded && <QrPerformancePanel businessId={businessId} />}
+      {!embedded && <LocationPerformancePanel businessId={businessId} />}
 
       <Dialog open={form !== null} onOpenChange={(o) => { if (!o) { setForm(null); setEditingId(null); } }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -323,24 +331,72 @@ function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogl
     setBusyKey("");
     if (error) toast.error(saveError(error)); else { toast.success(`${name} now uses the business link`); onChanged(); }
   }
+  // Switched off here means customers of this location never see the platform, not even through the business link.
+  async function switchOff(p: { key: string; name: string; isCustom: boolean }) {
+    const own = ownRows.find((r) => r.platform_key === p.key);
+    setBusyKey(p.key);
+    const res = own
+      ? await supabase.from("review_platforms").update({ enabled: false }).eq("id", own.id)
+      : await supabase.from("review_platforms").insert({ business_id: businessId, branch_id: location.id, platform_key: p.key, name: p.name, is_custom: p.isCustom, profile_url: "", direct_review_url: "", enabled: false });
+    setBusyKey("");
+    if (res.error) toast.error(saveError(res.error)); else { toast.success(`${p.name} is switched off for this location`); onChanged(); }
+  }
+  async function switchOn(own: PlatformRow, name: string) {
+    setBusyKey(own.platform_key);
+    // A row with its own link is switched back on; an empty one is removed so the business link applies again.
+    const res = urlOf(own) ? await supabase.from("review_platforms").update({ enabled: true }).eq("id", own.id) : await supabase.from("review_platforms").delete().eq("id", own.id);
+    setBusyKey("");
+    if (res.error) toast.error(saveError(res.error)); else { toast.success(`${name} is switched back on for this location`); onChanged(); }
+  }
+  const [placeId, setPlaceId] = useState(location.google_place_id);
+  async function savePlaceId() {
+    const id = placeId.trim();
+    if (id && !/^[A-Za-z0-9_-]{10,200}$/.test(id)) { toast.error("That doesn't look like a Google Place ID. It is a code such as ChIJ… with no spaces."); return; }
+    setBusyKey("place");
+    const { error } = await supabase.from("branches").update({ google_place_id: id }).eq("id", location.id);
+    if (error) { setBusyKey(""); toast.error(saveError(error)); return; }
+    // The Place ID only fills in a Google link when this location has none; a link you already saved is never replaced.
+    const own = ownRows.find((r) => r.platform_key === "google");
+    let made = false;
+    if (id && !own) {
+      const res = await supabase.from("review_platforms").insert({ business_id: businessId, branch_id: location.id, platform_key: "google", name: "Google", is_custom: false, profile_url: "", direct_review_url: reviewDestination(id, "", "", "").url, enabled: true });
+      if (res.error) { setBusyKey(""); toast.error(saveError(res.error)); return; }
+      made = true;
+    }
+    setBusyKey("");
+    toast.success(!id ? "Place ID removed. This location's Google link was left as it is." : made ? "Place ID saved and a Google review link was added for this location. Open it once to check it shows the right listing." : "Place ID saved. This location's existing Google link was left unchanged.");
+    onChanged();
+  }
 
   return <>
     <DialogHeader><DialogTitle>Review platform links — {location.display_name || location.name}</DialogTitle><DialogDescription>A customer who chooses this location is sent to its own link when you add one, otherwise to your business link. Platforms come from Review platforms and Business Setup.</DialogDescription></DialogHeader>
     {!platforms.length && <p className="text-sm text-muted-foreground">No review platform is set up for this business yet. Add your Google link in Business Setup or a platform in Review platforms first.</p>}
+    <div className="grid gap-2 rounded-xl border border-border p-3">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div className="grid gap-1.5"><Label htmlFor="loc-place-id">Google Place ID for this location (optional)</Label><Input id="loc-place-id" maxLength={200} value={placeId} onChange={(e) => setPlaceId(e.target.value)} placeholder="ChIJ…" /></div>
+        <Button variant="tile" disabled={busyKey === "place" || placeId.trim() === location.google_place_id} onClick={() => void savePlaceId()}>Save Place ID</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Only add one if this location has its own Google listing. Leave it empty when it shares your business listing. We don't verify the ID with Google, so open the link once after saving.</p>
+    </div>
     <ul className="grid gap-4">
       {platforms.map((p) => {
         const own = ownRows.find((r) => r.platform_key === p.key);
-        const state = linkStatus(own && own.enabled ? urlOf(own) : "", p.businessUrl);
+        const off = !!own && !own.enabled;
+        const state = linkStatus(own && own.enabled ? urlOf(own) : "", p.businessUrl, off);
         const value = drafts[p.key] ?? (own ? urlOf(own) : "");
         return (
           <li key={p.key} className="grid gap-2 rounded-xl border border-border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{p.name}</p><Badge variant={state.status === "custom" ? "default" : state.status === "inherited" ? "secondary" : "outline"}>{LINK_STATUS_LABEL[state.status]}</Badge></div>
             {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently opens: {state.url}</p>}
+            {off && <p className="text-xs text-muted-foreground">Customers who choose this location are not offered {p.name}.</p>}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
               <div className="grid gap-1.5"><Label htmlFor={`loc-link-${p.key}`}>{p.name} link for this location</Label><Input id={`loc-link-${p.key}`} type="url" maxLength={500} placeholder="https://…" value={value} onChange={(e) => setDrafts({ ...drafts, [p.key]: e.target.value })} /></div>
               <Button variant="tile" disabled={busyKey === p.key || !value.trim() || value === (own ? urlOf(own) : "")} onClick={() => void saveLink(p)}>Save</Button>
-              {own && <Button variant="ghost" disabled={busyKey === p.key} onClick={() => void removeLink(own, p.name)}>Use business link</Button>}
+              {own && !off && <Button variant="ghost" disabled={busyKey === p.key} onClick={() => void removeLink(own, p.name)}>Use business link</Button>}
             </div>
+            <div>{off && own
+              ? <Button size="sm" variant="tile" disabled={busyKey === p.key} onClick={() => void switchOn(own, p.name)}>Switch {p.name} back on here</Button>
+              : <Button size="sm" variant="ghost" disabled={busyKey === p.key} onClick={() => void switchOff(p)}>Switch {p.name} off for this location</Button>}</div>
           </li>
         );
       })}

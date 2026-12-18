@@ -1,5 +1,15 @@
 # Roadmap
 
+## Current request: locations + QR code system (file-139, owner answered "Full attachment")
+- [x] One Main Business QR and one QR per customer-visible location/service area, created automatically and never duplicated; staff, location-linked and custom QR codes; permanent `/qr/<code>` links; replace, switch off, PNG/SVG/print PDF and multi-QR sheet. Checked signed in as a test owner (10 checks).
+- [x] Scanning: location and service-area QR choose their own location, Main QR asks; switched-off, replaced, unknown and unavailable-location codes stop with a message. Checked on a phone-sized screen.
+- [x] Locations inside Business Setup (same records as the dashboard); platform switched off per location; optional Google Place ID per location.
+- [x] Tracking and reports per QR, type, location and staff for owners; platform totals and diagnostics for Master Admin. 29 access checks passed.
+- [ ] Not opened in a browser: the Locations section inside Business Setup, the Master Admin QR panel (its data was read directly), the QR & card poster with the new main link.
+- [ ] Not built: logo/colour/frame styling inside the new QR window (existing poster and Design Studio do this); operating hours per location; campaign link on custom QR; QR link requests for unknown codes are not logged; private feedback still does not store the location; Google Place IDs are not verified with Google.
+- [ ] Existing businesses get their Main and location QR codes when the owner next opens Locations & Service Areas (24 businesses have none yet).
+- [ ] Not published: printed QR codes use the public website address, so new `/qr/` codes only work for customers after publishing.
+
 ## Current request: Locations & Service Areas (file-138)
 - [x] Existing branches extended into locations (10 types incl. service area, online, event, custom), with display name, address parts, coverage, dates, default, customer visibility; service areas/online don't use the plan's branch allowance.
 - [x] Owner section "Locations & Service Areas": stats, add/edit, activate, show/hide, default, reorder, search/filter/sort, delete (history kept), per-location review links with custom / inherited / not configured, "Not listed" switch. Checked signed in as a test owner.

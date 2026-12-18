@@ -24,12 +24,13 @@ import { PhoneAndMaps } from "@/components/review/ReviewPageExtras";
 import { BUILT_IN_DEFAULT_PLATFORM, sharePlatformLabel, type PublicPlatformRow, type SharePlatform } from "@/lib/review-platforms";
 import { JourneyQuestions } from "@/components/review/JourneyQuestions";
 import { LocationPicker } from "@/components/review/LocationPicker";
-import { NO_LOCATIONS, initialChoice, needsLocationChoice, pickerMode, resolveLocationPlatforms, type LocationChoice, type PublicLocations } from "@/lib/review-locations";
+import { NO_LOCATIONS, initialChoice, locationLine, locationOff, needsLocationChoice, pickerMode, resolveLocationPlatforms, type LocationChoice, type PublicLocations } from "@/lib/review-locations";
+import { QR_MESSAGES, qrPlace, type QrContext } from "@/lib/review-qr";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQueryClient } from "@tanstack/react-query";
-import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewLocations, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
+import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewLocations, getReviewQrContext, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
 import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
@@ -69,7 +70,8 @@ export const Route = createFileRoute("/r/$businessId")({
     if (!key) throw notFound();
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
-    const [data, qrStaff, destinations, defaultPlatform, locations] = await Promise.all([
+    const qrSource = cleanSource(deps.src);
+    const [data, qrStaff, destinations, defaultPlatform, locations, qrContext] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
         ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
@@ -79,9 +81,11 @@ export const Route = createFileRoute("/r/$businessId")({
       getDefaultReviewPlatform().catch(() => BUILT_IN_DEFAULT_PLATFORM),
       // No locations set up, or a failed lookup, keeps the page exactly as it was before locations existed.
       getPublicReviewLocations({ data: { businessId: key } }).catch((): PublicLocations => NO_LOCATIONS),
+      // Which location this QR belongs to. A failed check must not silently fall back to "any location", so it is not caught.
+      qrSource ? getReviewQrContext({ data: { businessId: key, src: qrSource } }) : Promise.resolve<QrContext | null>(null),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations };
+    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations, qrContext };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -111,11 +115,30 @@ export const Route = createFileRoute("/r/$businessId")({
       </div>
     </div>
   ),
-  component: ReviewPage,
+  component: ReviewEntry,
 });
 
+// A QR that belongs to one location only ever opens that location. When it can't be used the visit stops here.
+function ReviewEntry() {
+  const { qrContext, locations } = Route.useLoaderData();
+  if (qrPlace(qrContext, locations).blocked) {
+    const msg = QR_MESSAGES.location_unavailable;
+    return (
+      <div className="grid min-h-screen place-items-center px-4 text-center">
+        <div>
+          <h1 className="text-2xl font-bold">{msg.title}</h1>
+          <p className="mt-2 text-muted-foreground">{msg.text}</p>
+          <PlatformSupportCta />
+        </div>
+      </div>
+    );
+  }
+  return <ReviewPage />;
+}
+
 function ReviewPage() {
-  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations } = Route.useLoaderData();
+  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext } = Route.useLoaderData();
+  const qrLocked = qrPlace(qrContext, locations).locked;
   useBusinessPageTheme(Route.useParams().businessId);
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
   if (!b) throw new Error("Business not found");
@@ -169,8 +192,10 @@ function ReviewPage() {
   const [chosenAction, setChosenAction] = useState<JourneyAction | null>(null);
   // One answer per visit: a single location is chosen for the customer, and the choice survives a reload.
   const placeKey = `review-location:${business.id}`;
-  const [place, setPlaceState] = useState<LocationChoice>(() => initialChoice(locations));
+  const [place, setPlaceState] = useState<LocationChoice>(() => qrLocked ?? initialChoice(locations));
   useEffect(() => {
+    // The scanned QR already answered "where?"; an earlier choice in this browser must not replace it.
+    if (qrLocked) { setPlaceState(qrLocked); return; }
     try {
       const saved = z.union([
         z.object({ kind: z.literal("location"), id: z.string().uuid() }),
@@ -178,7 +203,8 @@ function ReviewPage() {
       ]).safeParse(JSON.parse(sessionStorage.getItem(placeKey) ?? "null"));
       if (saved.success) setPlaceState(initialChoice(locations, saved.data));
     } catch { /* A broken saved choice just means the customer picks again. */ }
-  }, [placeKey, locations]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey, locations, qrLocked?.kind === "location" ? qrLocked.id : ""]);
   const setPlace = (c: LocationChoice) => {
     setPlaceState(c);
     try { if (c.kind === "none") sessionStorage.removeItem(placeKey); else sessionStorage.setItem(placeKey, JSON.stringify(c)); } catch { /* choice still held in memory */ }
@@ -285,6 +311,7 @@ function ReviewPage() {
       defaultPlatform,
       place.kind === "location" ? place.id : null,
       locations.locations.length > 0,
+      locationOff(locations, place.kind === "location" ? place.id : null),
     ),
     [business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform, place, locations],
   );
@@ -296,6 +323,7 @@ function ReviewPage() {
       defaultPlatform,
       draftPlaces[review.draftId] ?? null,
       true,
+      locationOff(locations, draftPlaces[review.draftId] ?? null),
     ),
     [platforms, locations, review?.draftId, draftPlaces, business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform],
   );
@@ -482,7 +510,11 @@ function ReviewPage() {
         </section>
       )}
 
-      {rating > 0 && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} />}
+      {rating > 0 && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} />}
+      {qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
+        const here = locations.locations.find((l) => l.id === qrLocked.id);
+        return here ? <p className="mt-4 text-center text-sm text-muted-foreground" data-testid="qr-location">Your review is for <span className="font-medium text-foreground">{locationLine(here)}</span></p> : null;
+      })()}
 
       {step && <JourneyQuestions questions={questions} answers={answers} onChange={setAnswers} />}
 

@@ -4,6 +4,7 @@ import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
 import { AiRequestRejected, generateText, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
+import { parseQrContext, qrPlace } from "./review-qr";
 import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
@@ -170,11 +171,23 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
       resolveScannedStaff(business.id, data.staffCode, data.source),
     ]);
-    const place = data.locationId
-      ? places.locations.find((l) => l.id === data.locationId) ?? null
+    // A QR tied to one location decides the location on the server too: whatever the browser sends, the review is
+    // written for that QR's own location, and it is refused when that location can't be used.
+    const qrSource = cleanSource(data.source);
+    let lockedId: string | null = null;
+    if (qrSource) {
+      const { data: qrContext, error: qrContextError } = await sb.rpc("review_qr_context", { _business_id: business.id, _src: qrSource });
+      if (qrContextError) throw new Error("We couldn't check this QR code. Please try again.");
+      const lock = qrPlace(parseQrContext(qrContext), places);
+      if (lock.blocked) throw new Error("The location this QR code belongs to isn't taking reviews right now.");
+      lockedId = lock.locked?.kind === "location" ? lock.locked.id : null;
+    }
+    const wantedId = lockedId ?? data.locationId;
+    const place = wantedId
+      ? places.locations.find((l) => l.id === wantedId) ?? null
       : !data.locationOther && places.locations.length === 1 && !places.allowOther ? places.locations[0] ?? null : null;
-    if (data.locationId && !place) throw new Error("That location is no longer available. Please choose again and tap Write.");
-    const otherPlace = !place && data.locationOther && places.allowOther;
+    if (wantedId && !place) throw new Error("That location is no longer available. Please choose again and tap Write.");
+    const otherPlace = !place && !lockedId && data.locationOther && places.allowOther;
     const experienceLocation: ExperienceLocation | null = place
       ? { name: place.name, area: place.area, type: place.type, typeLabel: place.typeLabel, coverage: place.coverage }
       : otherPlace ? { other: true } : null;

@@ -1583,6 +1583,13 @@
       "when": 1797592171627,
       "tag": "0225_branch_limit_on_location_type_change",
       "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1797594686865,
+      "tag": "0226_location_qr_codes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { ReviewTrackingPanel } from "@/components/manage/ReviewTrackingPanel";
 import { LocationPerformancePanel } from "@/components/manage/LocationPerformancePanel";
+import { QrPerformancePanel } from "@/components/manage/ReviewQrPanel";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { fetchBusinessIdLabels } from "@/lib/business-ref";
 import { useState } from "react";
@@ -266,6 +267,7 @@ export function PlatformHealthPanel() {
       </div>
       <ReviewTrackingPanel />
       <LocationPerformancePanel />
+      <QrPerformancePanel />
       <DefaultReviewPlatformPanel />
       <BackgroundJobsPanel />
     </div>

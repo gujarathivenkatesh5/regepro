@@ -63,6 +63,7 @@ import { Route as ProductsIndexRouteImport } from './routes/products.index'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
 import { Route as QTokenRouteImport } from './routes/q.$token'
 import { Route as QrBusinessQrIdRouteImport } from './routes/qr-business.$qrId'
+import { Route as QrCodeRouteImport } from './routes/qr.$code'
 import { Route as QueueBusinessIdRouteImport } from './routes/queue.$businessId'
 import { Route as RBusinessIdRouteImport } from './routes/r.$businessId'
 import { Route as ReviewDestinationsBidRouteImport } from './routes/review-destinations.$bid'
@@ -387,6 +388,11 @@ const QTokenRoute = QTokenRouteImport.update({
 const QrBusinessQrIdRoute = QrBusinessQrIdRouteImport.update({
   id: '/qr-business/$qrId',
   path: '/qr-business/$qrId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QrCodeRoute = QrCodeRouteImport.update({
+  id: '/qr/$code',
+  path: '/qr/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const QueueBusinessIdRoute = QueueBusinessIdRouteImport.update({
@@ -739,6 +745,7 @@ export interface FileRoutesByFullPath {
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
+  '/qr/$code': typeof QrCodeRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -849,6 +856,7 @@ export interface FileRoutesByTo {
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
+  '/qr/$code': typeof QrCodeRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -961,6 +969,7 @@ export interface FileRoutesById {
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
+  '/qr/$code': typeof QrCodeRoute
   '/queue/$businessId': typeof QueueBusinessIdRoute
   '/r/$businessId': typeof RBusinessIdRoute
   '/review-destinations/$bid': typeof ReviewDestinationsBidRoute
@@ -1073,6 +1082,7 @@ export interface FileRouteTypes {
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
+    | '/qr/$code'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -1183,6 +1193,7 @@ export interface FileRouteTypes {
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
+    | '/qr/$code'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -1294,6 +1305,7 @@ export interface FileRouteTypes {
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
+    | '/qr/$code'
     | '/queue/$businessId'
     | '/r/$businessId'
     | '/review-destinations/$bid'
@@ -1399,6 +1411,7 @@ export interface RootRouteChildren {
   ProductsSlugRoute: typeof ProductsSlugRoute
   QTokenRoute: typeof QTokenRoute
   QrBusinessQrIdRoute: typeof QrBusinessQrIdRoute
+  QrCodeRoute: typeof QrCodeRoute
   QueueBusinessIdRoute: typeof QueueBusinessIdRoute
   RBusinessIdRoute: typeof RBusinessIdRoute
   ReviewDestinationsBidRoute: typeof ReviewDestinationsBidRoute
@@ -1826,6 +1839,13 @@ declare module '@tanstack/react-router' {
       path: '/qr-business/$qrId'
       fullPath: '/qr-business/$qrId'
       preLoaderRoute: typeof QrBusinessQrIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/qr/$code': {
+      id: '/qr/$code'
+      path: '/qr/$code'
+      fullPath: '/qr/$code'
+      preLoaderRoute: typeof QrCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/queue/$businessId': {
@@ -2310,6 +2330,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProductsSlugRoute: ProductsSlugRoute,
   QTokenRoute: QTokenRoute,
   QrBusinessQrIdRoute: QrBusinessQrIdRoute,
+  QrCodeRoute: QrCodeRoute,
   QueueBusinessIdRoute: QueueBusinessIdRoute,
   RBusinessIdRoute: RBusinessIdRoute,
   ReviewDestinationsBidRoute: ReviewDestinationsBidRoute,

@@ -6,6 +6,7 @@ import { createPublicClient } from "./public-client.server";
 import { readDefaultReviewPlatform } from "./review-default-platform.server";
 import { visitorHash } from "./visitor.server";
 import { cleanSource } from "./growth-rules";
+import { cleanQrPublicId, parseQrContext, parseQrResolved, type QrResolved } from "./review-qr";
 import { isValidBid, normaliseBid } from "./bid";
 import { generateText } from "./ai.server";
 import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
@@ -167,6 +168,32 @@ export const getPublicReviewLocations = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { readPublicLocations } = await import("./review-locations.server");
     return readPublicLocations(data.businessId);
+  });
+
+/** Which location the QR behind a review link belongs to (active QR codes only). A failed read is "no QR context". */
+export const getReviewQrContext = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ businessId: businessIdSchema, src: z.string().regex(/^[a-z0-9-]{2,40}$/) }).parse(d))
+  .handler(async ({ data }) => {
+    const { data: ctx, error } = await createPublicClient().rpc("review_qr_context", { _business_id: data.businessId, _src: data.src });
+    if (error) {
+      console.error("Review QR context lookup failed", error.message);
+      throw new Error("Couldn't check this QR code. Please try again.");
+    }
+    return parseQrContext(ctx);
+  });
+
+/** Permanent QR link (/qr/<code>): records the request and says which page to open. Returns no private business data. */
+export const resolveReviewQr = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ code: z.string().max(40) }).parse(d))
+  .handler(async ({ data }): Promise<QrResolved> => {
+    const code = cleanQrPublicId(data.code);
+    if (!code) return { state: "not_found" };
+    const { data: res, error } = await createPublicClient().rpc("resolve_review_qr", { _public_id: code });
+    if (error) {
+      console.error("Review QR resolve failed", error.message);
+      return { state: "error" };
+    }
+    return parseQrResolved(res);
   });
 
 export const getDefaultReviewPlatform = createServerFn({ method: "GET" }).handler(async () => readDefaultReviewPlatform());

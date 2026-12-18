@@ -5,7 +5,7 @@ import { platformQrLine } from "@/lib/brand-contact";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { toast } from "sonner";
-import { Ban, Copy, Download, Eye, Mail, MessageCircle, MessageSquare, Plus, QrCode, Share2, Trash2, X } from "lucide-react";
+import { Ban, Copy, Download, Eye, Mail, MessageCircle, MessageSquare, Plus, QrCode, Replace, Share2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
-import { INVITE_LANGUAGES, inviteMessage, inviteShareHref, normalizeContact, QR_KINDS, slugify, type InviteLanguage } from "@/lib/growth-rules";
+import { INVITE_LANGUAGES, inviteMessage, inviteShareHref, normalizeContact, slugify, type InviteLanguage } from "@/lib/growth-rules";
+import { CREATABLE_QR_KINDS, qrPermanentLink, qrTypeLabel } from "@/lib/review-qr";
+import { QrCodeDialog } from "./ReviewQrPanel";
 import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invitation-rules";
 import { prepareReviewInvitation, recordReviewInvitationHandoff } from "@/lib/review-invitations.functions";
 import { copyText } from "@/components/review/copy-text";
@@ -42,7 +44,7 @@ export function InviteTab({ business, team, services }: { business: Tables<"busi
   );
 }
 
-function QrCodes({ businessId, businessBid, businessName, businessType, origin, team, services }: { businessId: string; businessBid: string | null; businessName: string; businessType: string; origin: string; team: TeamMember[]; services: Named[] }) {
+function QrCodes({ businessId, businessBid: _businessBid, businessName, businessType, origin, team, services }: { businessId: string; businessBid: string | null; businessName: string; businessType: string; origin: string; team: TeamMember[]; services: Named[] }) {
   const { settings: brandSettings } = useBrand();
   const qc = useQueryClient();
   const key = ["qr-codes", businessId];
@@ -51,10 +53,11 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [codes, scans, depts] = await Promise.all([
-        readAllPages((from, to) => supabase.from("review_qr_codes").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("created_at").order("id").range(from, to)),
+      const [codes, scans, depts, places] = await Promise.all([
+        readAllPages((from, to) => supabase.from("review_qr_codes").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).is("replaced_at", null).order("created_at").order("id").range(from, to)),
         readAllPages((from, to) => supabase.from("growth_events").select("source, event").eq("business_id", businessId).eq("event", "qr_scan").order("id").range(from, to)),
         readAllPages((from, to) => supabase.from("departments").select("name").eq("business_id", businessId).eq("is_active", true).order("position").order("id").range(from, to)),
+        readAllPages((from, to) => supabase.from("branches").select("id, name, display_name").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("id").range(from, to)),
       ]);
       const [drafts, fb] = await Promise.all([
         readAllPages((from, to) => supabase.from("review_drafts").select("source").eq("business_id", businessId).neq("source", "").order("id").range(from, to)),
@@ -65,11 +68,14 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
         for (const r of list ?? []) m.set(r.source, (m.get(r.source) ?? 0) + 1);
         return m;
       };
-      return { codes, departments: depts.map((d) => d.name), scans: count(scans), drafts: count(drafts), feedback: count(fb) };
+      return { codes, departments: depts.map((d) => d.name), places: places.map((b) => ({ id: b.id, name: b.display_name || b.name })), scans: count(scans), drafts: count(drafts), feedback: count(fb) };
     },
   });
   const [kind, setKind] = useState("staff");
   const [label, setLabel] = useState("");
+  const [placeId, setPlaceId] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [manage, setManage] = useState<Tables<"review_qr_codes"> | null>(null);
   const [previewItem, setPreviewItem] = useState<{ label: string; code: string; url: string } | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -89,20 +95,22 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
   const placeholder = kind === "staff" ? `Staff name, e.g. ${sampleName}` : kind === "department" ? `Department, e.g. ${sampleDept}` : kind === "service" ? `Service, e.g. ${services[0]?.name || "Service"}` : "Name, e.g. Diwali campaign";
 
   async function add() {
-    const l = label.trim();
+    const place = (data?.places ?? []).find((x) => x.id === placeId) ?? null;
+    if (kind === "location" && !place) { toast.error("Choose the location this QR is for"); return; }
+    const l = kind === "location" ? place?.name ?? "" : label.trim();
     if (!l) { toast.error("Enter a name for this QR"); return; }
     // A staff QR must point at a real team member, so scanning it chooses that exact person on the review page.
     const member = kind === "staff" ? findTeamMember(team, l) : null;
     if (kind === "staff" && !member?.id) { toast.error("Pick a staff name from your team list (add them in Business Setup → Team first)"); return; }
-    const code = `${kind.slice(0, 4)}-${slugify(l)}`.slice(0, 40).replace(/-+$/, "");
-    const { error } = await supabase.from("review_qr_codes").insert({ business_id: businessId, kind, label: (member?.name ?? l).slice(0, 80), code, ...(member?.id ? { team_member_id: member.id } : {}) });
-    if (error) { toast.error(error.code === "23505" ? "A QR with this name already exists" : error.message); return; }
-    const createdLabel = (member?.name ?? l).slice(0, 80);
-    const createdUrl = kind === "review_destination" && businessBid
-      ? `${origin}/review-destinations/${encodeURIComponent(businessBid)}?src=${encodeURIComponent(code)}`
-      : `${origin}/r/${businessId}?src=${code}`;
-    setPreviewItem({ label: createdLabel, code, url: createdUrl });
-    setLabel("");
+    // The readable code is for reports only; the printed link uses the QR's permanent code, made by the database.
+    const code = `${kind.slice(0, 4)}-${slugify(place && kind !== "location" ? `${l}-${place.name}` : l)}`.slice(0, 40).replace(/-+$/, "");
+    const { data: made, error } = await supabase.from("review_qr_codes").insert({
+      business_id: businessId, kind, label: (member?.name ?? l).slice(0, 80), code,
+      ...(member?.id ? { team_member_id: member.id } : {}), ...(place ? { location_id: place.id } : {}), ...(kind === "custom" ? { purpose: purpose.trim().slice(0, 200) } : {}),
+    }).select("public_id, code, label").single();
+    if (error || !made) { toast.error(error?.code === "23505" ? "A QR with this name already exists" : error?.code === "P0001" ? error.message : error?.message ?? "Couldn't create the QR"); return; }
+    setPreviewItem({ label: made.label, code: made.code, url: qrPermanentLink(origin, made.public_id) });
+    setLabel(""); setPurpose("");
     void qc.invalidateQueries({ queryKey: key });
   }
 
@@ -152,13 +160,19 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
   if (error) return <div role="alert"><p className="text-destructive">QR codes could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading) return <p className="text-muted-foreground">Loading QR codes…</p>;
   const rows = (data?.codes ?? []).filter((c) => !c.deleted_at && !c.archived_at);
+  const places = data?.places ?? [];
+  const placeName = (id: string | null) => places.find((x) => x.id === id)?.name ?? "";
   return (
-    <SectionCard title="Review QR codes for staff, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; the customer can still change it.">
+    <SectionCard title="Review QR codes for staff, locations, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; a QR linked to a location opens with that location already chosen. Printed codes are permanent.">
       <div className="mb-4 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
-        <SimpleSelect id="qr-kind" value={kind} onChange={setKind} options={QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
-        <Input list="qr-suggest" placeholder={placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} aria-label="QR name" />
+        <SimpleSelect id="qr-kind" value={kind} onChange={setKind} options={CREATABLE_QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
+        {kind === "location"
+          ? <SimpleSelect id="qr-place" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: places.length ? "Choose a location…" : "Add a location first (Locations & Service Areas)" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
+          : <Input list="qr-suggest" placeholder={kind === "custom" ? "QR name, e.g. Reception desk" : placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} aria-label="QR name" />}
         <datalist id="qr-suggest">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
         <Button variant="hero" onClick={add}><Plus /> Create QR</Button>
+        {kind !== "location" && places.length > 0 && <div className="sm:col-span-2"><SimpleSelect id="qr-place-opt" label="Location for this QR (optional)" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: "No location — customer chooses" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} /></div>}
+        {kind === "custom" && <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="qr-purpose">What is this QR for? (optional)</Label><Input id="qr-purpose" maxLength={200} value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="For example: printed on delivery boxes" /></div>}
       </div>
       {selected.size > 0 && <Button variant="destructive" disabled={busyQr} onClick={() => void deleteCodes([...selected])}><Trash2 /> Delete selected ({selected.size})</Button>}
       {previewItem && (
@@ -199,15 +213,16 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
             </thead>
             <tbody>
               {rows.map((c: Tables<"review_qr_codes">) => {
-                const link = c.kind === "review_destination" && businessBid
-                  ? `${origin}/review-destinations/${encodeURIComponent(businessBid)}?src=${encodeURIComponent(c.code)}`
-                  : `${origin}/r/${businessId}?src=${c.code}`;
+                // Permanent link: it resolves this saved QR on every scan, so nothing needs reprinting after edits.
+                const link = qrPermanentLink(origin, c.public_id);
                 return (
                   <tr key={c.id} className="border-t border-border">
                     <td><Checkbox aria-label={`Select QR ${c.code}`} checked={selected.has(c.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(c.id); else next.delete(c.id); return next; })} /></td>
                     <td className="py-2 font-medium">{c.label}<div className="font-mono text-[11px] text-muted-foreground">{c.code}</div></td>
-                    <td className="capitalize">
-                      {c.kind === "review_destination" ? "Review destination" : c.kind}
+                    <td>
+                      {qrTypeLabel(c.kind)}
+                      {c.location_id && <div className="text-[11px] text-muted-foreground">{placeName(c.location_id) || c.location_name}</div>}
+                      {c.purpose && <div className="text-[11px] text-muted-foreground">{c.purpose}</div>}
                       {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
                     </td>
                     <td>{data?.scans.get(c.code) ?? 0}</td>
@@ -218,6 +233,7 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
                       <Button variant="ghost" size="icon" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye /></Button>
                       <Button variant="ghost" size="icon" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy /></Button>
                       <Button variant="ghost" size="icon" aria-label="Download QR" onClick={() => download(c.label, link)}><Download /></Button>
+                      <Button variant="ghost" size="icon" aria-label={`More downloads or replace QR ${c.code}`} title="SVG, print PDF or replace" onClick={() => setManage(c)}><Replace /></Button>
                       <Button variant="destructive" size="icon" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => void deleteCodes([c.id])}><Trash2 /></Button>
                     </td>
                   </tr>
@@ -227,6 +243,7 @@ function QrCodes({ businessId, businessBid, businessName, businessType, origin, 
           </table>
         </div>
       )}
+      <QrCodeDialog qr={manage} businessName={businessName} onClose={() => setManage(null)} onChanged={() => void qc.invalidateQueries({ queryKey: key })} />
     </SectionCard>
   );
 }

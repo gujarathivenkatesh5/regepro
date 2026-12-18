@@ -29,6 +29,7 @@ import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings"
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { findLocation } from "@/lib/location.functions";
 import { shortPlace } from "@/lib/business-location";
+import { LocationsTab } from "@/components/manage/LocationsTab";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -312,7 +313,9 @@ export function SetupTab({
       }
       setAiFilled(false);
       await qc.invalidateQueries({ queryKey: ["manage", b.id] });
-      toast.success("Setup saved");
+      void qc.invalidateQueries({ queryKey: ["locations", b.id] });
+      void qc.invalidateQueries({ queryKey: ["review-qr-panel", b.id] });
+      toast.success(business.setup_completed ? "Setup saved" : "Setup saved. Your QR codes are ready under “Locations & service areas”.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save");
     } finally {
@@ -544,6 +547,11 @@ export function SetupTab({
           placeId={business.google_place_id ?? ""}
           phones={[business.phone ?? "", business.phone2 ?? "", business.phone3 ?? ""]}
         />
+      </Section>
+
+      <Section title="Locations & service areas">
+        <p className="mb-3 text-sm text-muted-foreground">Add every place you work from and every area you serve. This is optional: an online or single-place business can skip it. Locations save as you add them, and you can change them later in “Locations & Service Areas”.</p>
+        <LocationsTab businessId={b.id} embedded />
       </Section>
 
       <Section title="Customer page theme">

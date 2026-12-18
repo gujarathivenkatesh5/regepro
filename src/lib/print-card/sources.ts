@@ -8,6 +8,7 @@ import { destinationPayload } from "@/lib/bulk-qr/rules";
 import { readAllPages } from "@/lib/complete-read";
 import { labelForLinkType } from "@/lib/custom-links";
 import { reviewDestination } from "@/lib/review-rules";
+import { qrPermanentLink, qrTypeLabel } from "@/lib/review-qr";
 
 export const SOURCE_CATEGORIES = [
   { key: "review", label: "Business review QR", action: "SCAN OR TAP TO REVIEW" },
@@ -60,7 +61,7 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
   const id = business.id;
   const bid = business.bid;
   const [rqr, platforms, smart, staff, landing, links, bulk] = await Promise.all([
-    readAllPages((f, t) => supabase.from("review_qr_codes").select("id, kind, label, code, active, team_member_id").eq("business_id", id).is("deleted_at", null).is("archived_at", null).order("created_at").order("id").range(f, t)),
+    readAllPages((f, t) => supabase.from("review_qr_codes").select("id, kind, label, code, active, team_member_id, public_id, replaced_at").eq("business_id", id).is("deleted_at", null).is("archived_at", null).order("created_at").order("id").range(f, t)),
     readAllPages((f, t) => supabase.from("review_platforms").select("id, platform_key, name, display_label, profile_url, direct_review_url, enabled, branch_id").eq("business_id", id).eq("enabled", true).order("sort_order").order("id").range(f, t)),
     readAllPages((f, t) => supabase.from("smart_codes").select("id, code, label, status, destination_kind").eq("business_id", id).eq("status", "active").is("removed_at", null).is("deleted_at", null).is("retired_at", null).order("code").range(f, t)),
     readAllPages((f, t) => supabase.from("staff_members").select("id, full_name, display_name, designation, appreciation_code, appreciation_enabled, status").eq("business_id", id).eq("status", "active").not("appreciation_code", "is", null).order("full_name").order("id").range(f, t)),
@@ -95,8 +96,11 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
   }
 
   for (const c of rqr) {
-    if (!c.active) continue;
-    const url = c.kind === "review_destination" ? `${origin}/review-destinations/${encodeURIComponent(bid)}?src=${encodeURIComponent(c.code)}` : `${origin}/r/${id}?src=${c.code}`;
+    if (!c.active || c.replaced_at) continue;
+    // Same permanent link the QR's own screen prints; it opens the right page for that saved QR on every scan.
+    const url = qrPermanentLink(origin, c.public_id);
+    if (c.kind === "main") { out.push(src("review", `rqr:${c.id}`, `${name} — Main Business QR`, url)); continue; }
+    if (c.kind === "location" || c.kind === "service_area") { out.push(src("department", `rqr:${c.id}`, `${qrTypeLabel(c.kind)} — ${c.label}`, url, { department: c.label })); continue; }
     if (c.kind === "staff") {
       // Review Staff = Business Setup → Team (never People → Staff).
       const member = team.find((m) => m.id === c.team_member_id);

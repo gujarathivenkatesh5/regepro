@@ -96,7 +96,8 @@ export function customerVisible(l: OwnerLocation, today = new Date().toISOString
 }
 
 /** What a customer may see of a location: never an ID label, contact detail or setting. */
-export type PublicLocation = { id: string; name: string; area: string; type: string; typeLabel: string; isDefault: boolean; coverage: string[] };
+/** off: platforms the owner switched off for this location; they never fall back to the business link. */
+export type PublicLocation = { id: string; name: string; area: string; type: string; typeLabel: string; isDefault: boolean; coverage: string[]; off?: string[] };
 export type PublicLocations = { locations: PublicLocation[]; allowOther: boolean };
 export const NO_LOCATIONS: PublicLocations = { locations: [], allowOther: false };
 export function parsePublicLocations(raw: unknown): PublicLocations {
@@ -113,6 +114,7 @@ export function parsePublicLocations(raw: unknown): PublicLocations {
       id, name: name.trim(), area: typeof r["area"] === "string" ? r["area"] : "", type: typeof r["type"] === "string" ? r["type"] : "branch",
       typeLabel: typeof r["typeLabel"] === "string" ? r["typeLabel"] : "", isDefault: r["isDefault"] === true,
       coverage: Array.isArray(r["coverage"]) ? r["coverage"].filter((x): x is string => typeof x === "string").slice(0, 50) : [],
+      off: Array.isArray(r["off"]) ? r["off"].filter((x): x is string => typeof x === "string").slice(0, 60) : [],
     });
   }
   return { locations, allowOther: o["allowOther"] === true && locations.length > 0 };
@@ -158,12 +160,12 @@ export function searchLocations(list: PublicLocation[], query: string): PublicLo
  * Review links for the chosen location: its own link per platform, else the business-wide one; links that belong
  * to a different location are never offered. Without any location set up, the list is left exactly as it was.
  */
-export function rowsForLocation(rows: PublicPlatformRow[], locationId: string | null, hasLocations: boolean): PublicPlatformRow[] {
+export function rowsForLocation(rows: PublicPlatformRow[], locationId: string | null, hasLocations: boolean, off: string[] = []): PublicPlatformRow[] {
   if (!hasLocations) return rows;
   const own = locationId ? rows.filter((r) => r.location_id === locationId) : [];
   const covered = new Set(own.map((r) => r.platform_key));
   // The customer already chose this location, so its name is not repeated on the button.
-  return [...own.map((r) => ({ ...r, branch_name: "" })), ...rows.filter((r) => !r.location_id && !covered.has(r.platform_key))];
+  return [...own.map((r) => ({ ...r, branch_name: "" })), ...rows.filter((r) => !r.location_id && !covered.has(r.platform_key) && !off.includes(r.platform_key))];
 }
 export function resolveLocationPlatforms(
   google: { url: string; kind: "google_review" | "manual" | "maps_search" },
@@ -171,17 +173,25 @@ export function resolveLocationPlatforms(
   fallback: DefaultReviewPlatform | null,
   locationId: string | null,
   hasLocations: boolean,
+  off: string[] = [],
 ): SharePlatform[] {
-  const scoped = rowsForLocation(rows, locationId, hasLocations);
+  const scoped = rowsForLocation(rows, locationId, hasLocations, off);
   // A location with its own Google link replaces the business-wide Google link from Setup.
   const ownGoogle = hasLocations && !!locationId && scoped.some((r) => r.location_id === locationId && r.platform_key === "google");
-  return resolveSharePlatforms(ownGoogle ? { url: google.url, kind: "maps_search" } : google, scoped, fallback);
+  const list = resolveSharePlatforms(ownGoogle ? { url: google.url, kind: "maps_search" } : google, scoped, fallback);
+  // A platform switched off for this location stays off: neither the business link nor the platform default replaces it.
+  return hasLocations && locationId && off.length ? list.filter((p) => !off.includes(p.key)) : list;
+}
+/** Platforms the owner switched off for one location. */
+export function locationOff(p: PublicLocations, locationId: string | null): string[] {
+  return locationId ? p.locations.find((l) => l.id === locationId)?.off ?? [] : [];
 }
 
-export type LinkStatus = "custom" | "inherited" | "none";
-export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { custom: "Custom for this location", inherited: "Inherited from the business default", none: "Not configured" };
+export type LinkStatus = "custom" | "inherited" | "none" | "off";
+export const LINK_STATUS_LABEL: Record<LinkStatus, string> = { custom: "Custom for this location", inherited: "Inherited from the business default", none: "Not configured", off: "Switched off for this location" };
 /** How one platform resolves for a location, for the owner's screen. */
-export function linkStatus(customUrl: string, businessUrl: string): { status: LinkStatus; url: string } {
+export function linkStatus(customUrl: string, businessUrl: string, switchedOff = false): { status: LinkStatus; url: string } {
+  if (switchedOff) return { status: "off", url: "" };
   if (customUrl.trim()) return { status: "custom", url: customUrl.trim() };
   if (businessUrl.trim()) return { status: "inherited", url: businessUrl.trim() };
   return { status: "none", url: "" };

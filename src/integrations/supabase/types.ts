@@ -3307,6 +3307,7 @@ export type Database = {
           district: string
           email: string
           geofence_m: number
+          google_place_id: string
           id: string
           is_active: boolean
           is_default: boolean
@@ -3347,6 +3348,7 @@ export type Database = {
           district?: string
           email?: string
           geofence_m?: number
+          google_place_id?: string
           id?: string
           is_active?: boolean
           is_default?: boolean
@@ -3386,6 +3388,7 @@ export type Database = {
           district?: string
           email?: string
           geofence_m?: number
+          google_place_id?: string
           id?: string
           is_active?: boolean
           is_default?: boolean
@@ -7804,6 +7807,7 @@ export type Database = {
           business_id: string
           created_at: string
           destination_id: string
+          detail: string
           draft_id: string | null
           event: string
           id: number
@@ -7813,14 +7817,18 @@ export type Database = {
           location_type: string
           platform_key: string
           platform_name: string
+          qr_id: string | null
+          qr_type: string
           session_id: string | null
           source: string
+          staff_id: string | null
         }
         ComputedFields: never
         Insert: {
           business_id: string
           created_at?: string
           destination_id?: string
+          detail?: string
           draft_id?: string | null
           event: string
           id?: never
@@ -7830,13 +7838,17 @@ export type Database = {
           location_type?: string
           platform_key?: string
           platform_name?: string
+          qr_id?: string | null
+          qr_type?: string
           session_id?: string | null
           source?: string
+          staff_id?: string | null
         }
         Update: {
           business_id?: string
           created_at?: string
           destination_id?: string
+          detail?: string
           draft_id?: string | null
           event?: string
           id?: never
@@ -7846,8 +7858,11 @@ export type Database = {
           location_type?: string
           platform_key?: string
           platform_name?: string
+          qr_id?: string | null
+          qr_type?: string
           session_id?: string | null
           source?: string
+          staff_id?: string | null
         }
         Relationships: [
           {
@@ -13925,9 +13940,11 @@ export type Database = {
           active: boolean
           active_before_delete: boolean | null
           archived_at: string | null
+          auto: boolean
           business_id: string
           code: string
           created_at: string
+          created_by: string | null
           deleted_at: string | null
           deleted_by: string | null
           deletion_reason: string | null
@@ -13935,7 +13952,14 @@ export type Database = {
           id: string
           kind: string
           label: string
+          location_id: string | null
+          location_name: string
+          public_id: string
+          purpose: string
           recovery_until: string | null
+          replace_reason: string
+          replaced_at: string | null
+          replaced_by: string | null
           staff_member_id: string | null
           team_member_id: string | null
         }
@@ -13944,9 +13968,11 @@ export type Database = {
           active?: boolean
           active_before_delete?: boolean | null
           archived_at?: string | null
+          auto?: boolean
           business_id: string
           code: string
           created_at?: string
+          created_by?: string | null
           deleted_at?: string | null
           deleted_by?: string | null
           deletion_reason?: string | null
@@ -13954,7 +13980,14 @@ export type Database = {
           id?: string
           kind: string
           label: string
+          location_id?: string | null
+          location_name?: string
+          public_id?: string
+          purpose?: string
           recovery_until?: string | null
+          replace_reason?: string
+          replaced_at?: string | null
+          replaced_by?: string | null
           staff_member_id?: string | null
           team_member_id?: string | null
         }
@@ -13962,9 +13995,11 @@ export type Database = {
           active?: boolean
           active_before_delete?: boolean | null
           archived_at?: string | null
+          auto?: boolean
           business_id?: string
           code?: string
           created_at?: string
+          created_by?: string | null
           deleted_at?: string | null
           deleted_by?: string | null
           deletion_reason?: string | null
@@ -13972,7 +14007,14 @@ export type Database = {
           id?: string
           kind?: string
           label?: string
+          location_id?: string | null
+          location_name?: string
+          public_id?: string
+          purpose?: string
           recovery_until?: string | null
+          replace_reason?: string
+          replaced_at?: string | null
+          replaced_by?: string | null
           staff_member_id?: string | null
           team_member_id?: string | null
         }
@@ -18697,6 +18739,11 @@ export type Database = {
           text_sim: number
         }[]
       }
+      ensure_review_qr_codes: { Args: { _business_id: string }; Returns: Json }
+      ensure_review_qr_codes_internal: {
+        Args: { _business_id: string }
+        Returns: Json
+      }
       entity_label: { Args: { _key: string; _type: string }; Returns: string }
       entity_prefix: { Args: { _type: string }; Returns: string }
       expire_quotations: { Args: { _business_id: string }; Returns: number }
@@ -19032,6 +19079,7 @@ export type Database = {
         Args: { _len?: number; _prefix: string }
         Returns: string
       }
+      new_qr_public_id: { Args: Record<PropertyKey, never>; Returns: string }
       new_smart_code: { Args: Record<PropertyKey, never>; Returns: string }
       new_summary: { Args: { _p: Json; _t: string }; Returns: string }
       next_crm_number: {
@@ -19485,6 +19533,10 @@ export type Database = {
         }
         Returns: string
       }
+      replace_review_qr: {
+        Args: { _id: string; _reason: string }
+        Returns: Json
+      }
       request_affiliate_payout: {
         Args: { _details: string; _method: string }
         Returns: string
@@ -19527,6 +19579,7 @@ export type Database = {
         Returns: string
       }
       resolve_entity_id: { Args: { _q: string }; Returns: Json }
+      resolve_review_qr: { Args: { _public_id: string }; Returns: Json }
       resolve_smart_code: {
         Args: { _code: string; _via?: string }
         Returns: {
@@ -19567,6 +19620,10 @@ export type Database = {
         }
         Returns: Json
       }
+      review_qr_context: {
+        Args: { _business_id: string; _src: string }
+        Returns: Json
+      }
       review_qr_history: { Args: { _id: string }; Returns: Json }
       review_qr_lifecycle: {
         Args: { _action: string; _ids: string[]; _reason?: string }
@@ -19583,6 +19640,10 @@ export type Database = {
       review_qr_purge_row: {
         Args: { _actor: string; _id: string; _mode: string; _reason: string }
         Returns: boolean
+      }
+      review_qr_report: {
+        Args: { _business_id?: string; _since?: string; _until?: string }
+        Returns: Json
       }
       review_qr_retention_days: {
         Args: Record<PropertyKey, never>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import QRCode from "qrcode";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
+import { CARD, CardActivity, CardFace, CardFigure, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getCustomerVoucher } from "@/lib/loyalty-public.functions";
 import { offerText, usesLeft, VOUCHER_EVENT_LABEL, VOUCHER_STATE_LABEL, voucherState } from "@/lib/customer-vouchers";
@@ -29,37 +30,14 @@ function VoucherPage() {
   const usable = st === "active" || st === "scheduled";
   return (
     <PublicShell title={v.business_name} subtitle={`Hi ${v.first_name}, here is your voucher`}>
-      <div className="rounded-2xl bg-primary p-5 text-primary-foreground shadow-lg">
-        <div className="flex items-center gap-3">
-          {v.logo_url && <img src={v.logo_url} alt="" className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1" />}
-          <p className="min-w-0 truncate font-display text-lg font-bold">{v.title}</p>
-        </div>
-        <p className="mt-4 font-display text-4xl font-bold">{offerText(v, money)}</p>
-        <p className="mt-1 text-sm opacity-90">
-          {v.min_order > 0 ? `On orders of ${money(Number(v.min_order))} or more · ` : ""}
-          {v.expires_at ? `Valid until ${new Date(v.expires_at).toLocaleDateString()}` : "No expiry"}
-          {v.max_uses > 1 ? ` · ${usesLeft(v)} of ${v.max_uses} uses left` : ""}
-        </p>
-      </div>
-      {st !== "active" && <p className="glass rounded-2xl p-4 text-center text-sm font-medium">{VOUCHER_STATE_LABEL[st]}{st === "scheduled" && v.valid_from ? ` — from ${new Date(v.valid_from).toLocaleDateString()}` : ""}</p>}
-      {usable && (
-        <div className="glass grid justify-items-center gap-2 rounded-2xl p-5 text-center">
-          <p className="text-sm font-medium">Show this at the counter to use your voucher</p>
-          {qr ? <img src={qr} alt="Voucher QR code" className="h-48 w-48 rounded-lg bg-white p-2" /> : <div className="h-48 w-48 animate-pulse rounded-lg bg-muted" />}
-          <p className="font-mono text-lg tracking-widest">{v.code}</p>
-          <p className="text-xs text-muted-foreground">This voucher is only for you. Bookmark this page to keep it.</p>
-        </div>
-      )}
+      <CardFace label="Voucher" title={v.title} {...(v.logo_url ? { logoUrl: v.logo_url } : {})} pill={VOUCHER_STATE_LABEL[st]}>
+        <CardFigure value={offerText(v, money)} note={`${v.min_order > 0 ? `On orders of ${money(Number(v.min_order))} or more · ` : ""}${v.expires_at ? `Valid until ${new Date(v.expires_at).toLocaleDateString()}` : "No expiry"}${v.max_uses > 1 ? ` · ${usesLeft(v)} of ${v.max_uses} uses left` : ""}`} />
+      </CardFace>
+      {st !== "active" && <p className={`${CARD} text-center text-sm font-medium`}>{VOUCHER_STATE_LABEL[st]}{st === "scheduled" && v.valid_from ? ` — from ${new Date(v.valid_from).toLocaleDateString()}` : ""}</p>}
+      {usable && <CounterCode heading="Show this at the counter to use your voucher" qr={qr} alt="Voucher QR code" code={v.code} note="This voucher is only for you. Bookmark this page to keep it." />}
       {usable && <AddToWallet code={v.code} kind="voucher" />}
-      {v.terms && <p className="glass rounded-2xl p-4 text-xs text-muted-foreground">{v.terms}</p>}
-      {v.history.length > 0 && (
-        <div className="glass grid gap-1 rounded-2xl p-4">
-          <p className="text-sm font-medium">Activity</p>
-          <ul className="divide-y divide-border text-sm">{v.history.map((h, i) => (
-            <li key={`${h.at}-${i}`} className="flex justify-between gap-2 py-1.5"><span>{VOUCHER_EVENT_LABEL[h.kind] ?? h.kind}</span><span className="text-xs text-muted-foreground">{new Date(h.at).toLocaleDateString()}</span></li>
-          ))}</ul>
-        </div>
-      )}
+      {v.terms && <p className={`${CARD} text-xs text-muted-foreground`}>{v.terms}</p>}
+      {v.history.length > 0 && <CardActivity title="Activity" items={v.history.map((h) => ({ text: VOUCHER_EVENT_LABEL[h.kind] ?? h.kind, at: h.at }))} />}
     </PublicShell>
   );
 }

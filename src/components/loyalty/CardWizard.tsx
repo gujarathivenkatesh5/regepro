@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SectionCard } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
+import { StampCardFace } from "@/components/loyalty/StampCardFace";
+import { CardFace, CardFigure } from "@/components/loyalty/CustomerCardParts";
 import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
@@ -283,24 +285,14 @@ function CardWizardDialog({ type, businessId, draft, limits, onClose }: { type: 
   );
 }
 
-/** Live phone-style preview of the customer's card. The card colour is the owner's choice, so it is applied inline. */
+/** Live preview of the customer's card, drawn with the same card the customer page uses. */
 function CardPreview({ d }: { d: CardDraft }) {
   const total = Math.min(Math.max(d.stamps_required || 0, 2), 50);
   const filled = Math.min(3, total - 1);
   return (
-    <div className="mx-auto w-full max-w-[260px]" aria-label="Card preview">
-      <div className="rounded-2xl p-4 text-white shadow-lg" style={{ background: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : "#5574FF" }}>
-        <p className="text-xs opacity-80">Your business</p>
-        <p className="truncate font-display text-lg font-bold">{d.name.trim() || "Card name"}</p>
-        <div className="mt-3 grid grid-cols-5 gap-1.5">
-          {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={`grid aspect-square place-items-center rounded-full border border-white/60 ${i < filled ? "bg-white/90" : "bg-white/10"}`}>
-              {i < filled && <Stamp className="h-3 w-3" style={{ color: d.color }} aria-hidden />}
-            </span>
-          ))}
-        </div>
-        <p className="mt-3 text-xs opacity-90">{total} stamps → {d.reward.trim() || "your reward"}</p>
-      </div>
+    <div className="mx-auto w-full max-w-[280px]" aria-label="Card preview">
+      <StampCardFace title={d.name.trim() || "Card name"} subtitle={`${filled} of ${total} stamps · ${d.reward.trim() || "your reward"}`}
+        pill={`${Math.round((filled / total) * 100)}%`} stamps={filled} required={total} color={d.color} />
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Example with {filled} stamps collected</p>
     </div>
   );
@@ -311,13 +303,10 @@ function PackPreview({ d }: { d: CardDraft }) {
   const total = Math.min(Math.max(d.pack_visits || 0, 1), 500);
   const used = Math.min(1, total - 1);
   return (
-    <div className="mx-auto w-full max-w-[260px]" aria-label="Pack preview">
-      <div className="rounded-2xl p-4 text-white shadow-lg" style={{ background: /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : "#5574FF" }}>
-        <p className="text-xs opacity-80">Your business</p>
-        <p className="truncate font-display text-lg font-bold">{d.name.trim() || "Pack name"}</p>
-        <p className="mt-3 font-display text-3xl font-bold">{total - used}<span className="text-base font-normal opacity-90"> of {total} left</span></p>
-        <p className="text-xs opacity-90">{d.reward.trim() || "Service"}{d.pack_valid_days > 0 ? ` · valid ${d.pack_valid_days} days` : " · no expiry"}</p>
-      </div>
+    <div className="mx-auto w-full max-w-[280px]" aria-label="Pack preview">
+      <CardFace label="Visit pack" title={d.name.trim() || "Pack name"} subtitle={d.reward.trim() || "Service"} color={d.color}>
+        <CardFigure value={total - used} unit={`of ${total} visits left`} note={d.pack_valid_days > 0 ? `Valid ${d.pack_valid_days} days` : "No expiry"} />
+      </CardFace>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Example after {used} visit used</p>
     </div>
   );

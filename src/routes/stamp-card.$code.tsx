@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import QRCode from "qrcode";
-import { Copy, Gift, Wallet } from "lucide-react";
-import { toast } from "sonner";
+import { Gift, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
 import { AddToWallet } from "@/components/loyalty/AddToWallet";
 import { StampCardFace } from "@/components/loyalty/StampCardFace";
-import { copyText } from "@/components/review/copy-text";
+import { CARD, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getStampCard } from "@/lib/loyalty-public.functions";
 
@@ -36,21 +35,11 @@ function CardPage() {
       {card.rewards_available > 0 && (
         <div className="flex items-center gap-3 rounded-2xl border border-success/40 bg-success/10 p-4"><Gift className="size-6 shrink-0 text-success" aria-hidden /><p className="text-sm font-medium">{card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready: {card.reward}. Show this card at the counter.</p></div>
       )}
-      {!card.active && <p className="rounded-2xl border border-border bg-card p-4 text-center text-sm text-muted-foreground">This programme is paused. Your stamps are kept.</p>}
-      {card.frozen && <p className="rounded-2xl border border-border bg-card p-4 text-center text-sm text-muted-foreground">This card is on hold, so stamps and rewards are paused for now. Your stamps are kept.</p>}
-      <section aria-label="Counter QR code" className="grid justify-items-center gap-3 rounded-2xl border border-border bg-card p-5 text-center">
-        <p className="text-sm font-semibold">Show this at the counter to collect a stamp</p>
-        {qr ? <img src={qr} alt="Card QR code" className="size-48 rounded-2xl bg-white p-3" /> : <div className="size-48 animate-pulse rounded-2xl bg-muted" />}
-        <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-alt py-1 pl-3 pr-1">
-          <span className="code-text text-sm font-medium">{card.code}</span>
-          <button type="button" aria-label="Copy card code" className="grid size-11 place-items-center rounded-md text-primary transition-colors hover:bg-accent"
-            onClick={async () => { if (await copyText(card.code)) toast.success("Card code copied"); else toast.error("Could not copy the code"); }}>
-            <Copy className="size-4" aria-hidden />
-          </button>
-        </div>
-        <p className="text-[11px] leading-4 text-muted-foreground">Bookmark this page or add it to your home screen to keep your card. Rewards used so far: {card.rewards_redeemed}.</p>
-      </section>
-      <section aria-label="Save card to wallet" className="grid gap-2 rounded-2xl border border-border bg-card p-4">
+      {!card.active && <p className={`${CARD} text-center text-sm text-muted-foreground`}>This programme is paused. Your stamps are kept.</p>}
+      {card.frozen && <p className={`${CARD} text-center text-sm text-muted-foreground`}>This card is on hold, so stamps and rewards are paused for now. Your stamps are kept.</p>}
+      <CounterCode heading="Show this at the counter to collect a stamp" qr={qr} alt="Card QR code" code={card.code}
+        note={`Bookmark this page or add it to your home screen to keep your card. Rewards used so far: ${card.rewards_redeemed}.`} />
+      <section aria-label="Save card to wallet" className={`${CARD} grid gap-2`}>
         <p className="text-center text-[13px] leading-[18px] text-muted-foreground">{card.in_wallet ? "This card is saved in a customer wallet. Sign in to see all your cards." : "Keep all your loyalty cards in one place on any device."}</p>
         <AddToWallet code={card.code} />
         <Button variant="tile" className="h-11 rounded-lg text-muted-foreground hover:text-foreground" asChild><Link to="/wallet" search={{ add: card.code }}><Wallet /> {card.in_wallet ? "Open my wallet" : "Save to my wallet"}</Link></Button>

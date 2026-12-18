@@ -5,7 +5,7 @@
 - [x] Customer loyalty card (/stamp-card/<code>) and join page (/join/<id>) rebuilt to the reference layout with real data; checked on a 390px screen in dark and light, no sideways scroll, copy-code and form validation work.
 - [ ] Owner dashboard rebuilt to the reference layout (sticky business bar, quick actions, KPI cards, review inbox, QR performance, promotions, leaderboard, loyalty activity, bottom phone navigation) — not started; it currently only has the new colours and fonts.
 - [ ] Customer review page (/r/<id>) rebuilt to the fourth reference layout — not started.
-- [ ] Other customer cards (visit pack, voucher, balance card, wallet) moved to the same card layout — not started.
+- [x] Other customer cards (visit pack, personal voucher, balance/membership card, customer wallet) and the owner's card previews use the same card layout. Not opened in a browser: no visit pack, voucher or balance card exists in the data yet, and the wallet needs a customer sign-in.
 - [ ] Screen-by-screen pass of owner modules and Master Admin for spacing, tables and phone layouts — not started; signed-in screens were not opened in a browser this turn.
 - [ ] Not published: the owner asked for no publishing without explicit go-ahead.
 

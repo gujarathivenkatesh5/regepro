@@ -48,7 +48,7 @@ export const MagicLinkEmail = ({
 
 export default MagicLinkEmail
 
-const main = { backgroundColor: '#ffffff', fontFamily: "Manrope, Arial, sans-serif" }
+const main = { backgroundColor: '#ffffff', fontFamily: "Inter, Arial, sans-serif" }
 const container = { padding: '28px 25px', borderTop: '4px solid #5574FF' }
 const h1 = {
   fontSize: '22px',

@@ -30,7 +30,7 @@ import {
 } from "./review-rules";
 import { claimReviewJob } from "./review-job.server";
 import { readPublicLocations } from "./review-locations.server";
-import type { ExperienceLocation } from "./review-locations";
+import { NO_LOCATIONS, type ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
 
@@ -160,7 +160,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const sb = createPublicClient();
     const visitor = await visitorHash(business.id);
     // The chosen location is re-read from the business's own visible list; a client-sent ID alone is never trusted.
-    const places = await readPublicLocations(business.id);
+    // A failed lookup only blocks a customer who actually chose a location; everyone else continues as before locations existed.
+    const places = await readPublicLocations(business.id).catch((lookupError: unknown) => {
+      if (data.locationId || data.locationOther) throw lookupError;
+      return NO_LOCATIONS;
+    });
     const [quotaResult, limitResult, qr] = await Promise.all([
       sb.rpc("ai_quota_ok", { _business_id: business.id }),
       sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),

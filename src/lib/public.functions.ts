@@ -161,7 +161,7 @@ export const getPublicReviewDestinations = createServerFn({ method: "GET" })
     return destinations ?? [];
   });
 
-/** Active, customer-visible locations only (name, area, type); a failed lookup behaves as "no locations set up". */
+/** Active, customer-visible locations only (name, area, type); throws on a failed read and the page treats that as "no locations". */
 export const getPublicReviewLocations = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ businessId: businessIdSchema }).parse(d))
   .handler(async ({ data }) => {

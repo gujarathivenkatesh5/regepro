@@ -183,6 +183,16 @@ function ReviewPage() {
     setPlaceState(c);
     try { if (c.kind === "none") sessionStorage.removeItem(placeKey); else sessionStorage.setItem(placeKey, JSON.stringify(c)); } catch { /* choice still held in memory */ }
   };
+  // Each finished review keeps the location it was written for, so its links never follow a later change of choice.
+  const draftPlacesKey = `review-draft-places:${business.id}`;
+  const writePlace = useRef<string | null>(null);
+  const [draftPlaces, setDraftPlaces] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    try {
+      const saved = z.record(z.string().uuid(), z.string().uuid().nullable()).safeParse(JSON.parse(sessionStorage.getItem(draftPlacesKey) ?? "{}"));
+      if (saved.success) setDraftPlaces(saved.data);
+    } catch { /* unknown drafts fall back to the business's own links */ }
+  }, [draftPlacesKey]);
   const lastInput = useRef<WriterInput | null>(null);
   const recovering = useRef(false);
   const streamingRequest = useRef<string | null>(null);
@@ -278,6 +288,17 @@ function ReviewPage() {
     ),
     [business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform, place, locations],
   );
+  // Inside the writer window the links belong to the review on screen: its own location, or business links when unknown.
+  const dialogPlatforms = useMemo(
+    () => !locations.locations.length || !review?.draftId ? platforms : resolveLocationPlatforms(
+      reviewDestination(business.google_place_id, business.manual_review_url, business.name, business.location),
+      destinations,
+      defaultPlatform,
+      draftPlaces[review.draftId] ?? null,
+      true,
+    ),
+    [platforms, locations, review?.draftId, draftPlaces, business.google_place_id, business.manual_review_url, business.name, business.location, destinations, defaultPlatform],
+  );
   const typeInfo = getBusinessType(business.business_type);
   const categoryDisplay = classificationLabel(business) || business.custom_business_type_name || typeInfo.label;
 
@@ -288,6 +309,7 @@ function ReviewPage() {
     if (activeStreamId.current) { void recoverOriginal(activeStreamId.current); return; }
     inFlight.current = true;
     const requestKey = crypto.randomUUID();
+    writePlace.current = place.kind === "location" ? place.id : null;
     sessionStorage.setItem(pendingKey, requestKey);
     activeStreamId.current = requestKey;
     streamingRequest.current = requestKey;
@@ -336,6 +358,9 @@ function ReviewPage() {
     setStreamRequest(null);
     if (result?.review.trim()) {
       if (result.draftId) {
+        const written = { ...draftPlaces, [result.draftId]: writePlace.current };
+        setDraftPlaces(written);
+        try { sessionStorage.setItem(draftPlacesKey, JSON.stringify(written)); } catch { /* held in memory */ }
         setReview(result);
         setHistory(previous => [result, ...previous.filter(row => row.draftId !== result.draftId)]);
         const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
@@ -567,7 +592,7 @@ function ReviewPage() {
         options={options}
         onOptionsChange={setOptions}
         onRegenerate={writeAnother}
-        platforms={platforms}
+        platforms={dialogPlatforms}
         onTrack={recordProgress}
         settings={settings}
         onRefine={async (text: string, action: RefineAction) => {

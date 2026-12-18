@@ -1576,6 +1576,13 @@
       "when": 1797590935174,
       "tag": "0224_business_locations_service_areas",
       "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1797592171627,
+      "tag": "0225_branch_limit_on_location_type_change",
+      "breakpoints": true
     }
   ]
 }

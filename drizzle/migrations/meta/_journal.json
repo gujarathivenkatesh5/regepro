@@ -1597,6 +1597,13 @@
       "when": 1797596005664,
       "tag": "0227_qr_replacement_allowance_and_staff_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1797602582094,
+      "tag": "0228_location_delete_retires_qr",
+      "breakpoints": true
     }
   ]
 }

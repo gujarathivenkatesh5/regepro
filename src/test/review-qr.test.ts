@@ -27,7 +27,7 @@ describe("what a scanned QR opens", () => {
     expect(parseQrResolved({ state: "ok", business: "BIZ-ABCDEFGH", src: "qr-abc", kind: "location" })).toEqual({ state: "ok", business: "BIZ-ABCDEFGH", src: "qr-abc", kind: "location" });
   });
   it("never opens anything for an inactive, replaced or unavailable QR", () => {
-    for (const state of ["inactive", "replaced", "business_unavailable", "location_unavailable", "not_found"]) {
+    for (const state of ["inactive", "removed", "replaced", "business_unavailable", "location_unavailable", "not_found"]) {
       expect(parseQrResolved({ state, business: "BIZ-ABCDEFGH", src: "qr-abc", kind: "main" })).toEqual({ state });
     }
   });

@@ -1,5 +1,13 @@
 # Roadmap
 
+## Current request: owner control system (file-140, owner answered "all in order")
+- [x] Part A — deleting or archiving a location or service area now removes its own QR codes in the same database step from every screen (cause: the location was only marked deleted and its QR rows were never touched). Restore brings them back; 5 leftover QR codes of one business repaired, 24 history events kept. Checked with a self-undoing database test (src/test/sql/location-delete-qr.sql); not opened in a browser.
+- [ ] Open point: the brief says "permanently delete" these QR codes; they currently follow the saved 90-day recovery rule and are then permanently deleted. Smart QR / NFC codes linked to a deleted branch were not changed.
+- [ ] Part A remaining: one default review link + one default social link at business level; per-location and per-service-area social links; inherit / own / off / not set per platform through one shared resolver; service area parent location; hours per location.
+- [ ] Part B — loyalty and referrals: owner programme builder gaps (points, cashback, tiers), referral campaigns with qualifying event, referral dashboard, staff permissions for loyalty actions.
+- [ ] Part C — self-service correction centre: one owner screen for failed operations with retry / resync / reverse, plus wallet error inspection and escalation report.
+- [ ] Part D — notification settings, unified dashboard summaries, report filters.
+
 ## Current request: locations + QR code system (file-139, owner answered "Full attachment")
 - [x] Independent review follow-up: replaced QR history no longer consumes the live marketing-plan allowance; active and switched-off codes still count. Setup-team staff identity is retained on direct QR requests and review steps, including earlier events in the same session. Rollback-only database regressions passed; no test records remain. All businesses have BIDs, so the review-destination redirect concern does not apply to current data.
 - [x] One Main Business QR and one QR per customer-visible location/service area, created automatically and never duplicated; staff, location-linked and custom QR codes; permanent `/qr/<code>` links; replace, switch off, PNG/SVG/print PDF and multi-QR sheet. Checked signed in as a test owner (10 checks).

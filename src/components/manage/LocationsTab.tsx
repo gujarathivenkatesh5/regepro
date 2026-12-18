@@ -66,6 +66,9 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     void qc.invalidateQueries({ queryKey: ["review-destination-branches", businessId] });
     // A new or re-opened location gets its QR in the database straight away; show it without a reload.
     void qc.invalidateQueries({ queryKey: ["review-qr-panel", businessId] });
+    // Deleting a location removes its own QR codes in the same step, so every QR list, count and report is re-read.
+    for (const k of ["qr-codes", "review-qr-report", "main-review-qr", "review-locations-report"]) void qc.invalidateQueries({ queryKey: [k, businessId] });
+    void qc.invalidateQueries({ queryKey: ["deleted-review-qr"] });
   };
 
   const [form, setForm] = useState<LocationForm | null>(null);
@@ -141,7 +144,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   async function remove(b: Branch) {
     const { error: err } = await supabase.from("branches").update({ is_active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Locations & Service Areas" }).eq("id", b.id);
     setDeleting(null);
-    if (err) toast.error(saveError(err)); else { toast.success("Location removed. Its past reviews and reports are kept."); refresh(); }
+    if (err) toast.error(saveError(err)); else { toast.success("Location deleted. Its own QR codes were removed too; past reviews and reports are kept."); refresh(); }
   }
   async function setOther(on: boolean) {
     const { error: err } = await supabase.from("businesses").update({ review_location_other: on }).eq("id", businessId);
@@ -287,7 +290,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
 
       <AlertDialog open={deleting !== null} onOpenChange={(o) => { if (!o) setDeleting(null); }}>
         <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Delete “{deleting?.display_name || deleting?.name}”?</AlertDialogTitle><AlertDialogDescription>Customers will no longer see this location and its own review links stop being used. Past review sessions, tracking and reports for it are kept. You can restore it from the Archive & Recycle Center.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogHeader><AlertDialogTitle>Delete “{deleting?.display_name || deleting?.name}”?</AlertDialogTitle><AlertDialogDescription>Customers will no longer see this location and its own review links stop being used. Every QR code that belongs only to this location (its location QR and any staff or custom QR tied to it) is removed with it and stops working; your Main Business QR and other locations are not affected. Past review sessions, tracking and reports are kept. Restoring the location within the recovery period brings its QR codes back.</AlertDialogDescription></AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Keep location</AlertDialogCancel><AlertDialogAction onClick={() => deleting && void remove(deleting)}>Delete location</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

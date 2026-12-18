@@ -35,9 +35,9 @@ export function qrRowState(r: { active: boolean; deleted_at?: string | null; arc
   return r.active ? "active" : "inactive";
 }
 
-export type QrResolveState = "ok" | "not_found" | "inactive" | "replaced" | "business_unavailable" | "location_unavailable" | "error";
+export type QrResolveState = "ok" | "not_found" | "inactive" | "removed" | "replaced" | "business_unavailable" | "location_unavailable" | "error";
 export type QrResolved = { state: Exclude<QrResolveState, "ok"> } | { state: "ok"; business: string; src: string; kind: string };
-const STATES: QrResolveState[] = ["ok", "not_found", "inactive", "replaced", "business_unavailable", "location_unavailable", "error"];
+const STATES: QrResolveState[] = ["ok", "not_found", "inactive", "removed", "replaced", "business_unavailable", "location_unavailable", "error"];
 /** Reads the database answer defensively; anything unexpected is an error, never a guess at another destination. */
 export function parseQrResolved(raw: unknown): QrResolved {
   if (!raw || typeof raw !== "object") return { state: "error" };
@@ -52,6 +52,7 @@ export function parseQrResolved(raw: unknown): QrResolved {
 export const QR_MESSAGES: Record<Exclude<QrResolveState, "ok">, { title: string; text: string }> = {
   not_found: { title: "QR code not recognised", text: "This QR code isn't one of ours, or it was removed. Please ask the business for their current QR code." },
   inactive: { title: "This QR code is switched off", text: "The business has turned this QR code off. Please ask them for their current QR code." },
+  removed: { title: "This QR code is no longer in use", text: "The business removed this QR code or the location it belonged to. Please ask them for their current QR code." },
   replaced: { title: "This QR code was replaced", text: "The business now uses a new QR code. Please ask them for the current one." },
   business_unavailable: { title: "This business isn't available right now", text: "Its review page can't be opened at the moment. Please try again later." },
   location_unavailable: { title: "This location isn't taking reviews right now", text: "The location this QR code belongs to is not available. Please ask the business for help." },
@@ -96,7 +97,7 @@ export function dropOffRate(sessions: number, opened: number): number | null {
   return sessions > 0 ? Math.round(((sessions - Math.min(opened, sessions)) / sessions) * 1000) / 10 : null;
 }
 export const QR_FAILURE_LABEL: Record<string, string> = {
-  inactive: "QR switched off", replaced: "QR replaced", business_unavailable: "Business unavailable", location_unavailable: "Location unavailable",
+  inactive: "QR switched off", removed: "QR or its location deleted", replaced: "QR replaced", business_unavailable: "Business unavailable", location_unavailable: "Location unavailable",
 };
 /** Compares QR types or staff without double counting: each QR's sessions are counted once in its own group. */
 export function groupQrRows(rows: QrReportRow[], by: "kind" | "staff" | "location"): { key: string; codes: number; requests: number; sessions: number; generated: number; opened: number; confirmed: number }[] {

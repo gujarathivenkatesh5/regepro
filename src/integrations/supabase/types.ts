@@ -13957,6 +13957,7 @@ export type Database = {
           public_id: string
           purpose: string
           recovery_until: string | null
+          removed_with_location: boolean
           replace_reason: string
           replaced_at: string | null
           replaced_by: string | null
@@ -13985,6 +13986,7 @@ export type Database = {
           public_id?: string
           purpose?: string
           recovery_until?: string | null
+          removed_with_location?: boolean
           replace_reason?: string
           replaced_at?: string | null
           replaced_by?: string | null
@@ -14012,6 +14014,7 @@ export type Database = {
           public_id?: string
           purpose?: string
           recovery_until?: string | null
+          removed_with_location?: boolean
           replace_reason?: string
           replaced_at?: string | null
           replaced_by?: string | null

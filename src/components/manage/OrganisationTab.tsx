@@ -45,6 +45,8 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
   const refresh = () => {
     qc.invalidateQueries({ queryKey: key });
     qc.invalidateQueries({ queryKey: ["portfolio"] });
+    // A removed branch takes its own QR codes with it; re-read the location and QR screens too.
+    for (const k of ["locations", "review-qr-panel", "qr-codes", "review-qr-report", "main-review-qr"]) qc.invalidateQueries({ queryKey: [k, businessId] });
   };
 
   const [branchForm, setBranchForm] = useState<typeof emptyBranch | null>(null);
@@ -86,7 +88,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
   }
 
   async function removeBranch(b: Branch) {
-    if (!confirm(`Move branch "${b.name}" to the Archive & Recycle Center?`)) return;
+    if (!confirm(`Move branch "${b.name}" to the Archive & Recycle Center? QR codes that belong only to this branch are removed with it.`)) return;
     const now = new Date().toISOString();
     const { error } = await supabase.from("branches").update({ is_active: false, deleted_at: now, deletion_reason: "Removed from Organisation" }).eq("id", b.id);
     if (error) toast.error(error.message); else { toast.success("Branch moved to Archive & Recycle Center"); refresh(); }

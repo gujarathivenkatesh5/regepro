@@ -20,6 +20,10 @@ export const reviewGenerationInputSchema = z.object({
   length: z.enum(lengthIds),
   source: z.string().max(60).optional(),
   answers: z.record(z.string().max(40), z.string().max(500)).default({}),
+  /** The location the customer chose from the business's own list; checked again on the server. */
+  locationId: z.string().uuid().nullable().default(null),
+  locationOther: z.boolean().default(false),
+  locationNote: z.string().trim().max(120).default(""),
   requestKey: z.string().uuid(),
 });
 

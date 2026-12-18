@@ -166,6 +166,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
                   ["Services", detail.services.join(", ") || "—"],
                   ["Items", detail.sub_services.join(", ") || "—"],
                   ["Staff confirmed", detail.staff_name || "—"],
+                  ["Location", detail.location_name || (detail.location_type === "other" ? `Not listed${detail.location_note ? ` — customer wrote: ${detail.location_note}` : ""}` : "—")],
                   ["Customer's words", detail.experience || "—"],
                   ["Language / style / length", `${languageLabel(detail.language)} · ${detail.tone} · ${detail.length}`],
                 ].map(([k, v]) => (

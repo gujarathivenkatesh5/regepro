@@ -1,0 +1,102 @@
+import { useMemo, useState } from "react";
+import { Check, Globe, Home, MapPin, MapPinned, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import {
+  LOCATION_SEARCH_FROM, locationGroup, locationLine, locationTypeLabel, searchLocations,
+  type LocationChoice, type PublicLocation, type PublicLocations,
+} from "@/lib/review-locations";
+
+const SHOWN = 30;
+const iconFor = (type: string) => (type === "online" ? Globe : type === "service_area" ? MapPinned : type === "home_service" || type === "customer_visit" ? Home : MapPin);
+
+/** "Where did you purchase, visit, or receive our service?" Options come only from the business's own visible list. */
+export function LocationPicker({ data, value, onChange }: { data: PublicLocations; value: LocationChoice; onChange: (c: LocationChoice) => void }) {
+  const [query, setQuery] = useState("");
+  const searchable = data.locations.length >= LOCATION_SEARCH_FROM;
+  const found = useMemo(() => searchLocations(data.locations, query), [data.locations, query]);
+  // A chosen location stays on screen even when the search no longer matches it.
+  const selected = value.kind === "location" ? data.locations.find((l) => l.id === value.id) : undefined;
+  const shown = useMemo(() => {
+    const list = found.slice(0, SHOWN);
+    return selected && !list.includes(selected) ? [selected, ...list] : list;
+  }, [found, selected]);
+  const places = shown.filter((l) => locationGroup(l.type) === "location");
+  const areas = shown.filter((l) => locationGroup(l.type) === "service_area");
+  const grouped = places.length > 0 && areas.length > 0;
+
+  const option = (l: PublicLocation) => {
+    const on = value.kind === "location" && value.id === l.id;
+    const Icon = iconFor(l.type);
+    return (
+      <button
+        key={l.id}
+        type="button"
+        role="radio"
+        aria-checked={on}
+        onClick={() => onChange({ kind: "location", id: l.id })}
+        className={cn(
+          "grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          on ? "border-primary bg-primary/10" : "border-border bg-surface-alt hover:border-primary/50",
+        )}
+      >
+        <Icon className={cn("size-5 shrink-0", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{locationLine(l)}</span>
+          <span className="block truncate text-xs text-muted-foreground">{locationTypeLabel(l.type, l.typeLabel)}</span>
+        </span>
+        {on && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+      </button>
+    );
+  };
+
+  return (
+    <section className="glass mt-4 animate-rise rounded-2xl p-5" aria-labelledby="review-location-title">
+      <h2 id="review-location-title" className="text-center text-lg font-semibold">Where did you purchase, visit, or receive our service?</h2>
+      <p className="mt-1 text-center text-sm text-muted-foreground">Select the location that best matches your actual experience.</p>
+      {searchable && (
+        <div className="relative mt-4">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input className="pl-9" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or area" aria-label="Search locations" maxLength={60} />
+        </div>
+      )}
+      <div role="radiogroup" aria-labelledby="review-location-title" className="mt-4 grid gap-4">
+        {places.length > 0 && (
+          <div className="grid gap-2">
+            {grouped && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Locations</p>}
+            {places.map(option)}
+          </div>
+        )}
+        {areas.length > 0 && (
+          <div className="grid gap-2">
+            {grouped && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Service areas</p>}
+            {areas.map(option)}
+          </div>
+        )}
+        {!shown.length && <p className="text-center text-sm text-muted-foreground">No location matches “{query.trim()}”.</p>}
+        {found.length > SHOWN && <p className="text-center text-xs text-muted-foreground">Showing {SHOWN} of {found.length}. Search to narrow the list.</p>}
+        {data.allowOther && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value.kind === "other"}
+            onClick={() => onChange({ kind: "other", note: value.kind === "other" ? value.note : "" })}
+            className={cn(
+              "min-h-12 w-full rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              value.kind === "other" ? "border-primary bg-primary/10" : "border-dashed border-border hover:border-primary/50",
+            )}
+          >
+            Other location / not listed
+          </button>
+        )}
+      </div>
+      {value.kind === "other" && (
+        <div className="mt-3 grid gap-1.5">
+          <Label htmlFor="review-location-note">Where was it? (optional)</Label>
+          <Input id="review-location-note" maxLength={120} value={value.note} onChange={(e) => onChange({ kind: "other", note: e.target.value })} placeholder="For example: at my home, at an exhibition" />
+        </div>
+      )}
+    </section>
+  );
+}

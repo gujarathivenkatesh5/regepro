@@ -124,7 +124,7 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
   return (
     <section className="grid gap-4 border-t border-border pt-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div><h3 className="font-semibold">Public review destinations</h3><p className="mt-1 text-sm text-muted-foreground">Add links for each platform and branch. QR scans and destination clicks are counted separately.</p></div>
+        <div><h3 className="font-semibold">Public review destinations</h3><p className="mt-1 text-sm text-muted-foreground">Add links for each platform and location. A customer who picks a location is sent to that location's link. QR scans and destination clicks are counted separately.</p></div>
         {business?.bid && <div className="flex flex-wrap gap-2"><Button size="sm" variant="ghost" onClick={() => void copyPublicLink()}><Copy /> Copy link</Button><Button asChild variant="glass" size="sm"><Link to="/review-destinations/$bid" params={{ bid: business.bid }}><ExternalLink /> Open public page</Link></Button></div>}
       </header>
 
@@ -132,7 +132,7 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
 
       <div className="grid gap-3 md:grid-cols-2">
         <SimpleSelect id="review-destination-platform" label="Platform" value={platformKey} onChange={setPlatformKey} options={options} />
-        <SimpleSelect id="review-destination-branch" label="Branch" value={branchId} onChange={setBranchId} options={[{ value: "__all__", label: "All locations" }, ...branches.map((branch) => ({ value: branch.id, label: branch.name }))]} />
+        <SimpleSelect id="review-destination-branch" label="Location" value={branchId} onChange={setBranchId} options={[{ value: "__all__", label: "All locations" }, ...branches.map((branch) => ({ value: branch.id, label: branch.name }))]} />
         <div className="grid gap-1.5"><Label htmlFor="review-destination-url">Direct review link</Label><Input id="review-destination-url" type="url" maxLength={500} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></div>
         <div className="grid gap-1.5"><Label htmlFor="review-destination-label">Display label (optional)</Label><Input id="review-destination-label" maxLength={100} value={displayLabel} onChange={(e) => setDisplayLabel(e.target.value)} placeholder="Google Reviews · Downtown" /></div>
         <div className="grid gap-1.5"><Label htmlFor="review-destination-order">Display order</Label><Input id="review-destination-order" type="number" min="0" max="10000" step="1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} /></div>

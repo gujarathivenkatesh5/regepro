@@ -61,7 +61,7 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
   const bid = business.bid;
   const [rqr, platforms, smart, staff, landing, links, bulk] = await Promise.all([
     readAllPages((f, t) => supabase.from("review_qr_codes").select("id, kind, label, code, active, team_member_id").eq("business_id", id).is("deleted_at", null).is("archived_at", null).order("created_at").order("id").range(f, t)),
-    readAllPages((f, t) => supabase.from("review_platforms").select("id, platform_key, name, display_label, profile_url, direct_review_url, enabled").eq("business_id", id).eq("enabled", true).order("sort_order").order("id").range(f, t)),
+    readAllPages((f, t) => supabase.from("review_platforms").select("id, platform_key, name, display_label, profile_url, direct_review_url, enabled, branch_id").eq("business_id", id).eq("enabled", true).order("sort_order").order("id").range(f, t)),
     readAllPages((f, t) => supabase.from("smart_codes").select("id, code, label, status, destination_kind").eq("business_id", id).eq("status", "active").is("removed_at", null).is("deleted_at", null).is("retired_at", null).order("code").range(f, t)),
     readAllPages((f, t) => supabase.from("staff_members").select("id, full_name, display_name, designation, appreciation_code, appreciation_enabled, status").eq("business_id", id).eq("status", "active").not("appreciation_code", "is", null).order("full_name").order("id").range(f, t)),
     readAllPages((f, t) => supabase.from("landing_pages").select("id, slug, title, status").eq("business_id", id).eq("status", "published").is("deleted_at", null).is("archived_at", null).order("title").order("id").range(f, t)),
@@ -69,6 +69,8 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
     supabase.rpc("business_bulk_qr_links", { _business_id: id }),
   ]);
   if (bulk.error) throw bulk.error;
+  const places = await readAllPages((f, t) => supabase.from("branches").select("id, name, display_name").eq("business_id", id).is("deleted_at", null).is("archived_at", null).order("position").order("id").range(f, t));
+  const placeNames = new Map(places.map((b) => [b.id, b.display_name || b.name]));
 
   const out: QrSource[] = [];
   const name = business.name || "Business";
@@ -84,7 +86,10 @@ export async function loadQrSources(business: Tables<"businesses">, team: TeamMe
   for (const p of platforms) {
     const url = isHttps(p.direct_review_url) ? p.direct_review_url!.trim() : isHttps(p.profile_url) ? p.profile_url.trim() : "";
     if (!url) continue;
-    const label = p.display_label?.trim() || p.name;
+    // A location's own link is printed under that location's name, and never for a removed location.
+    const place = p.branch_id ? placeNames.get(p.branch_id) : "";
+    if (p.branch_id && !place) continue;
+    const label = [p.display_label?.trim() || p.name, place].filter(Boolean).join(" · ");
     if (p.platform_key === "google") out.push(src("google", `platform:${p.id}`, `Google — ${label}`, url));
     else out.push(src("platforms", `platform:${p.id}`, label, url));
   }

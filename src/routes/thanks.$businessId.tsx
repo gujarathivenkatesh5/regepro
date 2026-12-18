@@ -28,6 +28,7 @@ type Stored = {
   businessName: string;
   reviewUrl?: string;
   reviewDestinationId?: string;
+  reviewLocationId?: string | null;
   businessId?: string;
   googleLabel?: string;
   thankYou?: string;
@@ -74,7 +75,7 @@ function ThanksPage() {
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {info?.reviewUrl?.startsWith("https://") && (
             <Button asChild variant="glass">
-              <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => { if (info.reviewDestinationId && info.businessId) void trackLink(info.businessId, info.reviewDestinationId).catch(() => toast.error("This platform click couldn't be recorded.")); }}>
+              <a href={info.reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => { if (info.reviewDestinationId && info.businessId) void trackLink(info.businessId, info.reviewDestinationId, info.reviewLocationId ?? null).catch(() => toast.error("This platform click couldn't be recorded.")); }}>
                 <ExternalLink /> {info.googleLabel?.trim() || "Post a public review"}
               </a>
             </Button>

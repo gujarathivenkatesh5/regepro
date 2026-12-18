@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { limitState } from "@/lib/plan-limits";
+import { locationTypeLabel } from "@/lib/review-locations";
 import { UseMyLocationButton } from "@/components/people/ShiftsTab";
 
 type Branch = Tables<"branches">;
@@ -222,7 +223,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-semibold">{b.name}</p>
-                    <p className="text-sm text-muted-foreground">{[b.city, b.phone].filter(Boolean).join(" · ") || "No details yet"}</p>
+                    <p className="text-sm text-muted-foreground">{[b.location_type === "branch" ? "" : locationTypeLabel(b.location_type, b.custom_type), b.city, b.phone].filter(Boolean).join(" · ") || "No details yet"}</p>
                     {b.opening_hours && <p className="text-xs text-muted-foreground">{b.opening_hours}</p>}
                     <p className="text-xs text-muted-foreground">{b.latitude != null ? `Attendance area: ${b.geofence_m} m radius` : "Attendance area not set"}</p>
                   </div>

@@ -31,6 +31,7 @@ import { GrowthTab } from "@/components/manage/GrowthTab";
 import { JourneyTab } from "@/components/manage/JourneyTab";
 import { PublicLinksTab } from "@/components/manage/PublicLinksTab";
 import { OrganisationTab } from "@/components/manage/OrganisationTab";
+import { LocationsTab } from "@/components/manage/LocationsTab";
 import { ActivityTab } from "@/components/manage/ActivityTab";
 import { StaffTab } from "@/components/people/StaffTab";
 import { RolesTab } from "@/components/people/RolesTab";
@@ -70,7 +71,7 @@ import { sectionHidden } from "@/lib/module-catalog";
 const TABS = [
   "overview", "feedback", "drafts", "responses", "platforms", "insights", "qr", "print_cards", "invite",
   "growth", "landing", "leads", "content", "profile", "setup", "checklist", "ai", "journey",
-  "links", "organisation", "activity", "staff", "roles", "attendance", "leave", "shifts",
+  "links", "organisation", "locations", "activity", "staff", "roles", "attendance", "leave", "shifts",
   "crm", "customers", "quotes", "sales_reports", "appreciation", "appreciation_qr", "awards", "performance", "tasks", "announcements", "payroll", "hr_documents", "plan", "aiconfig", "access", "menu", "orders", "rooms", "shoots",
 ] as const;
 const OWNER = { all: true, perms: [] as string[] };
@@ -101,6 +102,7 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
   ] },
   { group: "AI content", items: [{ id: "content", label: "Content studio" }] },
   { group: "Organisation", items: [
+    { id: "locations", label: "Locations & Service Areas" },
     { id: "organisation", label: "Branches & departments" },
     { id: "activity", label: "Activity log" },
   ] },
@@ -354,6 +356,7 @@ function ManagePage() {
                 {current === "content" && <ContentTab businessId={businessId} />}
                 {current === "links" && <PublicLinksTab business={data.business} />}
                 {current === "organisation" && <OrganisationTab businessId={businessId} />}
+                {current === "locations" && <LocationsTab businessId={businessId} />}
                 {current === "activity" && <ActivityTab businessId={businessId} />}
                 {current === "access" && <AccessCenterTab businessId={businessId} />}
                 {current === "staff" && <StaffTab businessId={businessId} perms={OWNER} />}

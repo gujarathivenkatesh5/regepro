@@ -3293,23 +3293,39 @@ export type Database = {
           archived_at: string | null
           business_id: string
           city: string
+          collect_reviews: boolean
+          country: string
+          coverage: NonNullable<Json>
           created_at: string
+          custom_type: string
           deleted_at: string | null
           deleted_by: string | null
           deletion_reason: string | null
           deletion_reference_id: string | null
+          description: string
+          display_name: string
+          district: string
+          email: string
           geofence_m: number
           id: string
           is_active: boolean
+          is_default: boolean
           latitude: number | null
+          locality: string
+          location_type: string
           longitude: number | null
           maps_link: string
           name: string
           opening_hours: string
           phone: string
+          pin_code: string
           position: number
           recovery_until: string | null
+          show_on_review_page: boolean
+          state: string
           updated_at: string
+          valid_from: string | null
+          valid_until: string | null
         }
         ComputedFields: never
         Insert: {
@@ -3317,46 +3333,78 @@ export type Database = {
           archived_at?: string | null
           business_id: string
           city?: string
+          collect_reviews?: boolean
+          country?: string
+          coverage?: NonNullable<Json>
           created_at?: string
+          custom_type?: string
           deleted_at?: string | null
           deleted_by?: string | null
           deletion_reason?: string | null
           deletion_reference_id?: string | null
+          description?: string
+          display_name?: string
+          district?: string
+          email?: string
           geofence_m?: number
           id?: string
           is_active?: boolean
+          is_default?: boolean
           latitude?: number | null
+          locality?: string
+          location_type?: string
           longitude?: number | null
           maps_link?: string
           name: string
           opening_hours?: string
           phone?: string
+          pin_code?: string
           position?: number
           recovery_until?: string | null
+          show_on_review_page?: boolean
+          state?: string
           updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
         }
         Update: {
           address?: string
           archived_at?: string | null
           business_id?: string
           city?: string
+          collect_reviews?: boolean
+          country?: string
+          coverage?: NonNullable<Json>
           created_at?: string
+          custom_type?: string
           deleted_at?: string | null
           deleted_by?: string | null
           deletion_reason?: string | null
           deletion_reference_id?: string | null
+          description?: string
+          display_name?: string
+          district?: string
+          email?: string
           geofence_m?: number
           id?: string
           is_active?: boolean
+          is_default?: boolean
           latitude?: number | null
+          locality?: string
+          location_type?: string
           longitude?: number | null
           maps_link?: string
           name?: string
           opening_hours?: string
           phone?: string
+          pin_code?: string
           position?: number
           recovery_until?: string | null
+          show_on_review_page?: boolean
+          state?: string
           updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
         }
         Relationships: [
           {
@@ -5464,6 +5512,7 @@ export type Database = {
           postal_code: string
           qr_message: string
           recovery_until: string | null
+          review_location_other: boolean
           setup_completed: boolean
           state: string
           status_before_delete: string | null
@@ -5528,6 +5577,7 @@ export type Database = {
           postal_code?: string
           qr_message?: string
           recovery_until?: string | null
+          review_location_other?: boolean
           setup_completed?: boolean
           state?: string
           status_before_delete?: string | null
@@ -5591,6 +5641,7 @@ export type Database = {
           postal_code?: string
           qr_message?: string
           recovery_until?: string | null
+          review_location_other?: boolean
           setup_completed?: boolean
           state?: string
           status_before_delete?: string | null
@@ -7757,6 +7808,9 @@ export type Database = {
           event: string
           id: number
           landing_page_id: string | null
+          location_id: string | null
+          location_name: string
+          location_type: string
           platform_key: string
           platform_name: string
           session_id: string | null
@@ -7771,6 +7825,9 @@ export type Database = {
           event: string
           id?: never
           landing_page_id?: string | null
+          location_id?: string | null
+          location_name?: string
+          location_type?: string
           platform_key?: string
           platform_name?: string
           session_id?: string | null
@@ -7784,6 +7841,9 @@ export type Database = {
           event?: string
           id?: never
           landing_page_id?: string | null
+          location_id?: string | null
+          location_name?: string
+          location_type?: string
           platform_key?: string
           platform_name?: string
           session_id?: string | null
@@ -13474,6 +13534,10 @@ export type Database = {
           id: string
           language: string
           length: string
+          location_id: string | null
+          location_name: string
+          location_note: string
+          location_type: string
           rating: number
           services: string[]
           similarity: number | null
@@ -13500,6 +13564,10 @@ export type Database = {
           id?: string
           language?: string
           length?: string
+          location_id?: string | null
+          location_name?: string
+          location_note?: string
+          location_type?: string
           rating: number
           services?: string[]
           similarity?: number | null
@@ -13525,6 +13593,10 @@ export type Database = {
           id?: string
           language?: string
           length?: string
+          location_id?: string | null
+          location_name?: string
+          location_note?: string
+          location_type?: string
           rating?: number
           services?: string[]
           similarity?: number | null
@@ -18781,6 +18853,7 @@ export type Database = {
           youtube: string
         }[]
       }
+      location_customer_visible: { Args: { _id: string }; Returns: boolean }
       loyalty_account_action: {
         Args: {
           _amount: number
@@ -19249,10 +19322,12 @@ export type Database = {
           destination_url: string
           display_name: string
           is_default: boolean
+          location_id: string
           platform_key: string
           sort_order: number
         }[]
       }
+      public_review_locations: { Args: { _business_id: string }; Returns: Json }
       public_review_qr_available: {
         Args: { _business_id: string; _source: string }
         Returns: boolean
@@ -19377,7 +19452,12 @@ export type Database = {
         Returns: boolean
       }
       record_review_link_open: {
-        Args: { _business_id: string; _destination: string; _session: string }
+        Args: {
+          _business_id: string
+          _destination: string
+          _location?: string
+          _session: string
+        }
         Returns: boolean
       }
       record_review_link_return: {
@@ -19477,6 +19557,15 @@ export type Database = {
           consented: boolean
           matched: boolean
         }[]
+      }
+      review_location_report: {
+        Args: {
+          _business_id?: string
+          _platform?: string
+          _since?: string
+          _until?: string
+        }
+        Returns: Json
       }
       review_qr_history: { Args: { _id: string }; Returns: Json }
       review_qr_lifecycle: {

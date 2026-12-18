@@ -204,7 +204,7 @@ export type DefaultReviewPlatform = { enabled: boolean; name: string; note: stri
 export const BUILT_IN_DEFAULT_PLATFORM: DefaultReviewPlatform = { enabled: true, name: "Google", note: "" };
 export const DEFAULT_PLATFORM_NOTE = "This business hasn't linked its own review page yet, so this opens a Google Maps search for it.";
 
-export type PublicPlatformRow = { destination_id: string; platform_key: string; display_name: string; branch_name: string; destination_url: string; is_default?: boolean | null };
+export type PublicPlatformRow = { destination_id: string; platform_key: string; display_name: string; branch_name: string; destination_url: string; is_default?: boolean | null; location_id?: string | null };
 export type SharePlatform = { id: string; key: string; name: string; branch: string; url: string; host: string; origin: "owner" | "default"; note: string };
 
 /**

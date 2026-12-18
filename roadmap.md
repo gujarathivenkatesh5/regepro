@@ -1,5 +1,14 @@
 # Roadmap
 
+## Current request: Locations & Service Areas (file-138)
+- [x] Existing branches extended into locations (10 types incl. service area, online, event, custom), with display name, address parts, coverage, dates, default, customer visibility; service areas/online don't use the plan's branch allowance.
+- [x] Owner section "Locations & Service Areas": stats, add/edit, activate, show/hide, default, reorder, search/filter/sort, delete (history kept), per-location review links with custom / inherited / not configured, "Not listed" switch. Checked signed in as a test owner.
+- [x] Customer review page: location question after rating (hidden with none, automatic with one, searchable with many, service areas grouped, optional "Not listed"); links follow the chosen location. Checked on a phone-sized screen.
+- [x] Chosen location stored on the draft and every tracking event; location report for owners and Master Admin; deleted location keeps history. Tenant isolation checked (16 access checks).
+- [ ] AI wording with a chosen location was not seen live: the test business had no AI writer access. Prompt content is unit-tested and the server accepted and recorded the location.
+- [ ] Not built: private feedback does not store the location; the standalone "choose a platform" page and staff appreciation page list every visible location's link with its name instead of asking the location first; review QR codes cannot pre-select a location; owner-defined extra attributes per location.
+- [ ] Not published: waits for explicit owner go-ahead.
+
 ## Current request: universal review tracking (file-137)
 - [x] Existing growth_events now records repeat-safe per-session/destination lifecycle events; generation/job triggers record actual starts, completion and failure. Historical acceptance/open flags preserved separately, never inferred copies/submissions.
 - [x] Customer selection, copy, open-attempt, return, instructions and explicit customer-reported submission wired for all configured platforms. Direct public links share the same events and pending return recovery; reload never opens the writer or starts inference.

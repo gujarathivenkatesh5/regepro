@@ -1,4 +1,5 @@
 import { ReviewTrackingPanel } from "@/components/manage/ReviewTrackingPanel";
+import { LocationPerformancePanel } from "@/components/manage/LocationPerformancePanel";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
 import { fetchBusinessIdLabels } from "@/lib/business-ref";
 import { useState } from "react";
@@ -264,6 +265,7 @@ export function PlatformHealthPanel() {
         <Stat label="Google sync errors" value={h.googleErrors} /><Stat label="Webhooks (24 h)" value={h.webhooks24h} /><Stat label="Webhook failures (24 h)" value={h.webhookFailures24h} />
       </div>
       <ReviewTrackingPanel />
+      <LocationPerformancePanel />
       <DefaultReviewPlatformPanel />
       <BackgroundJobsPanel />
     </div>

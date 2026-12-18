@@ -29,6 +29,8 @@ import {
   type SubscriptionStatus,
 } from "./review-rules";
 import { claimReviewJob } from "./review-job.server";
+import { readPublicLocations } from "./review-locations.server";
+import type { ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
 
@@ -157,11 +159,21 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
 
     const sb = createPublicClient();
     const visitor = await visitorHash(business.id);
+    // The chosen location is re-read from the business's own visible list; a client-sent ID alone is never trusted.
+    const places = await readPublicLocations(business.id);
     const [quotaResult, limitResult, qr] = await Promise.all([
       sb.rpc("ai_quota_ok", { _business_id: business.id }),
       sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
       resolveScannedStaff(business.id, data.staffCode, data.source),
     ]);
+    const place = data.locationId
+      ? places.locations.find((l) => l.id === data.locationId) ?? null
+      : !data.locationOther && places.locations.length === 1 && !places.allowOther ? places.locations[0] ?? null : null;
+    if (data.locationId && !place) throw new Error("That location is no longer available. Please choose again and tap Write.");
+    const otherPlace = !place && data.locationOther && places.allowOther;
+    const experienceLocation: ExperienceLocation | null = place
+      ? { name: place.name, area: place.area, type: place.type, typeLabel: place.typeLabel, coverage: place.coverage }
+      : otherPlace ? { other: true } : null;
     const { data: quotaOk, error: quotaError } = quotaResult;
     if (!aiGatePassed(quotaOk, quotaError)) {
       if (quotaError) { console.error("AI quota check failed", quotaError.message); throw new Error("The review writer is temporarily unavailable. You can still write your review yourself on Google."); }
@@ -212,6 +224,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       checklist: ticked,
       customInstructions,
       allowedAngles: settings.angles,
+      experienceLocation,
     };
     preparationMs = Date.now() - preparationStarted;
 
@@ -236,6 +249,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       staff_name: staff?.name ?? "", language: choice.language, tone: choice.tone,
       length: choice.length, experience: data.experience, checklist: ticked,
       similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
+      // Snapshot kept with the draft so reports survive a renamed or removed location; the note is unverified customer text.
+      location_id: place?.id ?? "", location_name: place?.name ?? "", location_type: place ? place.type : otherPlace ? "other" : "",
+      location_note: otherPlace ? data.locationNote : "",
     };
     const prepared = await claim.db.from("review_generation_jobs").update({ draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
     if (prepared.error) throw new Error("Couldn't safely prepare this review. No AI request was started.");

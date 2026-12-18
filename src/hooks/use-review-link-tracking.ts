@@ -46,14 +46,15 @@ export function useReviewLinkTracking() {
     return () => { window.removeEventListener("blur", leave); window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", visibility); };
   }, [saveReturn]);
 
-  return useCallback(async (businessId: string, destinationId: string) => {
+  return useCallback(async (businessId: string, destinationId: string, locationId: string | null = null) => {
     let sessionId = sessions.current.get(businessId);
     if (!sessionId) { sessionId = crypto.randomUUID(); sessions.current.set(businessId, sessionId); }
     const data = { businessId, destinationId, sessionId };
     const item = { ...data, path: window.location.pathname, away: false };
     pending.current = [...pending.current.filter(p => !(p.businessId === businessId && p.destinationId === destinationId)), item].slice(-20);
     persist();
-    const operation = opening.current.catch(() => undefined).then(async () => { try { await save({ data }); } catch { await save({ data }); } });
+    const open = { ...data, locationId };
+    const operation = opening.current.catch(() => undefined).then(async () => { try { await save({ data: open }); } catch { await save({ data: open }); } });
     opening.current = operation;
     await operation;
   }, [save]);

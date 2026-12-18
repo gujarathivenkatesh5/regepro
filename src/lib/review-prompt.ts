@@ -6,6 +6,7 @@ import { languageInstruction } from "./language-script";
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
 import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
 import { OVERUSED_PHRASES, pickDiversity, type DiversityPlan } from "./review-diversity";
+import { LOCATION_PROMPT_RULE, locationPromptLines, type ExperienceLocation } from "./review-locations";
 import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
 
 export type ReviewAngle = { id: string; title: string; instruction: string; needsStaff?: boolean; needs?: RegExp };
@@ -82,6 +83,8 @@ export type PromptInput = {
   customInstructions?: string;
   /** Angle ids the owner allows (empty = all). */
   allowedAngles?: string[];
+  /** Where the customer says the experience happened, from the business's own locations; context only. */
+  experienceLocation?: ExperienceLocation | null;
   diversity?: DiversityPlan;
   /** A previous draft for the same customer that the new one must not resemble. */
   avoidDraft?: string;
@@ -133,6 +136,7 @@ export function buildReviewPrompt(p: PromptInput): string {
     `**Service Category (background only, never write this label in the review):** "${p.serviceCategory || "General"}"`,
     `**Is Business Gender Specific:** "${p.isGenderSpecific ? "Yes" : "No"}"`,
   ];
+  context.push(...locationPromptLines(p.experienceLocation));
   if (p.reviewerGender) context.push(`**Reviewer's Gender (chosen by the customer):** "${p.reviewerGender}"`);
   if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
   const experience = p.experience.trim();
@@ -199,7 +203,7 @@ ${ownerInstruction}
     **Who Is Who & Grammar:** ${IDENTITY_GRAMMAR_RULES} The writer is the customer (first person); the staff member and owner are other people.
 14. **Connected, Coherent Writing:** Write complete, connected sentences that flow logically from one to the next, in one consistent tense, tone, language and script. Never write a list of fragments like "Service very good. Staff nice. Fast delivery." Use the customer's chosen points naturally; it is fine to leave one out rather than force every point into the review. No keyword stuffing, no repeated phrases, no unrelated statements and no word-for-word translation.
 15. **Name Each Item Once, Specifically:** "Services Experienced (Combined)" already holds the exact items the customer chose. Name each item as written there, and never put a broader category, group, menu section or type name beside it (never patterns like "Necklace and Long Necklace", "Idli and Ghee Idli", "Biryani and Mutton Biryani", "Haircut and Layer Haircut"). After the first mention, refer to it naturally ("it", "the dish", "the piece", "the service") instead of repeating the same words. Business Category and Service Category are background only: never write those labels, and never describe the visit as a category.
-${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-15, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
+${p.experienceLocation ? `16. ${LOCATION_PROMPT_RULE}\n` : ""}${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-${p.experienceLocation ? 16 : 15}, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
 Write the review now:`;
 }
 

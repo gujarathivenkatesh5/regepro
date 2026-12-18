@@ -1,0 +1,349 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, Star, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import { friendlyDbError } from "@/lib/db-errors";
+import { readAllPages } from "@/lib/complete-read";
+import { limitState } from "@/lib/plan-limits";
+import { platformLabel, validateReviewDestinationUrl } from "@/lib/review-platforms";
+import { reviewDestination } from "@/lib/review-rules";
+import {
+  COVERAGE_KINDS, EMPTY_LOCATION, LINK_STATUS_LABEL, LOCATION_TYPES, addressMode, countsTowardBranchLimit, customerVisible, linkStatus,
+  locationFormProblem, locationFormValues, locationGroup, locationTypeLabel, parseCoverage,
+  type CoverageKind, type LocationForm,
+} from "@/lib/review-locations";
+import { SectionCard, SimpleSelect, Stat } from "./shared";
+import { LocationPerformancePanel } from "./LocationPerformancePanel";
+
+type Branch = Tables<"branches">;
+type PlatformRow = Tables<"review_platforms">;
+type DbErr = { code?: string | null; message?: string | null } | null;
+/** Messages raised by our own database rules are already written for owners; everything else is translated. */
+const saveError = (e: DbErr) => (e?.code === "P0001" && e.message ? e.message : friendlyDbError(e));
+const urlOf = (r: PlatformRow) => r.direct_review_url || r.profile_url;
+
+function toForm(b: Branch): LocationForm {
+  return {
+    name: b.name, display_name: b.display_name, location_type: b.location_type, custom_type: b.custom_type, description: b.description, phone: b.phone, email: b.email,
+    address: b.address, locality: b.locality, city: b.city, district: b.district, state: b.state, pin_code: b.pin_code, country: b.country,
+    maps_link: b.maps_link, latitude: b.latitude === null ? "" : String(b.latitude), longitude: b.longitude === null ? "" : String(b.longitude),
+    valid_from: b.valid_from ?? "", valid_until: b.valid_until ?? "", coverage: parseCoverage(b.coverage),
+  };
+}
+
+export function LocationsTab({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const key = ["locations", businessId];
+  const { data, isPending, error, refetch } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [branches, platforms, business, usage] = await Promise.all([
+        readAllPages<Branch>((from, to) => supabase.from("branches").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("created_at").order("id").range(from, to)),
+        readAllPages<PlatformRow>((from, to) => supabase.from("review_platforms").select("*").eq("business_id", businessId).order("sort_order").order("id").range(from, to)),
+        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other").eq("id", businessId).maybeSingle(),
+        supabase.rpc("business_usage", { _business_id: businessId }),
+      ]);
+      if (business.error) throw business.error;
+      if (usage.error) throw usage.error;
+      return { branches, platforms, business: business.data, usage: usage.data?.[0] ?? null };
+    },
+  });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["organisation", businessId] });
+    void qc.invalidateQueries({ queryKey: ["review-destination-branches", businessId] });
+  };
+
+  const [form, setForm] = useState<LocationForm | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [linksFor, setLinksFor] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Branch | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState("order");
+  const [covKind, setCovKind] = useState<CoverageKind>("city");
+  const [covValue, setCovValue] = useState("");
+
+  const all = data?.branches ?? [];
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = all.filter((b) => {
+      if (q && ![b.name, b.display_name, b.city, b.locality, b.district, b.state, locationTypeLabel(b.location_type, b.custom_type)].some((x) => x.toLowerCase().includes(q))) return false;
+      if (filter === "active") return b.is_active;
+      if (filter === "inactive") return !b.is_active;
+      if (filter === "hidden") return !b.show_on_review_page || !b.collect_reviews;
+      if (filter === "visible") return customerVisible(b);
+      return true;
+    });
+    if (sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "type") return [...list].sort((a, b) => locationTypeLabel(a.location_type, a.custom_type).localeCompare(locationTypeLabel(b.location_type, b.custom_type)) || a.name.localeCompare(b.name));
+    return list;
+  }, [all, query, filter, sort]);
+
+  if (isPending) return <p role="status" className="text-sm text-muted-foreground">Loading locations…</p>;
+  if (error || !data) return <div role="alert" className="grid gap-2"><p>Locations couldn't be loaded.</p><Button className="w-fit" variant="tile" onClick={() => void refetch()}>Try again</Button></div>;
+
+  const places = shown.filter((b) => locationGroup(b.location_type) === "location");
+  const areas = shown.filter((b) => locationGroup(b.location_type) === "service_area");
+  const defaultOne = all.find((b) => b.is_default);
+  const branchUse = limitState(all.filter((b) => countsTowardBranchLimit(b.location_type)).length, data.usage?.max_branches ?? null);
+  const setupGoogle = reviewDestination(data.business?.google_place_id ?? "", data.business?.manual_review_url ?? "", data.business?.name ?? "", data.business?.location ?? "");
+  const setupGoogleUrl = setupGoogle.kind === "maps_search" ? "" : setupGoogle.url;
+  const businessRows = data.platforms.filter((r) => !r.branch_id);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!form) return;
+    const problem = locationFormProblem(form);
+    if (problem) { toast.error(problem); return; }
+    setBusy(true);
+    const values = locationFormValues(form);
+    const res = editingId
+      ? await supabase.from("branches").update(values).eq("id", editingId)
+      : await supabase.from("branches").insert({ ...values, business_id: businessId, position: all.reduce((m, b) => Math.max(m, b.position), -1) + 1 });
+    setBusy(false);
+    if (res.error) { toast.error(saveError(res.error)); return; }
+    toast.success(editingId ? "Location updated" : "Location added");
+    setForm(null); setEditingId(null); refresh();
+  }
+  async function patch(b: Branch, values: Partial<Branch>, done: string) {
+    const { error: err } = await supabase.from("branches").update(values).eq("id", b.id);
+    if (err) toast.error(saveError(err)); else { toast.success(done); refresh(); }
+  }
+  async function move(b: Branch, dir: -1 | 1) {
+    const order = [...all];
+    const i = order.findIndex((x) => x.id === b.id), j = i + dir;
+    const other = order[j];
+    if (i < 0 || !other) return;
+    order[i] = other; order[j] = b;
+    const changed = order.map((x, position) => ({ x, position })).filter(({ x, position }) => x.position !== position);
+    const results = await Promise.all(changed.map(({ x, position }) => supabase.from("branches").update({ position }).eq("id", x.id)));
+    const failed = results.find((r) => r.error);
+    if (failed?.error) toast.error(saveError(failed.error));
+    refresh();
+  }
+  async function remove(b: Branch) {
+    const { error: err } = await supabase.from("branches").update({ is_active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Locations & Service Areas" }).eq("id", b.id);
+    setDeleting(null);
+    if (err) toast.error(saveError(err)); else { toast.success("Location removed. Its past reviews and reports are kept."); refresh(); }
+  }
+  async function setOther(on: boolean) {
+    const { error: err } = await supabase.from("businesses").update({ review_location_other: on }).eq("id", businessId);
+    if (err) toast.error(saveError(err)); else refresh();
+  }
+
+  const mode = form ? addressMode(form.location_type) : "optional";
+  const set = (patchForm: Partial<LocationForm>) => form && setForm({ ...form, ...patchForm });
+  const field = (id: keyof LocationForm & string, label: string, max: number, extra: { type?: string; placeholder?: string } = {}) => form && (
+    <div className="grid gap-1.5"><Label htmlFor={`loc-${id}`}>{label}</Label><Input id={`loc-${id}`} maxLength={max} type={extra.type ?? "text"} placeholder={extra.placeholder} value={form[id] as string} onChange={(e) => set({ [id]: e.target.value } as Partial<LocationForm>)} /></div>
+  );
+
+  const card = (b: Branch) => {
+    const index = all.findIndex((x) => x.id === b.id);
+    const own = data.platforms.filter((r) => r.branch_id === b.id && r.enabled && urlOf(r));
+    const visible = customerVisible(b);
+    const area = [b.locality, b.city].filter(Boolean).join(", ") || [b.district, b.state].filter(Boolean).join(", ");
+    return (
+      <li key={b.id} className="rounded-2xl border border-border bg-card p-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{b.display_name || b.name}</p>
+            <p className="truncate text-sm text-muted-foreground">{locationTypeLabel(b.location_type, b.custom_type)}{area ? ` · ${area}` : ""}</p>
+          </div>
+          <div className="flex shrink-0 gap-1">
+            <Button size="icon" variant="ghost" aria-label={`Move ${b.name} up`} disabled={sort !== "order" || index <= 0} onClick={() => void move(b, -1)}><ArrowUp /></Button>
+            <Button size="icon" variant="ghost" aria-label={`Move ${b.name} down`} disabled={sort !== "order" || index >= all.length - 1} onClick={() => void move(b, 1)}><ArrowDown /></Button>
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Badge variant={b.is_active ? "secondary" : "outline"}>{b.is_active ? "Active" : "Inactive"}</Badge>
+          {b.is_default && <Badge>Default</Badge>}
+          <Badge variant="outline">{visible ? "Shown to customers" : !b.is_active ? "Hidden (inactive)" : b.show_on_review_page && b.collect_reviews ? "Hidden (outside its dates)" : "Hidden from customers"}</Badge>
+          {own.map((r) => <Badge key={r.id} variant="outline">{r.display_label || r.name} link</Badge>)}
+          {!own.length && <Badge variant="outline">Uses business review links</Badge>}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="tile" onClick={() => { setEditingId(b.id); setForm(toForm(b)); }}><Pencil /> Edit</Button>
+          <Button size="sm" variant="tile" onClick={() => setLinksFor(b.id)}><Link2 /> Review links</Button>
+          {!b.is_default && b.is_active && <Button size="sm" variant="tile" onClick={() => void patch(b, { is_default: true }, "Default location set")}><Star /> Set as default</Button>}
+          <Button size="sm" variant="tile" onClick={() => void patch(b, { is_active: !b.is_active }, b.is_active ? "Location deactivated" : "Location activated")}><Power /> {b.is_active ? "Deactivate" : "Activate"}</Button>
+          <Button size="sm" variant="tile" onClick={() => void patch(b, { show_on_review_page: !b.show_on_review_page }, b.show_on_review_page ? "Hidden from the customer review page" : "Shown on the customer review page")}>{b.show_on_review_page ? <><EyeOff /> Hide from customers</> : <><Eye /> Show to customers</>}</Button>
+          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleting(b)}><Trash2 /> Delete</Button>
+        </div>
+      </li>
+    );
+  };
+
+  const linksLocation = all.find((b) => b.id === linksFor) ?? null;
+  return (
+    <div className="grid gap-6">
+      <SectionCard
+        title="Locations & Service Areas"
+        description="Business locations are real places you work from. Service areas are places you serve without a branch there. Customers choose from these when they write a review."
+        actions={<Button variant="hero" onClick={() => { setEditingId(null); setForm(EMPTY_LOCATION); }}><Plus /> Add Location</Button>}
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Total locations" value={all.length} />
+          <Stat label="Active locations" value={all.filter((b) => b.is_active).length} />
+          <Stat label="Service areas" value={all.filter((b) => b.location_type === "service_area").length} />
+          <Stat label="Default location" value={<span className="block truncate text-base">{defaultOne ? defaultOne.display_name || defaultOne.name : "Not set"}</span>} />
+        </div>
+        {data.usage?.max_branches != null && <p className="mt-3 text-xs text-muted-foreground">Your plan allows {data.usage.max_branches} branch-type location{data.usage.max_branches === 1 ? "" : "s"} ({branchUse.used} used). Service areas and online entries don't count.</p>}
+        <label className="mt-4 flex items-start gap-3 text-sm">
+          <Switch checked={data.business?.review_location_other ?? false} onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
+          <span><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
+        </label>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
+          <SimpleSelect id="loc-filter" label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "visible", label: "Shown to customers" }, { value: "hidden", label: "Hidden from customers" }]} />
+          <SimpleSelect id="loc-sort" label="Sort by" value={sort} onChange={setSort} options={[{ value: "order", label: "Your order" }, { value: "name", label: "Name" }, { value: "type", label: "Type" }]} />
+        </div>
+
+        <h4 className="mt-6 flex items-center gap-2 font-semibold"><MapPin className="size-4" /> Business locations</h4>
+        {places.length ? <ul className="mt-3 grid gap-3 lg:grid-cols-2">{places.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">{all.length ? "No business location matches." : "No locations yet. Your review page keeps working without them."}</p>}
+        <h4 className="mt-6 flex items-center gap-2 font-semibold"><MapPinned className="size-4" /> Service areas</h4>
+        {areas.length ? <ul className="mt-3 grid gap-3 lg:grid-cols-2">{areas.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">No service areas{all.length ? " match" : " yet"}. Add one with the type “Service area”.</p>}
+      </SectionCard>
+
+      <LocationPerformancePanel businessId={businessId} />
+
+      <Dialog open={form !== null} onOpenChange={(o) => { if (!o) { setForm(null); setEditingId(null); } }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>{editingId ? "Edit location" : "Add location"}</DialogTitle><DialogDescription>Only the name is required. Fill in what applies to this kind of location.</DialogDescription></DialogHeader>
+          {form && <form onSubmit={save} className="grid gap-5">
+            <fieldset className="grid gap-3 sm:grid-cols-2">
+              <legend className="mb-2 text-sm font-semibold">Basic information</legend>
+              {field("name", "Location name", 120)}
+              {field("display_name", "Display name for customers (optional)", 120)}
+              <SimpleSelect id="loc-type" label="Location type" value={form.location_type} onChange={(v) => set({ location_type: v })} options={LOCATION_TYPES.map((t) => ({ value: t.id, label: t.label }))} />
+              {form.location_type === "custom" && field("custom_type", "Your type name", 60, { placeholder: "For example: Pop-up counter" })}
+              {field("phone", "Contact number (optional)", 20, { type: "tel" })}
+              {field("email", "Email (optional)", 200, { type: "email" })}
+              <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="loc-description">Description (optional)</Label><Textarea id="loc-description" maxLength={500} rows={2} value={form.description} onChange={(e) => set({ description: e.target.value })} /></div>
+            </fieldset>
+            {mode === "none" && <p className="rounded-xl bg-surface-alt p-3 text-sm text-muted-foreground">Online and remote services don't need an address.</p>}
+            {mode !== "none" && <fieldset className="grid gap-3 sm:grid-cols-2">
+              <legend className="mb-2 text-sm font-semibold">{mode === "coverage" ? "Where this area is" : "Address"}{mode !== "full" ? " (optional)" : ""}</legend>
+              {mode !== "coverage" && <div className="sm:col-span-2">{field("address", "Address line", 300)}</div>}
+              {field("locality", "Area / locality", 80)}
+              {field("city", "City", 80)}
+              {field("district", "District", 80)}
+              {field("state", "State", 80)}
+              {mode !== "coverage" && field("pin_code", "PIN code", 12)}
+              {field("country", "Country", 80)}
+              {mode !== "coverage" && <div className="sm:col-span-2">{field("maps_link", "Google Maps link (optional)", 500, { type: "url", placeholder: "https://…" })}</div>}
+              {mode !== "coverage" && field("latitude", "Latitude (optional)", 20)}
+              {mode !== "coverage" && field("longitude", "Longitude (optional)", 20)}
+            </fieldset>}
+            {form.location_type === "event" && <fieldset className="grid gap-3 sm:grid-cols-2">
+              <legend className="mb-2 text-sm font-semibold">Dates (optional)</legend>
+              {field("valid_from", "Shown to customers from", 10, { type: "date" })}
+              {field("valid_until", "Shown to customers until", 10, { type: "date" })}
+            </fieldset>}
+            {mode !== "none" && <fieldset className="grid gap-3">
+              <legend className="mb-2 text-sm font-semibold">Service coverage{mode === "coverage" ? "" : " (optional)"}</legend>
+              <p className="text-sm text-muted-foreground">Places served from here. These are coverage only, not branches or addresses.</p>
+              <div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-end">
+                <SimpleSelect id="loc-cov-kind" label="Kind" value={covKind} onChange={(v) => setCovKind(v as CoverageKind)} options={COVERAGE_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
+                <div className="grid gap-1.5"><Label htmlFor="loc-cov-value">Area</Label><Input id="loc-cov-value" maxLength={80} value={covValue} onChange={(e) => setCovValue(e.target.value)} /></div>
+                <Button type="button" variant="tile" disabled={!covValue.trim() || form.coverage.length >= 50} onClick={() => { set({ coverage: [...form.coverage, { kind: covKind, value: covValue.trim() }] }); setCovValue(""); }}><Plus /> Add area</Button>
+              </div>
+              {form.coverage.length > 0 && <ul className="flex flex-wrap gap-2">{form.coverage.map((c, i) => (
+                <li key={`${c.kind}-${c.value}-${i}`} className="flex items-center gap-1 rounded-full border border-border bg-surface-alt py-1 pl-3 pr-1 text-sm">
+                  {COVERAGE_KINDS.find((k) => k.id === c.kind)?.label}: {c.value}
+                  <Button type="button" size="icon" variant="ghost" className="size-6" aria-label={`Remove ${c.value}`} onClick={() => set({ coverage: form.coverage.filter((_, n) => n !== i) })}><X /></Button>
+                </li>
+              ))}</ul>}
+            </fieldset>}
+            <DialogFooter><Button type="button" variant="ghost" onClick={() => { setForm(null); setEditingId(null); }}>Cancel</Button><Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} {editingId ? "Save location" : "Add location"}</Button></DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={linksLocation !== null} onOpenChange={(o) => { if (!o) setLinksFor(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          {linksLocation && <LocationLinks businessId={businessId} location={linksLocation} businessRows={businessRows} ownRows={data.platforms.filter((r) => r.branch_id === linksLocation.id)} setupGoogleUrl={setupGoogleUrl} onChanged={refresh} />}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => { if (!o) setDeleting(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Delete “{deleting?.display_name || deleting?.name}”?</AlertDialogTitle><AlertDialogDescription>Customers will no longer see this location and its own review links stop being used. Past review sessions, tracking and reports for it are kept. You can restore it from the Archive & Recycle Center.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel>Keep location</AlertDialogCancel><AlertDialogAction onClick={() => deleting && void remove(deleting)}>Delete location</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/** One row per platform the business already uses; a location link overrides the business link for that location only. */
+function LocationLinks({ businessId, location, businessRows, ownRows, setupGoogleUrl, onChanged }: { businessId: string; location: Branch; businessRows: PlatformRow[]; ownRows: PlatformRow[]; setupGoogleUrl: string; onChanged: () => void }) {
+  const platforms = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; isCustom: boolean; businessUrl: string }>();
+    if (setupGoogleUrl) map.set("google", { key: "google", name: "Google", isCustom: false, businessUrl: setupGoogleUrl });
+    for (const r of businessRows) {
+      if (!r.enabled) continue;
+      const before = map.get(r.platform_key);
+      map.set(r.platform_key, { key: r.platform_key, name: r.name || platformLabel(r.platform_key), isCustom: r.is_custom, businessUrl: before?.businessUrl || urlOf(r) });
+    }
+    for (const r of ownRows) if (!map.has(r.platform_key)) map.set(r.platform_key, { key: r.platform_key, name: r.name || platformLabel(r.platform_key), isCustom: r.is_custom, businessUrl: "" });
+    return [...map.values()];
+  }, [businessRows, ownRows, setupGoogleUrl]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState("");
+
+  async function saveLink(p: { key: string; name: string; isCustom: boolean }) {
+    const own = ownRows.find((r) => r.platform_key === p.key);
+    const url = validateReviewDestinationUrl(drafts[p.key] ?? "");
+    if (!url) { toast.error("Enter a public https review link."); return; }
+    setBusyKey(p.key);
+    const res = own
+      ? await supabase.from("review_platforms").update({ direct_review_url: url.toString(), enabled: true }).eq("id", own.id)
+      : await supabase.from("review_platforms").insert({ business_id: businessId, branch_id: location.id, platform_key: p.key, name: p.name, is_custom: p.isCustom, profile_url: "", direct_review_url: url.toString(), enabled: true });
+    setBusyKey("");
+    if (res.error) { toast.error(saveError(res.error)); return; }
+    toast.success(`${p.name} link saved for this location`);
+    setDrafts((d) => { const { [p.key]: _done, ...rest } = d; return rest; });
+    onChanged();
+  }
+  async function removeLink(own: PlatformRow, name: string) {
+    setBusyKey(own.platform_key);
+    const { error } = await supabase.from("review_platforms").delete().eq("id", own.id);
+    setBusyKey("");
+    if (error) toast.error(saveError(error)); else { toast.success(`${name} now uses the business link`); onChanged(); }
+  }
+
+  return <>
+    <DialogHeader><DialogTitle>Review platform links — {location.display_name || location.name}</DialogTitle><DialogDescription>A customer who chooses this location is sent to its own link when you add one, otherwise to your business link. Platforms come from Review platforms and Business Setup.</DialogDescription></DialogHeader>
+    {!platforms.length && <p className="text-sm text-muted-foreground">No review platform is set up for this business yet. Add your Google link in Business Setup or a platform in Review platforms first.</p>}
+    <ul className="grid gap-4">
+      {platforms.map((p) => {
+        const own = ownRows.find((r) => r.platform_key === p.key);
+        const state = linkStatus(own && own.enabled ? urlOf(own) : "", p.businessUrl);
+        const value = drafts[p.key] ?? (own ? urlOf(own) : "");
+        return (
+          <li key={p.key} className="grid gap-2 rounded-xl border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{p.name}</p><Badge variant={state.status === "custom" ? "default" : state.status === "inherited" ? "secondary" : "outline"}>{LINK_STATUS_LABEL[state.status]}</Badge></div>
+            {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently opens: {state.url}</p>}
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+              <div className="grid gap-1.5"><Label htmlFor={`loc-link-${p.key}`}>{p.name} link for this location</Label><Input id={`loc-link-${p.key}`} type="url" maxLength={500} placeholder="https://…" value={value} onChange={(e) => setDrafts({ ...drafts, [p.key]: e.target.value })} /></div>
+              <Button variant="tile" disabled={busyKey === p.key || !value.trim() || value === (own ? urlOf(own) : "")} onClick={() => void saveLink(p)}>Save</Button>
+              {own && <Button variant="ghost" disabled={busyKey === p.key} onClick={() => void removeLink(own, p.name)}>Use business link</Button>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  </>;
+}

@@ -161,6 +161,14 @@ export const getPublicReviewDestinations = createServerFn({ method: "GET" })
     return destinations ?? [];
   });
 
+/** Active, customer-visible locations only (name, area, type); a failed lookup behaves as "no locations set up". */
+export const getPublicReviewLocations = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ businessId: businessIdSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const { readPublicLocations } = await import("./review-locations.server");
+    return readPublicLocations(data.businessId);
+  });
+
 export const getDefaultReviewPlatform = createServerFn({ method: "GET" }).handler(async () => readDefaultReviewPlatform());
 
 export const getPublicReviewQrDestination = createServerFn({ method: "GET" })

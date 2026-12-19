@@ -3,7 +3,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { createPublicClient } from "./public-client.server";
-import { isEmailIdentifier, normalizeMobile, passwordStrongEnough, signInServiceDown, SIGN_IN_UNAVAILABLE, tempPasswordExpired } from "./account-rules";
+import { signedInByEmailLink, isEmailIdentifier, normalizeMobile, passwordStrongEnough, signInServiceDown, SIGN_IN_UNAVAILABLE, tempPasswordExpired } from "./account-rules";
 
 const WRONG = "Wrong email/mobile number or password.";
 
@@ -116,6 +116,8 @@ export const changeMyPassword = createServerFn({ method: "POST" })
 export const clearMyTemporaryPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    // Only a session opened from the emailed reset link may clear the flag; a temporary-password sign-in may not.
+    if (!signedInByEmailLink(context.claims)) throw new Error("Please change your password on the Account page.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [ownerUpd, staffUpd] = await Promise.all([
       supabaseAdmin

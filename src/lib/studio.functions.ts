@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { generateText } from "./ai.server";
 import { draftAiObjectList, draftAiText, draftAiTextList, parseStructuredAiOutput } from "./ai-output";
-import { buildAuditExplainPrompt, buildCaptionPrompt, buildKeywordPrompt, buildStudioPrompt, buildStudioToolPrompt, buildTicketReplyPrompt, STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "./studio-prompts";
+import { buildAuditExplainPrompt, buildCaptionPrompt, buildKeywordPrompt, buildStudioPrompt, buildStudioToolPrompt, buildTicketReplyPrompt, studioLanguage, STUDIO_ASSISTANTS, STUDIO_TOOLS, type StudioAssistant, type StudioTool } from "./studio-prompts";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 type Sb = { rpc: (fn: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }>; from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -99,7 +99,7 @@ async function facts(sb: Sb, id: string, a: StudioAssistant): Promise<string[]> 
 
 export const askStudio = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, assistant: z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]), question: z.string().trim().min(3).max(2000), language: z.string().max(40).default("English") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, assistant: z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]), question: z.string().trim().min(3).max(2000), language: z.string().max(40).default("English").transform(studioLanguage) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     await gate(sb, data.businessId);
@@ -113,7 +113,7 @@ export const askStudio = createServerFn({ method: "POST" })
 
 export const suggestKeywords = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, language: z.string().max(40).default("English") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, language: z.string().max(40).default("English").transform(studioLanguage) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     await gate(sb, data.businessId);
@@ -146,7 +146,7 @@ export const draftTicketReply = createServerFn({ method: "POST" })
 
 export const writeCaptions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId, topic: z.string().trim().min(3).max(500), channel: z.string().max(40), language: z.string().max(40).default("English") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId, topic: z.string().trim().min(3).max(500), channel: z.string().max(40), language: z.string().max(40).default("English").transform(studioLanguage) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
     await gate(sb, data.businessId);
@@ -178,7 +178,7 @@ export const runStudioTool = createServerFn({ method: "POST" })
     businessId,
     tool: z.enum(STUDIO_TOOLS.map((t) => t.id) as [StudioTool, ...StudioTool[]]),
     input: z.string().trim().min(3).max(4000),
-    language: z.string().max(40).default("English"),
+    language: z.string().max(40).default("English").transform(studioLanguage),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as unknown as Sb;
@@ -203,7 +203,7 @@ const chatLanguage = z.string().trim().min(2).max(40).regex(/^[\p{L}\p{M} ()-]+$
 const assistantId = z.enum(STUDIO_ASSISTANTS.map((s) => s.id) as [StudioAssistant, ...StudioAssistant[]]);
 
 async function answerChat(sb: Sb, businessId: string, conversationId: string, message: string, history: { role: "user" | "assistant"; content: string }[], assistant: StudioAssistant, language: string, supabase: unknown) {
-  language = chatLanguage.safeParse(language).success ? language.trim() : "English";
+  language = chatLanguage.safeParse(language).success ? studioLanguage(language) : "English";
   await gate(sb, businessId);
   const b = await biz(sb, businessId);
   const f = await facts(sb, businessId, assistant);

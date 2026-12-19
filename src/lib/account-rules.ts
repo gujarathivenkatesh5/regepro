@@ -60,3 +60,13 @@ export function signInServiceDown(error: { status?: number | undefined; name?: s
   if (error.name === "AuthRetryableFetchError") return true;
   return error.status === undefined || error.status === 0 || error.status >= 500;
 }
+
+/** True when the session's sign-in methods include anything other than a typed password (reset link, one-time code). */
+export function signedInByEmailLink(claims: unknown): boolean {
+  const amr = (claims as { amr?: unknown } | null)?.amr;
+  if (!Array.isArray(amr)) return false;
+  return amr.some((x) => {
+    const method = typeof x === "string" ? x : (x as { method?: unknown } | null)?.method;
+    return typeof method === "string" && method !== "" && method !== "password";
+  });
+}

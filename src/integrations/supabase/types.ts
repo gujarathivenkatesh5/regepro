@@ -19239,6 +19239,10 @@ export type Database = {
         Returns: boolean
       }
       owns_business_group: { Args: { _group_id: string }; Returns: boolean }
+      password_change_pending: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       pay_lines_ok: { Args: { _lines: Json }; Returns: boolean }
       pay_lines_sum: { Args: { _lines: Json }; Returns: number }
       place_customer_order: {

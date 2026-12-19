@@ -130,3 +130,13 @@ export function chatTitleFrom(message: string): string {
   const clean = message.replace(/\s+/g, " ").trim();
   return clean.length <= 60 ? clean || "New conversation" : `${clean.slice(0, 57).trimEnd()}…`;
 }
+
+/**
+ * A language name is the only caller-chosen text that lands in the instruction part of a Studio prompt, so it is
+ * limited to a short name (letters, at most three words). Anything else falls back to English.
+ */
+export function studioLanguage(value: unknown): string {
+  const v = typeof value === "string" && !/[\r\n\t]/.test(value) ? value.trim().replace(/ +/g, " ") : "";
+  if (v.length < 2 || v.length > 30 || !/^[\p{L}\p{M} ()-]+$/u.test(v) || v.split(" ").length > 3) return "English";
+  return v;
+}

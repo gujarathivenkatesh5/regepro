@@ -62,8 +62,17 @@ export async function openPrintSheet(items: { code: string; url: string; caption
   } catch (error) { w.close(); throw error; }
 }
 
+/** CSV text for code lists. Typed text that starts like a spreadsheet formula (=, +, -, @, tab, CR) is neutralised. */
+export function smartCsv(rows: (string | number | null)[][]): string {
+  return rows.map((r) => r.map((c) => {
+    const raw = String(c ?? "");
+    const safe = typeof c === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }).join(",")).join("\n");
+}
+
 export function downloadCsv(name: string, rows: (string | number | null)[][]) {
-  const csv = rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const csv = smartCsv(rows);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = name;

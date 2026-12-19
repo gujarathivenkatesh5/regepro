@@ -1646,6 +1646,13 @@
       "when": 1797606077544,
       "tag": "0234_owner_card_add",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1797660440605,
+      "tag": "0235_security_fix_batch_dec19",
+      "breakpoints": true
     }
   ]
 }

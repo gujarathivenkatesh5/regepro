@@ -30,6 +30,7 @@ import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSear
 import { findLocation } from "@/lib/location.functions";
 import { shortPlace } from "@/lib/business-location";
 import { LocationsTab } from "@/components/manage/LocationsTab";
+import { compressLogo } from "@/lib/image-compression";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -73,26 +74,6 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
-}
-
-async function resizeImage(file: File, max = 384): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = rej;
-      i.src = url;
-    });
-    const scale = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * scale);
-    c.height = Math.round(img.height * scale);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/png");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 const isHttpUrl = (v: string) => !v || /^https?:\/\/\S+$/i.test(v);
@@ -418,9 +399,11 @@ export function SetupTab({
               if (!f) return;
               if (f.size > 5 * 1024 * 1024) { toast.error("Logo must be under 5 MB"); return; }
               try {
-                set("logo_url", await resizeImage(f));
-              } catch {
-                toast.error("Couldn't read that image");
+                set("logo_url", await compressLogo(f));
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Couldn't read that image");
+              } finally {
+                e.target.value = "";
               }
             }}
           />

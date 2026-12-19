@@ -2,11 +2,11 @@
 // official/<file> for Master Admin templates. Designs store "asset:<path>" and the image is read
 // through a short-lived signed link, so nothing large is kept inside the design itself.
 import { supabase } from "@/integrations/supabase/client";
+import { compressDesignAsset } from "@/lib/image-compression";
 
 export const ASSET_PREFIX = "asset:";
 export const DESIGN_ASSET_BUCKET = "design-assets";
 export const MAX_UPLOAD_BYTES = 10_000_000;
-const MAX_SIDE_PX = 3000;
 
 export function isAssetSrc(src: string | undefined): src is string {
   return !!src && src.startsWith(ASSET_PREFIX);
@@ -33,26 +33,8 @@ export async function assetUrl(src: string): Promise<string> {
 }
 
 async function shrink(file: File): Promise<{ blob: Blob; ext: string; type: string }> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("Couldn't read that image"));
-      i.src = url;
-    });
-    const scale = Math.min(1, MAX_SIDE_PX / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale === 1 && file.size <= MAX_UPLOAD_BYTES) return { blob: file, ext: file.type === "image/jpeg" ? "jpg" : file.type === "image/webp" ? "webp" : "png", type: file.type };
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * scale);
-    c.height = Math.round(img.naturalHeight * scale);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    const type = file.type === "image/jpeg" ? "image/jpeg" : "image/png";
-    const blob = await new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the image"))), type, 0.92));
-    return { blob, ext: type === "image/jpeg" ? "jpg" : "png", type };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const blob = await compressDesignAsset(file);
+  return { blob, ext: blob.type === "image/webp" ? "webp" : "png", type: blob.type };
 }
 
 /** Uploads an image for a design and returns the "asset:" reference to store in it. */

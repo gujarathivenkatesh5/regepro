@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
 import { oauthCallbackMessage, oauthErrorMessage, type OAuthProvider } from "@/lib/auth-errors";
+import { InstallApp } from "@/components/system/InstallApp";
 
 type WalletCard = {
   code: string; ref_code: string; name: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number;
@@ -84,6 +85,7 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
   }
   return (
     <PublicShell title="My loyalty wallet" subtitle="All your stamp cards and rewards, on any phone or computer">
+      <InstallApp />
       {add && <p className="glass rounded-2xl p-4 text-center text-sm">Sign in to save card <span className="code-text">{add}</span> to your wallet.</p>}
       {sent ? (
         <div className="glass grid gap-2 rounded-2xl p-5 text-center"><Mail className="mx-auto h-8 w-8 text-primary" /><p className="font-medium">Check your email</p><p className="text-sm text-muted-foreground">We sent a sign-in link to {email}. Open it on this device to see your wallet.</p><Button variant="ghost" onClick={() => setSent(false)}>Use another email</Button></div>
@@ -139,6 +141,7 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
   const sum = (k: "stamps" | "rewards_available" | "rewards_redeemed") => cards.reduce((a, c) => a + c[k], 0);
   return (
     <PublicShell title="My loyalty wallet" subtitle={email}>
+      <InstallApp />
       <div className="grid grid-cols-3 gap-2 text-center">
         {[["Cards", cards.length], ["Rewards ready", sum("rewards_available")], ["Rewards used", sum("rewards_redeemed")]].map(([l, v]) => (
           <div key={l} className="glass rounded-2xl p-3"><p className="font-display text-2xl font-bold">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>

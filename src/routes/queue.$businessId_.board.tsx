@@ -1,8 +1,11 @@
-import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { publicHead } from "@/components/public/PublicShell";
 import { getQueueBoard } from "@/lib/ops-public.functions";
+import { queueRefreshInterval } from "@/lib/queue-refresh";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/queue/$businessId_/board")({
   staticData: { sitemap: false },
@@ -12,13 +15,29 @@ export const Route = createFileRoute("/queue/$businessId_/board")({
 });
 
 function Board() {
-  const data = Route.useLoaderData();
-  useBusinessPageTheme(Route.useParams().businessId);
-  const router = useRouter();
-  useEffect(() => { const t = setInterval(() => void router.invalidate(), 5000); return () => clearInterval(t); }, [router]);
+  const initialData = Route.useLoaderData();
+  const { businessId } = Route.useParams();
+  useBusinessPageTheme(businessId);
+  const load = useServerFn(getQueueBoard);
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: ["public-queue-board", businessId],
+    queryFn: () => load({ data: { businessId } }),
+    initialData,
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: (query) => queueRefreshInterval(query.state.data?.counters ?? [], query.state.status === "error"),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: "always",
+  });
   return (
     <div className="min-h-screen bg-background p-8">
       <h1 className="mb-8 text-center font-display text-4xl font-bold">{data.name} — Now serving</h1>
+      <div className="mb-6 text-center">
+        <Button variant="outline" disabled={isFetching} onClick={() => void refetch({ cancelRefetch: false })}>
+          {isFetching ? "Refreshing…" : "Refresh queue"}
+        </Button>
+        {isError && <p role="status" className="mt-2 text-sm text-destructive">Couldn't update the queue. Showing the last available numbers.</p>}
+      </div>
       {data.counters.length === 0 ? <p className="text-center text-muted-foreground">The queue is closed.</p> : (
         <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
           {data.counters.map((c) => (

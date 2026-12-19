@@ -22,9 +22,10 @@ type Draft = Tables<"review_drafts">;
 export function DraftsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const key = ["drafts", businessId];
-  const { data = [], isFetching, refetch } = useQuery({
+  const { data = [], isFetching, isError, refetch } = useQuery({
     queryKey: key,
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).order("id").range(from, to)),
   });
   const [search, setSearch] = useState("");
@@ -76,16 +77,17 @@ export function DraftsTab({ businessId }: { businessId: string }) {
         Drafts customers wrote with the AI. A draft is not a published review — customers post on their chosen platform themselves.
       </p>
       <ReviewTrackingPanel businessId={businessId} />
+      {isError && <p role="alert" className="text-sm text-destructive">Drafts couldn't be updated. Please refresh before exporting.</p>}
       {events.isError && <p role="alert">Draft progress couldn't be loaded. Please refresh.</p>}
       <div className="flex flex-wrap gap-2">
         <div className="relative min-w-56 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input className="pl-9" placeholder="Search drafts, services, staff…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <Button variant="glass" onClick={() => refetch()} disabled={isFetching}>
+        <Button variant="glass" onClick={() => { void refetch({ cancelRefetch: false }); void events.refetch({ cancelRefetch: false }); }} disabled={isFetching || events.isFetching}>
           <RefreshCw className={cn(isFetching && "animate-spin")} /> Refresh
         </Button>
-        <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
+        <Button variant="glass" onClick={exportCsv} disabled={!data.length || isError || isFetching || events.isError || events.isFetching}>
           <Download /> Export CSV
         </Button>
       </div>

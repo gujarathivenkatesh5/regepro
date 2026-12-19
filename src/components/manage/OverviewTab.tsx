@@ -10,6 +10,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { profileCompletion } from "@/lib/review-rules";
 import { recommendedTools } from "@/lib/growth-rules";
 import { getBusinessType } from "@/lib/business-types";
+import { InstallApp } from "@/components/system/InstallApp";
 
 type Business = Tables<"businesses">;
 
@@ -20,9 +21,10 @@ function topCounts(values: string[], n = 5) {
 }
 
 export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab: string, template?: string) => void }) {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["overview", business.id],
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: () => readAllPages((from, to) => supabase.from("review_drafts").select("created_at, services, checklist, language, copied").eq("business_id", business.id).order("created_at", { ascending: false }).order("id").range(from, to)),
   });
   const rows = data ?? [];
@@ -44,7 +46,8 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
 
   return (
     <div className="grid gap-4">
-      <div className="glass flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
+      <InstallApp />
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
         <div className="flex items-center gap-4">
           {business.logo_url ? (
             <img src={business.logo_url} alt="" className="size-14 rounded-xl border border-border object-cover" />
@@ -57,16 +60,16 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="glass" size="sm" onClick={() => onGo("profile")}>Edit profile</Button>
-          <Button variant="glass" size="sm" onClick={() => onGo("checklist")}>Review checklist</Button>
-          <Button variant="glass" size="sm" onClick={() => onGo("ai")}>AI settings</Button>
+          <Button variant="outline" size="sm" onClick={() => onGo("profile")}>Edit profile</Button>
+          <Button variant="outline" size="sm" onClick={() => onGo("checklist")}>Review checklist</Button>
+          <Button variant="outline" size="sm" onClick={() => onGo("ai")}>AI settings</Button>
           <Button asChild variant="hero" size="sm">
             <a href={`/r/${business.id}`} target="_blank" rel="noreferrer"><ExternalLink /> Preview review page</a>
           </Button>
         </div>
       </div>
 
-      <div className="glass rounded-2xl p-5">
+      <div className="rounded-2xl border border-border bg-card p-5">
         <div className="flex items-center justify-between text-sm">
           <span className="font-medium">Profile completion</span>
           <span>{completion.percent}%</span>
@@ -77,7 +80,7 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
         )}
       </div>
 
-      <div className="glass rounded-2xl p-5">
+      <div className="rounded-2xl border border-border bg-card p-5">
         <h3 className="font-semibold">Recommended for {business.custom_business_type_name || getBusinessType(business.business_type).label}</h3>
         <p className="text-sm text-muted-foreground">Tools picked for your type of business, most useful first.</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -95,11 +98,16 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch({ cancelRefetch: false })}>Refresh overview</Button>
+        <p className="text-xs text-muted-foreground">Updates every 30 seconds while this page is visible.</p>
+        {isError && <p role="alert" className="text-sm text-destructive">Couldn't update review statistics. {data ? "Showing the last available figures." : "Statistics are unavailable."}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {stats.map((s) => (
-          <div key={s.label} className="glass rounded-2xl p-4">
+          <div key={s.label} className="rounded-2xl border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground">{s.label}</p>
-            <p className="mt-1 font-display text-2xl font-bold">{isLoading ? "…" : s.value}</p>
+            <p className="mt-1 font-display text-2xl font-bold">{isLoading ? "…" : !data && isError ? "—" : s.value}</p>
           </div>
         ))}
       </div>
@@ -107,10 +115,10 @@ export function OverviewTab({ business, onGo }: { business: Business; onGo: (tab
       <ReviewTrackingPanel businessId={business.id} />
       <div className="grid gap-3 md:grid-cols-3">
         {lists.map((l) => (
-          <div key={l.title} className="glass rounded-2xl p-4">
+          <div key={l.title} className="rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold">{l.title}</h3>
             {l.items.length === 0 ? (
-              <p className="mt-2 text-xs text-muted-foreground">No data yet.</p>
+              <p className="mt-2 text-xs text-muted-foreground">{!data && isError ? "Statistics unavailable." : "No data yet."}</p>
             ) : (
               <ul className="mt-2 grid gap-1 text-sm">
                 {l.items.map(([k, v]) => (

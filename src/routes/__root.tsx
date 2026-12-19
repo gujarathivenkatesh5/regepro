@@ -13,6 +13,7 @@ import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
 import { useSession } from "@/hooks/use-auth";
 import { CloudStatusBanner } from "@/components/system/CloudStatusBanner";
 import { onCloudRecovered, suspectCloudFailure } from "@/lib/cloud-health-store";
+import { registerAppOfflineSupport } from "@/lib/pwa-registration";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -97,6 +98,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#5574FF" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "ReviewGeniePro" },
       { title: "ReviewGeniePro — AI-powered Google reviews for local businesses" },
       {
         name: "description",
@@ -157,6 +161,8 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+
+  useEffect(() => { void registerAppOfflineSupport().catch(() => undefined); }, []);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {

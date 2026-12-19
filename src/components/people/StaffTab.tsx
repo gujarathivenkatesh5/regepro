@@ -20,19 +20,7 @@ import { errorText, nameOf, usePeopleRefs } from "./usePeopleRefs";
 import { Switch } from "@/components/ui/switch";
 import { DESIGNATIONS } from "@/lib/appreciation-rules";
 import { publicOrigin } from "@/lib/public-origin";
-
-/** Square, 256px JPEG data URL for an employee photo (kept small; stored with the staff record). */
-async function staffPhoto(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const side = Math.min(img.width, img.height);
-    const c = document.createElement("canvas");
-    c.width = c.height = 256;
-    c.getContext("2d")!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-    return c.toDataURL("image/jpeg", 0.85);
-  } finally { URL.revokeObjectURL(url); }
-}
+import { compressAvatar } from "@/lib/image-compression";
 
 type Staff = Tables<"staff_members">;
 const NONE = "__none__";
@@ -236,7 +224,9 @@ export function StaffTab({ businessId, perms, myBranchId = null }: { businessId:
                     <Input id="st-photo" type="file" accept="image/png,image/jpeg,image/webp" className="max-w-xs" onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      try { setForm({ ...form, photo_url: await staffPhoto(file) }); } catch { toast.error("Couldn't read that image"); }
+                      try { const photo_url = await compressAvatar(file); setForm((current) => current ? { ...current, photo_url } : current); }
+                      catch (error) { toast.error(error instanceof Error ? error.message : "Couldn't read that image"); }
+                      finally { e.target.value = ""; }
                     }} />
                   </div>
                   {form.photo_url && <Button type="button" size="sm" variant="ghost" onClick={() => setForm({ ...form, photo_url: "", show_photo: false })}>Remove photo</Button>}

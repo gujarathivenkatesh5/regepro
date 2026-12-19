@@ -20,7 +20,7 @@ export function downloadCsv(filename: string, header: string[], rows: unknown[][
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string | undefined }) {
   return (
-    <div className="glass rounded-2xl p-4">
+    <div className="rounded-2xl border border-border bg-card p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 font-display text-2xl font-bold">{value}</p>
       {hint && <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>}
@@ -64,7 +64,7 @@ export function SimpleSelect({
 
 export function SectionCard({ title, description, actions, children }: { title: string; description?: string | undefined; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="glass rounded-2xl p-5">
+    <section className="rounded-2xl border border-border bg-card p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold">{title}</h3>

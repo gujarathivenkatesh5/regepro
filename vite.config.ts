@@ -10,12 +10,46 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { loadEnv } from "vite";
 import path from "node:path";
+import { VitePWA } from "vite-plugin-pwa";
 
 // Server-only environment; never inject these values into client defines.
 Object.assign(process.env, loadEnv(process.env["NODE_ENV"] ?? "development", process.cwd(), ""));
 
 export default defineConfig({
   vite: {
+    plugins: [VitePWA({
+      strategies: "generateSW",
+      outDir: "dist/client",
+      filename: "sw.js",
+      injectRegister: null,
+      registerType: "autoUpdate",
+      manifest: false,
+      devOptions: { enabled: false },
+      workbox: {
+        navigateFallback: null,
+        globPatterns: ["assets/**/*.{css,woff2}", "offline.html", "android-chrome-*.png", "apple-touch-icon.png", "site.webmanifest"],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            // Cache code only when used; don't pre-download every business module.
+            urlPattern: ({ url }) => url.origin === self.location.origin && /^\/assets\/[^/]+-[a-zA-Z0-9_-]+\.(js|css|woff2)$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: { cacheName: "reviewgeniepro-static-assets", expiration: { maxEntries: 150, maxAgeSeconds: 30 * 24 * 60 * 60 }, cacheableResponse: { statuses: [200] } },
+          },
+          {
+            // Home HTML can vary by sign-in. NetworkFirst, but never persist its response.
+            urlPattern: ({ request, url }) => request.mode === "navigate" && url.origin === self.location.origin && url.pathname === "/" && url.search === "",
+            handler: "NetworkFirst",
+            options: { cacheableResponse: { statuses: [] }, precacheFallback: { fallbackURL: "/offline.html" } },
+          },
+          {
+            urlPattern: ({ request, url }) => request.mode === "navigate" && url.origin === self.location.origin && !url.pathname.startsWith("/~oauth") && !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/_serverFn/"),
+            handler: "NetworkOnly",
+            options: { precacheFallback: { fallbackURL: "/offline.html" } },
+          },
+        ],
+      },
+    })],
     resolve: {
       alias: [
         { find: "entities/lib/decode.js", replacement: path.resolve("node_modules/entities/lib/decode.js") },

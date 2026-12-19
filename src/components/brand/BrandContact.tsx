@@ -8,6 +8,7 @@ import { useSession } from "@/hooks/use-auth";
 import { COMPANY } from "@/lib/company";
 import { BRAND_CTAS, displayPhone, isMarketingPage, supportCta, telHref, waHref } from "@/lib/brand-contact";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { InstallApp } from "@/components/system/InstallApp";
 
 export function CallLink({ className, children, label }: { className?: string; children?: ReactNode; label?: string }) {
   const { numbers } = useBrand();
@@ -70,6 +71,7 @@ export function SiteHeader() {
             </Button>
           )}
           <ThemeToggle />
+          <InstallApp compact />
           <Button type="button" variant="ghost" size="icon" className="xl:hidden" aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen} aria-controls="site-mobile-navigation" onClick={() => setMobileOpen(!mobileOpen)}>
             {mobileOpen ? <X /> : <Menu />}
           </Button>

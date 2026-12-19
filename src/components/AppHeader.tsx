@@ -15,6 +15,7 @@ import { isMobileLoginEmail } from "@/lib/account-rules";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { QuickNav } from "@/components/quick-nav/QuickNav";
+import { InstallApp } from "@/components/system/InstallApp";
 
 export function AppHeader() {
   const { user } = useSession();
@@ -78,6 +79,7 @@ export function AppHeader() {
           </Button>
           {user && <NotificationBell userId={user.id} />}
           <ThemeToggle showAppearanceLink />
+          <InstallApp compact />
           <span className="mx-2 hidden max-w-48 truncate text-xs text-muted-foreground md:inline">
             {account?.mobile && account.login_email.endsWith(".invalid") ? `+${account.mobile}` : isMobileLoginEmail(user?.email ?? "") ? `+${(user?.email ?? "").replace(/^m/, "").split("@")[0]}` : user?.email}
           </span>

@@ -1653,6 +1653,13 @@
       "when": 1797660440605,
       "tag": "0235_security_fix_batch_dec19",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1797661954944,
+      "tag": "0236_order_status_token_only",
+      "breakpoints": true
     }
   ]
 }

@@ -69,8 +69,9 @@ export const getOrderStatus = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const { orderTokenMatches } = await import("./order-token.server");
     if (!(await orderTokenMatches(data.orderId, data.token))) return null;
-    const sb = createPublicClient();
-    const { data: rows, error } = await sb.rpc("customer_order_status", { _order_id: data.orderId });
+    // The database function is closed to visitors; only this token-checked handler may call it.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await supabaseAdmin.rpc("customer_order_status", { _order_id: data.orderId });
     if (error) fail(error);
     const r = rows?.[0];
     return r ? { orderNo: r.order_no, status: r.status, subtotal: Number(r.subtotal), table: r.table_label, items: r.items as { name: string; qty: number; price: number }[] } : null;

@@ -19066,6 +19066,14 @@ export type Database = {
         Args: { _decision: string; _id: string; _note: string }
         Returns: Json
       }
+      deletion_request_is_main_owner: {
+        Args: { _business_id: string; _user_id: string }
+        Returns: boolean
+      }
+      deletion_request_owner_count: {
+        Args: { _business_id: string }
+        Returns: number
+      }
       deletion_request_owner_options: {
         Args: { _business_id: string }
         Returns: {

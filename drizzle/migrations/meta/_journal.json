@@ -1723,6 +1723,13 @@
       "when": 1797758500690,
       "tag": "0245_deletion_requests_co_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1797758765424,
+      "tag": "0246_deletion_requests_main_owner_guard",
+      "breakpoints": true
     }
   ]
 }

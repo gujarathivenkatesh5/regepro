@@ -18,7 +18,7 @@ export type DeletionRequest = {
 };
 export type Viewer = { userId: string | null; isAdmin: boolean; canManage: boolean };
 
-export const MIN_REASON = 10;
+const MIN_REASON = 10;
 export const MAX_REASON = 1000;
 export const STATUS_FILTERS: readonly ("all" | RequestStatus)[] = ["all", "pending", "approved", "completed", "rejected", "cancelled"];
 

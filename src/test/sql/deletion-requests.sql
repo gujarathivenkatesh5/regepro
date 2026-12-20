@@ -1,7 +1,7 @@
 -- Privileged regression check for deletion requests. The deliberate exception at the end rolls back every fixture.
 DO $$
 DECLARE boss uuid; owner uuid := gen_random_uuid(); clerk uuid := gen_random_uuid(); stranger uuid := gen_random_uuid();
-  roleid uuid; cust uuid; cust_code text; staffrow uuid; r jsonb; req uuid; closure uuid; n int; biz_bid text; failed boolean; own_member uuid; co_member uuid;
+  roleid uuid; cust uuid; cust_code text; staffrow uuid; r jsonb; req uuid; closure uuid; n int; biz_bid text; failed boolean; own_member uuid; co_member uuid; main_member uuid;
 BEGIN
   SELECT user_id INTO boss FROM public.user_roles WHERE role='admin' LIMIT 1;
   IF boss IS NULL THEN RAISE EXCEPTION 'Needs existing administrator'; END IF;
@@ -98,6 +98,26 @@ BEGIN
   IF public.deletion_request_verify((r->>'id')::uuid)->>'state' <> 'owner_access_removed' THEN RAISE EXCEPTION 'Co-owner removal not confirmed'; END IF;
 
   -- Business closure: owner asks with the Business ID, admin approves, nothing moves until the existing delete step runs.
+  -- Main owner: never listed or accepted as a co-owner, and counted once. Demotion to manager is not removal.
+  EXECUTE 'reset role';
+  INSERT INTO public.business_owners(business_id,email) SELECT 'DRQ20TEST1', email FROM auth.users WHERE id=boss;
+  INSERT INTO public.business_members(business_id,user_id,role,status) VALUES ('DRQ20TEST1',boss,'owner','active') ON CONFLICT DO NOTHING;
+  SELECT id INTO main_member FROM public.business_members WHERE business_id='DRQ20TEST1' AND user_id=boss;
+  INSERT INTO public.business_members(business_id,user_id,role,status) VALUES ('DRQ20TEST1',gen_random_uuid(),'owner','active') RETURNING id INTO co_member;
+  IF public.deletion_request_owner_count('DRQ20TEST1') <> 3 THEN RAISE EXCEPTION 'Owners not counted as distinct people'; END IF;
+  EXECUTE 'set local role authenticated';
+  PERFORM set_config('request.jwt.claim.sub', owner::text, true);
+  IF EXISTS (SELECT 1 FROM public.deletion_request_owner_options('DRQ20TEST1') WHERE id=main_member) THEN RAISE EXCEPTION 'Main owner listed as co-owner'; END IF;
+  failed := false; BEGIN PERFORM public.deletion_request_create('DRQ20TEST1','owner',main_member::text,'No longer a partner here',(SELECT email FROM public.deletion_request_owner_options('DRQ20TEST1') LIMIT 1)); EXCEPTION WHEN OTHERS THEN failed := SQLERRM LIKE 'The main owner%'; END;
+  IF NOT failed THEN RAISE EXCEPTION 'Main owner put forward for removal'; END IF;
+  r := public.deletion_request_create('DRQ20TEST1','owner',co_member::text,'Partner left, confirmed in writing',co_member::text);
+  PERFORM set_config('request.jwt.claim.sub', boss::text, true);
+  PERFORM public.deletion_request_decide((r->>'id')::uuid,'approve','');
+  EXECUTE 'reset role'; UPDATE public.business_members SET role='manager' WHERE id=co_member; EXECUTE 'set local role authenticated';
+  IF (public.deletion_request_verify((r->>'id')::uuid)->>'completed')::boolean THEN RAISE EXCEPTION 'Demotion counted as removal'; END IF;
+  EXECUTE 'reset role'; DELETE FROM public.business_members WHERE id=co_member; EXECUTE 'set local role authenticated';
+  IF public.deletion_request_verify((r->>'id')::uuid)->>'state' <> 'owner_access_removed' THEN RAISE EXCEPTION 'Co-owner removal not confirmed after demotion'; END IF;
+
   PERFORM set_config('request.jwt.claim.sub', owner::text, true);
   r := public.deletion_request_create('DRQ20TEST1','business','DRQ20TEST1','We are closing the shop for good',biz_bid);
   closure := (r->>'id')::uuid;

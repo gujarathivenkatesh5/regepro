@@ -138,6 +138,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   // Subscription & billing
   m("plan", "Plan payments", "Subscription & Billing", null, { core: true }),
   m("billing", "Plan & billing", "Subscription & Billing", null, { core: true }),
+  m("data_requests", "Data & deletion requests", "Subscription & Billing", null, { core: true }),
   // Analytics
   m("insights", "Review insights", "Analytics", "reviews"),
   m("reports", "Report builder", "Analytics", null),

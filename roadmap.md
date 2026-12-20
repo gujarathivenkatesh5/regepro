@@ -1,5 +1,14 @@
 # Roadmap
 
+## Current request: reported mobile-hook error and finish remaining work (file-160)
+- [x] Read attachment: finish all remaining carefully. Preserve live data and the existing no-publish rule.
+- [x] Mobile hook now imports the React hooks directly; no global React reference or viewport behavior change.
+- [x] Compilation after the hook edit is build OK; full regression suite passed: 171 files / 1,488 tests, including mobile breakpoint, resize and listener-cleanup checks.
+- [ ] Remaining platform work below is still open, not completed by this hook repair. Structural changes wait on verified recovery evidence; external Wallet/provider delivery waits on real credentials/devices.
+- [ ] Multi-role action checks wait on an isolated authorized test business; asked owner for access, using read-only checks meanwhile.
+- [ ] Previously started deep security scan is still running; await completion notification.
+- Current security results contain no findings, but deep/dependency/database results are stale; they do not certify the latest platform changes.
+
 ## Current request: complete platform audit and verification (file-159)
 - [x] Read the new Parts 2–7 brief; preserve existing systems and live records. TypeScript passes; reported TS2686 does not reproduce.
 - [x] Basic security scan returned no findings; live baseline is 24 businesses and 12 customers.

@@ -64,6 +64,9 @@ export const googleWalletPackLink = createServerFn({ method: "POST" })
     return { url };
   });
 
+
+/** Permissions that let a signed-in person push a queued wallet update (view-only access is excluded). */
+const WALLET_PUSH_PERMISSIONS = ["loyalty.manage", "loyalty.enrol", "loyalty.earn", "loyalty.redeem", "loyalty.sell", "loyalty.correct"] as const;
 /** Counter staff: push a visit pack's change to Google Wallet right away (the queue job catches anything missed). */
 export const pushWalletPack = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -72,7 +75,8 @@ export const pushWalletPack = createServerFn({ method: "POST" })
     // RLS: the caller must be able to see the pack (business manager/staff).
     const { data: pack } = await context.supabase.from("loyalty_visit_packs").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!pack) return { ok: false };
-    const allowed = await context.supabase.rpc("loyalty_can", { _business_id: pack.business_id, _action: "read" });
+    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: pack.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
     if (allowed.error || allowed.data !== true) return { ok: false };
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
@@ -99,7 +103,8 @@ export const pushWalletCard = createServerFn({ method: "POST" })
     // RLS: the caller must be able to see the card (business manager/staff).
     const { data: card } = await context.supabase.from("loyalty_cards").select("id, business_id").eq("code", data.code).maybeSingle();
     if (!card) return { ok: false };
-    const allowed = await context.supabase.rpc("loyalty_can", { _business_id: card.business_id, _action: "read" });
+    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: card.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
     if (allowed.error || allowed.data !== true) return { ok: false };
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
@@ -153,7 +158,8 @@ export const pushWalletVoucher = createServerFn({ method: "POST" })
     // RLS: the caller must be able to see the voucher (business manager/staff).
     const { data: v } = await context.supabase.from("customer_vouchers").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!v) return { ok: false };
-    const allowed = await context.supabase.rpc("loyalty_can", { _business_id: v.business_id, _action: "read" });
+    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: v.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
     if (allowed.error || allowed.data !== true) return { ok: false };
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();

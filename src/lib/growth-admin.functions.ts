@@ -3,6 +3,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 // Every call runs as the signed-in admin; RLS and definer functions require the `growth.manage` permission.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { safeAffiliateRedirect } from "./affiliate-invite";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { COUPON_CODE_RE, normalizeCode, parseCouponCsv, parseRules } from "./growth-revenue";
 
@@ -230,7 +231,7 @@ export const addAffiliate = createServerFn({ method: "POST" })
     let invited = false;
     if (res.error?.message.includes("No account uses that email")) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const inv = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { redirectTo: data.redirectTo, data: { full_name: data.name } });
+      const inv = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { redirectTo: safeAffiliateRedirect(data.redirectTo), data: { full_name: data.name } });
       if (inv.error) throw new Error("Could not send the invitation email. Please try again.");
       invited = true;
       res = await context.supabase.rpc("admin_add_affiliate", args);

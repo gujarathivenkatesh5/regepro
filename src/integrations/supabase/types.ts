@@ -18803,6 +18803,10 @@ export type Database = {
         Returns: Record<string, unknown>
       }
       call_next_token: { Args: { _counter: string }; Returns: string }
+      caller_belongs_to_business: {
+        Args: { _business_id: string }
+        Returns: boolean
+      }
       can_manage_business: { Args: { _business_id: string }; Returns: boolean }
       can_manage_credential_scope: {
         Args: { _business: string; _group: string; _scope: string }

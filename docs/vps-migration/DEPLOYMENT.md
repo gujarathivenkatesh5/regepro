@@ -38,7 +38,7 @@ PostgreSQL (5432), PostgREST (3001), GoTrue (9999), Redis (6379), and the Node s
 After pushing this repository (including `package-lock.json`) to GitHub and pointing DNS `A` records for `reviewgeniepro.app` and `www.reviewgeniepro.app` to your VPS IP:
 
 ```bash
-sudo git clone https://github.com/umrudrayya-spec/rudraads.git /opt/reviewgeniepro/repo
+sudo git clone https://github.com/gujarathivenkatesh5/regepro.git /opt/reviewgeniepro/repo
 sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/one-click-deploy.sh \
   --domain reviewgeniepro.app \
   --email admin@reviewgeniepro.app \
@@ -59,7 +59,7 @@ sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/one-click-deploy.sh \
 ### 1. Clone Repository & Run Base Installer
 ```bash
 sudo mkdir -p /opt/reviewgeniepro/repo
-sudo git clone https://github.com/umrudrayya-spec/rudraads.git /opt/reviewgeniepro/repo
+sudo git clone https://github.com/gujarathivenkatesh5/regepro.git /opt/reviewgeniepro/repo
 cd /opt/reviewgeniepro/repo
 sudo bash infra/vps/scripts/install-vps.sh
 ```

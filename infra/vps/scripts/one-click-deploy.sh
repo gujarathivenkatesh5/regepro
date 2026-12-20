@@ -21,7 +21,7 @@ set -euo pipefail
 DOMAIN="reviewgeniepro.app"
 EMAIL=""
 BRANCH="main"
-REPO_URL="https://github.com/umrudrayya-spec/rudraads.git"
+REPO_URL="https://github.com/gujarathivenkatesh5/regepro.git"
 SKIP_SSL=false
 EXISTING_AI_KEYS_SECRET=""
 ADMIN_EMAIL=""

@@ -1,3 +1,4 @@
+import type { LoyaltyAccess } from "@/lib/loyalty-access";
 import { WalletSyncControl } from "./WalletSyncControl";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +25,7 @@ type PackEvent = { id: string; kind: string; visits: number; amount: number; not
 const PACK_COLS = "id, program_id, name, phone, code, visits_total, visits_used, price_paid, status, expires_at, refunded_amount, sold_at";
 
 /** Visit packs: sell at the counter, use visits, undo a visit, refund, renew; programme pause/resume; sold packs list. */
-export function VisitPacks({ businessId, canWrite, currency }: { businessId: string; canWrite: boolean; currency: string }) {
+export function VisitPacks({ businessId, canWrite, access, currency }: { businessId: string; canWrite: boolean; access: LoyaltyAccess; currency: string }) {
   const qc = useQueryClient();
   const key = ["visit-packs", businessId];
   const { data, error } = useQuery({
@@ -61,7 +62,7 @@ export function VisitPacks({ businessId, canWrite, currency }: { businessId: str
         <Stat label="Visits used" value={data.packs.reduce((a, k) => a + k.visits_used, 0)} />
         <Stat label="Pack sales (after refunds)" value={money(sales)} />
       </div>
-      {canWrite && <PackCounter programs={data.programs} onFound={setOpenCode} onSell={() => setSell({ programId: data.programs.find((p) => p.active)?.id ?? "", name: "", phone: "" })} />}
+      {(access.sell || access.redeem || access.correct) && <PackCounter canSell={access.sell} programs={data.programs} onFound={setOpenCode} onSell={() => setSell({ programId: data.programs.find((p) => p.active)?.id ?? "", name: "", phone: "" })} />}
       <SectionCard title="Visit pack programmes" description="Pausing stops new sales. Packs already sold can still be used until they expire.">
         <ul className="grid gap-2">{data.programs.map((p) => (
           <li key={p.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border p-3">
@@ -87,13 +88,13 @@ export function VisitPacks({ businessId, canWrite, currency }: { businessId: str
         )}
       </SectionCard>
       {sell && <SellDialog programs={data.programs.filter((p) => p.active)} value={sell} money={money} onClose={() => setSell(null)} onSold={(code) => { setSell(null); void refresh(); setOpenCode(code); }} />}
-      {openCode && <PackDialog code={openCode} programs={pmap} canWrite={canWrite} money={money} onClose={() => setOpenCode(null)} onChanged={refresh}
+      {openCode && <PackDialog code={openCode} programs={pmap} canWrite={canWrite} access={access} money={money} onClose={() => setOpenCode(null)} onChanged={refresh}
         onRenew={(k) => { setOpenCode(null); setSell({ programId: k.program_id, name: k.name, phone: k.phone }); }} />}
     </div>
   );
 }
 
-function PackCounter({ programs, onFound, onSell }: { programs: Program[]; onFound: (code: string) => void; onSell: () => void }) {
+function PackCounter({ programs, onFound, onSell, canSell }: { canSell: boolean; programs: Program[]; onFound: (code: string) => void; onSell: () => void }) {
   const [input, setInput] = useState("");
   const [scan, setScan] = useState(false);
   function find(raw: string) {
@@ -103,7 +104,7 @@ function PackCounter({ programs, onFound, onSell }: { programs: Program[]; onFou
     onFound(code);
   }
   return (
-    <SectionCard title="Visit packs — counter" description="Scan the customer's pack QR or type its code to use a visit." actions={<Button size="sm" variant="hero" disabled={!programs.some((p) => p.active)} onClick={onSell}><ShoppingBag /> Sell a pack</Button>}>
+    <SectionCard title="Visit packs — counter" description="Scan the customer's pack QR or type its code to use a visit." actions={canSell ? <Button size="sm" variant="hero" disabled={!programs.some((p) => p.active)} onClick={onSell}><ShoppingBag /> Sell a pack</Button> : undefined}>
       <form className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2" onSubmit={(e) => { e.preventDefault(); find(input); }}>
         <Input aria-label="Pack code" placeholder="Pack code" value={input} onChange={(e) => setInput(e.target.value)} className="font-mono uppercase" />
         <Button type="submit" variant="glass">Find</Button>
@@ -148,7 +149,7 @@ function SellDialog({ programs, value, money, onClose, onSold }: { programs: Pro
   );
 }
 
-function PackDialog({ code, programs, canWrite, money, onClose, onChanged, onRenew }: { code: string; programs: Map<string, Program>; canWrite: boolean; money: (n: number) => string; onClose: () => void; onChanged: () => void; onRenew: (k: Pack) => void }) {
+function PackDialog({ code, programs, canWrite, access, money, onClose, onChanged, onRenew }: { code: string; programs: Map<string, Program>; canWrite: boolean; access: LoyaltyAccess; money: (n: number) => string; onClose: () => void; onChanged: () => void; onRenew: (k: Pack) => void }) {
   const qc = useQueryClient();
   const key = ["visit-pack", code];
   const { data, error } = useQuery({
@@ -193,12 +194,12 @@ function PackDialog({ code, programs, canWrite, money, onClose, onChanged, onRen
               <p className="text-right"><span className="font-display text-2xl font-bold">{remainingVisits(pack)}</span><span className="text-sm text-muted-foreground"> / {pack.visits_total} left</span></p>
             </div>
             <p className="text-sm">Used {pack.visits_used} · Status: <span className="font-medium">{PACK_STATE_LABEL[st]}</span>{pack.refunded_amount !== null ? ` (${money(Number(pack.refunded_amount))} refunded)` : ""}</p>
-            {canWrite && (
+            {(access.redeem || access.sell || access.correct) && (
               <div className="flex flex-wrap items-center gap-2">
-                <Input aria-label="Visits to use" className="w-20" inputMode="numeric" value={n} onChange={(e) => setCount(Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
-                <Button variant="hero" disabled={busy || !canUseVisits(pack, n)} onClick={() => void use(n)}><Package /> Use {n} visit{n > 1 ? "s" : ""}</Button>
-                <Button variant="glass" onClick={() => onRenew(pack)}><RotateCcw /> Sell another pack</Button>
-                {pack.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "refund" })}>Refund</Button>}
+                {access.redeem && <><Input aria-label="Visits to use" className="w-20" inputMode="numeric" value={n} onChange={(e) => setCount(Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
+                <Button variant="hero" disabled={busy || !canUseVisits(pack, n)} onClick={() => void use(n)}><Package /> Use {n} visit{n > 1 ? "s" : ""}</Button></>}
+                {access.sell && <Button variant="glass" onClick={() => onRenew(pack)}><RotateCcw /> Sell another pack</Button>}
+                {access.correct && pack.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "refund" })}>Refund</Button>}
               </div>
             )}
             {canWrite && <WalletSyncControl kind="pack" code={code} />}
@@ -208,7 +209,7 @@ function PackDialog({ code, programs, canWrite, money, onClose, onChanged, onRen
               <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
                 <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5">
                   <span className="min-w-0 truncate">{PACK_EVENT_LABEL[e.kind] ?? e.kind}{e.visits ? ` · ${e.visits} visit${e.visits > 1 ? "s" : ""}` : ""}{e.kind === "sell" || e.kind === "refund" ? ` · ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""} <span className="text-xs text-muted-foreground">· {new Date(e.created_at).toLocaleString()}</span></span>
-                  {canWrite && e.kind === "redeem" && pack.status === "active" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
+                  {access.correct && e.kind === "redeem" && pack.status === "active" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
                 </li>
               ))}</ul>
             </div>

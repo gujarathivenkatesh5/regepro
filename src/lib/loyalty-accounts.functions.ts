@@ -7,8 +7,8 @@ const common = { reason: z.string().trim().min(3).max(300), requestId: z.string(
 export const listLoyaltyAccounts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40), offset: z.number().int().min(0).default(0), query: z.string().trim().max(100).default(""), unlinked: z.boolean().default(false) }).parse(d))
   .handler(async ({ data, context }) => {
-    const [manage, earn] = await Promise.all([context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.manage" }), context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.earn" })]);
-    if (manage.data !== true && earn.data !== true) throw new Error("not_allowed");
+    const allowed = await context.supabase.rpc("loyalty_can", { _business_id: data.businessId, _action: "read" });
+    if (allowed.error || allowed.data !== true) throw new Error("not_allowed");
     const q = context.supabase.from("loyalty_accounts").select("id,code,program_id,customer_id,card_type,balance,tier,expires_at,status,created_at,customer:customers(name,phone)", { count: "exact" }).eq("business_id", data.businessId).order("created_at", { ascending: false }).order("id").range(data.offset, data.offset + 49);
     if (data.unlinked) q.is("customer_id", null);
     if (data.query) q.ilike("code", `%${data.query.replace(/[%_]/g, "")}%`);

@@ -1,5 +1,14 @@
 # Roadmap
 
+## Current request: complete loyalty, referral and permission system (file-155, owner answered "all by care")
+- [x] 1. Staff loyalty permissions: seven separate rights (see, add card holders, add stamps/points, redeem, sell packs/load balances, correct/undo/refund, friend referrals) plus full loyalty control; every loyalty action and read rule checks them in the database; owners assign them in People -> Roles; loyalty screens show only the buttons a person may use. Self-undoing database check passed (stamp-only staff, changed role, switched-off role, another shop, signed-out visitor); 12 stamp cards unchanged, no existing role had loyalty rights. Not opened in a browser as a staff member (no staff sign-in available).
+- [ ] 1b. Still full-control only: editing a holder's details, hold/release, wallet unlink, issuing personal vouchers, programme settings. No separate "export/reports" right yet (exports read the same records as viewing).
+- [ ] 2. Referral programmes: reward types, qualifying purchase, limits, expiry, approve/reject waiting referrals, analytics/export.
+- [ ] 3. Spin-to-win and challenges (source card types not yet present), gifts, source-equivalent tiers.
+- [ ] 4. One loyalty navigation (no duplicate menus), dashboards, transactions, imports/exports, analytics.
+- [ ] 5. Permission management screen extras (groups, history, staff activity), Master Admin oversight, role-by-role verification and feature-by-feature completion report.
+- Rules: nothing published until verified; existing balances, history, IDs, wallet references and login-free public pages preserved; additive database changes only.
+
 ## Current request: StampPass native loyalty migration (file-153 / file-154)
 - [x] Rechecked reported use-mobile TS2686: full TypeScript check passed; no hook change needed.
 - [x] Inspected archive safety and indexed 555 first-party text files; recorded 19 migration capability groups. Indexing is not a complete semantic audit.

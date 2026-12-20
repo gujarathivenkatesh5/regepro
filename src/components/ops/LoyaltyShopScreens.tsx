@@ -20,6 +20,7 @@ import { LoyaltyAccounts } from "@/components/loyalty/LoyaltyAccounts";
 import { CustomerVouchers } from "@/components/loyalty/CustomerVouchers";
 import { has, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { loyaltyAccess } from "@/lib/loyalty-access";
 import { limitAwareMessage } from "@/lib/loyalty-stamps";
 import { formatMoney } from "@/lib/crm-rules";
 import { tierFor } from "@/lib/ops-rules";
@@ -31,7 +32,8 @@ const LDEFAULT: Loyalty = { enabled: false, points_per_100: 1, point_value: 1, r
 
 export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
-  const write = has(perms, "loyalty.manage");
+  const access = loyaltyAccess(perms);
+  const write = access.manage;
   const currency = useCurrency(businessId);
   const { data } = useQuery({
     queryKey: ["loyalty", businessId],
@@ -59,10 +61,10 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   return (
     <div className="grid gap-4">
       <LoyaltyCardsHub businessId={businessId} canWrite={write} />
-      <LoyaltyAccounts businessId={businessId} canWrite={write} canRedeem={has(perms, "loyalty.earn")} currency={currency} />
-      <div id="stamp-cards" className="scroll-mt-20"><StampCards businessId={businessId} canWrite={write} /></div>
-      <div id="visit-packs" className="scroll-mt-20"><VisitPacks businessId={businessId} canWrite={write} currency={currency} /></div>
-      <div id="personal-vouchers" className="scroll-mt-20"><CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={has(perms, "loyalty.earn")} currency={currency} /></div>
+      <LoyaltyAccounts businessId={businessId} access={access} currency={currency} />
+      <div id="stamp-cards" className="scroll-mt-20"><StampCards businessId={businessId} canWrite={write} access={access} /></div>
+      <div id="visit-packs" className="scroll-mt-20"><VisitPacks businessId={businessId} canWrite={write} access={access} currency={currency} /></div>
+      <div id="personal-vouchers" className="scroll-mt-20"><CustomerVouchers businessId={businessId} canWrite={write} canRedeemAtCounter={access.redeem} canCorrect={access.correct} currency={currency} /></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Members with points" value={data.pts.filter((p) => Number(p["balance"]) > 0).length} />
         <Stat label="Points outstanding" value={outstanding} hint={formatMoney(outstanding * s.point_value, currency)} />

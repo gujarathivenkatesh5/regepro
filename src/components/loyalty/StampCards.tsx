@@ -1,3 +1,4 @@
+import type { LoyaltyAccess } from "@/lib/loyalty-access";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import jsQR from "jsqr";
@@ -25,7 +26,7 @@ type Card = { id: string; program_id: string; name: string; phone: string; code:
 const EMPTY: Omit<Program, "id"> = { name: "", description: "", reward: "", stamps_required: 8, cooldown_minutes: 60, color: "#5574FF", active: true, referral_enabled: true, referrer_bonus_stamps: 1, friend_bonus_stamps: 1, referral_monthly_limit: 10 };
 
 /** Digital stamp cards: programmes, join links, counter stamping/redeeming and members. */
-export function StampCards({ businessId, canWrite }: { businessId: string; canWrite: boolean }) {
+export function StampCards({ businessId, canWrite, access }: { businessId: string; canWrite: boolean; access: LoyaltyAccess }) {
   const qc = useQueryClient();
   const key = ["stamp-cards", businessId];
   const { data, error } = useQuery({
@@ -62,7 +63,7 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
         <Stat label="Rewards ready" value={sum("rewards_available")} />
         <Stat label="Rewards used" value={sum("rewards_redeemed")} />
       </div>
-      {canWrite && <Counter programs={pmap} onDone={refresh} />}
+      {(access.earn || access.redeem) && <Counter programs={pmap} onDone={refresh} canStamp={access.earn} canUse={access.redeem} />}
       <SectionCard title="Stamp card programmes" description="Customers scan the join QR, enter their name and mobile, and get a digital card on their phone. No app or login needed." actions={canWrite ? <Button size="sm" variant="hero" onClick={() => setEdit({ ...EMPTY })}><Plus /> New stamp card</Button> : undefined}>
         {data.programs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No stamp cards yet. Example: "Buy 8 coffees, get 1 free".</p> : (
           <ul className="grid gap-3">{data.programs.map((p) => (
@@ -77,8 +78,8 @@ export function StampCards({ businessId, canWrite }: { businessId: string; canWr
           ))}</ul>
         )}
       </SectionCard>
-      <Referrals businessId={businessId} programs={pmap} canWrite={canWrite} />
-      <CardHolders businessId={businessId} canWrite={canWrite} programs={data.programs} />
+      <Referrals businessId={businessId} programs={pmap} canWrite={access.referrals} />
+      <CardHolders businessId={businessId} canWrite={canWrite} canAdd={access.enrol} canCorrect={access.correct} programs={data.programs} />
       {edit && <ProgramDialog businessId={businessId} limits={limits.data ?? null} value={edit} onClose={() => setEdit(null)} onSaved={refresh} />}
     </div>
   );
@@ -133,7 +134,7 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
   );
 }
 
-function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone: () => void }) {
+function Counter({ programs, onDone, canStamp, canUse }: { programs: Map<string, Program>; onDone: () => void; canStamp: boolean; canUse: boolean }) {
   const pushWallet = useServerFn(pushWalletCard);
   const [input, setInput] = useState("");
   const [card, setCard] = useState<Card | null>(null);
@@ -182,8 +183,8 @@ function Counter({ programs, onDone }: { programs: Map<string, Program>; onDone:
           {wait > 0 && <p className="text-xs text-muted-foreground">Stamped recently — next stamp allowed in {wait} min.</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Input aria-label="Stamps to add" className="w-20" inputMode="numeric" value={count} onChange={(e) => setCount(Math.min(10, Math.max(1, Number(e.target.value) || 1)))} />
-            <Button variant="hero" disabled={busy || wait > 0 || !p.active} onClick={() => act("stamp")}><Stamp /> Add stamp{count > 1 ? "s" : ""}</Button>
-            <Button variant="glass" disabled={busy || card.rewards_available < 1} onClick={() => act("redeem")}><Gift /> Use reward</Button>
+            {canStamp && <Button variant="hero" disabled={busy || wait > 0 || !p.active} onClick={() => act("stamp")}><Stamp /> Add stamp{count > 1 ? "s" : ""}</Button>}
+            {canUse && <Button variant="glass" disabled={busy || card.rewards_available < 1} onClick={() => act("redeem")}><Gift /> Use reward</Button>}
           </div>
         </div>
       )}

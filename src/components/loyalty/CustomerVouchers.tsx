@@ -23,7 +23,7 @@ type CVEvent = { id: string; kind: string; amount: number; note: string; reverse
 const COLS = "id, name, phone, code, title, kind, discount_type, value, reward, min_order, terms, valid_from, expires_at, max_uses, used_count, status, revoke_reason, issued_at";
 
 /** Personal vouchers: issue to one customer, use at the counter, undo a use, cancel; each has its own private link and Wallet pass. */
-export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, currency }: { businessId: string; canWrite: boolean; canRedeemAtCounter: boolean; currency: string }) {
+export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, canCorrect, currency }: { businessId: string; canWrite: boolean; canRedeemAtCounter: boolean; canCorrect: boolean; currency: string }) {
   const qc = useQueryClient();
   const key = ["customer-vouchers", businessId];
   const { data, error } = useQuery({
@@ -53,7 +53,7 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, cur
         <Stat label="Uses recorded" value={data.vouchers.reduce((a, v) => a + v.used_count, 0)} />
         <Stat label="Cancelled" value={data.vouchers.filter((v) => v.status === "revoked").length} />
       </div>
-      {(canWrite || canRedeemAtCounter) && <Counter canIssue={canWrite} onFound={setOpenCode} onIssue={() => setIssue(true)} />}
+      {(canWrite || canRedeemAtCounter || canCorrect) && <Counter canIssue={canWrite} onFound={setOpenCode} onIssue={() => setIssue(true)} />}
       <SectionCard title="Personal vouchers" description="Each voucher belongs to one customer and has its own private link. Tap one to use it, undo a use or cancel it.">
         {data.vouchers.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No personal vouchers yet.</p> : (
           <ul className="divide-y divide-border text-sm">{data.vouchers.map((v) => {
@@ -70,7 +70,7 @@ export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, cur
         )}
       </SectionCard>
       {issue && <IssueDialog businessId={businessId} templates={data.templates} money={money} onClose={() => setIssue(false)} onIssued={(code) => { setIssue(false); void refresh(); setOpenCode(code); }} />}
-      {openCode && <VoucherDialog code={openCode} canWrite={canWrite} canUse={canWrite || canRedeemAtCounter} money={money} onClose={() => setOpenCode(null)} onChanged={refresh} />}
+      {openCode && <VoucherDialog code={openCode} canWrite={canWrite} canCorrect={canCorrect} canUse={canRedeemAtCounter} money={money} onClose={() => setOpenCode(null)} onChanged={refresh} />}
     </div>
   );
 }
@@ -150,7 +150,7 @@ function IssueDialog({ businessId, templates, money, onClose, onIssued }: { busi
   );
 }
 
-function VoucherDialog({ code, canWrite, canUse, money, onClose, onChanged }: { code: string; canWrite: boolean; canUse: boolean; money: (n: number) => string; onClose: () => void; onChanged: () => void }) {
+function VoucherDialog({ code, canWrite, canCorrect, canUse, money, onClose, onChanged }: { code: string; canWrite: boolean; canCorrect: boolean; canUse: boolean; money: (n: number) => string; onClose: () => void; onChanged: () => void }) {
   const qc = useQueryClient();
   const key = ["customer-voucher", code];
   const { data, error } = useQuery({
@@ -200,7 +200,7 @@ function VoucherDialog({ code, canWrite, canUse, money, onClose, onChanged }: { 
                 <Button variant="hero" disabled={busy || !canRedeem(v, amount)} onClick={() => void use()}><Ticket /> Use voucher</Button>
               </div>
             )}
-            {canWrite && v.status === "active" && <Button variant="ghost" className="justify-self-start" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
+            {canCorrect && v.status === "active" && <Button variant="ghost" className="justify-self-start" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
             {canWrite && <WalletSyncControl kind="voucher" code={code} />}
             <ShareLink path={`/my-voucher/${v.code}`} label="Customer's voucher link" fileName={`voucher-${v.code}`} />
             <div className="grid gap-1">
@@ -208,7 +208,7 @@ function VoucherDialog({ code, canWrite, canUse, money, onClose, onChanged }: { 
               <ul className="divide-y divide-border text-sm">{data.events.map((e) => (
                 <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5">
                   <span className="min-w-0 truncate">{VOUCHER_EVENT_LABEL[e.kind] ?? e.kind}{e.kind === "redeem" && Number(e.amount) > 0 ? ` · bill ${money(Number(e.amount))}` : ""}{e.note ? ` · ${e.note}` : ""} <span className="text-xs text-muted-foreground">· {new Date(e.created_at).toLocaleString()}</span></span>
-                  {canWrite && e.kind === "redeem" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
+                  {canCorrect && e.kind === "redeem" && !reversed.has(e.id) && <Button size="sm" variant="ghost" onClick={() => setReasonFor({ kind: "undo", eventId: e.id })}><Undo2 /> Undo</Button>}
                 </li>
               ))}</ul>
             </div>

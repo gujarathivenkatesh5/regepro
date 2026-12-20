@@ -44,7 +44,7 @@ export const MODULES: ModuleDef[] = [
   { id: "budgets", label: "Budgets", group: "Finance", view: ["finance.view", "finance.manage"], screen: load(fin, "BudgetsScreen") },
   { id: "advances", label: "Staff advances & loans", group: "Finance", view: ["finance.manage", "payroll.manage"], screen: load(fin, "AdvancesScreen") },
   { id: "tickets", label: "Support tickets", group: "Customers", view: ["support.view", "support.manage"], screen: load(sp, "TicketsScreen") },
-  { id: "loyalty", label: "Loyalty & referrals", group: "Customers", view: ["loyalty.manage"], screen: load(ls, "LoyaltyScreen") },
+  { id: "loyalty", label: "Loyalty & referrals", group: "Customers", view: ["loyalty.manage", "loyalty.view", "loyalty.enrol", "loyalty.earn", "loyalty.redeem", "loyalty.sell", "loyalty.correct", "loyalty.referrals"], screen: load(ls, "LoyaltyScreen") },
   { id: "promotions", label: "Vouchers & coupons", group: "Customers", view: ["promotions.view", "promotions.create", "promotions.manage", "promotions.redeem", "promotions.approve", "promotions.reports", "loyalty.manage"], screen: load(() => import("./BusinessPromotionsPanel"), "PromotionsScreen") },
   { id: "shop", label: "Online shop", group: "Customers", view: ["shop.manage"], screen: load(ls, "ShopScreen") },
   { id: "approvals", label: "Approvals", group: "Organisation", view: ["approvals.decide"], screen: load(org, "ApprovalsScreen"), everyone: true },

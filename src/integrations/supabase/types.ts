@@ -19015,6 +19015,10 @@ export type Database = {
         Args: { _card_id: string; _n: number; _note: string }
         Returns: number
       }
+      loyalty_can: {
+        Args: { _action: string; _business_id: string }
+        Returns: boolean
+      }
       loyalty_card_public: { Args: { _code: string }; Returns: Json }
       loyalty_enroll: {
         Args: { _name: string; _phone: string; _program_id: string }

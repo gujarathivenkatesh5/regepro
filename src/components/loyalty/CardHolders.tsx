@@ -57,7 +57,7 @@ export function ReasonPrompt({ title, hint, confirm, onClose, onConfirm, childre
 }
 
 /** Owner's list of stamp-card holders: search, filter, add, correct, put on hold, release and export. */
-export function CardHolders({ businessId, canWrite, programs }: { businessId: string; canWrite: boolean; programs: ProgramLite[] }) {
+export function CardHolders({ businessId, canWrite, canAdd, canCorrect, programs }: { businessId: string; canWrite: boolean; canAdd: boolean; canCorrect: boolean; programs: ProgramLite[] }) {
   const [draft, setDraft] = useState("");
   const [filter, setFilter] = useState<Filter>({ q: "", status: "all", program: "" });
   const [limit, setLimit] = useState(PAGE);
@@ -95,7 +95,7 @@ export function CardHolders({ businessId, canWrite, programs }: { businessId: st
     <SectionCard title="Card holders" description="Everyone with a stamp card. Open a card to see its history, correct it, or put it on hold."
       actions={<span className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={exporting} onClick={exportAll}>{exporting ? <Loader2 className="animate-spin" /> : <Download />} Export</Button>
-        {canWrite && <Button size="sm" variant="hero" disabled={!programs.some((p) => p.active)} onClick={() => setAdding(true)}><Plus /> Add card holder</Button>}
+        {canAdd && <Button size="sm" variant="hero" disabled={!programs.some((p) => p.active)} onClick={() => setAdding(true)}><Plus /> Add card holder</Button>}
       </span>}>
       <form className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]" onSubmit={(e) => { e.preventDefault(); change({ q: draft }); }}>
         <Input aria-label="Search card holders" placeholder="Name, mobile or card code" value={draft} onChange={(e) => setDraft(e.target.value)} />
@@ -125,7 +125,7 @@ export function CardHolders({ businessId, canWrite, programs }: { businessId: st
             {data.rows.length < data.total && <Button className="mt-3" variant="ghost" disabled={isFetching} onClick={() => setLimit((n) => n + PAGE)}>{isFetching && <Loader2 className="animate-spin" />} Show more</Button>}
           </>
         )}
-      {open && <HolderDialog businessId={businessId} cardId={open} canWrite={canWrite} programs={programs} onClose={() => setOpen(null)} />}
+      {open && <HolderDialog businessId={businessId} cardId={open} canWrite={canWrite} canCorrect={canCorrect} programs={programs} onClose={() => setOpen(null)} />}
       {adding && <AddHolderDialog businessId={businessId} programs={programs.filter((p) => p.active)} onClose={() => setAdding(false)} />}
     </SectionCard>
   );
@@ -166,7 +166,7 @@ function AddHolderDialog({ businessId, programs, onClose }: { businessId: string
 
 type Action = "hold" | "release" | "edit" | "unlink" | "correct";
 
-function HolderDialog({ businessId, cardId, canWrite, programs, onClose }: { businessId: string; cardId: string; canWrite: boolean; programs: ProgramLite[]; onClose: () => void }) {
+function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onClose }: { businessId: string; cardId: string; canWrite: boolean; canCorrect: boolean; programs: ProgramLite[]; onClose: () => void }) {
   const refresh = useRefresh(businessId);
   const push = useServerFn(pushWalletCard);
   const [action, setAction] = useState<Action | null>(null);
@@ -212,13 +212,13 @@ function HolderDialog({ businessId, cardId, canWrite, programs, onClose }: { bus
               </dl>
               {st !== "active" && <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">{st === "owner_hold" ? `On hold: ${card.frozen_reason ?? "no reason recorded"}. Stamps and rewards are paused until you release it.` : "This hold was placed by ReviewGeniePro. Stamps and rewards are paused; only ReviewGeniePro can release it."}</p>}
               <p className="text-xs text-muted-foreground">{card.wallet_linked_at ? "Saved in a customer's wallet account." : "Not saved in a customer wallet account."} Joined {new Date(card.created_at).toLocaleDateString()}.</p>
-              {canWrite && (
+              {(canWrite || canCorrect) && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" disabled={st !== "active" || !program} onClick={() => setAction("correct")}>Correct stamps or rewards</Button>
-                  <Button size="sm" variant="outline" onClick={() => { setName(card.name); setPhone(card.phone); setAction("edit"); }}>Edit details</Button>
-                  {st === "active" && <Button size="sm" variant="outline" onClick={() => setAction("hold")}>Put on hold</Button>}
-                  {st === "owner_hold" && <Button size="sm" variant="outline" onClick={() => setAction("release")}>Release hold</Button>}
-                  {card.wallet_linked_at && <Button size="sm" variant="outline" onClick={() => setAction("unlink")}>Remove from wallet account</Button>}
+                  {canCorrect && <Button size="sm" variant="outline" disabled={st !== "active" || !program} onClick={() => setAction("correct")}>Correct stamps or rewards</Button>}
+                  {canWrite && <Button size="sm" variant="outline" onClick={() => { setName(card.name); setPhone(card.phone); setAction("edit"); }}>Edit details</Button>}
+                  {canWrite && st === "active" && <Button size="sm" variant="outline" onClick={() => setAction("hold")}>Put on hold</Button>}
+                  {canWrite && st === "owner_hold" && <Button size="sm" variant="outline" onClick={() => setAction("release")}>Release hold</Button>}
+                  {canWrite && card.wallet_linked_at && <Button size="sm" variant="outline" onClick={() => setAction("unlink")}>Remove from wallet account</Button>}
                 </div>
               )}
               <div>

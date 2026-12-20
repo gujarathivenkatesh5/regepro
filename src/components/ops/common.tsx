@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { db } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
 
 export type ModuleProps = { businessId: string; perms: PermissionSet; timezone?: string };
@@ -20,13 +21,15 @@ export function useCurrency(businessId: string) {
 }
 
 export function useProducts(businessId: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["product-options", businessId],
     queryFn: async () => {
-      const { data } = await db.from("products").select("id, name, price, cost, tax_rate, hsn, unit, track_stock, stock_qty, kind").eq("business_id", businessId).eq("active", true).order("name").limit(3000);
-      return (data ?? []) as { id: string; name: string; price: number; cost: number; tax_rate: number; hsn: string; unit: string; track_stock: boolean; stock_qty: number; kind: string }[];
+      return readAllPages<{ id: string; name: string; price: number; cost: number; tax_rate: number; hsn: string; unit: string; track_stock: boolean; stock_qty: number; kind: string }>((from, to) =>
+        db.from("products").select("id, name, price, cost, tax_rate, hsn, unit, track_stock, stock_qty, kind").eq("business_id", businessId).eq("active", true).order("name").order("id").range(from, to));
     },
   });
+  if (query.error) throw query.error;
+  return query;
 }
 
 type StaffOpt = { id: string; full_name: string; retired?: boolean };
@@ -34,19 +37,23 @@ function staffDirectoryQuery(businessId: string) {
   return {
     queryKey: ["staff-options", businessId],
     queryFn: async () => {
-      const { data } = await db.from("staff_members").select("id, full_name, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name");
-      return ((data ?? []) as { id: string; full_name: string; status: string; deleted_at: string | null; archived_at: string | null }[])
+      const data = await readAllPages<{ id: string; full_name: string; status: string; deleted_at: string | null; archived_at: string | null }>((from, to) =>
+        db.from("staff_members").select("id, full_name, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name").order("id").range(from, to));
+      return data
         .map((r) => ({ id: r.id, full_name: r.full_name, retired: r.status === "revoked" || !!r.deleted_at || !!r.archived_at }));
     },
   };
 }
 /** Current staff for pickers. */
 export function useStaffOptions(businessId: string) {
-  return useQuery({ ...staffDirectoryQuery(businessId), select: (rows: StaffOpt[]) => rows.filter((r) => !r.retired) });
+  const query = useQuery({ ...staffDirectoryQuery(businessId), select: (rows: StaffOpt[]) => rows.filter((r) => !r.retired) });
+  if (query.error) throw query.error;
+  return query;
 }
 /** Every staff member, removed ones included, so saved records keep showing names. */
 export function useStaffNames(businessId: string) {
   const q = useQuery(staffDirectoryQuery(businessId));
+  if (q.error) throw q.error;
   return (id: unknown) => q.data?.find((s) => s.id === id)?.full_name;
 }
 

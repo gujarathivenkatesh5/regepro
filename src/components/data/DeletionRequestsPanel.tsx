@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/ops/common";
 import { BusinessIdLabel } from "@/components/ids/BusinessIdInput";
 import { supabase } from "@/integrations/supabase/client";
 import { db, errorMessage } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import {
   MAX_REASON, REQUEST_TYPES, STATUS_FILTERS, cleanSearch, completionText, dependencyLines, nextStep, requestActions, requestBlockReason, reviewerLabel, typeLabel,
   type DeletionRequest, type RequestStatus, type RequestType, type Viewer,
@@ -44,13 +45,20 @@ export function DeletionRequestsPanel({ businessId, isAdmin = false, canManage =
     queryKey: ["deletion-requests", scopeKey, status, page],
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      let q = db.from("data_deletion_requests").select("*", { count: "exact" });
-      if (businessId) q = q.eq("business_id", businessId);
-      if (status !== "all") q = q.eq("status", status);
-      const { data, error, count } = await q.order("created_at", { ascending: false }).order("id").range(page * PAGE, page * PAGE + PAGE - 1);
-      if (error) throw new Error(errorMessage(error));
-      if (count == null) throw new Error("The number of requests could not be read.");
-      return { rows: (data ?? []) as DeletionRequest[], total: count as number };
+      const rows: DeletionRequest[] = [];
+      let total = 0;
+      do {
+        let q = db.from("data_deletion_requests").select("*", { count: "exact" });
+        if (businessId) q = q.eq("business_id", businessId);
+        if (status !== "all") q = q.eq("status", status);
+        const { data, error, count } = await q.order("created_at", { ascending: false }).order("id").range(page * PAGE + rows.length, page * PAGE + PAGE - 1);
+        if (error) throw new Error(errorMessage(error));
+        if (count == null || data == null) throw new Error("The requests could not be completely read.");
+        total = count;
+        if (!data.length) break;
+        rows.push(...data as DeletionRequest[]);
+      } while (rows.length < PAGE && page * PAGE + rows.length < total);
+      return { rows, total };
     },
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["deletion-requests", scopeKey] });
@@ -197,9 +205,8 @@ function RequestForm({ businessId, onSent }: { businessId: string; onSent: () =>
         return ((data ?? []) as { id: string; name: string; code: string; phone: string }[]).map((c) => ({ id: c.id, label: `${c.name} · ${c.code}${c.phone ? ` · ${c.phone}` : ""}`, confirm: c.code }));
       }
       if (type === "staff") {
-        const { data, error } = await db.from("staff_members").select("id, full_name").eq("business_id", businessId).is("deleted_at", null).order("full_name").order("id").limit(500);
-        if (error) throw new Error(errorMessage(error));
-        return ((data ?? []) as { id: string; full_name: string }[]).map((s) => ({ id: s.id, label: s.full_name, confirm: s.full_name }));
+        const data = await readAllPages<{ id: string; full_name: string }>((from, to) => db.from("staff_members").select("id, full_name").eq("business_id", businessId).is("deleted_at", null).order("full_name").order("id").range(from, to));
+        return data.map((s) => ({ id: s.id, label: s.full_name, confirm: s.full_name }));
       }
       const { data, error } = await db.rpc("deletion_request_owner_options", { _business_id: businessId });
       if (error) throw new Error(errorMessage(error));

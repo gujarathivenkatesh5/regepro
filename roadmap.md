@@ -1,5 +1,15 @@
 # Roadmap
 
+## Current request: complete platform audit and verification (file-159)
+- [x] Read the new Parts 2–7 brief; preserve existing systems and live records. TypeScript passes; reported TS2686 does not reproduce.
+- [x] Basic security scan returned no findings; live baseline is 24 businesses and 12 customers.
+- [ ] Deep permission/security scan started; results and resulting fixes remain pending its completion notification.
+- [x] Repaired shared product/staff pickers with complete-read pagination, stable ordering and surfaced read failures. Historical staff names remain available, retired staff stay out of current choices. Deletion-request pages fill through smaller API caps and staff choices no longer stop at 500. All 171 test files / 1,488 tests passed; latest platform compilation check is build OK.
+- [x] Browser: requester's authorized session opened My businesses; Admin correctly refused this non-admin account. Signed-out public review for A3NE7NSEJY opened at phone width without horizontal overflow or page errors. No data or review was submitted. Admin/owner/co-owner/manager/staff action workflows remain unverified; this session does not have admin access and no isolated multi-role environment was created.
+- [ ] Parts 2–7 remain incomplete: comprehensive six-role/two-business permission matrix; whole-schema/function/storage audit; all-module workflows; location/QR coverage; full loyalty/referral and real device Wallet verification; atomic quotas/payment/refund reconciliation; Design Studio, imports/exports and backups.
+- Rules: preserve production rows, public reviews remain login-free, no new automatic erasure or publication. Existing owner-reported backup is not an agent-verified restore.
+- No schema, storage, payment or credential changes in this batch. Whole-platform completion and real Wallet/device/provider checks are not claimed; deep scan will report separately.
+
 ## Current request: complete remaining data management and subscription repair (file-158, continues file-157)
 - [x] Reported mobile-hook error: full TypeScript check passed again; TS2686 not reproduced. Every file is covered by that check.
 - [x] 1. Deletion requests and closure approvals: tracked requests for a customer record, a staff member, a co-owner's access or closing the business account; typed confirmation, reason, one open request per record, legal-hold block, last-owner/main-owner protection; business owner/manager decides customer and staff requests, main admin decides co-owner and closure requests; approval removes nothing; completion is recorded only when the database confirms the record is gone or in Deleted items; history on each request plus audit log. Owner section "Data & deletion requests" (Settings), main admin list in Data Management. Self-undoing database check passed (src/test/sql/deletion-requests.sql, run with privileged SQL); rule and screen tests added. Not opened in a browser as a signed-in owner, staff member or admin (no test sign-ins available).

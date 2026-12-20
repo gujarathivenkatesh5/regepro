@@ -28,6 +28,21 @@ const show = (props: { businessId?: string; isAdmin?: boolean; canManage?: boole
 const inRow = (ref: string, name: string) => Array.from(screen.getByTestId(`request-${ref}`).querySelectorAll("button")).some((b) => b.textContent?.includes(name));
 
 describe("deletion requests screen", () => {
+  it("fills a numbered page when the API returns fewer rows than requested", async () => {
+    const offsets: number[] = [];
+    mocks.from.mockImplementation(() => {
+      const chain: Record<string, unknown> = {};
+      for (const key of ["select", "eq", "order"]) chain[key] = () => chain;
+      chain["range"] = (from: number) => {
+        offsets.push(from);
+        return Promise.resolve({ data: rows.slice(from, from + 1), error: null, count: rows.length });
+      };
+      return chain;
+    });
+    show({ isAdmin: true, canManage: true });
+    await waitFor(() => expect(screen.getByTestId("request-DR-CCCC3333")).toBeTruthy());
+    expect(offsets).toEqual([0, 1, 2]);
+  });
   it("lets an owner decide business requests but not admin-only ones, and says approval removes nothing", async () => {
     listReturns({ data: rows, error: null, count: 3 });
     show({ businessId: "TEST", canManage: true });

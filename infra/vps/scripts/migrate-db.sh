@@ -177,3 +177,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/16-web-push
   echo "[migrate] Applying Web Push & Proximity Automation schema..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/16-web-push-and-automations.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/17-loyalty-counter-live-qr.sql" ]]; then
+  echo "[migrate] Applying Loyalty Counter Live Rotating QR schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/17-loyalty-counter-live-qr.sql" >/dev/null
+fi

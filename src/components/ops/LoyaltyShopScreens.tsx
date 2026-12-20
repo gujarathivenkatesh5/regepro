@@ -1,14 +1,34 @@
 import { useServerFn } from "@tanstack/react-start";
 import { correctPoints } from "@/lib/loyalty-corrections.functions";
 import { correctionReasonProblem, correctionMessage } from "@/lib/loyalty-corrections";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Award, ExternalLink, Loader2, Plus, X } from "lucide-react";
+import {
+  Award,
+  ExternalLink,
+  Gift,
+  LayoutGrid,
+  Loader2,
+  MapPin,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -22,6 +42,8 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { BusinessPromotionsPanel } from "./BusinessPromotionsPanel";
 import { StampCards } from "@/components/loyalty/StampCards";
 import { StampPassSuite } from "@/components/loyalty/StampPassSuite";
+import { LoyaltyCounterTerminals } from "@/components/loyalty/LoyaltyCounterTerminals";
+import { BusinessWalletPassesPanel } from "@/components/loyalty/BusinessWalletPassesPanel";
 import { FootfallGrowthEngine } from "@/components/loyalty/FootfallGrowthEngine";
 import { LoyaltyCardsHub } from "@/components/loyalty/CardWizard";
 import { VisitPacks } from "@/components/loyalty/VisitPacks";
@@ -91,6 +113,46 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   });
   const [edit, setEdit] = useState<Loyalty | null>(null);
   const [adjust, setAdjust] = useState(false);
+  const [tab, setTab] = useState("overview");
+  const [syncing, setSyncing] = useState(false);
+
+  // Support deep links from CardWizard and navigation shortcuts (#stamp-cards, #visit-packs, etc.).
+  useEffect(() => {
+    const syncHash = () => {
+      const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#/, "");
+      if (h === "stamp-cards") setTab("stamps");
+      else if (h === "visit-packs" || h === "personal-vouchers" || h === "balance-cards")
+        setTab("balances");
+      else if (h === "points-programme") setTab("settings");
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  async function syncAll() {
+    setSyncing(true);
+    try {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamppass-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["footfall-workspace", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] }),
+        qc.invalidateQueries({ queryKey: ["visit-packs", businessId] }),
+        qc.invalidateQueries({ queryKey: ["customer-vouchers", businessId] }),
+        qc.invalidateQueries({ queryKey: ["business-promotions", businessId] }),
+        qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] }),
+        qc.invalidateQueries({ queryKey: ["records", businessId, "referrals"] }),
+        qc.invalidateQueries({ queryKey: ["records", businessId, "vouchers"] }),
+      ]);
+      toast.success("All loyalty modules synced");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   if (!data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const s = edit ?? data.s;
   const cn = new Map(data.cust.map((c) => [c.id, c.name]));
@@ -102,294 +164,536 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     });
     if (error) toast.error(errorMessage(error));
     else {
-      toast.success("Saved");
+      toast.success("Programme settings saved");
       setEdit(null);
-      qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
+      await qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
     }
   }
+  const canAdjustPoints = access.manage || access.correct || access.earn || access.redeem;
+  const activeMembers = data.pts.filter((p) => Number(p["balance"]) > 0).length;
   const outstanding = data.pts.reduce((a, p) => a + Number(p["balance"]), 0);
+  const accessList: { label: string; ok: boolean }[] = [
+    { label: "View", ok: access.read },
+    { label: "Enrol", ok: access.enrol },
+    { label: "Earn", ok: access.earn },
+    { label: "Redeem", ok: access.redeem },
+    { label: "Sell", ok: access.sell },
+    { label: "Correct", ok: access.correct },
+    { label: "Referrals", ok: access.referrals },
+    { label: "Manage", ok: access.manage },
+  ];
+
   return (
-    <div className="grid gap-4">
-      <FootfallGrowthEngine businessId={businessId} canWrite={write} />
-      <StampPassSuite businessId={businessId} canWrite={write} />
-      <LoyaltyCardsHub businessId={businessId} canWrite={write} />
-      <LoyaltyAccounts businessId={businessId} access={access} currency={currency} />
-      <div id="stamp-cards" className="scroll-mt-20">
-        <StampCards businessId={businessId} canWrite={write} access={access} />
-      </div>
-      <div id="visit-packs" className="scroll-mt-20">
-        <VisitPacks businessId={businessId} canWrite={write} access={access} currency={currency} />
-      </div>
-      <div id="personal-vouchers" className="scroll-mt-20">
-        <CustomerVouchers
-          businessId={businessId}
-          canWrite={write}
-          canRedeemAtCounter={access.redeem}
-          canCorrect={access.correct}
-          currency={currency}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat
-          label="Members with points"
-          value={data.pts.filter((p) => Number(p["balance"]) > 0).length}
-        />
-        <Stat
-          label="Points outstanding"
-          value={outstanding}
-          hint={formatMoney(outstanding * s.point_value, currency)}
-        />
-        <Stat label="Earn rate" value={`${s.points_per_100} / ${formatMoney(100, currency)}`} />
-        <Stat label="Status" value={s.enabled ? "On" : "Off"} />
-      </div>
-      <div id="points-programme" className="scroll-mt-20">
-        <SectionCard
-          title="Loyalty programme"
-          description="Customers earn points automatically when an invoice linked to them is fully paid. Points never go below zero."
-        >
-          <div className="grid gap-3">
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
-              Programme is on
-              <Switch
-                disabled={!write}
-                checked={s.enabled}
-                onCheckedChange={(c) => setEdit({ ...s, enabled: c })}
-              />
-            </label>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="grid gap-1.5">
-                <Label htmlFor="ly-earn">Points per {formatMoney(100, currency)} spent</Label>
-                <Input
-                  id="ly-earn"
-                  disabled={!write}
-                  inputMode="decimal"
-                  value={s.points_per_100}
-                  onChange={(e) => setEdit({ ...s, points_per_100: Number(e.target.value) || 0 })}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="ly-val">Value of 1 point</Label>
-                <Input
-                  id="ly-val"
-                  disabled={!write}
-                  inputMode="decimal"
-                  value={s.point_value}
-                  onChange={(e) => setEdit({ ...s, point_value: Number(e.target.value) || 0 })}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="ly-ref">Points per successful referral</Label>
-                <Input
-                  id="ly-ref"
-                  disabled={!write}
-                  inputMode="numeric"
-                  value={s.referral_points}
-                  onChange={(e) => setEdit({ ...s, referral_points: Number(e.target.value) || 0 })}
-                />
-              </div>
+    <div className="space-y-5">
+      {/* Hero Header */}
+      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={s.enabled ? "default" : "outline"} className="gap-1">
+              <Sparkles className="size-3" /> {s.enabled ? "Points Programme Live" : "Points Paused"}
+            </Badge>
+            <Badge variant="secondary" className="gap-1">
+              <ShieldCheck className="size-3" />{" "}
+              {access.manage ? "Full Manager Access" : "Role-Scoped Access"}
+            </Badge>
+          </div>
+          <Button size="sm" variant="outline" disabled={syncing} onClick={() => void syncAll()}>
+            <RefreshCw className={`size-3.5 ${syncing ? "animate-spin" : ""}`} /> Sync all
+          </Button>
+        </div>
+        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
+              <Gift className="size-6" />
             </div>
-            <p className="text-sm font-medium">Tiers (by lifetime points)</p>
-            {s.tiers.map((t, i) => (
-              <div key={i} className="grid grid-cols-[1fr_120px_40px] gap-2">
-                <Input
-                  aria-label="Tier name"
-                  disabled={!write}
-                  value={t.name}
-                  onChange={(e) =>
-                    setEdit({
-                      ...s,
-                      tiers: s.tiers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
-                    })
-                  }
-                />
-                <Input
-                  aria-label="From points"
-                  disabled={!write}
-                  inputMode="numeric"
-                  value={t.min}
-                  onChange={(e) =>
-                    setEdit({
-                      ...s,
-                      tiers: s.tiers.map((x, j) =>
-                        j === i ? { ...x, min: Number(e.target.value) || 0 } : x,
-                      ),
-                    })
-                  }
-                />
-                {write && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Remove tier"
-                    onClick={() => setEdit({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}
-                  >
-                    <X />
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                Loyalty &amp; Referrals
+              </h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Live counter QR, stamp cards, spin wheels, prepaid wallets, proximity campaigns,
+                vouchers &amp; referrals — synced in one workspace.
+              </p>
+            </div>
+          </div>
+          {canAdjustPoints && (
+            <Button variant="hero" size="sm" onClick={() => setAdjust(true)}>
+              <Award className="size-4" /> Add / redeem points
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Hero KPI Row */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="border-border shadow-sm">
+          <CardContent className="flex items-start justify-between gap-2 p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Points outstanding</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">{outstanding}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {formatMoney(outstanding * s.point_value, currency)} liability
+              </p>
+            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
+              <Award className="size-4" />
+            </span>
+          </CardContent>
+        </Card>
+        <Card className="border-border shadow-sm">
+          <CardContent className="flex items-start justify-between gap-2 p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Active members</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">{activeMembers}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {data.cust.length} total customers
+              </p>
+            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-success/25 bg-success/10 text-success">
+              <Users className="size-4" />
+            </span>
+          </CardContent>
+        </Card>
+        <Card className="border-border shadow-sm">
+          <CardContent className="flex items-start justify-between gap-2 p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Earn rate</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">
+                {s.points_per_100} pts
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                per {formatMoney(100, currency)} spent
+              </p>
+            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-secondary/25 bg-secondary/10 text-secondary">
+              <TrendingUp className="size-4" />
+            </span>
+          </CardContent>
+        </Card>
+        <Card className="border-border shadow-sm">
+          <CardContent className="flex items-start justify-between gap-2 p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Referral reward</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">
+                {s.referral_points} pts
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Status: {s.enabled ? "Active" : "Paused"}
+              </p>
+            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-warning/25 bg-warning/10 text-warning">
+              <Gift className="size-4" />
+            </span>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Tabbed Workspace */}
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="inline-flex h-auto min-w-full justify-start gap-1 rounded-xl border border-border bg-card p-1.5 sm:min-w-0">
+            <TabsTrigger
+              value="overview"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <LayoutGrid className="size-3.5" /> Overview &amp; Access
+            </TabsTrigger>
+            <TabsTrigger
+              value="counter"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <QrCode className="size-3.5" /> Live Counter QR
+            </TabsTrigger>
+            <TabsTrigger
+              value="stamps"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <Sparkles className="size-3.5" /> Stamp &amp; Pass Suite
+            </TabsTrigger>
+            <TabsTrigger
+              value="balances"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <Wallet className="size-3.5" /> Packs, Wallets &amp; Vouchers
+            </TabsTrigger>
+            <TabsTrigger
+              value="proximity"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <MapPin className="size-3.5" /> Proximity &amp; Growth
+            </TabsTrigger>
+            <TabsTrigger
+              value="wallets"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <Wallet className="size-3.5" /> Wallet Passes
+            </TabsTrigger>
+            <TabsTrigger
+              value="referrals"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <Users className="size-3.5" /> Referrals &amp; Promos
+            </TabsTrigger>
+            <TabsTrigger
+              value="settings"
+              className="gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
+            >
+              <Settings2 className="size-3.5" /> Points &amp; Tiers
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        {/* OVERVIEW & ACCESS */}
+        <TabsContent value="overview" className="mt-0 space-y-4">
+          <Card className="border-border shadow-sm">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <ShieldCheck className="size-4 text-primary" /> Your Loyalty &amp; Referrals
+                permissions
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Server functions and database RLS enforce these exact staff role permissions.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-1.5">
+              {accessList.map((a) => (
+                <Badge
+                  key={a.label}
+                  variant={a.ok ? "default" : "outline"}
+                  className={a.ok ? "" : "opacity-50"}
+                >
+                  {a.ok ? "✓ " : "— "}
+                  {a.label}
+                </Badge>
+              ))}
+            </CardContent>
+          </Card>
+
+          <LoyaltyCardsHub businessId={businessId} canWrite={write} />
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SectionCard
+              title="Top members"
+              actions={
+                canAdjustPoints ? (
+                  <Button size="sm" variant="hero" onClick={() => setAdjust(true)}>
+                    <Award /> Add / redeem points
                   </Button>
+                ) : undefined
+              }
+            >
+              {data.pts.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">No points yet.</p>
+              ) : (
+                <ul className="divide-y divide-border text-sm">
+                  {[...data.pts]
+                    .sort((a, b) => Number(b["balance"]) - Number(a["balance"]))
+                    .slice(0, 50)
+                    .map((p) => (
+                      <li key={String(p["customer_id"])} className="flex justify-between py-2">
+                        <span>
+                          {cn.get(String(p["customer_id"])) ?? "Customer"}{" "}
+                          <span className="text-xs text-muted-foreground">
+                            · {tierFor(Number(p["lifetime"]), s.tiers)}
+                          </span>
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {String(p["balance"])} pts
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </SectionCard>
+
+            <SectionCard
+              title="Recent points history"
+              description="Last 200 changes. History is immutable — add a correcting entry instead."
+            >
+              {data.led.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">No activity yet.</p>
+              ) : (
+                <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1 text-sm">
+                  {data.led.map((l) => (
+                    <li key={l.id} className="flex justify-between gap-2 py-2">
+                      <span className="min-w-0 truncate">
+                        {new Date(String(l["created_at"])).toLocaleDateString()} ·{" "}
+                        {l["customer_id"]
+                          ? (cn.get(String(l["customer_id"])) ?? "Customer")
+                          : "Deleted customer"}{" "}
+                        · {String(l["reason"])}
+                        {l["reference"] ? ` · ${String(l["reference"])}` : ""}
+                      </span>
+                      <span
+                        className={`shrink-0 font-semibold tabular-nums ${Number(l["points"]) < 0 ? "text-destructive" : "text-success"}`}
+                      >
+                        {Number(l["points"]) > 0 ? "+" : ""}
+                        {String(l["points"])}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+          </div>
+        </TabsContent>
+
+        {/* LIVE COUNTER QR */}
+        <TabsContent value="counter" className="mt-0">
+          <LoyaltyCounterTerminals businessId={businessId} canWrite={write} />
+        </TabsContent>
+
+        {/* STAMP & PASS SUITE */}
+        <TabsContent value="stamps" className="mt-0 space-y-4">
+          <div id="stamp-cards" className="scroll-mt-20">
+            <StampCards businessId={businessId} canWrite={write} access={access} />
+          </div>
+          <StampPassSuite businessId={businessId} canWrite={write} />
+        </TabsContent>
+
+        {/* PACKS, WALLETS & VOUCHERS */}
+        <TabsContent value="balances" className="mt-0 space-y-4">
+          <div id="balance-cards" className="scroll-mt-20">
+            <LoyaltyAccounts businessId={businessId} access={access} currency={currency} />
+          </div>
+          <div id="visit-packs" className="scroll-mt-20">
+            <VisitPacks
+              businessId={businessId}
+              canWrite={write}
+              access={access}
+              currency={currency}
+            />
+          </div>
+          <div id="personal-vouchers" className="scroll-mt-20">
+            <CustomerVouchers
+              businessId={businessId}
+              canWrite={write}
+              canRedeemAtCounter={access.redeem}
+              canCorrect={access.correct}
+              currency={currency}
+            />
+          </div>
+          <RecordTable
+            businessId={businessId}
+            table="vouchers"
+            title="Vouchers & coupons"
+            canWrite={write}
+            order={{ column: "created_at" }}
+            currency={currency}
+            fields={[
+              { key: "code", label: "Code", required: true, list: true, max: 30 },
+              { key: "description", label: "Description", list: true },
+              {
+                key: "discount_type",
+                label: "Type",
+                type: "select",
+                options: opts([
+                  ["percent", "Percent off"],
+                  ["amount", "Amount off"],
+                ]),
+                required: true,
+                default: "percent",
+                list: true,
+              },
+              { key: "value", label: "Value", type: "number", required: true, list: true },
+              { key: "min_order", label: "Minimum order", type: "money", default: 0 },
+              { key: "valid_from", label: "Valid from", type: "date" },
+              { key: "valid_until", label: "Valid until", type: "date", list: true },
+              { key: "max_uses", label: "Max uses (blank = unlimited)", type: "number" },
+              { key: "used_count", label: "Used", list: true, form: false },
+              { key: "active", label: "Active", type: "bool", default: true, list: true },
+            ]}
+            transform={(v) => {
+              const code = String(v["code"]).toUpperCase().replace(/\s+/g, "");
+              if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return "Code: 3–30 letters/numbers";
+              if (v["discount_type"] === "percent" && Number(v["value"]) > 100)
+                return "Percent can't be over 100";
+              return { ...v, code };
+            }}
+          />
+        </TabsContent>
+
+        {/* PROXIMITY & GROWTH */}
+        <TabsContent value="proximity" className="mt-0">
+          <FootfallGrowthEngine businessId={businessId} canWrite={write} />
+        </TabsContent>
+
+        {/* BUSINESS WALLET PASSES */}
+        <TabsContent value="wallets" className="mt-0">
+          <BusinessWalletPassesPanel businessId={businessId} canManage={write} />
+        </TabsContent>
+
+        {/* REFERRALS & PROMOS */}
+        <TabsContent value="referrals" className="mt-0 space-y-4">
+          <RecordTable
+            businessId={businessId}
+            table="referrals"
+            title="Referrals"
+            description="Mark a referral as rewarded to give the referrer their points."
+            canWrite={access.referrals}
+            order={{ column: "created_at" }}
+            fields={[
+              {
+                key: "referrer_customer_id",
+                label: "Referred by",
+                type: "ref",
+                ref: { table: "customers", label: "name" },
+                required: true,
+                list: true,
+              },
+              { key: "referred_name", label: "New person", required: true, list: true },
+              { key: "referred_phone", label: "Their phone", type: "phone", list: true },
+              {
+                key: "converted_customer_id",
+                label: "Became customer",
+                type: "ref",
+                ref: { table: "customers", label: "name" },
+              },
+              {
+                key: "status",
+                label: "Status",
+                type: "select",
+                options: opts([
+                  ["pending", "Pending"],
+                  ["converted", "Converted"],
+                  ["rewarded", "Rewarded"],
+                  ["cancelled", "Cancelled"],
+                ]),
+                required: true,
+                default: "pending",
+                list: true,
+              },
+              {
+                key: "reward_points",
+                label: "Reward points (0 = programme default)",
+                type: "number",
+                default: 0,
+              },
+            ]}
+          />
+          <BusinessPromotionsPanel businessId={businessId} />
+        </TabsContent>
+
+        {/* POINTS & TIERS SETTINGS */}
+        <TabsContent value="settings" className="mt-0">
+          <div id="points-programme" className="scroll-mt-20">
+            <SectionCard
+              title="Loyalty programme"
+              description="Customers earn points automatically when an invoice linked to them is fully paid. Points never go below zero."
+            >
+              <div className="grid gap-3">
+                <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
+                  Programme is on
+                  <Switch
+                    disabled={!write}
+                    checked={s.enabled}
+                    onCheckedChange={(c) => setEdit({ ...s, enabled: c })}
+                  />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="ly-earn">Points per {formatMoney(100, currency)} spent</Label>
+                    <Input
+                      id="ly-earn"
+                      disabled={!write}
+                      inputMode="decimal"
+                      value={s.points_per_100}
+                      onChange={(e) =>
+                        setEdit({ ...s, points_per_100: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="ly-val">Value of 1 point</Label>
+                    <Input
+                      id="ly-val"
+                      disabled={!write}
+                      inputMode="decimal"
+                      value={s.point_value}
+                      onChange={(e) => setEdit({ ...s, point_value: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="ly-ref">Points per successful referral</Label>
+                    <Input
+                      id="ly-ref"
+                      disabled={!write}
+                      inputMode="numeric"
+                      value={s.referral_points}
+                      onChange={(e) =>
+                        setEdit({ ...s, referral_points: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                </div>
+                <p className="text-sm font-medium">Tiers (by lifetime points)</p>
+                {s.tiers.map((t, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_120px_40px] gap-2">
+                    <Input
+                      aria-label="Tier name"
+                      disabled={!write}
+                      value={t.name}
+                      onChange={(e) =>
+                        setEdit({
+                          ...s,
+                          tiers: s.tiers.map((x, j) =>
+                            j === i ? { ...x, name: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                    <Input
+                      aria-label="From points"
+                      disabled={!write}
+                      inputMode="numeric"
+                      value={t.min}
+                      onChange={(e) =>
+                        setEdit({
+                          ...s,
+                          tiers: s.tiers.map((x, j) =>
+                            j === i ? { ...x, min: Number(e.target.value) || 0 } : x,
+                          ),
+                        })
+                      }
+                    />
+                    {write && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Remove tier"
+                        onClick={() => setEdit({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}
+                      >
+                        <X />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {write && (
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="glass"
+                      onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}
+                    >
+                      <Plus /> Add tier
+                    </Button>
+                    <Button size="sm" variant="hero" onClick={save}>
+                      Save programme
+                    </Button>
+                  </div>
                 )}
               </div>
-            ))}
-            {write && (
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="glass"
-                  onClick={() => setEdit({ ...s, tiers: [...s.tiers, { name: "", min: 0 }] })}
-                >
-                  <Plus /> Add tier
-                </Button>
-                <Button size="sm" variant="hero" onClick={save}>
-                  Save programme
-                </Button>
-              </div>
-            )}
+            </SectionCard>
           </div>
-        </SectionCard>
-      </div>
-      <SectionCard
-        title="Members"
-        actions={
-          write ? (
-            <Button size="sm" variant="hero" onClick={() => setAdjust(true)}>
-              <Award /> Add / redeem points
-            </Button>
-          ) : undefined
-        }
-      >
-        {data.pts.length === 0 ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">No points yet.</p>
-        ) : (
-          <ul className="divide-y divide-border text-sm">
-            {[...data.pts]
-              .sort((a, b) => Number(b["balance"]) - Number(a["balance"]))
-              .slice(0, 100)
-              .map((p) => (
-                <li key={String(p["customer_id"])} className="flex justify-between py-2">
-                  <span>
-                    {cn.get(String(p["customer_id"])) ?? "Customer"}{" "}
-                    <span className="text-xs text-muted-foreground">
-                      · {tierFor(Number(p["lifetime"]), s.tiers)}
-                    </span>
-                  </span>
-                  <span className="font-medium">{String(p["balance"])} pts</span>
-                </li>
-              ))}
-          </ul>
-        )}
-      </SectionCard>
-      <SectionCard
-        title="Points history"
-        description="Last 200 changes. History can't be edited — add a correcting entry instead."
-      >
-        <ul className="divide-y divide-border text-sm">
-          {data.led.map((l) => (
-            <li key={l.id} className="flex justify-between gap-2 py-2">
-              <span>
-                {new Date(String(l["created_at"])).toLocaleDateString()} ·{" "}
-                {l["customer_id"]
-                  ? (cn.get(String(l["customer_id"])) ?? "Customer")
-                  : "Deleted customer"}{" "}
-                · {String(l["reason"])}
-                {l["reference"] ? ` · ${String(l["reference"])}` : ""}
-              </span>
-              <span className={Number(l["points"]) < 0 ? "text-destructive" : ""}>
-                {Number(l["points"]) > 0 ? "+" : ""}
-                {String(l["points"])}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </SectionCard>
-      <RecordTable
-        businessId={businessId}
-        table="vouchers"
-        title="Vouchers & coupons"
-        canWrite={write}
-        order={{ column: "created_at" }}
-        currency={currency}
-        fields={[
-          { key: "code", label: "Code", required: true, list: true, max: 30 },
-          { key: "description", label: "Description", list: true },
-          {
-            key: "discount_type",
-            label: "Type",
-            type: "select",
-            options: opts([
-              ["percent", "Percent off"],
-              ["amount", "Amount off"],
-            ]),
-            required: true,
-            default: "percent",
-            list: true,
-          },
-          { key: "value", label: "Value", type: "number", required: true, list: true },
-          { key: "min_order", label: "Minimum order", type: "money", default: 0 },
-          { key: "valid_from", label: "Valid from", type: "date" },
-          { key: "valid_until", label: "Valid until", type: "date", list: true },
-          { key: "max_uses", label: "Max uses (blank = unlimited)", type: "number" },
-          { key: "used_count", label: "Used", list: true, form: false },
-          { key: "active", label: "Active", type: "bool", default: true, list: true },
-        ]}
-        transform={(v) => {
-          const code = String(v["code"]).toUpperCase().replace(/\s+/g, "");
-          if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return "Code: 3–30 letters/numbers";
-          if (v["discount_type"] === "percent" && Number(v["value"]) > 100)
-            return "Percent can't be over 100";
-          return { ...v, code };
-        }}
-      />
-      <RecordTable
-        businessId={businessId}
-        table="referrals"
-        title="Referrals"
-        description="Mark a referral as rewarded to give the referrer their points."
-        canWrite={write}
-        order={{ column: "created_at" }}
-        fields={[
-          {
-            key: "referrer_customer_id",
-            label: "Referred by",
-            type: "ref",
-            ref: { table: "customers", label: "name" },
-            required: true,
-            list: true,
-          },
-          { key: "referred_name", label: "New person", required: true, list: true },
-          { key: "referred_phone", label: "Their phone", type: "phone", list: true },
-          {
-            key: "converted_customer_id",
-            label: "Became customer",
-            type: "ref",
-            ref: { table: "customers", label: "name" },
-          },
-          {
-            key: "status",
-            label: "Status",
-            type: "select",
-            options: opts([
-              ["pending", "Pending"],
-              ["converted", "Converted"],
-              ["rewarded", "Rewarded"],
-              ["cancelled", "Cancelled"],
-            ]),
-            required: true,
-            default: "pending",
-            list: true,
-          },
-          {
-            key: "reward_points",
-            label: "Reward points (0 = programme default)",
-            type: "number",
-            default: 0,
-          },
-        ]}
-      />
-      <BusinessPromotionsPanel businessId={businessId} />
+        </TabsContent>
+      </Tabs>
+
       {adjust && (
         <AdjustDialog
           businessId={businessId}
           customers={data.cust}
           onClose={() => setAdjust(false)}
-          onSaved={() => qc.invalidateQueries({ queryKey: ["loyalty", businessId] })}
+          onSaved={() => void syncAll()}
         />
       )}
     </div>

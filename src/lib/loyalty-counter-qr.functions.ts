@@ -1,0 +1,680 @@
+// Server functions for Loyalty Counter Live Rotating QR terminals.
+// Manager actions require auth + can_manage_business; public display & customer claim
+// run strictly through service-role with SHA-256 key lookup, rolling HMAC verification,
+// cooldown checks, and unique bucket claim anti-replay index.
+import crypto from "node:crypto";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { asUntypedDb } from "@/lib/untyped-db";
+import {
+  cleanCounterPhoneKey,
+  COUNTER_DISPLAY_KEY_RE,
+  parseCounterScanCode,
+  timeBucket,
+  type CounterDisplayCode,
+  type CounterProgramKind,
+} from "@/lib/loyalty-counter-qr";
+
+const bidSchema = z.string().regex(BUSINESS_ID_RE);
+const kindSchema = z.enum(["stamp", "spin", "challenge"]);
+
+type RpcCaller = {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+};
+
+async function requireManager(
+  supabase: unknown,
+  userId: string,
+  businessId: string,
+  perm: string = "loyalty.manage",
+) {
+  const client = supabase as RpcCaller;
+  const [adminRes, mgrRes, permRes, loyaltyManageRes] = await Promise.all([
+    client.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    client.rpc("can_manage_business", { _business_id: businessId }),
+    client.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
+    perm !== "loyalty.manage"
+      ? client.rpc("has_business_permission", {
+          _business_id: businessId,
+          _permission: "loyalty.manage",
+        })
+      : Promise.resolve({ data: false, error: null }),
+  ]);
+  if (
+    adminRes.data !== true &&
+    mgrRes.data !== true &&
+    permRes.data !== true &&
+    loyaltyManageRes.data !== true
+  ) {
+    throw new Error("You don't have permission to manage loyalty counters for this business.");
+  }
+}
+
+async function adminDb() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return asUntypedDb(supabaseAdmin);
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function signBucket(secret: string, terminalId: string, bucket: number): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${terminalId}:${bucket}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function makeCode(secret: string, terminalId: string, bucket: number): string {
+  return `${terminalId}.${bucket}.${signBucket(secret, terminalId, bucket)}`;
+}
+
+function makeDisplayKey(): { raw: string; hash: string } {
+  const raw = crypto.randomBytes(28).toString("base64url");
+  return { raw, hash: sha256Hex(raw) };
+}
+
+function makeCardCode(len = 8): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < len; i++) out += chars[crypto.randomInt(chars.length)];
+  return out;
+}
+
+export type LoyaltyCounterTerminal = {
+  id: string;
+  business_id: string;
+  branch_id: string | null;
+  name: string;
+  program_kind: CounterProgramKind;
+  program_id: string | null;
+  rotation_seconds: number;
+  cooldown_hours: number;
+  is_active: boolean;
+  archived_at: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+};
+
+export type LoyaltyCounterDisplay = {
+  active: boolean;
+  business: string;
+  location: string;
+  counterName: string;
+  programKind: CounterProgramKind;
+  programLabel: string;
+  rotationSeconds: number;
+  cooldownHours: number;
+  timezone: string;
+  serverMs: number;
+  codes: CounterDisplayCode[];
+};
+
+export const listLoyaltyCounters = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bidSchema }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireManager(context.supabase, context.userId, data.businessId, "loyalty.view");
+    const db = asUntypedDb(context.supabase);
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+
+    const [terminals, branches, stampProgs, spinProgs, challengeProgs, accepted, rejected] =
+      await Promise.all([
+        db
+          .from("loyalty_counter_terminals")
+          .select(
+            "id, business_id, branch_id, name, program_kind, program_id, rotation_seconds, cooldown_hours, is_active, archived_at, last_seen_at, created_at",
+          )
+          .eq("business_id", data.businessId)
+          .order("created_at", { ascending: false })
+          .limit(100),
+        db
+          .from("branches")
+          .select("id, name, display_name")
+          .eq("business_id", data.businessId)
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .order("position"),
+        db
+          .from("loyalty_programs")
+          .select("id, title")
+          .eq("business_id", data.businessId)
+          .eq("active", true)
+          .order("created_at", { ascending: false }),
+        db
+          .from("loyalty_spin_programs")
+          .select("id, name")
+          .eq("business_id", data.businessId)
+          .eq("active", true)
+          .order("created_at", { ascending: false }),
+        db
+          .from("loyalty_challenge_programs")
+          .select("id, name")
+          .eq("business_id", data.businessId)
+          .eq("active", true)
+          .order("created_at", { ascending: false }),
+        db
+          .from("loyalty_counter_scans")
+          .select("id", { count: "exact", head: true })
+          .eq("business_id", data.businessId)
+          .eq("outcome", "accepted")
+          .gte("created_at", since),
+        db
+          .from("loyalty_counter_scans")
+          .select("id", { count: "exact", head: true })
+          .eq("business_id", data.businessId)
+          .neq("outcome", "accepted")
+          .gte("created_at", since),
+      ]);
+
+    if (terminals.error) throw new Error(terminals.error.message);
+
+    return {
+      terminals: (terminals.data ?? []) as LoyaltyCounterTerminal[],
+      branches: (branches.data ?? []) as { id: string; name: string; display_name: string | null }[],
+      stampPrograms: ((stampProgs.data ?? []) as { id: string; title: string }[]).map((p) => ({
+        id: p.id,
+        label: p.title,
+      })),
+      spinPrograms: ((spinProgs.data ?? []) as { id: string; name: string }[]).map((p) => ({
+        id: p.id,
+        label: p.name,
+      })),
+      challengePrograms: ((challengeProgs.data ?? []) as { id: string; name: string }[]).map(
+        (p) => ({ id: p.id, label: p.name }),
+      ),
+      accepted7d: accepted.count ?? 0,
+      rejected7d: rejected.count ?? 0,
+    };
+  });
+
+export const saveLoyaltyCounter = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bidSchema,
+        id: z.string().uuid().optional(),
+        name: z.string().trim().min(1).max(80),
+        branchId: z.string().uuid().nullable().default(null),
+        programKind: kindSchema.default("stamp"),
+        programId: z.string().uuid().nullable().default(null),
+        rotationSeconds: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
+        cooldownHours: z.number().int().min(0).max(168).default(6),
+        isActive: z.boolean().default(true),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireManager(context.supabase, context.userId, data.businessId);
+    const db = await adminDb();
+    const basePatch = {
+      name: data.name,
+      branch_id: data.branchId,
+      program_kind: data.programKind,
+      program_id: data.programId,
+      rotation_seconds: data.rotationSeconds,
+      cooldown_hours: data.cooldownHours,
+      is_active: data.isActive,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (data.id) {
+      const { error } = await db
+        .from("loyalty_counter_terminals")
+        .update(basePatch)
+        .eq("id", data.id)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { id: data.id };
+    }
+
+    const dk = makeDisplayKey();
+    const { data: inserted, error } = await db
+      .from("loyalty_counter_terminals")
+      .insert({
+        ...basePatch,
+        business_id: data.businessId,
+        display_key: dk.raw,
+        display_key_hash: dk.hash,
+      })
+      .select("id")
+      .single();
+    if (error || !inserted) throw new Error(error?.message ?? "Could not create counter terminal.");
+    return { id: (inserted as { id: string }).id };
+  });
+
+export const loyaltyCounterAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bidSchema,
+        id: z.string().uuid(),
+        action: z.enum(["link", "regenerate", "archive", "restore"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireManager(
+      context.supabase,
+      context.userId,
+      data.businessId,
+      data.action === "link" ? "loyalty.view" : "loyalty.manage",
+    );
+    const db = await adminDb();
+
+    if (data.action === "link") {
+      const { data: row, error } = await db
+        .from("loyalty_counter_terminals")
+        .select("display_key")
+        .eq("id", data.id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (error || !row) throw new Error("Counter terminal not found.");
+      return { key: (row as { display_key: string }).display_key };
+    }
+
+    if (data.action === "regenerate") {
+      const dk = makeDisplayKey();
+      const { error } = await db
+        .from("loyalty_counter_terminals")
+        .update({
+          display_key: dk.raw,
+          display_key_hash: dk.hash,
+          signing_secret: crypto.randomBytes(32).toString("hex"),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", data.id)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { key: dk.raw };
+    }
+
+    const patch =
+      data.action === "archive"
+        ? { archived_at: new Date().toISOString(), is_active: false, updated_at: new Date().toISOString() }
+        : { archived_at: null, updated_at: new Date().toISOString() };
+    const { error } = await db
+      .from("loyalty_counter_terminals")
+      .update(patch)
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { key: null };
+  });
+
+async function resolveProgramLabel(
+  db: ReturnType<typeof asUntypedDb>,
+  businessId: string,
+  kind: CounterProgramKind,
+  programId: string | null,
+): Promise<{ id: string | null; label: string }> {
+  if (kind === "stamp") {
+    let q = db
+      .from("loyalty_programs")
+      .select("id, title")
+      .eq("business_id", businessId)
+      .eq("active", true);
+    if (programId) q = q.eq("id", programId);
+    const { data } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const row = data as { id: string; title: string } | null;
+    return { id: row?.id ?? null, label: row?.title ?? "Stamp card" };
+  }
+  const table = kind === "spin" ? "loyalty_spin_programs" : "loyalty_challenge_programs";
+  let q = db.from(table).select("id, name").eq("business_id", businessId).eq("active", true);
+  if (programId) q = q.eq("id", programId);
+  const { data } = await q.order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const row = data as { id: string; name: string } | null;
+  return {
+    id: row?.id ?? null,
+    label: row?.name ?? (kind === "spin" ? "Spin-to-Win" : "Challenge streak"),
+  };
+}
+
+/** Public kiosk endpoint — never returns signing_secret or display_key. */
+export const getLoyaltyCounterDisplay = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ key: z.string().max(100) }).parse(d))
+  .handler(async ({ data }): Promise<LoyaltyCounterDisplay | null> => {
+    if (!COUNTER_DISPLAY_KEY_RE.test(data.key)) return null;
+    const db = await adminDb();
+    const { data: row } = await db
+      .from("loyalty_counter_terminals")
+      .select(
+        "id, business_id, branch_id, name, program_kind, program_id, signing_secret, rotation_seconds, cooldown_hours, is_active, archived_at",
+      )
+      .eq("display_key_hash", sha256Hex(data.key))
+      .is("archived_at", null)
+      .maybeSingle();
+    if (!row) return null;
+
+    const t = row as {
+      id: string;
+      business_id: string;
+      branch_id: string | null;
+      name: string;
+      program_kind: CounterProgramKind;
+      program_id: string | null;
+      signing_secret: string;
+      rotation_seconds: number;
+      cooldown_hours: number;
+      is_active: boolean;
+    };
+
+    const [bizRes, branchRes, prog] = await Promise.all([
+      db.from("businesses").select("name, timezone").eq("id", t.business_id).maybeSingle(),
+      t.branch_id
+        ? db.from("branches").select("name, display_name").eq("id", t.branch_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      resolveProgramLabel(db, t.business_id, t.program_kind, t.program_id),
+    ]);
+
+    void db
+      .from("loyalty_counter_terminals")
+      .update({ last_seen_at: new Date().toISOString() })
+      .eq("id", t.id);
+
+    const serverMs = Date.now();
+    const stepMs = t.rotation_seconds * 1000;
+    const currentBucket = timeBucket(serverMs, t.rotation_seconds);
+    const codes: CounterDisplayCode[] = t.is_active
+      ? [0, 1, 2, 3].map((i) => {
+          const b = currentBucket + i;
+          return {
+            code: makeCode(t.signing_secret, t.id, b),
+            startsAt: b * stepMs,
+            endsAt: (b + 1) * stepMs,
+          };
+        })
+      : [];
+
+    const biz = bizRes.data as { name?: string; timezone?: string } | null;
+    const br = branchRes.data as { name?: string; display_name?: string | null } | null;
+    return {
+      active: t.is_active,
+      business: biz?.name ?? "Loyalty Counter",
+      location: br ? br.display_name?.trim() || br.name || "" : "",
+      counterName: t.name,
+      programKind: t.program_kind,
+      programLabel: prog.label,
+      rotationSeconds: t.rotation_seconds,
+      cooldownHours: t.cooldown_hours,
+      timezone: biz?.timezone || "Asia/Kolkata",
+      serverMs,
+      codes,
+    };
+  });
+
+/** Public customer claim endpoint after scanning a rotating counter QR code. */
+export const claimLoyaltyCounterQr = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        code: z.string().min(10).max(160),
+        phone: z.string().trim().min(6).max(30),
+        name: z.string().trim().max(80).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const parsed = parseCounterScanCode(data.code);
+    if (!parsed) {
+      throw new Error("This QR code is invalid. Please scan the live screen again.");
+    }
+    const phoneKey = cleanCounterPhoneKey(data.phone);
+    if (phoneKey.length < 6) {
+      throw new Error("Enter a valid mobile number.");
+    }
+
+    const db = await adminDb();
+    const { data: row } = await db
+      .from("loyalty_counter_terminals")
+      .select(
+        "id, business_id, branch_id, name, program_kind, program_id, signing_secret, rotation_seconds, cooldown_hours, is_active, archived_at",
+      )
+      .eq("id", parsed.terminalId)
+      .maybeSingle();
+    if (!row) throw new Error("Counter terminal not found.");
+
+    const t = row as {
+      id: string;
+      business_id: string;
+      branch_id: string | null;
+      name: string;
+      program_kind: CounterProgramKind;
+      program_id: string | null;
+      signing_secret: string;
+      rotation_seconds: number;
+      cooldown_hours: number;
+      is_active: boolean;
+      archived_at: string | null;
+    };
+
+    const logScan = async (
+      outcome: "accepted" | "rejected" | "duplicate",
+      reason: string,
+      resolvedProgramId: string | null = t.program_id,
+    ) => {
+      await db.from("loyalty_counter_scans").insert({
+        terminal_id: t.id,
+        business_id: t.business_id,
+        branch_id: t.branch_id,
+        phone_key: phoneKey,
+        customer_name: data.name || "Customer",
+        program_kind: t.program_kind,
+        program_id: resolvedProgramId,
+        token_bucket: parsed.bucket,
+        outcome,
+        reason,
+      });
+    };
+
+    if (t.archived_at || !t.is_active) {
+      await logScan("rejected", "terminal_inactive");
+      throw new Error("This loyalty counter is currently paused.");
+    }
+
+    const nowBucket = timeBucket(Date.now(), t.rotation_seconds);
+    if (Math.abs(nowBucket - parsed.bucket) > 1) {
+      await logScan("rejected", "expired_qr");
+      throw new Error("This QR code expired. Scan the fresh code on the counter screen.");
+    }
+
+    const expected = Buffer.from(signBucket(t.signing_secret, t.id, parsed.bucket), "utf8");
+    const provided = Buffer.from(parsed.sig, "utf8");
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+      await logScan("rejected", "invalid_signature");
+      throw new Error("Invalid QR signature. Please scan directly from the counter screen.");
+    }
+
+    if (t.cooldown_hours > 0) {
+      const since = new Date(Date.now() - t.cooldown_hours * 3_600_000).toISOString();
+      const { data: recent } = await db
+        .from("loyalty_counter_scans")
+        .select("id")
+        .eq("terminal_id", t.id)
+        .eq("phone_key", phoneKey)
+        .eq("outcome", "accepted")
+        .gte("created_at", since)
+        .limit(1)
+        .maybeSingle();
+      if (recent) {
+        await logScan("duplicate", `cooldown_${t.cooldown_hours}h`);
+        throw new Error(
+          `You already checked in here recently. Please try again after ${t.cooldown_hours} hour(s).`,
+        );
+      }
+    }
+
+    const prog = await resolveProgramLabel(db, t.business_id, t.program_kind, t.program_id);
+    if (!prog.id) {
+      await logScan("rejected", "no_active_program");
+      throw new Error("No active loyalty program is linked to this counter yet.");
+    }
+
+    const customerName = data.name.trim() || `Guest ${phoneKey.slice(-4)}`;
+    const nowIso = new Date().toISOString();
+
+    if (t.program_kind === "stamp") {
+      const { data: pRow } = await db
+        .from("loyalty_programs")
+        .select("id, title, stamps_required, reward_text")
+        .eq("id", prog.id)
+        .maybeSingle();
+      const required = Math.max(1, Number((pRow as { stamps_required?: number } | null)?.stamps_required ?? 10));
+      const { data: existing } = await db
+        .from("loyalty_cards")
+        .select("id, code, stamps, total_stamps, rewards_available")
+        .eq("program_id", prog.id)
+        .eq("phone_key", phoneKey)
+        .maybeSingle();
+
+      const card = existing as {
+        id: string;
+        code: string;
+        stamps: number;
+        total_stamps: number;
+        rewards_available: number;
+      } | null;
+
+      let code = card?.code ?? makeCardCode();
+      let newStamps = (card?.stamps ?? 0) + 1;
+      const newTotal = (card?.total_stamps ?? 0) + 1;
+      let newRewards = card?.rewards_available ?? 0;
+      let rewardUnlocked = false;
+      if (newStamps >= required) {
+        newStamps -= required;
+        newRewards += 1;
+        rewardUnlocked = true;
+      }
+
+      if (card) {
+        const { error } = await db
+          .from("loyalty_cards")
+          .update({
+            stamps: newStamps,
+            total_stamps: newTotal,
+            rewards_available: newRewards,
+            last_stamp_at: nowIso,
+            ...(data.name.trim() ? { name: data.name.trim() } : {}),
+          })
+          .eq("id", card.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { data: created, error } = await db
+          .from("loyalty_cards")
+          .insert({
+            business_id: t.business_id,
+            program_id: prog.id,
+            code,
+            name: customerName,
+            phone: data.phone,
+            phone_key: phoneKey,
+            stamps: newStamps,
+            total_stamps: newTotal,
+            rewards_available: newRewards,
+            last_stamp_at: nowIso,
+          })
+          .select("code")
+          .single();
+        if (error) throw new Error(error.message);
+        code = (created as { code: string }).code;
+      }
+
+      await logScan("accepted", rewardUnlocked ? "reward_unlocked" : "stamp_added", prog.id);
+      return {
+        ok: true,
+        kind: "stamp" as const,
+        programLabel: prog.label,
+        rewardUnlocked,
+        stamps: newStamps,
+        required,
+        rewardsAvailable: newRewards,
+        cardUrl: `/stamp-card/${code}`,
+        message: rewardUnlocked
+          ? `Congratulations! You unlocked a reward on ${prog.label}!`
+          : `+1 stamp added! (${newStamps} / ${required} toward your reward)`,
+      };
+    }
+
+    if (t.program_kind === "spin") {
+      const { data: existing } = await db
+        .from("loyalty_spin_cards")
+        .select("id, code, visits_balance")
+        .eq("program_id", prog.id)
+        .eq("phone_key", phoneKey)
+        .maybeSingle();
+      const card = existing as { id: string; code: string; visits_balance: number } | null;
+      const newVisits = (card?.visits_balance ?? 0) + 1;
+
+      if (card) {
+        const { error } = await db
+          .from("loyalty_spin_cards")
+          .update({ visits_balance: newVisits, last_visit_at: nowIso, updated_at: nowIso })
+          .eq("id", card.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await db.from("loyalty_spin_cards").insert({
+          program_id: prog.id,
+          business_id: t.business_id,
+          code: makeCardCode(),
+          customer_name: customerName,
+          phone_key: phoneKey,
+          visits_balance: 1,
+          last_visit_at: nowIso,
+        });
+        if (error) throw new Error(error.message);
+      }
+      await logScan("accepted", "spin_visit_added", prog.id);
+      return {
+        ok: true,
+        kind: "spin" as const,
+        programLabel: prog.label,
+        visits: newVisits,
+        message: `+1 visit added to ${prog.label}! Total balance: ${newVisits} visit(s).`,
+      };
+    }
+
+    // challenge
+    const { data: existing } = await db
+      .from("loyalty_challenge_cards")
+      .select("id, code, balance")
+      .eq("program_id", prog.id)
+      .eq("phone_key", phoneKey)
+      .maybeSingle();
+    const card = existing as { id: string; code: string; balance: number } | null;
+    const newStreak = (card?.balance ?? 0) + 1;
+    if (card) {
+      const { error } = await db
+        .from("loyalty_challenge_cards")
+        .update({ balance: newStreak, last_check_in_at: nowIso, updated_at: nowIso })
+        .eq("id", card.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await db.from("loyalty_challenge_cards").insert({
+        program_id: prog.id,
+        business_id: t.business_id,
+        code: makeCardCode(),
+        customer_name: customerName,
+        phone_key: phoneKey,
+        balance: 1,
+        last_check_in_at: nowIso,
+      });
+      if (error) throw new Error(error.message);
+    }
+    await logScan("accepted", "challenge_checkin", prog.id);
+    return {
+      ok: true,
+      kind: "challenge" as const,
+      programLabel: prog.label,
+      streak: newStreak,
+      message: `Streak check-in recorded on ${prog.label}! Current progress: ${newStreak}.`,
+    };
+  });

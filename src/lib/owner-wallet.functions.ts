@@ -47,3 +47,180 @@ export const googleWalletAccountLink = createServerFn({method:"POST"}).inputVali
  const {saveUrl}=await import("./google-wallet.server");const url=await saveUrl(config,siteOrigin(),googleAccountClass(a,config.issuerId,googleLogoUrl()),obj);
  await logWallet(supabaseAdmin as never,"pass_created",true,"Loyalty account Google Wallet save link created.");return {url};
 });
+
+export type BusinessWalletPassRow = {
+  id: string;
+  kind: "card" | "pack" | "voucher" | "account";
+  code: string;
+  holderName: string;
+  platform: "google" | "apple";
+  status: string;
+  lastSynced: string | null;
+  pending: boolean;
+  attempts: number;
+  lastError: string | null;
+  cardUrl: string;
+};
+
+/** Business-scoped Wallet Passes overview for owners & loyalty managers (never exposes platform keys). */
+export const listBusinessWalletPasses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40) }).parse(d))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      googleConfigured: boolean;
+      appleConfigured: boolean;
+      passes: BusinessWalletPassRow[];
+    }> => {
+      const client = context.supabase as unknown as Client;
+      const [canView, canManage, canBiz] = await Promise.all([
+        client.rpc("has_business_permission", {
+          _business_id: data.businessId,
+          _permission: "loyalty.view",
+        }),
+        client.rpc("has_business_permission", {
+          _business_id: data.businessId,
+          _permission: "loyalty.manage",
+        }),
+        client.rpc("can_manage_business", { _business_id: data.businessId }),
+      ]);
+      if (canView.data !== true && canManage.data !== true && canBiz.data !== true) {
+        throw new Error("You don't have permission to view Wallet passes for this business.");
+      }
+
+      const [{ appleConfig, googleConfig }, { supabaseAdmin }] = await Promise.all([
+        import("./wallet-config.server"),
+        import("@/integrations/supabase/client.server"),
+      ]);
+      const sa = supabaseAdmin as unknown as Client;
+
+      const [cardsRes, packsRes, vouchersRes, accountsRes] = await Promise.all([
+        sa
+          .from("loyalty_cards")
+          .select("id, code, name")
+          .eq("business_id", data.businessId)
+          .limit(300),
+        sa
+          .from("loyalty_visit_packs")
+          .select("id, code, name")
+          .eq("business_id", data.businessId)
+          .limit(300),
+        sa
+          .from("customer_vouchers")
+          .select("id, code, name")
+          .eq("business_id", data.businessId)
+          .limit(300),
+        sa
+          .from("loyalty_accounts")
+          .select("id, code, customer_name")
+          .eq("business_id", data.businessId)
+          .limit(300),
+      ]);
+
+      const out: BusinessWalletPassRow[] = [];
+
+      const loadGroup = async (
+        kind: BusinessWalletPassRow["kind"],
+        holders: { id: string; code: string; name?: string; customer_name?: string }[],
+        passTable: string,
+        queueTable: string,
+        fk: string,
+        urlPrefix: string,
+        hasPlatform: boolean,
+      ) => {
+        if (holders.length === 0) return;
+        const ids = holders.map((h) => h.id);
+        const byId = new Map(holders.map((h) => [h.id, h]));
+        const [pRes, qRes] = await Promise.all([
+          sa
+            .from(passTable)
+            .select(
+              hasPlatform
+                ? `${fk}, platform, status, last_synced_at`
+                : `${fk}, status, last_synced_at`,
+            )
+            .in(fk, ids),
+          sa.from(queueTable).select(`${fk}, attempts, last_error`).in(fk, ids),
+        ]);
+        const qByFk = new Map<string, { attempts: number; last_error: string | null }>();
+        for (const qr of (qRes.data ?? []) as Record<string, unknown>[]) {
+          qByFk.set(String(qr[fk]), {
+            attempts: Number(qr["attempts"] ?? 0),
+            last_error: qr["last_error"] ? String(qr["last_error"]) : null,
+          });
+        }
+        for (const pr of (pRes.data ?? []) as Record<string, unknown>[]) {
+          const id = String(pr[fk]);
+          const h = byId.get(id);
+          if (!h) continue;
+          const q = qByFk.get(id);
+          const platform = hasPlatform && pr["platform"] === "apple" ? "apple" : "google";
+          out.push({
+            id: `${kind}:${platform}:${id}`,
+            kind,
+            code: h.code,
+            holderName: h.customer_name || h.name || "Customer",
+            platform,
+            status: String(pr["status"] ?? "active"),
+            lastSynced: pr["last_synced_at"] ? String(pr["last_synced_at"]) : null,
+            pending: !!q,
+            attempts: q?.attempts ?? 0,
+            lastError: q?.last_error ?? null,
+            cardUrl: `${urlPrefix}/${h.code}`,
+          });
+        }
+      };
+
+      await Promise.all([
+        loadGroup(
+          "card",
+          (cardsRes.data ?? []) as { id: string; code: string; name?: string }[],
+          "wallet_passes",
+          "wallet_sync_queue",
+          "card_id",
+          "/stamp-card",
+          true,
+        ),
+        loadGroup(
+          "pack",
+          (packsRes.data ?? []) as { id: string; code: string; name?: string }[],
+          "visit_pack_wallet_passes",
+          "visit_pack_wallet_queue",
+          "pack_id",
+          "/visit-pack",
+          true,
+        ),
+        loadGroup(
+          "voucher",
+          (vouchersRes.data ?? []) as { id: string; code: string; name?: string }[],
+          "customer_voucher_wallet_passes",
+          "customer_voucher_wallet_queue",
+          "voucher_id",
+          "/my-voucher",
+          true,
+        ),
+        loadGroup(
+          "account",
+          (accountsRes.data ?? []) as { id: string; code: string; customer_name?: string }[],
+          "loyalty_account_wallet_passes",
+          "loyalty_account_wallet_queue",
+          "account_id",
+          "/loyalty-card",
+          false,
+        ),
+      ]);
+
+      return {
+        googleConfigured: !!googleConfig(),
+        appleConfigured: !!appleConfig(),
+        passes: out.sort((a, b) => {
+          if (a.lastError && !b.lastError) return -1;
+          if (!a.lastError && b.lastError) return 1;
+          return (b.lastSynced ?? "").localeCompare(a.lastSynced ?? "");
+        }),
+      };
+    },
+  );

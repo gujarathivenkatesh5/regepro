@@ -144,15 +144,31 @@ const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-async function requireBusinessManager(supabase: SupabaseClient<Database>, businessId: string) {
-  const [canBiz, isAdmin] = await Promise.all([
+async function requireBusinessManager(
+  supabase: SupabaseClient<Database>,
+  businessId: string,
+  perm: string = "loyalty.manage",
+) {
+  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const [canBiz, isAdmin, hasPerm, hasManage] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
-    supabase.rpc("has_role", {
-      _user_id: (await supabase.auth.getUser()).data.user?.id ?? "",
-      _role: "admin",
-    }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_business_permission", { _business_id: businessId, _permission: perm }),
+    perm !== "loyalty.manage"
+      ? supabase.rpc("has_business_permission", {
+          _business_id: businessId,
+          _permission: "loyalty.manage",
+        })
+      : Promise.resolve({ data: false }),
   ]);
-  if (canBiz.data === true || isAdmin.data === true) return;
+  if (
+    canBiz.data === true ||
+    isAdmin.data === true ||
+    hasPerm.data === true ||
+    hasManage.data === true
+  ) {
+    return;
+  }
   throw new Error("You don't have permission to manage loyalty for this business.");
 }
 
@@ -169,7 +185,7 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view");
     const db = await dbAdmin();
     await db
       .from("loyalty_automation_settings")
@@ -265,7 +281,7 @@ export const saveSpinProgram = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const { data: row, error } = await db
       .from<SpinProgramRow>("loyalty_spin_programs")
@@ -298,7 +314,7 @@ export const issueSpinCard = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.enrol");
     const db = await dbAdmin();
     const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
     if (phoneKey.length < 6) throw new Error("Enter a valid phone number.");
@@ -336,7 +352,7 @@ export const spinCardAddVisit = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
     const { data: card } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
@@ -383,7 +399,7 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, cardId: uuid, byPhone: z.boolean().default(false) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
     const { data: card } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
@@ -458,7 +474,7 @@ export const collectOrUndoGift = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, giftId: uuid, undo: z.boolean().default(false) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.redeem");
     const db = await dbAdmin();
     const { data: gift } = await db
       .from<LoyaltyGiftRow>("loyalty_gifts")
@@ -511,7 +527,7 @@ export const saveChallengeProgram = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const { data: row, error } = await db
       .from<ChallengeProgramRow>("loyalty_challenge_programs")
@@ -549,7 +565,7 @@ export const issueChallengeCard = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.enrol");
     const db = await dbAdmin();
     const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
     const existing = await db
@@ -580,7 +596,7 @@ export const challengeCheckIn = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, cardId: uuid, redeem: z.boolean().default(false) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.earn");
     const db = await dbAdmin();
     const { data: card } = await db
       .from<ChallengeCardRow>("loyalty_challenge_cards")
@@ -700,7 +716,7 @@ export const saveLoyaltyAutomations = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const { error } = await db.from("loyalty_automation_settings").upsert({
       business_id: data.businessId,
@@ -770,7 +786,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const parsed = parseCsvText(data.csvText);
     const map = guessCsvMapping(parsed.headings);

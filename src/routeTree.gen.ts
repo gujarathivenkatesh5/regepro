@@ -19,6 +19,7 @@ import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FeaturesRouteImport } from './routes/features'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
+import { Route as LoyaltyCheckinRouteImport } from './routes/loyalty-checkin'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as QrManageRouteImport } from './routes/qr-manage'
@@ -58,6 +59,7 @@ import { Route as IndustriesSlugRouteImport } from './routes/industries.$slug'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as JoinProgramIdRouteImport } from './routes/join.$programId'
 import { Route as LoyaltyCardCodeRouteImport } from './routes/loyalty-card.$code'
+import { Route as LoyaltyDisplayKeyRouteImport } from './routes/loyalty-display.$key'
 import { Route as MyVoucherCodeRouteImport } from './routes/my-voucher.$code'
 import { Route as OfferCodeRouteImport } from './routes/offer.$code'
 import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
@@ -172,6 +174,11 @@ const HelpRoute = HelpRouteImport.update({
 const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
   id: '/llms.txt',
   path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoyaltyCheckinRoute = LoyaltyCheckinRouteImport.update({
+  id: '/loyalty-checkin',
+  path: '/loyalty-checkin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingRoute = PricingRouteImport.update({
@@ -368,6 +375,11 @@ const JoinProgramIdRoute = JoinProgramIdRouteImport.update({
 const LoyaltyCardCodeRoute = LoyaltyCardCodeRouteImport.update({
   id: '/loyalty-card/$code',
   path: '/loyalty-card/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoyaltyDisplayKeyRoute = LoyaltyDisplayKeyRouteImport.update({
+  id: '/loyalty-display/$key',
+  path: '/loyalty-display/$key',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyVoucherCodeRoute = MyVoucherCodeRouteImport.update({
@@ -735,6 +747,7 @@ export interface FileRoutesByFullPath {
   '/features': typeof FeaturesRoute
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/loyalty-checkin': typeof LoyaltyCheckinRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -771,6 +784,7 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
   '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
+  '/loyalty-display/$key': typeof LoyaltyDisplayKeyRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -851,6 +865,7 @@ export interface FileRoutesByTo {
   '/features': typeof FeaturesRoute
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/loyalty-checkin': typeof LoyaltyCheckinRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -887,6 +902,7 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
   '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
+  '/loyalty-display/$key': typeof LoyaltyDisplayKeyRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -969,6 +985,7 @@ export interface FileRoutesById {
   '/features': typeof FeaturesRoute
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
+  '/loyalty-checkin': typeof LoyaltyCheckinRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -1005,6 +1022,7 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/join/$programId': typeof JoinProgramIdRoute
   '/loyalty-card/$code': typeof LoyaltyCardCodeRoute
+  '/loyalty-display/$key': typeof LoyaltyDisplayKeyRoute
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
@@ -1087,6 +1105,7 @@ export interface FileRouteTypes {
     | '/features'
     | '/help'
     | '/llms.txt'
+    | '/loyalty-checkin'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1123,6 +1142,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/join/$programId'
     | '/loyalty-card/$code'
+    | '/loyalty-display/$key'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1203,6 +1223,7 @@ export interface FileRouteTypes {
     | '/features'
     | '/help'
     | '/llms.txt'
+    | '/loyalty-checkin'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1239,6 +1260,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/join/$programId'
     | '/loyalty-card/$code'
+    | '/loyalty-display/$key'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1320,6 +1342,7 @@ export interface FileRouteTypes {
     | '/features'
     | '/help'
     | '/llms.txt'
+    | '/loyalty-checkin'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1356,6 +1379,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/join/$programId'
     | '/loyalty-card/$code'
+    | '/loyalty-display/$key'
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
@@ -1438,6 +1462,7 @@ export interface RootRouteChildren {
   FeaturesRoute: typeof FeaturesRoute
   HelpRoute: typeof HelpRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
+  LoyaltyCheckinRoute: typeof LoyaltyCheckinRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   QrManageRoute: typeof QrManageRoute
@@ -1467,6 +1492,7 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   JoinProgramIdRoute: typeof JoinProgramIdRoute
   LoyaltyCardCodeRoute: typeof LoyaltyCardCodeRoute
+  LoyaltyDisplayKeyRoute: typeof LoyaltyDisplayKeyRoute
   MyVoucherCodeRoute: typeof MyVoucherCodeRoute
   OfferCodeRoute: typeof OfferCodeRoute
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
@@ -1596,6 +1622,13 @@ declare module '@tanstack/react-router' {
       path: '/llms.txt'
       fullPath: '/llms.txt'
       preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/loyalty-checkin': {
+      id: '/loyalty-checkin'
+      path: '/loyalty-checkin'
+      fullPath: '/loyalty-checkin'
+      preLoaderRoute: typeof LoyaltyCheckinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing': {
@@ -1869,6 +1902,13 @@ declare module '@tanstack/react-router' {
       path: '/loyalty-card/$code'
       fullPath: '/loyalty-card/$code'
       preLoaderRoute: typeof LoyaltyCardCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/loyalty-display/$key': {
+      id: '/loyalty-display/$key'
+      path: '/loyalty-display/$key'
+      fullPath: '/loyalty-display/$key'
+      preLoaderRoute: typeof LoyaltyDisplayKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my-voucher/$code': {
@@ -2397,6 +2437,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesRoute: FeaturesRoute,
   HelpRoute: HelpRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
+  LoyaltyCheckinRoute: LoyaltyCheckinRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   QrManageRoute: QrManageRoute,
@@ -2426,6 +2467,7 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   JoinProgramIdRoute: JoinProgramIdRoute,
   LoyaltyCardCodeRoute: LoyaltyCardCodeRoute,
+  LoyaltyDisplayKeyRoute: LoyaltyDisplayKeyRoute,
   MyVoucherCodeRoute: MyVoucherCodeRoute,
   OfferCodeRoute: OfferCodeRoute,
   OrderBusinessIdRoute: OrderBusinessIdRoute,

@@ -40,6 +40,7 @@ import { Route as ActivateQrIdRouteImport } from './routes/activate.$qrId'
 import { Route as AffiliateJoinRouteImport } from './routes/affiliate.join'
 import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
 import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
+import { Route as AttendanceDisplayKeyRouteImport } from './routes/attendance-display.$key'
 import { Route as BBidRouteImport } from './routes/b.$bid'
 import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
@@ -273,6 +274,11 @@ const AppreciateCodeRoute = AppreciateCodeRouteImport.update({
 const ApproveTokenRoute = ApproveTokenRouteImport.update({
   id: '/approve/$token',
   path: '/approve/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AttendanceDisplayKeyRoute = AttendanceDisplayKeyRouteImport.update({
+  id: '/attendance-display/$key',
+  path: '/attendance-display/$key',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BBidRoute = BBidRouteImport.update({
@@ -726,6 +732,7 @@ export interface FileRoutesByFullPath {
   '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
+  '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
   '/b/$bid': typeof BBidRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
@@ -837,6 +844,7 @@ export interface FileRoutesByTo {
   '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
+  '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
   '/b/$bid': typeof BBidRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
@@ -950,6 +958,7 @@ export interface FileRoutesById {
   '/affiliate/join': typeof AffiliateJoinRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
+  '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
   '/b/$bid': typeof BBidRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/book/$businessId': typeof BookBusinessIdRoute
@@ -1063,6 +1072,7 @@ export interface FileRouteTypes {
     | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
+    | '/attendance-display/$key'
     | '/b/$bid'
     | '/blog/$slug'
     | '/book/$businessId'
@@ -1174,6 +1184,7 @@ export interface FileRouteTypes {
     | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
+    | '/attendance-display/$key'
     | '/b/$bid'
     | '/blog/$slug'
     | '/book/$businessId'
@@ -1286,6 +1297,7 @@ export interface FileRouteTypes {
     | '/affiliate/join'
     | '/appreciate/$code'
     | '/approve/$token'
+    | '/attendance-display/$key'
     | '/b/$bid'
     | '/blog/$slug'
     | '/book/$businessId'
@@ -1392,6 +1404,7 @@ export interface RootRouteChildren {
   AffiliateJoinRoute: typeof AffiliateJoinRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
   ApproveTokenRoute: typeof ApproveTokenRoute
+  AttendanceDisplayKeyRoute: typeof AttendanceDisplayKeyRoute
   BBidRoute: typeof BBidRoute
   BlogSlugRoute: typeof BlogSlugRoute
   BookBusinessIdRoute: typeof BookBusinessIdRoute
@@ -1678,6 +1691,13 @@ declare module '@tanstack/react-router' {
       path: '/approve/$token'
       fullPath: '/approve/$token'
       preLoaderRoute: typeof ApproveTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/attendance-display/$key': {
+      id: '/attendance-display/$key'
+      path: '/attendance-display/$key'
+      fullPath: '/attendance-display/$key'
+      preLoaderRoute: typeof AttendanceDisplayKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/b/$bid': {
@@ -2311,6 +2331,7 @@ const rootRouteChildren: RootRouteChildren = {
   AffiliateJoinRoute: AffiliateJoinRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,
   ApproveTokenRoute: ApproveTokenRoute,
+  AttendanceDisplayKeyRoute: AttendanceDisplayKeyRoute,
   BBidRoute: BBidRoute,
   BlogSlugRoute: BlogSlugRoute,
   BookBusinessIdRoute: BookBusinessIdRoute,

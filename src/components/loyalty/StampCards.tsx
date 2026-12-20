@@ -193,7 +193,7 @@ function Counter({ programs, onDone, canStamp, canUse }: { programs: Map<string,
   );
 }
 
-export function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (text: string) => void }) {
+export function ScanDialog({ onClose, onCode, title = "Scan card", description = "Point the camera at the QR code on the customer's card." }: { onClose: () => void; onCode: (text: string) => void; title?: string; description?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -222,7 +222,7 @@ export function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Scan card</DialogTitle><DialogDescription>Point the camera at the QR code on the customer's card.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
         {problem ? <p className="text-sm text-destructive">{problem}</p> : <video ref={video} className="w-full rounded-xl bg-black" muted playsInline />}
       </DialogContent>
     </Dialog>

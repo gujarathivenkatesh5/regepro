@@ -2740,6 +2740,37 @@ export type Database = {
           },
         ]
       }
+      attendance_qr_events: {
+        Row: {
+          business_id: string
+          created_at: string
+          id: number
+          outcome: string
+          staff_id: string | null
+          terminal_id: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          created_at?: string
+          id?: never
+          outcome: string
+          staff_id?: string | null
+          terminal_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          business_id?: string
+          created_at?: string
+          id?: never
+          outcome?: string
+          staff_id?: string | null
+          terminal_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       attendance_records: {
         Row: {
           branch_id: string | null
@@ -2753,10 +2784,14 @@ export type Database = {
           in_distance_m: number | null
           in_lat: number | null
           in_lng: number | null
+          in_qr_slot: number | null
+          in_terminal_id: string | null
           out_accuracy_m: number | null
           out_distance_m: number | null
           out_lat: number | null
           out_lng: number | null
+          out_qr_slot: number | null
+          out_terminal_id: string | null
           review_note: string
           review_status: string
           reviewed_at: string | null
@@ -2778,10 +2813,14 @@ export type Database = {
           in_distance_m?: number | null
           in_lat?: number | null
           in_lng?: number | null
+          in_qr_slot?: number | null
+          in_terminal_id?: string | null
           out_accuracy_m?: number | null
           out_distance_m?: number | null
           out_lat?: number | null
           out_lng?: number | null
+          out_qr_slot?: number | null
+          out_terminal_id?: string | null
           review_note?: string
           review_status?: string
           reviewed_at?: string | null
@@ -2802,10 +2841,14 @@ export type Database = {
           in_distance_m?: number | null
           in_lat?: number | null
           in_lng?: number | null
+          in_qr_slot?: number | null
+          in_terminal_id?: string | null
           out_accuracy_m?: number | null
           out_distance_m?: number | null
           out_lat?: number | null
           out_lng?: number | null
+          out_qr_slot?: number | null
+          out_terminal_id?: string | null
           review_note?: string
           review_status?: string
           reviewed_at?: string | null
@@ -2830,10 +2873,109 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "attendance_records_in_terminal_id_fkey"
+            columns: ["in_terminal_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_terminals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_records_out_terminal_id_fkey"
+            columns: ["out_terminal_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_terminals"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "attendance_records_staff_id_fkey"
             columns: ["staff_id"]
             isOneToOne: false
             referencedRelation: "staff_members"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      attendance_terminal_secrets: {
+        Row: {
+          display_key: string
+          secret: string
+          terminal_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          display_key: string
+          secret: string
+          terminal_id: string
+        }
+        Update: {
+          display_key?: string
+          secret?: string
+          terminal_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_terminal_secrets_terminal_id_fkey"
+            columns: ["terminal_id"]
+            isOneToOne: true
+            referencedRelation: "attendance_terminals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      attendance_terminals: {
+        Row: {
+          archived_at: string | null
+          branch_id: string | null
+          business_id: string
+          created_at: string
+          created_by: string | null
+          credentials_changed_at: string
+          id: string
+          is_active: boolean
+          last_seen_at: string | null
+          name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string | null
+          branch_id?: string | null
+          business_id: string
+          created_at?: string
+          created_by?: string | null
+          credentials_changed_at?: string
+          id?: string
+          is_active?: boolean
+          last_seen_at?: string | null
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          branch_id?: string | null
+          business_id?: string
+          created_at?: string
+          created_by?: string | null
+          credentials_changed_at?: string
+          id?: string
+          is_active?: boolean
+          last_seen_at?: string | null
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_terminals_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_terminals_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
             referencedColumns: ["id"]
           },
         ]
@@ -18307,7 +18449,38 @@ export type Database = {
         Args: { _business_id: string; _code: string }
         Returns: string
       }
+      attendance_display: { Args: { _key: string }; Returns: Json }
       attendance_local_now: { Args: { _business_id: string }; Returns: string }
+      attendance_new_secret: { Args: { _bytes: number }; Returns: string }
+      attendance_qr_scan: {
+        Args: {
+          _accuracy?: number
+          _action: string
+          _lat?: number
+          _lng?: number
+          _staff_id: string
+          _token: string
+        }
+        Returns: Json
+      }
+      attendance_terminal_action: {
+        Args: { _action: string; _id: string }
+        Returns: string
+      }
+      attendance_terminal_save: {
+        Args: {
+          _active: boolean
+          _branch_id: string
+          _business_id: string
+          _id: string
+          _name: string
+        }
+        Returns: string
+      }
+      attendance_token: {
+        Args: { _secret: string; _slot: number; _terminal: string }
+        Returns: string
+      }
       automation_condition_ok: {
         Args: { _cond: Json; _payload: Json }
         Returns: boolean
@@ -19941,10 +20114,14 @@ export type Database = {
           in_distance_m: number | null
           in_lat: number | null
           in_lng: number | null
+          in_qr_slot: number | null
+          in_terminal_id: string | null
           out_accuracy_m: number | null
           out_distance_m: number | null
           out_lat: number | null
           out_lng: number | null
+          out_qr_slot: number | null
+          out_terminal_id: string | null
           review_note: string
           review_status: string
           reviewed_at: string | null
@@ -19979,10 +20156,14 @@ export type Database = {
           in_distance_m: number | null
           in_lat: number | null
           in_lng: number | null
+          in_qr_slot: number | null
+          in_terminal_id: string | null
           out_accuracy_m: number | null
           out_distance_m: number | null
           out_lat: number | null
           out_lng: number | null
+          out_qr_slot: number | null
+          out_terminal_id: string | null
           review_note: string
           review_status: string
           reviewed_at: string | null

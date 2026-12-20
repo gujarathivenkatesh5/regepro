@@ -10,6 +10,7 @@ import { SectionCard, Stat, downloadCsv } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { can, clockIn, flagLabel, localDateIn, monthBounds, monthSummary, workedHours, type PermissionSet } from "@/lib/people-rules";
 import { errorText } from "./usePeopleRefs";
+import { AttendanceTerminals } from "./AttendanceTerminals";
 
 export function AttendanceTab({ businessId, perms, timezone }: { businessId: string; perms: PermissionSet; timezone: string }) {
   const qc = useQueryClient();
@@ -59,6 +60,8 @@ export function AttendanceTab({ businessId, perms, timezone }: { businessId: str
         <Stat label="Needs review" value={flagged.length} hint="Flagged entries this month" />
         <Stat label="Correction requests" value={data.corrections.length} />
       </div>
+
+      <AttendanceTerminals businessId={businessId} canManage={can(perms, "attendance.terminals")} />
 
       {(flagged.length > 0 || data.corrections.length > 0) && (
         <SectionCard title="Needs review" description="Unusual entries are only flagged — you decide. Nobody is penalised automatically.">

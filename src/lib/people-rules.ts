@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   { key: "attendance.approve", module: "Attendance", label: "Review flagged attendance and correction requests" },
   { key: "leave.approve", module: "Attendance", label: "Approve or reject leave requests" },
   { key: "shifts.manage", module: "Attendance", label: "Plan shifts" },
+  { key: "attendance.terminals", module: "Attendance", label: "Manage attendance QR terminals and open the live QR display" },
   { key: "crm.view", module: "Sales & CRM", label: "See all customers, leads and quotations" },
   { key: "crm.manage", module: "Sales & CRM", label: "Add, edit, assign and delete customers, leads and quotations" },
   { key: "crm.own", module: "Sales & CRM", label: "Work on customers and leads assigned to them" },

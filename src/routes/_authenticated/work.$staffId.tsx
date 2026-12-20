@@ -3,7 +3,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin } from "lucide-react";
+import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin, QrCode } from "lucide-react";
+import { ScanDialog } from "@/components/loyalty/StampCards";
+import { attendanceCodeFrom, scanMessage } from "@/lib/attendance-qr";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -213,6 +215,23 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
     refresh();
   }
 
+  const [scanFor, setScanFor] = useState<"in" | "out" | null>(null);
+  async function scanned(kind: "in" | "out", raw: string) {
+    setScanFor(null);
+    const code = attendanceCodeFrom(raw);
+    if (!code) { toast.error(scanMessage("invalid")); return; }
+    setBusy(true);
+    const { data: res, error } = await supabase.rpc("attendance_qr_scan", { _staff_id: staffId, _token: code, _action: kind });
+    setBusy(false);
+    if (error) { toast.error(errorText(error)); return; }
+    const r = res as { ok: boolean; reason?: string; flags?: string[]; location?: string | null };
+    if (!r.ok) { toast.error(scanMessage(r.reason ?? "")); if (r.reason === "already_in" || r.reason === "already_out") refresh(); return; }
+    const where = r.location ? ` at ${r.location}` : "";
+    if (r.flags?.length) toast.info(`${kind === "in" ? "Checked in" : "Checked out"}${where}. Marked for review: ${r.flags.map(flagLabel).join(", ")}`);
+    else toast.success(`${kind === "in" ? "Checked in" : "Checked out"}${where}`);
+    refresh();
+  }
+
   async function cancelLeave(id: string) {
     if (!confirm("Cancel this leave request?")) return;
     const { error } = await supabase.rpc("cancel_leave", { _id: id });
@@ -237,10 +256,17 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
             <p className="flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="size-3" /> Your location is checked once, only when you tap the button.</p>
           </div>
           {!todayRec ? (
-            <Button variant="hero" size="lg" disabled={busy} onClick={() => punch("in")}>{busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}><QrCode /> Scan attendance QR</Button>
+              <Button variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>{busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in</Button>
+            </div>
           ) : !todayRec.check_out_at ? (
-            <Button variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>{busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}><QrCode /> Scan QR to check out</Button>
+              <Button variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>{busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out</Button>
+            </div>
           ) : <Badge>Done for today</Badge>}
+          {scanFor && <ScanDialog title={scanFor === "in" ? "Scan to check in" : "Scan to check out"} description="Point the camera at the live QR on your workplace's attendance screen." onClose={() => setScanFor(null)} onCode={(text) => void scanned(scanFor, text)} />}
         </div>
       </SectionCard>
 

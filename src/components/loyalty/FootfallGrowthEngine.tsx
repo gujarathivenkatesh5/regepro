@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Circle, Map as LeafletMap, Marker } from "leaflet";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -32,16 +33,158 @@ import { FOOTFALL_TEMPLATES, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import {
   evaluateGeofenceTest,
   getFootfallWorkspace,
+  getVapidPublicKey,
   recordVerifiedVisit,
   saveAutomationRule,
   saveBranchZone,
   saveCustomerConsent,
   saveCustomerSegment,
   saveFootfallCampaign,
+  savePushSubscription,
   seedIndianOccasions,
   sendCampaignNotification,
   updateFootfallCampaignStatus,
 } from "@/lib/footfall.functions";
+
+type DeliveryChannel = "in_app" | "email" | "web_push" | "sms" | "whatsapp";
+
+const DELIVERY_CHANNELS: Array<{ key: DeliveryChannel; label: string }> = [
+  { key: "in_app", label: "In-app" },
+  { key: "email", label: "Email" },
+  { key: "web_push", label: "Web Push" },
+  { key: "sms", label: "SMS" },
+  { key: "whatsapp", label: "WhatsApp" },
+];
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+/** Client-only interactive Leaflet geofence map with live radius circle. */
+function GeofenceRadiusMap({
+  latitude,
+  longitude,
+  radiusMeters,
+  onPick,
+}: {
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  onPick: (lat: number, lng: number) => void;
+}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<LeafletMap | null>(null);
+  const markerRef = useRef<Marker | null>(null);
+  const circleRef = useRef<Circle | null>(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+
+  const safeLat = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 ? latitude : 17.385;
+  const safeLng =
+    Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 ? longitude : 78.4867;
+  const safeRadius = Number.isFinite(radiusMeters) && radiusMeters >= 50 ? radiusMeters : 500;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    void (async () => {
+      await import("leaflet/dist/leaflet.css");
+      const L = await import("leaflet");
+      if (cancelled || !boxRef.current || mapRef.current) return;
+
+      const map = L.map(boxRef.current, { scrollWheelZoom: false }).setView(
+        [safeLat, safeLng],
+        safeRadius >= 2000 ? 12 : safeRadius >= 1000 ? 13 : 15,
+      );
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors",
+      }).addTo(map);
+
+      const icon = L.divIcon({
+        className: "",
+        html: '<div style="width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--primary);border:3px solid var(--background);box-shadow:0 1px 4px rgb(0 0 0 / 0.35)"></div>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 22],
+      });
+
+      const marker = L.marker([safeLat, safeLng], {
+        draggable: true,
+        icon,
+        keyboard: true,
+        title: "Branch geofence centre — click map or drag pin to move",
+      }).addTo(map);
+
+      const circle = L.circle([safeLat, safeLng], {
+        radius: safeRadius,
+        color: "var(--primary)",
+        fillColor: "var(--primary)",
+        fillOpacity: 0.14,
+        weight: 2,
+      }).addTo(map);
+
+      const commit = (lat: number, lng: number) => {
+        marker.setLatLng([lat, lng]);
+        circle.setLatLng([lat, lng]);
+        pickRef.current(lat, lng);
+      };
+
+      marker.on("dragend", () => {
+        const p = marker.getLatLng();
+        commit(p.lat, p.lng);
+      });
+      map.on("click", (e) => commit(e.latlng.lat, e.latlng.lng));
+
+      mapRef.current = map;
+      markerRef.current = marker;
+      circleRef.current = circle;
+    })();
+
+    return () => {
+      cancelled = true;
+      mapRef.current?.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+      circleRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const marker = markerRef.current;
+    const circle = circleRef.current;
+    const map = mapRef.current;
+    if (!marker || !circle || !map) return;
+
+    const cur = marker.getLatLng();
+    const moved = Math.abs(cur.lat - safeLat) > 1e-6 || Math.abs(cur.lng - safeLng) > 1e-6;
+    if (moved) {
+      marker.setLatLng([safeLat, safeLng]);
+      circle.setLatLng([safeLat, safeLng]);
+      map.panTo([safeLat, safeLng]);
+    }
+    if (Math.abs(circle.getRadius() - safeRadius) > 0.5) {
+      circle.setRadius(safeRadius);
+      const bounds = circle.getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds.pad(0.35), { maxZoom: 16 });
+    }
+  }, [safeLat, safeLng, safeRadius]);
+
+  return (
+    <div
+      ref={boxRef}
+      role="application"
+      aria-label="Interactive geofence map. Click anywhere or drag the pin to set branch coordinates."
+      className="relative z-0 h-64 w-full overflow-hidden rounded-xl border border-border bg-muted/30"
+    />
+  );
+}
 
 type EngineTab =
   | "overview"
@@ -74,20 +217,36 @@ export function FootfallGrowthEngine({
   const segFn = useServerFn(saveCustomerSegment);
   const ruleFn = useServerFn(saveAutomationRule);
   const sendCampFn = useServerFn(sendCampaignNotification);
+  const vapidFn = useServerFn(getVapidPublicKey);
+  const savePushSubFn = useServerFn(savePushSubscription);
 
   const q = useQuery({
     queryKey: ["footfall-engine", businessId],
     queryFn: () => loadFn({ data: { businessId } }),
   });
 
-  const [campForm, setCampForm] = useState({
+  const [campForm, setCampForm] = useState<{
+    templateKey: string;
+    name: string;
+    offerTitle: string;
+    messageBody: string;
+    radiusMeters: number;
+    branchId: string;
+    segmentId: string;
+    channels: DeliveryChannel[];
+  }>({
     templateKey: "nearby_customer",
     name: "Nearby Customer Campaign",
     offerTitle: "Special in-store benefit today",
     messageBody: "Welcome! You are near {{business_name}}. Visit today and enjoy {{offer}}.",
     radiusMeters: 500,
     branchId: "",
+    segmentId: "",
+    channels: ["in_app", "email"],
   });
+  const [sendChannelByCampaign, setSendChannelByCampaign] = useState<
+    Record<string, DeliveryChannel>
+  >({});
   const [visitForm, setVisitForm] = useState({
     branchId: "",
     customerId: "",
@@ -105,18 +264,25 @@ export function FootfallGrowthEngine({
     welcomeMessage: "Visit us today and enjoy your loyalty benefits.",
     loyaltyScope: "shared" as "shared" | "branch_only",
     maxAlertsPerWeek: 2,
+    latitude: "17.3850",
+    longitude: "78.4867",
   });
   const [geoSim, setGeoSim] = useState({
     branchId: "",
     customerId: "",
     lat: "17.3850",
     lng: "78.4867",
+    sendIfEligible: false,
   });
   const [geoResult, setGeoResult] = useState<{
     distanceMeters: number;
     radiusMeters: number;
     decision: string;
+    isDuplicate?: boolean;
+    alertDispatched?: { channel: string; status: string } | null;
   } | null>(null);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
   const [segForm, setSegForm] = useState({
     name: "VIP Lapsed 30d",
     minVisits: "3",
@@ -170,9 +336,149 @@ export function FootfallGrowthEngine({
 
   const d = q.data;
   const m = d?.metrics;
-  const branches = d?.branches ?? [];
-  const customers = d?.customers ?? [];
+  const branches = useMemo(() => d?.branches ?? [], [d?.branches]);
+  const zones = useMemo(() => d?.zones ?? [], [d?.zones]);
+  const customers = useMemo(() => d?.customers ?? [], [d?.customers]);
+  const consents = useMemo(() => d?.consents ?? [], [d?.consents]);
   const campaigns = d?.campaigns ?? [];
+  const segments = d?.segments ?? [];
+
+  const hydrateZoneForBranch = useCallback(
+    (branchId: string) => {
+      const branch = branches.find((b) => b.id === branchId);
+      if (!branch) return;
+      const zone = zones.find((z) => z.branch_id === branchId);
+      setZoneForm({
+        branchId: branch.id,
+        proximityEnabled: zone ? Boolean(zone.proximity_enabled) : true,
+        radiusMeters: Number(zone?.radius_meters ?? branch.geofence_m ?? 500),
+        welcomeTitle: zone?.welcome_title || "Welcome! You are nearby",
+        welcomeMessage:
+          zone?.welcome_message || "Visit us today and enjoy your loyalty benefits.",
+        loyaltyScope: zone?.loyalty_scope === "branch_only" ? "branch_only" : "shared",
+        maxAlertsPerWeek: Number(zone?.max_alerts_per_week ?? 2),
+        latitude: branch.latitude != null ? String(branch.latitude) : "17.3850",
+        longitude: branch.longitude != null ? String(branch.longitude) : "78.4867",
+      });
+    },
+    [branches, zones],
+  );
+
+  const hydrateConsentForCustomer = useCallback(
+    (customerId: string) => {
+      const con = consents.find((c) => c.customer_id === customerId);
+      setConForm({
+        customerId,
+        promoEmail: Boolean(con?.promo_email),
+        promoSms: Boolean(con?.promo_sms),
+        promoWhatsapp: Boolean(con?.promo_whatsapp),
+        promoPush: Boolean(con?.promo_push),
+        locationPermission: Boolean(con?.location_permission),
+        proximityMarketing: Boolean(con?.proximity_marketing),
+        festivalMessages: con?.festival_messages ?? true,
+        birthday: con?.birthday ?? "",
+        anniversary: con?.anniversary ?? "",
+      });
+    },
+    [consents],
+  );
+
+  useEffect(() => {
+    if (!branches.length) return;
+    const activeBranchId = zoneForm.branchId || branches[0]!.id;
+    if (!zoneForm.branchId) {
+      hydrateZoneForBranch(activeBranchId);
+    }
+  }, [branches, zoneForm.branchId, hydrateZoneForBranch]);
+
+  useEffect(() => {
+    if (!customers.length) return;
+    if (!conForm.customerId) {
+      hydrateConsentForCustomer(customers[0]!.id);
+    }
+  }, [customers, conForm.customerId, hydrateConsentForCustomer]);
+
+  async function enableBrowserWebPush() {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        const msg = "This browser does not support Web Push notifications.";
+        setPushMessage(msg);
+        toast.error(msg);
+        return;
+      }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        const msg = "Service Worker or PushManager is not available in this browser.";
+        setPushMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
+      const vapid = await vapidFn();
+      if (!vapid.configured || !vapid.publicKey) {
+        const msg =
+          "Web Push is not configured on the server yet. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in environment variables.";
+        setPushMessage(msg);
+        toast.info(msg);
+        return;
+      }
+
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        const msg = `Notification permission was ${permission}. Please allow notifications in browser settings.`;
+        setPushMessage(msg);
+        toast.warning(msg);
+        return;
+      }
+
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      if (registrations.length === 0) {
+        const msg =
+          "No active service worker is registered on this origin yet, so browser push cannot subscribe.";
+        setPushMessage(msg);
+        toast.warning(msg);
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+        });
+      }
+      const json = sub.toJSON();
+      const endpoint = json.endpoint ?? "";
+      const p256dh = json.keys?.["p256dh"] ?? "";
+      const auth = json.keys?.["auth"] ?? "";
+      if (!endpoint || !p256dh || !auth) {
+        throw new Error("Browser returned an incomplete push subscription.");
+      }
+
+      const selectedCustomerId = conForm.customerId || customers[0]?.id || null;
+      await savePushSubFn({
+        data: {
+          businessId,
+          customerId: selectedCustomerId,
+          endpoint,
+          p256dh,
+          auth,
+          userAgent: navigator.userAgent.slice(0, 400),
+        },
+      });
+      const msg = "Browser Web Push enabled and subscription saved.";
+      setPushMessage(msg);
+      toast.success(msg);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not enable Browser Web Push.";
+      setPushMessage(msg);
+      toast.error(msg);
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   function applyTemplate(key: string) {
     const t = FOOTFALL_TEMPLATES.find((x) => x.key === key);
@@ -419,6 +725,47 @@ export function FootfallGrowthEngine({
                   ))}
                 </select>
               </div>
+              <div className="grid gap-1">
+                <Label>Target segment</Label>
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={campForm.segmentId}
+                  onChange={(e) => setCampForm({ ...campForm, segmentId: e.target.value })}
+                >
+                  <option value="">All customers</option>
+                  {segments.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label>Delivery channels</Label>
+                <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-background px-3 py-2 text-xs">
+                  {DELIVERY_CHANNELS.map((ch) => {
+                    const checked = campForm.channels.includes(ch.key);
+                    return (
+                      <label key={ch.key} className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...campForm.channels, ch.key]
+                              : campForm.channels.filter((x) => x !== ch.key);
+                            setCampForm({
+                              ...campForm,
+                              channels: next.length > 0 ? next : ["in_app"],
+                            });
+                          }}
+                        />
+                        {ch.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="grid gap-1 md:col-span-2">
                 <Label>
                   Message template (supports {"{{customer_name}}"}, {"{{business_name}}"},{" "}
@@ -443,10 +790,11 @@ export function FootfallGrowthEngine({
                           templateKey: campForm.templateKey,
                           name: campForm.name.trim(),
                           branchId: campForm.branchId || null,
+                          segmentId: campForm.segmentId || null,
                           radiusMeters: campForm.radiusMeters,
                           offerTitle: campForm.offerTitle,
                           messageBody: campForm.messageBody,
-                          channels: ["in_app", "email"],
+                          channels: campForm.channels.length > 0 ? campForm.channels : ["in_app"],
                           status: "active",
                         },
                       }).then(() => undefined),
@@ -482,40 +830,47 @@ export function FootfallGrowthEngine({
                   <p className="text-xs text-muted-foreground">{c.offer_title}</p>
                 </div>
                 {canWrite && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() =>
-                          sendCampFn({
-                            data: { businessId, campaignId: c.id, channel: "in_app" },
-                          }).then((r) => {
-                            toast.success(`Sent ${r.sentOrQueued} in-app notice(s)`);
-                          }),
-                        )
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label={`Send channel for ${c.name}`}
+                      className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                      value={
+                        sendChannelByCampaign[c.id] ??
+                        ((c.channels?.[0] as DeliveryChannel | undefined) || "in_app")
+                      }
+                      onChange={(e) =>
+                        setSendChannelByCampaign((prev) => ({
+                          ...prev,
+                          [c.id]: e.target.value as DeliveryChannel,
+                        }))
                       }
                     >
-                      <Send className="size-3.5" /> Send in-app
-                    </Button>
+                      {DELIVERY_CHANNELS.map((ch) => (
+                        <option key={ch.key} value={ch.key}>
+                          {ch.label}
+                        </option>
+                      ))}
+                    </select>
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        const channel =
+                          sendChannelByCampaign[c.id] ??
+                          ((c.channels?.[0] as DeliveryChannel | undefined) || "in_app");
                         void run(() =>
                           sendCampFn({
-                            data: { businessId, campaignId: c.id, channel: "email" },
+                            data: { businessId, campaignId: c.id, channel },
                           }).then((r) => {
                             toast.success(
-                              `Queued ${r.sentOrQueued} email(s); ${r.suppressed} suppressed`,
+                              `${channel}: ${r.sent} sent, ${r.queued} queued, ${r.skippedNoConsent} no consent, ${r.skippedFreqCap} freq-capped, ${r.notConfigured} unconfigured`,
                             );
                           }),
-                        )
-                      }
+                        );
+                      }}
                     >
-                      Email opted-in
+                      <Send className="size-3.5" /> Send
                     </Button>
                     {c.status === "active" ? (
                       <Button
@@ -575,75 +930,175 @@ export function FootfallGrowthEngine({
             are always suppressed.
           </div>
           {canWrite && branches.length > 0 && (
-            <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-3">
-              <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                value={zoneForm.branchId || branches[0]?.id || ""}
-                onChange={(e) => setZoneForm({ ...zoneForm, branchId: e.target.value })}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                value={zoneForm.radiusMeters}
-                onChange={(e) => setZoneForm({ ...zoneForm, radiusMeters: Number(e.target.value) })}
-              >
-                {RADIUS_PRESETS.map((r) => (
-                  <option key={r} value={r}>
-                    Radius: {r >= 1000 ? `${r / 1000} km` : `${r} m`}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                value={zoneForm.loyaltyScope}
-                onChange={(e) =>
-                  setZoneForm({
-                    ...zoneForm,
-                    loyaltyScope: e.target.value as "shared" | "branch_only",
-                  })
-                }
-              >
-                <option value="shared">Shared across all branches</option>
-                <option value="branch_only">Restricted to this branch</option>
-              </select>
-              <Input
-                className="md:col-span-2"
-                placeholder="Welcome message"
-                value={zoneForm.welcomeMessage}
-                onChange={(e) => setZoneForm({ ...zoneForm, welcomeMessage: e.target.value })}
-              />
-              <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 text-xs">
-                <span>Proximity active</span>
-                <Switch
-                  checked={zoneForm.proximityEnabled}
-                  onCheckedChange={(c) => setZoneForm({ ...zoneForm, proximityEnabled: c })}
+            <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="grid gap-1">
+                  <Label className="text-xs">Branch</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={zoneForm.branchId || branches[0]?.id || ""}
+                    onChange={(e) => hydrateZoneForBranch(e.target.value)}
+                  >
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Geofence radius</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={zoneForm.radiusMeters}
+                    onChange={(e) =>
+                      setZoneForm({ ...zoneForm, radiusMeters: Number(e.target.value) })
+                    }
+                  >
+                    {RADIUS_PRESETS.map((r) => (
+                      <option key={r} value={r}>
+                        Radius: {r >= 1000 ? `${r / 1000} km` : `${r} m`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Loyalty scope</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={zoneForm.loyaltyScope}
+                    onChange={(e) =>
+                      setZoneForm({
+                        ...zoneForm,
+                        loyaltyScope: e.target.value as "shared" | "branch_only",
+                      })
+                    }
+                  >
+                    <option value="shared">Shared across all branches</option>
+                    <option value="branch_only">Restricted to this branch</option>
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Latitude</Label>
+                  <Input
+                    type="number"
+                    step="0.000001"
+                    placeholder="Latitude"
+                    value={zoneForm.latitude}
+                    onChange={(e) => setZoneForm({ ...zoneForm, latitude: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Longitude</Label>
+                  <Input
+                    type="number"
+                    step="0.000001"
+                    placeholder="Longitude"
+                    value={zoneForm.longitude}
+                    onChange={(e) => setZoneForm({ ...zoneForm, longitude: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Max alerts / week (1–7)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={7}
+                    value={zoneForm.maxAlertsPerWeek}
+                    onChange={(e) =>
+                      setZoneForm({
+                        ...zoneForm,
+                        maxAlertsPerWeek: Math.min(7, Math.max(1, Number(e.target.value) || 1)),
+                      })
+                    }
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Welcome title</Label>
+                  <Input
+                    placeholder="Welcome! You are nearby"
+                    value={zoneForm.welcomeTitle}
+                    onChange={(e) => setZoneForm({ ...zoneForm, welcomeTitle: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1 md:col-span-2">
+                  <Label className="text-xs">Welcome message</Label>
+                  <Input
+                    placeholder="Visit us today and enjoy your loyalty benefits."
+                    value={zoneForm.welcomeMessage}
+                    onChange={(e) => setZoneForm({ ...zoneForm, welcomeMessage: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Click the map or drag the pin to set the branch geofence centre.</span>
+                  <span className="tabular-nums">
+                    Active radius:{" "}
+                    {zoneForm.radiusMeters >= 1000
+                      ? `${zoneForm.radiusMeters / 1000} km`
+                      : `${zoneForm.radiusMeters} m`}
+                  </span>
+                </div>
+                <GeofenceRadiusMap
+                  latitude={Number(zoneForm.latitude)}
+                  longitude={Number(zoneForm.longitude)}
+                  radiusMeters={zoneForm.radiusMeters}
+                  onPick={(lat, lng) =>
+                    setZoneForm((prev) => ({
+                      ...prev,
+                      latitude: lat.toFixed(6),
+                      longitude: lng.toFixed(6),
+                    }))
+                  }
                 />
-              </label>
-              <Button
-                variant="hero"
-                className="w-fit"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () =>
-                      saveZoneFn({
-                        data: {
-                          businessId,
-                          ...zoneForm,
-                          branchId: zoneForm.branchId || branches[0]?.id || "",
-                        },
-                      }).then(() => undefined),
-                    "Branch geofence zone saved!",
-                  )
-                }
-              >
-                Save zone
-              </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                  <span>Proximity active</span>
+                  <Switch
+                    checked={zoneForm.proximityEnabled}
+                    onCheckedChange={(c) => setZoneForm({ ...zoneForm, proximityEnabled: c })}
+                  />
+                </label>
+                <Button
+                  variant="hero"
+                  className="w-fit"
+                  disabled={busy}
+                  onClick={() => {
+                    const latNum = Number(zoneForm.latitude);
+                    const lngNum = Number(zoneForm.longitude);
+                    void run(
+                      () =>
+                        saveZoneFn({
+                          data: {
+                            businessId,
+                            branchId: zoneForm.branchId || branches[0]?.id || "",
+                            proximityEnabled: zoneForm.proximityEnabled,
+                            radiusMeters: zoneForm.radiusMeters,
+                            welcomeTitle:
+                              zoneForm.welcomeTitle.trim() || "Welcome! You are nearby",
+                            welcomeMessage:
+                              zoneForm.welcomeMessage.trim() ||
+                              "Visit us today and enjoy your loyalty benefits.",
+                            loyaltyScope: zoneForm.loyaltyScope,
+                            maxAlertsPerWeek: Math.min(
+                              7,
+                              Math.max(1, Number(zoneForm.maxAlertsPerWeek) || 2),
+                            ),
+                            latitude: Number.isFinite(latNum) ? latNum : null,
+                            longitude: Number.isFinite(lngNum) ? lngNum : null,
+                          },
+                        }).then(() => undefined),
+                      "Branch geofence zone saved!",
+                    );
+                  }}
+                >
+                  Save zone
+                </Button>
+              </div>
             </div>
           )}
 
@@ -696,6 +1151,7 @@ export function FootfallGrowthEngine({
                         lat: Number(geoSim.lat),
                         lng: Number(geoSim.lng),
                         source: "manual_test",
+                        sendIfEligible: geoSim.sendIfEligible,
                       },
                     }).then((r) => {
                       setGeoResult(r);
@@ -705,6 +1161,14 @@ export function FootfallGrowthEngine({
               >
                 Test geofence gate
               </Button>
+              <label className="md:col-span-5 flex items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={geoSim.sendIfEligible}
+                  onChange={(e) => setGeoSim({ ...geoSim, sendIfEligible: e.target.checked })}
+                />
+                Send alert on a consented &amp; configured channel if eligible
+              </label>
               {geoResult && (
                 <p className="md:col-span-5 text-xs font-medium">
                   Distance: <span className="tabular-nums">{geoResult.distanceMeters}m</span> (zone{" "}
@@ -712,6 +1176,15 @@ export function FootfallGrowthEngine({
                   <Badge variant={geoResult.decision === "eligible" ? "default" : "secondary"}>
                     {geoResult.decision}
                   </Badge>
+                  {geoResult.isDuplicate && (
+                    <span className="ml-2 text-muted-foreground">(duplicate within 6h)</span>
+                  )}
+                  {geoResult.alertDispatched && (
+                    <span className="ml-2 text-muted-foreground">
+                      · Alert: {geoResult.alertDispatched.channel} (
+                      {geoResult.alertDispatched.status})
+                    </span>
+                  )}
                 </p>
               )}
             </div>
@@ -857,7 +1330,7 @@ export function FootfallGrowthEngine({
           description="Every check-in records verification method, branch, staff member, and optional campaign/purchase attribution."
         >
           {canWrite && (
-            <div className="mb-4 grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-6">
+            <div className="mb-4 grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-7">
               <select
                 className="h-9 rounded-md border border-border bg-background px-2 text-xs"
                 value={visitForm.customerId}
@@ -884,6 +1357,19 @@ export function FootfallGrowthEngine({
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Campaign attribution"
+                className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                value={visitForm.campaignId}
+                onChange={(e) => setVisitForm({ ...visitForm, campaignId: e.target.value })}
+              >
+                <option value="">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
                   </option>
                 ))}
               </select>
@@ -1092,7 +1578,7 @@ export function FootfallGrowthEngine({
                   <select
                     className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                     value={conForm.customerId || customers[0]?.id || ""}
-                    onChange={(e) => setConForm({ ...conForm, customerId: e.target.value })}
+                    onChange={(e) => hydrateConsentForCustomer(e.target.value)}
                   >
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1141,6 +1627,14 @@ export function FootfallGrowthEngine({
                   <label className="flex items-center gap-1.5">
                     <input
                       type="checkbox"
+                      checked={conForm.promoPush}
+                      onChange={(e) => setConForm({ ...conForm, promoPush: e.target.checked })}
+                    />{" "}
+                    Promo Web Push
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
                       checked={conForm.locationPermission}
                       onChange={(e) =>
                         setConForm({ ...conForm, locationPermission: e.target.checked })
@@ -1169,28 +1663,49 @@ export function FootfallGrowthEngine({
                     Festival wishes
                   </label>
                 </div>
-                <Button
-                  variant="hero"
-                  className="w-fit"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(
-                      () =>
-                        consentFn({
-                          data: {
-                            businessId,
-                            ...conForm,
-                            customerId: conForm.customerId || customers[0]?.id || "",
-                            birthday: conForm.birthday || null,
-                            anniversary: conForm.anniversary || null,
-                          },
-                        }).then(() => undefined),
-                      "Customer consent saved!",
-                    )
-                  }
-                >
-                  Save consent
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="hero"
+                    className="w-fit"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        () =>
+                          consentFn({
+                            data: {
+                              businessId,
+                              ...conForm,
+                              customerId: conForm.customerId || customers[0]?.id || "",
+                              birthday: conForm.birthday || null,
+                              anniversary: conForm.anniversary || null,
+                            },
+                          }).then(() => undefined),
+                        "Customer consent saved!",
+                      )
+                    }
+                  >
+                    Save consent
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-fit"
+                    disabled={pushBusy}
+                    onClick={() => void enableBrowserWebPush()}
+                  >
+                    {pushBusy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Bell className="size-3.5" />
+                    )}{" "}
+                    Enable Browser Web Push
+                  </Button>
+                </div>
+                {pushMessage && (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {pushMessage}
+                  </p>
+                )}
               </div>
             )}
             <ul className="mt-4 divide-y divide-border text-xs">

@@ -226,7 +226,7 @@ export function OverviewTab({
             variant="outline"
             size="sm"
             className="shrink-0"
-            onClick={() => onGo("invitations")}
+            onClick={() => onGo("invite")}
           >
             <Send className="size-4 text-primary" /> Send invite
           </Button>
@@ -424,7 +424,7 @@ export function OverviewTab({
                 variant="outline"
                 size="sm"
                 className="mt-1"
-                onClick={() => onGo("invitations")}
+                onClick={() => onGo("invite")}
               >
                 <Send className="size-3.5" /> Invite customers
               </Button>

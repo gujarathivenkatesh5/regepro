@@ -42,7 +42,7 @@ export const WORLDWIDE_CAPABILITIES: readonly WorldwideCapability[] = [
     area: "Finance & Tax",
     title: "Recurring Invoices & Automated Dunning",
     summary: "Auto-bill retainers, AMCs, and memberships with scheduled overdue payment reminders.",
-    status: "planned",
+    status: "foundation",
     priority: "P0",
   },
   {
@@ -51,7 +51,7 @@ export const WORLDWIDE_CAPABILITIES: readonly WorldwideCapability[] = [
     title: "Unified Omnichannel Team Inbox",
     summary:
       "WhatsApp, SMS, Email, Instagram/Facebook DMs, Web Chat, and Reviews in one thread with AI co-pilot.",
-    status: "planned",
+    status: "foundation",
     priority: "P0",
   },
   {
@@ -87,7 +87,7 @@ export const WORLDWIDE_CAPABILITIES: readonly WorldwideCapability[] = [
     title: "Client Portal & Audit-Trailed E-Signatures",
     summary:
       "Self-serve quotes, waivers, contracts with IP/timestamp/SHA-256 signature logs, and deposit payments.",
-    status: "planned",
+    status: "live",
     priority: "P1",
   },
   {
@@ -105,7 +105,7 @@ export const WORLDWIDE_CAPABILITIES: readonly WorldwideCapability[] = [
     title: "Embeddable Website Widgets",
     summary:
       "1-line script embeds for booking, web chat, live review wall, waitlist, and loyalty join card.",
-    status: "planned",
+    status: "live",
     priority: "P1",
   },
   {
@@ -113,7 +113,7 @@ export const WORLDWIDE_CAPABILITIES: readonly WorldwideCapability[] = [
     area: "Ecosystem",
     title: "QuickBooks / Xero / Zoho / Tally Exports",
     summary: "Double-entry journals, CSV bank reconciliation, and accounting sync adapters.",
-    status: "planned",
+    status: "foundation",
     priority: "P2",
   },
   {

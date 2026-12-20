@@ -5,7 +5,10 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "re
 import type { ModuleProps } from "./common";
 import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
 
-export type ModuleScreenProps = ModuleProps & { myStaffId?: string | undefined };
+export type ModuleScreenProps = ModuleProps & {
+  myStaffId?: string | undefined;
+  onNavigate?: ((tab: string) => void) | undefined;
+};
 type Screen = LazyExoticComponent<ComponentType<ModuleScreenProps>>;
 export type ModuleDef = {
   id: string;
@@ -109,7 +112,18 @@ export const MODULES: ModuleDef[] = [
     label: "Industry tools hub",
     group: "Operations",
     view: [],
-    screen: load(indHub, "IndustryToolsScreen"),
+    screen: lazy(() =>
+      indHub().then((m) => ({
+        default: function IndustryToolsScreenWrapper(props: ModuleScreenProps) {
+          return (
+            <m.IndustryToolsHub
+              businessId={props.businessId}
+              {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
+            />
+          );
+        },
+      })),
+    ),
     everyone: true,
   },
   {
@@ -125,7 +139,18 @@ export const MODULES: ModuleDef[] = [
     label: "Industry & module setup",
     group: "Account",
     view: [],
-    screen: load(indSetup, "IndustrySetupScreen"),
+    screen: lazy(() =>
+      indSetup().then((m) => ({
+        default: function IndustrySetupScreenWrapper(props: ModuleScreenProps) {
+          return (
+            <m.IndustryModuleSetupPanel
+              businessId={props.businessId}
+              {...(props.onNavigate ? { onOpenTab: props.onNavigate } : {})}
+            />
+          );
+        },
+      })),
+    ),
     everyone: true,
   },
   {

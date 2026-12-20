@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap, Marker } from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 type Props = { latitude: number; longitude: number; onMove: (latitude: number, longitude: number) => void };
 
@@ -14,11 +15,6 @@ export function LocationPickerMap({ latitude, longitude, onMove }: Props) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (!document.getElementById("leaflet-css")) {
-        const link = document.createElement("link");
-        link.id = "leaflet-css"; link.rel = "stylesheet"; link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-        document.head.appendChild(link);
-      }
       const L = await import("leaflet");
       if (cancelled || !box.current || map.current) return;
       const m = L.map(box.current, { scrollWheelZoom: false }).setView([latitude, longitude], 15);

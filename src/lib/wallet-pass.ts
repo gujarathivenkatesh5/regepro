@@ -1,11 +1,48 @@
 // Pure builders for Apple Wallet pass.json and Google Wallet loyalty class/object for a stamp card.
 // The database stays the source of truth; these only describe what the native pass shows.
 
+export type WalletLocation = { latitude: number; longitude: number; relevantText?: string };
+
 export type WalletCard = {
   id: string; code: string; first_name: string; stamps: number; stamps_required: number;
   rewards_available: number; rewards_redeemed: number; program_id: string; program_name: string;
   reward: string; color: string; business_name: string; frozen: boolean; active: boolean;
+  locations?: WalletLocation[];
 };
+
+const MAX_WALLET_LOCATIONS = 10;
+
+function sanitizeWalletLocations(locs?: WalletLocation[]): WalletLocation[] {
+  if (!locs?.length) return [];
+  const out: WalletLocation[] = [];
+  for (const loc of locs) {
+    if (
+      Number.isFinite(loc.latitude) &&
+      Number.isFinite(loc.longitude) &&
+      loc.latitude >= -90 &&
+      loc.latitude <= 90 &&
+      loc.longitude >= -180 &&
+      loc.longitude <= 180
+    ) {
+      const relevantText = loc.relevantText?.trim();
+      out.push({
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        ...(relevantText ? { relevantText: relevantText.slice(0, 120) } : {}),
+      });
+    }
+    if (out.length >= MAX_WALLET_LOCATIONS) break;
+  }
+  return out;
+}
+
+function googleLatLongPoints(locs?: WalletLocation[]) {
+  return sanitizeWalletLocations(locs).map((loc) => ({
+    kind: "walletobjects#latLongPoint" as const,
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+  }));
+}
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 export function hexColor(c: string | null | undefined, fallback = "#5574FF"): string {
@@ -35,9 +72,10 @@ export function cardStatus(c: WalletCard): string {
 export function googleClassId(issuerId: string, programId: string) { return `${issuerId}.rgp_prog_${programId.replace(/[^A-Za-z0-9]/g, "")}`; }
 export function googleObjectId(issuerId: string, cardId: string) { return `${issuerId}.rgp_card_${cardId.replace(/[^A-Za-z0-9]/g, "")}`; }
 
-export function applePassJson(c: WalletCard, o: { passTypeId: string; teamId: string; serial: string; authToken: string; webServiceURL: string; cardUrl: string }) {
+export function applePassJson(c: WalletCard, o: { passTypeId: string; teamId: string; serial: string; authToken: string; webServiceURL: string; cardUrl: string; locations?: WalletLocation[] }) {
   const bg = hexColor(c.color);
   const fg = textOn(bg);
+  const locations = sanitizeWalletLocations(o.locations ?? c.locations);
   return {
     formatVersion: 1,
     passTypeIdentifier: o.passTypeId,
@@ -52,6 +90,7 @@ export function applePassJson(c: WalletCard, o: { passTypeId: string; teamId: st
     foregroundColor: rgb(fg),
     labelColor: rgb(fg),
     sharingProhibited: true,
+    ...(locations.length > 0 ? { locations } : {}),
     barcodes: [{ format: "PKBarcodeFormatQR", message: c.code, messageEncoding: "iso-8859-1", altText: c.code }],
     storeCard: {
       headerFields: [{ key: "stamps", label: "STAMPS", value: `${c.stamps}/${c.stamps_required}`, changeMessage: "Your card now has %@ stamps" }],
@@ -72,7 +111,8 @@ export function applePassJson(c: WalletCard, o: { passTypeId: string; teamId: st
   };
 }
 
-export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerName: string; logoUrl: string }) {
+export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerName: string; logoUrl: string; locations?: WalletLocation[] }) {
+  const locations = googleLatLongPoints(o.locations ?? c.locations);
   return {
     id: googleClassId(o.issuerId, c.program_id),
     issuerName: c.business_name.slice(0, 40) || o.issuerName,
@@ -81,10 +121,12 @@ export function googleLoyaltyClass(c: WalletCard, o: { issuerId: string; issuerN
     hexBackgroundColor: hexColor(c.color),
     reviewStatus: "UNDER_REVIEW",
     countryCode: "IN",
+    ...(locations.length > 0 ? { locations } : {}),
   };
 }
 
-export function googleLoyaltyObject(c: WalletCard, o: { issuerId: string; cardUrl: string }) {
+export function googleLoyaltyObject(c: WalletCard, o: { issuerId: string; cardUrl: string; locations?: WalletLocation[] }) {
+  const locations = googleLatLongPoints(o.locations ?? c.locations);
   return {
     id: googleObjectId(o.issuerId, c.id),
     classId: googleClassId(o.issuerId, c.program_id),
@@ -99,6 +141,7 @@ export function googleLoyaltyObject(c: WalletCard, o: { issuerId: string; cardUr
       { id: "status", header: "Status", body: cardStatus(c) },
     ],
     linksModuleData: { uris: [{ id: "card", uri: o.cardUrl, description: "Open your card" }] },
+    ...(locations.length > 0 ? { locations } : {}),
   };
 }
 

@@ -119,6 +119,13 @@ export interface LoyaltyAutomationSettingsRow {
   station_enabled: boolean;
 }
 
+export interface StampProgramSummaryRow {
+  id: string;
+  name: string;
+  stamps_required: number;
+  active: boolean;
+}
+
 export interface LoyaltyTxExtRow {
   id: string;
   business_id: string;
@@ -171,12 +178,18 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         { onConflict: "business_id", ignoreDuplicates: true },
       );
 
-    const [spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx] = await Promise.all([
-      db
-        .from<SpinProgramRow>("loyalty_spin_programs")
-        .select("*")
-        .eq("business_id", data.businessId)
-        .order("created_at", { ascending: false }),
+    const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx] =
+      await Promise.all([
+        db
+          .from<StampProgramSummaryRow>("loyalty_programs")
+          .select("id, name, stamps_required, active")
+          .eq("business_id", data.businessId)
+          .order("created_at", { ascending: false }),
+        db
+          .from<SpinProgramRow>("loyalty_spin_programs")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("created_at", { ascending: false }),
       db
         .from<SpinCardRow>("loyalty_spin_cards")
         .select("*")
@@ -214,6 +227,7 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
     ]);
 
     return {
+      stampPrograms: stampProgs.data ?? [],
       spinPrograms: spinProgs.data ?? [],
       spinCards: spinCards.data ?? [],
       challengePrograms: chalProgs.data ?? [],
@@ -708,6 +722,37 @@ export const saveLoyaltyAutomations = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+function parseCsvBirthday(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  let y = 0;
+  let m = 0;
+  let d = 0;
+  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s);
+  const dmy = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
+  if (iso) {
+    y = Number(iso[1]);
+    m = Number(iso[2]);
+    d = Number(iso[3]);
+  } else if (dmy) {
+    d = Number(dmy[1]);
+    m = Number(dmy[2]);
+    y = Number(dmy[3]);
+  } else {
+    return null;
+  }
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
 // --- Native CSV Customer Import with Auto-Column Mapping & Old Balances ---
 export const importLoyaltyCsv = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -732,10 +777,99 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
     if (map.name === null)
       throw new Error("CSV needs a 'name' (or 'full name' / 'customer') column.");
 
+    let stampStampsRequired = 8;
+    if (data.targetKind === "stamp") {
+      if (!data.programId) throw new Error("Choose a stamp card programme before importing.");
+      const progRes = await db
+        .from<{ id: string; stamps_required: number }>("loyalty_programs")
+        .select("id, stamps_required")
+        .eq("id", data.programId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (!progRes.data) throw new Error("Stamp card programme not found for this business.");
+      stampStampsRequired = Math.max(2, Number(progRes.data.stamps_required ?? 8));
+    } else if (data.targetKind === "spin" && !data.programId) {
+      throw new Error("Choose a Spin-to-Win programme before importing.");
+    } else if (data.targetKind === "challenge" && !data.programId) {
+      throw new Error("Choose a Challenge programme before importing.");
+    }
+
     const batch = parsed.rows.slice(0, 500);
+    const nowIso = new Date().toISOString();
     let imported = 0;
     let skipped = 0;
     const problems: string[] = [];
+
+    const upsertConsent = async (opts: {
+      customerId: string;
+      email: string;
+      phone: string;
+      birthday: string | null;
+    }) => {
+      if (!data.hasConsent && !opts.birthday) return;
+      const consentPayload: Record<string, unknown> = {
+        business_id: data.businessId,
+        customer_id: opts.customerId,
+        updated_at: nowIso,
+      };
+      if (data.hasConsent) {
+        consentPayload["promo_email"] = Boolean(opts.email);
+        consentPayload["promo_sms"] = Boolean(opts.phone);
+        consentPayload["promo_whatsapp"] = Boolean(opts.phone);
+        consentPayload["festival_messages"] = true;
+        consentPayload["consent_source"] = "csv_import";
+        consentPayload["consented_at"] = nowIso;
+      }
+      if (opts.birthday) {
+        consentPayload["birthday"] = opts.birthday;
+      }
+      const consentRes = await db
+        .from("customer_consents")
+        .upsert(consentPayload, { onConflict: "business_id,customer_id" });
+      if (consentRes.error && problems.length < 20) {
+        problems.push(`Consent update failed for ${opts.customerId}: ${consentRes.error.message}`);
+      }
+    };
+
+    const ensureCustomer = async (opts: {
+      name: string;
+      email: string;
+      phone: string;
+      phoneKey: string;
+      balance: number;
+      birthday: string | null;
+    }): Promise<string | null> => {
+      if (opts.phoneKey.length >= 6) {
+        const existing = await db
+          .from<{ id: string }>("customers")
+          .select("id")
+          .eq("business_id", data.businessId)
+          .eq("phone_key", opts.phoneKey)
+          .limit(1)
+          .maybeSingle();
+        if (existing.data?.id) return existing.data.id;
+      }
+      const ins = await db
+        .from<{ id: string }>("customers")
+        .insert({
+          business_id: data.businessId,
+          name: opts.name,
+          ...(opts.email ? { email: opts.email } : {}),
+          ...(opts.phone ? { phone: opts.phone } : {}),
+          ...(data.hasConsent
+            ? {
+                consent_email: Boolean(opts.email),
+                consent_sms: Boolean(opts.phone),
+                consent_whatsapp: Boolean(opts.phone),
+              }
+            : {}),
+          notes: `Imported via StampPass CSV${opts.balance > 0 ? ` · Old balance: ${opts.balance}` : ""}`,
+          ...(opts.birthday ? { custom: { birthday: opts.birthday } } : {}),
+        })
+        .select("id")
+        .single();
+      return ins.data?.id ?? null;
+    };
 
     for (let i = 0; i < batch.length; i++) {
       const row = batch[i]!;
@@ -744,6 +878,8 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
       const phone = map.phone !== null ? (row[map.phone] ?? "").trim() : "";
       const phoneKey = phone.replace(/\D/g, "").slice(-15);
       const balance = map.balance !== null ? parseWholeBalance(row[map.balance] ?? "") : 0;
+      const rawBirthday = map.birthday !== null ? (row[map.birthday] ?? "") : "";
+      const birthday = parseCsvBirthday(rawBirthday);
 
       if (!name) {
         skipped++;
@@ -751,7 +887,49 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
         continue;
       }
 
-      if (data.targetKind === "spin" && data.programId && phoneKey.length >= 6) {
+      if (data.targetKind === "stamp") {
+        if (!data.programId || phoneKey.length < 6) {
+          skipped++;
+          if (problems.length < 20) {
+            problems.push(`Row ${i + 2}: valid phone required for stamp card`);
+          }
+          continue;
+        }
+        let customerId: string | null = null;
+        if (data.hasConsent || birthday) {
+          customerId = await ensureCustomer({ name, email, phone, phoneKey, balance, birthday });
+          if (customerId) await upsertConsent({ customerId, email, phone, birthday });
+        }
+        const stamps = balance % stampStampsRequired;
+        const rewardsAvailable = Math.floor(balance / stampStampsRequired);
+        const res = await db.from("loyalty_cards").upsert(
+          {
+            program_id: data.programId,
+            business_id: data.businessId,
+            customer_id: customerId,
+            code: generateLoyaltyCode(8),
+            name,
+            phone,
+            phone_key: phoneKey,
+            stamps,
+            total_stamps: balance,
+            rewards_available: rewardsAvailable,
+          },
+          { onConflict: "program_id,phone_key", ignoreDuplicates: true },
+        );
+        if (res.error) {
+          skipped++;
+          if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
+          continue;
+        }
+      } else if (data.targetKind === "spin") {
+        if (!data.programId || phoneKey.length < 6) {
+          skipped++;
+          if (problems.length < 20) {
+            problems.push(`Row ${i + 2}: valid phone required for spin card`);
+          }
+          continue;
+        }
         const res = await db.from("loyalty_spin_cards").upsert(
           {
             program_id: data.programId,
@@ -768,7 +946,18 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
           continue;
         }
-      } else if (data.targetKind === "challenge" && data.programId && phoneKey.length >= 6) {
+        if (data.hasConsent || birthday) {
+          const customerId = await ensureCustomer({ name, email, phone, phoneKey, balance, birthday });
+          if (customerId) await upsertConsent({ customerId, email, phone, birthday });
+        }
+      } else if (data.targetKind === "challenge") {
+        if (!data.programId || phoneKey.length < 6) {
+          skipped++;
+          if (problems.length < 20) {
+            problems.push(`Row ${i + 2}: valid phone required for challenge card`);
+          }
+          continue;
+        }
         const res = await db.from("loyalty_challenge_cards").upsert(
           {
             program_id: data.programId,
@@ -785,18 +974,37 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
           if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
           continue;
         }
+        if (data.hasConsent || birthday) {
+          const customerId = await ensureCustomer({ name, email, phone, phoneKey, balance, birthday });
+          if (customerId) await upsertConsent({ customerId, email, phone, birthday });
+        }
       } else {
-        const res = await db.from("customers").insert({
-          business_id: data.businessId,
-          name,
-          ...(email ? { email } : {}),
-          ...(phone ? { phone } : {}),
-          notes: `Imported via StampPass CSV${balance > 0 ? ` · Old balance: ${balance}` : ""}${data.hasConsent ? " · Offers consent" : ""}`,
-        });
+        const res = await db
+          .from<{ id: string }>("customers")
+          .insert({
+            business_id: data.businessId,
+            name,
+            ...(email ? { email } : {}),
+            ...(phone ? { phone } : {}),
+            ...(data.hasConsent
+              ? {
+                  consent_email: Boolean(email),
+                  consent_sms: Boolean(phone),
+                  consent_whatsapp: Boolean(phone),
+                }
+              : {}),
+            notes: `Imported via StampPass CSV${balance > 0 ? ` · Old balance: ${balance}` : ""}`,
+            ...(birthday ? { custom: { birthday } } : {}),
+          })
+          .select("id")
+          .single();
         if (res.error) {
           skipped++;
           if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
           continue;
+        }
+        if (res.data?.id) {
+          await upsertConsent({ customerId: res.data.id, email, phone, birthday });
         }
       }
       imported++;

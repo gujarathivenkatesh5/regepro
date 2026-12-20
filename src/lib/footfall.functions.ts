@@ -165,9 +165,139 @@ import {
   DEFAULT_OCCASIONS,
   evaluateGeofenceEntry,
   haversineMeters,
+  matchesSegment,
   renderTemplate,
+  type SegmentRules,
 } from "./footfall-rules";
 import { isQuietHour } from "./stamppass-rules";
+
+interface PushSubscriptionRow {
+  id: string;
+  business_id: string;
+  customer_id: string | null;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string;
+  active: boolean;
+  last_used_at: string | null;
+}
+
+function smsConfigured(): boolean {
+  return Boolean(process.env["SMS_PROVIDER_WEBHOOK_URL"]?.trim());
+}
+
+function whatsappConfigured(): boolean {
+  return Boolean(
+    process.env["WHATSAPP_ACCESS_TOKEN"]?.trim() &&
+      process.env["WHATSAPP_PHONE_NUMBER_ID"]?.trim(),
+  );
+}
+
+async function enqueueOrSendSms(payload: {
+  to: string;
+  text: string;
+  businessId: string;
+  campaignId?: string | null;
+  customerId?: string | null;
+}): Promise<{ ok: boolean; status: "queued" | "sent" | "failed"; error?: string }> {
+  const webhookUrl = (process.env["SMS_PROVIDER_WEBHOOK_URL"] ?? "").trim();
+  const apiKey = (process.env["SMS_PROVIDER_API_KEY"] ?? "").trim();
+  if (!webhookUrl) {
+    return {
+      ok: false,
+      status: "failed",
+      error: "SMS provider not configured (set SMS_PROVIDER_WEBHOOK_URL).",
+    };
+  }
+  try {
+    const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+    const jobId = await enqueueJob(QUEUE_NAMES.notifications, "sms", payload);
+    if (jobId) return { ok: true, status: "queued" };
+  } catch (err) {
+    console.warn("[sms] queue fallback to direct send:", err instanceof Error ? err.message : err);
+  }
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      return { ok: false, status: "failed", error: `SMS send failed (${res.status})` };
+    }
+    return { ok: true, status: "sent" };
+  } catch (err) {
+    return {
+      ok: false,
+      status: "failed",
+      error: err instanceof Error ? err.message.slice(0, 240) : "SMS delivery failed",
+    };
+  }
+}
+
+async function enqueueOrSendWhatsapp(payload: {
+  to: string;
+  text: string;
+  businessId: string;
+  campaignId?: string | null;
+  customerId?: string | null;
+}): Promise<{ ok: boolean; status: "queued" | "sent" | "failed"; error?: string }> {
+  const token = (process.env["WHATSAPP_ACCESS_TOKEN"] ?? "").trim();
+  const phoneId = (process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "").trim();
+  if (!token || !phoneId) {
+    return {
+      ok: false,
+      status: "failed",
+      error:
+        "WhatsApp Cloud API not configured (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).",
+    };
+  }
+  try {
+    const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+    const jobId = await enqueueJob(QUEUE_NAMES.notifications, "whatsapp", payload);
+    if (jobId) return { ok: true, status: "queued" };
+  } catch (err) {
+    console.warn(
+      "[whatsapp] queue fallback to direct send:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: payload.to,
+          type: "text",
+          text: { body: payload.text },
+        }),
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: "failed",
+        error: `WhatsApp send failed (${res.status}): ${(await res.text()).slice(0, 180)}`,
+      };
+    }
+    return { ok: true, status: "sent" };
+  } catch (err) {
+    return {
+      ok: false,
+      status: "failed",
+      error: err instanceof Error ? err.message.slice(0, 240) : "WhatsApp delivery failed",
+    };
+  }
+}
 
 const uuid = z.string().uuid();
 const bizId = z.string().min(1).max(40);
@@ -360,7 +490,21 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       activeCampaigns,
     });
 
-    const { emailConfigured, activeEmailProvider } = await import("./email.server");
+    const [{ emailConfigured, activeEmailProvider }, { webPushConfigured }, { walletSecretStatus }] =
+      await Promise.all([
+        import("./email.server"),
+        import("./web-push.server"),
+        import("./wallet-config.server"),
+      ]);
+    const walletStatus = walletSecretStatus();
+    const appleReady =
+      walletStatus.apple.APPLE_WALLET_PASS_TYPE_ID && walletStatus.apple.APPLE_WALLET_P12_BASE64;
+    const googleReady =
+      walletStatus.google.GOOGLE_WALLET_ISSUER_ID &&
+      walletStatus.google.GOOGLE_WALLET_SERVICE_ACCOUNT;
+    const pushReady = webPushConfigured();
+    const smsReady = smsConfigured();
+    const whatsappReady = whatsappConfigured();
 
     return {
       branches,
@@ -400,20 +544,25 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
           status: emailConfigured() ? "operational" : "not_configured",
           provider: activeEmailProvider(),
         },
-        web_push: { configured: false, status: "not_configured" },
-        sms: { configured: false, status: "not_configured" },
-        whatsapp: { configured: false, status: "not_configured" },
+        web_push: {
+          configured: pushReady,
+          status: pushReady ? "operational" : "not_configured",
+        },
+        sms: {
+          configured: smsReady,
+          status: smsReady ? "operational" : "not_configured",
+        },
+        whatsapp: {
+          configured: whatsappReady,
+          status: whatsappReady ? "operational" : "not_configured",
+        },
         apple_wallet: {
-          configured: !!(
-            process.env["APPLE_PASS_CERT"] || process.env["APPLE_WALLET_PASS_TYPE_ID"]
-          ),
-          status: process.env["APPLE_PASS_CERT"] ? "configured" : "not_configured",
+          configured: appleReady,
+          status: appleReady ? "configured" : "not_configured",
         },
         google_wallet: {
-          configured: !!(
-            process.env["GOOGLE_WALLET_ISSUER_ID"] && process.env["GOOGLE_WALLET_SA_JSON"]
-          ),
-          status: process.env["GOOGLE_WALLET_ISSUER_ID"] ? "configured" : "not_configured",
+          configured: googleReady,
+          status: googleReady ? "configured" : "not_configured",
         },
       },
     };
@@ -476,6 +625,7 @@ export const saveFootfallCampaign = createServerFn({ method: "POST" })
         name: z.string().trim().min(1).max(120),
         objective: z.string().max(40).default("footfall"),
         branchId: uuid.nullable().default(null),
+        segmentId: uuid.nullable().default(null),
         radiusMeters: z.number().int().min(50).max(50000).nullable().default(500),
         offerTitle: z.string().trim().max(120).default(""),
         messageBody: z.string().trim().max(500).default(""),
@@ -501,6 +651,7 @@ export const saveFootfallCampaign = createServerFn({ method: "POST" })
         name: data.name,
         objective: data.objective,
         branch_id: data.branchId,
+        segment_id: data.segmentId,
         radius_meters: data.radiusMeters,
         offer_title: data.offerTitle,
         message_body: data.messageBody,
@@ -609,11 +760,12 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
         source: z
           .enum(["web_foreground", "android_native", "ios_native", "manual_test"])
           .default("manual_test"),
+        sendIfEligible: z.boolean().default(false),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBusinessManager(context.supabase, data.businessId);
+    const userId = await requireBusinessManager(context.supabase, data.businessId);
     const db = await dbAdmin();
     const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
       db
@@ -663,18 +815,32 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
       Number(autoRes.data?.quiet_start_hour ?? 21),
       Number(autoRes.data?.quiet_end_hour ?? 8),
     );
-    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    const recentAlerts = data.customerId
-      ? ((
-          await db
+    const nowMs = Date.now();
+    const weekAgo = new Date(nowMs - 7 * 86_400_000).toISOString();
+    const sixHoursAgo = new Date(nowMs - 6 * 3_600_000).toISOString();
+
+    const [recentRes, dupRes] = data.customerId
+      ? await Promise.all([
+          db
             .from("geofence_events")
             .select("id", { count: "exact", head: true })
             .eq("business_id", data.businessId)
             .eq("customer_id", data.customerId)
             .eq("decision", "eligible")
-            .gte("occurred_at", weekAgo)
-        ).count ?? 0)
-      : 0;
+            .gte("occurred_at", weekAgo),
+          db
+            .from("geofence_events")
+            .select("id", { count: "exact", head: true })
+            .eq("business_id", data.businessId)
+            .eq("branch_id", data.branchId)
+            .eq("customer_id", data.customerId)
+            .eq("decision", "eligible")
+            .gte("occurred_at", sixHoursAgo),
+        ])
+      : [{ count: 0 }, { count: 0 }];
+
+    const recentAlerts = recentRes.count ?? 0;
+    const isDuplicate = (dupRes.count ?? 0) > 0;
 
     const decision = evaluateGeofenceEntry({
       proximityEnabled: Boolean(zoneRes.data?.proximity_enabled),
@@ -684,7 +850,7 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
       locationPermission: Boolean(consentRes.data?.location_permission),
       proximityConsent: Boolean(consentRes.data?.proximity_marketing),
       isQuietHour: quiet,
-      isDuplicate: false,
+      isDuplicate,
       alertsSentLast7Days: recentAlerts,
       maxAlertsPerWeek: Number(zoneRes.data?.max_alerts_per_week ?? 2),
     });
@@ -700,7 +866,348 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
       dedup_key: `geo:${data.branchId}:${data.customerId ?? "anon"}:${crypto.randomUUID()}`,
     });
 
-    return { distanceMeters: distance, radiusMeters: radius, decision };
+    let alertDispatched: { channel: string; status: string } | null = null;
+    if (
+      data.sendIfEligible &&
+      decision === "eligible" &&
+      data.customerId &&
+      consentRes.data &&
+      !consentRes.data.opted_out_at
+    ) {
+      const custRes = await db
+        .from<FootfallCustomerRow>("customers")
+        .select("id, name, phone, email")
+        .eq("id", data.customerId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      const customer = custRes.data;
+      const title =
+        campRes.data?.offer_title || zoneRes.data?.welcome_title || "Welcome! You are nearby";
+      const body =
+        campRes.data?.message_body ||
+        zoneRes.data?.welcome_message ||
+        "Visit us today and enjoy your loyalty benefits.";
+      const con = consentRes.data;
+
+      if (customer && con.promo_push) {
+        const [{ sendWebPushNotification, webPushConfigured }, subsRes] = await Promise.all([
+          import("./web-push.server"),
+          db
+            .from<PushSubscriptionRow>("push_subscriptions")
+            .select("*")
+            .eq("business_id", data.businessId)
+            .eq("customer_id", customer.id)
+            .eq("active", true),
+        ]);
+        const subs = subsRes.data ?? [];
+        if (webPushConfigured() && subs.length > 0) {
+          let pushed = false;
+          for (const sub of subs) {
+            const res = await sendWebPushNotification(sub, { title, body });
+            if (res.gone) {
+              await db.from("push_subscriptions").update({ active: false }).eq("id", sub.id);
+            } else if (res.ok) {
+              pushed = true;
+              await db
+                .from("push_subscriptions")
+                .update({ last_used_at: new Date().toISOString() })
+                .eq("id", sub.id);
+            }
+          }
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: customer.id,
+            campaign_id: data.campaignId,
+            channel: "web_push",
+            category: "promotional",
+            recipient: customer.name,
+            subject: title,
+            body,
+            status: pushed ? "sent" : "failed",
+            provider_error: pushed ? null : "Web Push delivery failed",
+          });
+          alertDispatched = { channel: "web_push", status: pushed ? "sent" : "failed" };
+        }
+      }
+
+      if (!alertDispatched && customer && con.promo_email && customer.email) {
+        const { enqueueEmail, emailConfigured } = await import("./email.server");
+        if (emailConfigured()) {
+          const r = await enqueueEmail({
+            to: customer.email,
+            subject: title,
+            text: body,
+            html: `<p>${body.replace(/</g, "&lt;")}</p>`,
+            template: "geofence_alert",
+            createdBy: userId,
+          });
+          const status = r.queued ? "queued" : "sent";
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: customer.id,
+            campaign_id: data.campaignId,
+            channel: "email",
+            category: "promotional",
+            recipient: customer.email,
+            subject: title,
+            body,
+            status,
+          });
+          alertDispatched = { channel: "email", status };
+        }
+      }
+
+      if (!alertDispatched && customer && con.promo_whatsapp && customer.phone && whatsappConfigured()) {
+        const r = await enqueueOrSendWhatsapp({
+          to: customer.phone,
+          text: body,
+          businessId: data.businessId,
+          campaignId: data.campaignId,
+          customerId: customer.id,
+        });
+        await db.from("loyalty_notification_log").insert({
+          business_id: data.businessId,
+          customer_id: customer.id,
+          campaign_id: data.campaignId,
+          channel: "whatsapp",
+          category: "promotional",
+          recipient: customer.phone,
+          subject: title,
+          body,
+          status: r.status,
+          provider_error: r.error ?? null,
+        });
+        alertDispatched = { channel: "whatsapp", status: r.status };
+      }
+
+      if (!alertDispatched && customer && con.promo_sms && customer.phone && smsConfigured()) {
+        const r = await enqueueOrSendSms({
+          to: customer.phone,
+          text: body,
+          businessId: data.businessId,
+          campaignId: data.campaignId,
+          customerId: customer.id,
+        });
+        await db.from("loyalty_notification_log").insert({
+          business_id: data.businessId,
+          customer_id: customer.id,
+          campaign_id: data.campaignId,
+          channel: "sms",
+          category: "promotional",
+          recipient: customer.phone,
+          subject: title,
+          body,
+          status: r.status,
+          provider_error: r.error ?? null,
+        });
+        alertDispatched = { channel: "sms", status: r.status };
+      }
+    }
+
+    return { distanceMeters: distance, radiusMeters: radius, decision, isDuplicate, alertDispatched };
+  });
+
+export const getVapidPublicKey = createServerFn({ method: "POST" }).handler(async () => {
+  const { getVapidPublicKeyValue, webPushConfigured } = await import("./web-push.server");
+  return {
+    configured: webPushConfigured(),
+    publicKey: getVapidPublicKeyValue(),
+  };
+});
+
+export const savePushSubscription = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        customerId: uuid.nullable().optional(),
+        endpoint: z
+          .string()
+          .trim()
+          .url()
+          .max(2048)
+          .refine(
+            (u) => u.startsWith("https://") || u.startsWith("http://localhost"),
+            "Push endpoint must use HTTPS.",
+          ),
+        p256dh: z.string().trim().min(10).max(512),
+        auth: z.string().trim().min(6).max(256),
+        userAgent: z.string().trim().max(400).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await dbAdmin();
+    const bizRes = await db
+      .from<{ id: string }>("businesses")
+      .select("id")
+      .eq("id", data.businessId)
+      .maybeSingle();
+    if (!bizRes.data) throw new Error("Business not found.");
+
+    if (data.customerId) {
+      const custRes = await db
+        .from<{ id: string }>("customers")
+        .select("id")
+        .eq("id", data.customerId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (!custRes.data) throw new Error("Customer not found for this business.");
+    }
+
+    const { error } = await db.from("push_subscriptions").upsert(
+      {
+        business_id: data.businessId,
+        customer_id: data.customerId ?? null,
+        endpoint: data.endpoint,
+        p256dh: data.p256dh,
+        auth: data.auth,
+        user_agent: (data.userAgent ?? "").slice(0, 400),
+        active: true,
+        last_used_at: null,
+      },
+      { onConflict: "endpoint" },
+    );
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        branchId: uuid,
+        customerId: uuid.nullable().optional(),
+        campaignId: uuid.nullable().optional(),
+        foregroundConsent: z.literal(true),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+        accuracyMeters: z.number().min(0).max(50000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const db = await dbAdmin();
+    const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
+      db
+        .from<FootfallBranchRow>("branches")
+        .select("id, name, latitude, longitude, geofence_m")
+        .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<BranchMarketingZoneRow>("branch_marketing_zones")
+        .select("*")
+        .eq("branch_id", data.branchId)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      data.campaignId
+        ? db
+            .from<FootfallCampaignRow>("footfall_campaigns")
+            .select("*")
+            .eq("id", data.campaignId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      data.customerId
+        ? db
+            .from<CustomerConsentRow>("customer_consents")
+            .select("*")
+            .eq("customer_id", data.customerId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      db
+        .from<{ quiet_start_hour: number; quiet_end_hour: number; weekly_message_limit: number }>(
+          "loyalty_automation_settings",
+        )
+        .select("quiet_start_hour, quiet_end_hour")
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+    ]);
+    const branch = branchRes.data;
+    if (!branch) throw new Error("Branch not found.");
+    const bLat = Number(branch.latitude ?? 0);
+    const bLng = Number(branch.longitude ?? 0);
+    const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
+    const distance = bLat && bLng ? haversineMeters(bLat, bLng, data.lat, data.lng) : radius + 1;
+    const quiet = isQuietHour(
+      new Date().getHours(),
+      Number(autoRes.data?.quiet_start_hour ?? 21),
+      Number(autoRes.data?.quiet_end_hour ?? 8),
+    );
+    const nowMs = Date.now();
+    const weekAgo = new Date(nowMs - 7 * 86_400_000).toISOString();
+    const sixHoursAgo = new Date(nowMs - 6 * 3_600_000).toISOString();
+
+    const [recentRes, dupRes] = data.customerId
+      ? await Promise.all([
+          db
+            .from("geofence_events")
+            .select("id", { count: "exact", head: true })
+            .eq("business_id", data.businessId)
+            .eq("customer_id", data.customerId)
+            .eq("decision", "eligible")
+            .gte("occurred_at", weekAgo),
+          db
+            .from("geofence_events")
+            .select("id", { count: "exact", head: true })
+            .eq("business_id", data.businessId)
+            .eq("branch_id", data.branchId)
+            .eq("customer_id", data.customerId)
+            .eq("decision", "eligible")
+            .gte("occurred_at", sixHoursAgo),
+        ])
+      : [{ count: 0 }, { count: 0 }];
+
+    const accuracyOk = data.accuracyMeters <= Math.max(radius * 2, 1000);
+    const decision = !accuracyOk
+      ? ("suppressed_no_location" as const)
+      : evaluateGeofenceEntry({
+          proximityEnabled: Boolean(zoneRes.data?.proximity_enabled),
+          campaignActive: !campRes.data || campRes.data.status === "active",
+          distanceMeters: distance,
+          radiusMeters: radius,
+          locationPermission:
+            data.foregroundConsent &&
+            (!data.customerId || Boolean(consentRes.data?.location_permission)),
+          proximityConsent:
+            !data.customerId
+              ? false
+              : Boolean(consentRes.data?.proximity_marketing && !consentRes.data?.opted_out_at),
+          isQuietHour: quiet,
+          isDuplicate: (dupRes.count ?? 0) > 0,
+          alertsSentLast7Days: recentRes.count ?? 0,
+          maxAlertsPerWeek: Number(zoneRes.data?.max_alerts_per_week ?? 2),
+        });
+
+    await db.from("geofence_events").insert({
+      business_id: data.businessId,
+      branch_id: data.branchId,
+      customer_id: data.customerId ?? null,
+      campaign_id: data.campaignId ?? null,
+      distance_meters: distance,
+      source: "web_foreground",
+      decision,
+      dedup_key: `fg:${data.branchId}:${data.customerId ?? "anon"}:${crypto.randomUUID()}`,
+    });
+
+    return {
+      distanceMeters: distance,
+      radiusMeters: radius,
+      accuracyMeters: data.accuracyMeters,
+      decision,
+      welcome:
+        decision === "eligible"
+          ? {
+              title: zoneRes.data?.welcome_title || "Welcome! You are nearby",
+              message:
+                zoneRes.data?.welcome_message ||
+                "Visit us today and enjoy your loyalty benefits.",
+            }
+          : null,
+    };
   });
 
 export const saveCustomerConsent = createServerFn({ method: "POST" })
@@ -881,7 +1388,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
       .object({
         businessId: bizId,
         campaignId: uuid,
-        channel: z.enum(["in_app", "email"]),
+        channel: z.enum(["in_app", "email", "web_push", "sms", "whatsapp"]),
       })
       .parse(d),
   )
@@ -902,28 +1409,156 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .maybeSingle(),
       db
         .from<FootfallCustomerRow>("customers")
-        .select("id, name, email")
+        .select("id, name, phone, email")
         .eq("business_id", data.businessId)
-        .limit(200),
+        .limit(300),
       db
         .from<CustomerConsentRow>("customer_consents")
-        .select("customer_id, promo_email, opted_out_at")
+        .select(
+          "customer_id, promo_email, promo_sms, promo_whatsapp, promo_push, opted_out_at",
+        )
         .eq("business_id", data.businessId),
     ]);
     const camp = campRes.data;
     if (!camp) throw new Error("Campaign not found.");
+
     const consentByCust = new Map<string, CustomerConsentRow>(
       (consentRes.data ?? []).map((c) => [c.customer_id, c]),
     );
-    const { enqueueEmail, emailConfigured } = await import("./email.server");
 
-    let sentOrQueued = 0;
-    let suppressed = 0;
-    for (const c of custRes.data ?? []) {
+    // Optional segment filtering using matchesSegment
+    let targetCustomers = custRes.data ?? [];
+    if (camp.segment_id) {
+      const [segRes, visitsRes] = await Promise.all([
+        db
+          .from<CustomerSegmentRow>("customer_segments")
+          .select("rules")
+          .eq("id", camp.segment_id)
+          .eq("business_id", data.businessId)
+          .maybeSingle(),
+        db
+          .from<{ customer_id: string | null; branch_id: string | null; visited_at: string }>(
+            "customer_visits",
+          )
+          .select("customer_id, branch_id, visited_at")
+          .eq("business_id", data.businessId)
+          .limit(2000),
+      ]);
+      const rules = (segRes.data?.rules ?? {}) as SegmentRules;
+      const nowMs = Date.now();
+      const visitAgg = new Map<
+        string,
+        { visits: number; lastVisitMs: number | null; branchIds: Set<string> }
+      >();
+      for (const v of visitsRes.data ?? []) {
+        if (!v.customer_id) continue;
+        const entry = visitAgg.get(v.customer_id) ?? {
+          visits: 0,
+          lastVisitMs: null,
+          branchIds: new Set<string>(),
+        };
+        entry.visits += 1;
+        const ms = Date.parse(v.visited_at);
+        if (!Number.isNaN(ms) && (entry.lastVisitMs == null || ms > entry.lastVisitMs)) {
+          entry.lastVisitMs = ms;
+        }
+        if (v.branch_id) entry.branchIds.add(v.branch_id);
+        visitAgg.set(v.customer_id, entry);
+      }
+      targetCustomers = targetCustomers.filter((c) => {
+        const con = consentByCust.get(c.id);
+        const optedIn = Boolean(
+          con &&
+            !con.opted_out_at &&
+            (con.promo_email || con.promo_sms || con.promo_whatsapp || con.promo_push),
+        );
+        const agg = visitAgg.get(c.id);
+        const daysSinceLastVisit =
+          agg?.lastVisitMs != null ? Math.floor((nowMs - agg.lastVisitMs) / 86_400_000) : null;
+        return matchesSegment(
+          {
+            visits: agg?.visits ?? 0,
+            daysSinceLastVisit,
+            optedIn,
+            branchIds: agg ? [...agg.branchIds] : [],
+          },
+          rules,
+        );
+      });
+    }
+
+    // Enforce freq_cap_days against loyalty_notification_log
+    const freqDays = Number(camp.freq_cap_days ?? 0);
+    const freqCutoff = freqDays > 0 ? new Date(Date.now() - freqDays * 86_400_000).toISOString() : null;
+    const recentlySent = new Set<string>();
+    if (freqCutoff) {
+      const logRes = await db
+        .from<{ customer_id: string | null }>("loyalty_notification_log")
+        .select("customer_id")
+        .eq("business_id", data.businessId)
+        .eq("campaign_id", camp.id)
+        .eq("channel", data.channel)
+        .in("status", ["sent", "queued", "delivered"])
+        .gte("created_at", freqCutoff);
+      for (const row of logRes.data ?? []) {
+        if (row.customer_id) recentlySent.add(row.customer_id);
+      }
+    }
+
+    const { enqueueEmail, emailConfigured } = await import("./email.server");
+    const { sendWebPushNotification, webPushConfigured } = await import("./web-push.server");
+
+    const subsByCust = new Map<string, PushSubscriptionRow[]>();
+    if (data.channel === "web_push") {
+      const subsRes = await db
+        .from<PushSubscriptionRow>("push_subscriptions")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .eq("active", true);
+      for (const sub of subsRes.data ?? []) {
+        if (!sub.customer_id) continue;
+        const list = subsByCust.get(sub.customer_id) ?? [];
+        list.push(sub);
+        subsByCust.set(sub.customer_id, list);
+      }
+    }
+
+    let branchName = "";
+    if (camp.branch_id) {
+      const bRes = await db
+        .from<{ name: string }>("branches")
+        .select("name")
+        .eq("id", camp.branch_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      branchName = bRes.data?.name ?? "";
+    }
+
+    let sent = 0;
+    let queued = 0;
+    let skippedNoConsent = 0;
+    let skippedFreqCap = 0;
+    let notConfigured = 0;
+    let failed = 0;
+
+    for (const c of targetCustomers) {
       const con = consentByCust.get(c.id);
+      const rendered = renderTemplate(camp.message_body || camp.offer_title, {
+        customer_name: c.name,
+        business_name: bizRes.data?.name ?? "Our Store",
+        branch_name: branchName || bizRes.data?.name || "Our Store",
+        offer: camp.offer_title,
+      });
+      const subject = camp.offer_title || camp.name;
+
+      if (recentlySent.has(c.id)) {
+        skippedFreqCap++;
+        continue;
+      }
+
       if (data.channel === "email") {
         if (!con?.promo_email || con?.opted_out_at || !c.email) {
-          suppressed++;
+          skippedNoConsent++;
           await db.from("loyalty_notification_log").insert({
             business_id: data.businessId,
             customer_id: c.id,
@@ -938,12 +1573,8 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           });
           continue;
         }
-        const rendered = renderTemplate(camp.message_body || camp.offer_title, {
-          customer_name: c.name,
-          business_name: bizRes.data?.name ?? "Our Store",
-          offer: camp.offer_title,
-        });
         if (!emailConfigured()) {
+          notConfigured++;
           await db.from("loyalty_notification_log").insert({
             business_id: data.businessId,
             customer_id: c.id,
@@ -951,22 +1582,22 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
             channel: "email",
             category: "promotional",
             recipient: c.email,
-            subject: camp.offer_title || camp.name,
+            subject,
             body: rendered,
             status: "failed",
             provider_error: "Email provider (SMTP/Resend) not configured",
           });
-          suppressed++;
           continue;
         }
-        await enqueueEmail({
+        const res = await enqueueEmail({
           to: c.email,
-          subject: camp.offer_title || camp.name,
+          subject,
           text: rendered,
           html: `<p>${rendered.replace(/</g, "&lt;")}</p>`,
           template: "footfall_campaign",
           createdBy: userId,
         });
+        const status = res.queued ? "queued" : "sent";
         await db.from("loyalty_notification_log").insert({
           business_id: data.businessId,
           customer_id: c.id,
@@ -974,17 +1605,209 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           channel: "email",
           category: "promotional",
           recipient: c.email,
-          subject: camp.offer_title || camp.name,
+          subject,
           body: rendered,
-          status: "queued",
+          status,
         });
-        sentOrQueued++;
+        if (res.queued) queued++;
+        else sent++;
+      } else if (data.channel === "web_push") {
+        if (!con?.promo_push || con?.opted_out_at) {
+          skippedNoConsent++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "web_push",
+            category: "promotional",
+            recipient: c.name,
+            subject: camp.name,
+            body: "",
+            status: "suppressed",
+            provider_error: "No Web Push consent",
+          });
+          continue;
+        }
+        if (!webPushConfigured()) {
+          notConfigured++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "web_push",
+            category: "promotional",
+            recipient: c.name,
+            subject,
+            body: rendered,
+            status: "failed",
+            provider_error: "Web Push VAPID keys not configured",
+          });
+          continue;
+        }
+        const subs = subsByCust.get(c.id) ?? [];
+        if (subs.length === 0) {
+          skippedNoConsent++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "web_push",
+            category: "promotional",
+            recipient: c.name,
+            subject,
+            body: "",
+            status: "suppressed",
+            provider_error: "No active browser push subscription",
+          });
+          continue;
+        }
+        let deliveredToAny = false;
+        let lastErr: string | null = null;
+        for (const sub of subs) {
+          const res = await sendWebPushNotification(sub, { title: subject, body: rendered });
+          if (res.gone) {
+            await db.from("push_subscriptions").update({ active: false }).eq("id", sub.id);
+            lastErr = "Subscription expired (deactivated)";
+          } else if (res.ok) {
+            deliveredToAny = true;
+            await db
+              .from("push_subscriptions")
+              .update({ last_used_at: new Date().toISOString() })
+              .eq("id", sub.id);
+          } else {
+            lastErr = res.error ?? "Web Push delivery failed";
+          }
+        }
+        await db.from("loyalty_notification_log").insert({
+          business_id: data.businessId,
+          customer_id: c.id,
+          campaign_id: camp.id,
+          channel: "web_push",
+          category: "promotional",
+          recipient: c.name,
+          subject,
+          body: rendered,
+          status: deliveredToAny ? "sent" : "failed",
+          provider_error: deliveredToAny ? null : lastErr,
+        });
+        if (deliveredToAny) sent++;
+        else failed++;
+      } else if (data.channel === "sms") {
+        if (!con?.promo_sms || con?.opted_out_at || !c.phone) {
+          skippedNoConsent++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "sms",
+            category: "promotional",
+            recipient: c.phone || "",
+            subject: camp.name,
+            body: "",
+            status: "suppressed",
+            provider_error: !c.phone ? "No phone number" : "No promotional SMS consent",
+          });
+          continue;
+        }
+        if (!smsConfigured()) {
+          notConfigured++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "sms",
+            category: "promotional",
+            recipient: c.phone,
+            subject,
+            body: rendered,
+            status: "failed",
+            provider_error: "SMS provider not configured (SMS_PROVIDER_WEBHOOK_URL)",
+          });
+          continue;
+        }
+        const res = await enqueueOrSendSms({
+          to: c.phone,
+          text: rendered,
+          businessId: data.businessId,
+          campaignId: camp.id,
+          customerId: c.id,
+        });
+        await db.from("loyalty_notification_log").insert({
+          business_id: data.businessId,
+          customer_id: c.id,
+          campaign_id: camp.id,
+          channel: "sms",
+          category: "promotional",
+          recipient: c.phone,
+          subject,
+          body: rendered,
+          status: res.status,
+          provider_error: res.error ?? null,
+        });
+        if (res.status === "queued") queued++;
+        else if (res.status === "sent") sent++;
+        else failed++;
+      } else if (data.channel === "whatsapp") {
+        if (!con?.promo_whatsapp || con?.opted_out_at || !c.phone) {
+          skippedNoConsent++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "whatsapp",
+            category: "promotional",
+            recipient: c.phone || "",
+            subject: camp.name,
+            body: "",
+            status: "suppressed",
+            provider_error: !c.phone ? "No phone number" : "No promotional WhatsApp consent",
+          });
+          continue;
+        }
+        if (!whatsappConfigured()) {
+          notConfigured++;
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "whatsapp",
+            category: "promotional",
+            recipient: c.phone,
+            subject,
+            body: rendered,
+            status: "failed",
+            provider_error:
+              "WhatsApp Cloud API not configured (WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID)",
+          });
+          continue;
+        }
+        const res = await enqueueOrSendWhatsapp({
+          to: c.phone,
+          text: rendered,
+          businessId: data.businessId,
+          campaignId: camp.id,
+          customerId: c.id,
+        });
+        await db.from("loyalty_notification_log").insert({
+          business_id: data.businessId,
+          customer_id: c.id,
+          campaign_id: camp.id,
+          channel: "whatsapp",
+          category: "promotional",
+          recipient: c.phone,
+          subject,
+          body: rendered,
+          status: res.status,
+          provider_error: res.error ?? null,
+        });
+        if (res.status === "queued") queued++;
+        else if (res.status === "sent") sent++;
+        else failed++;
       } else {
-        const rendered = renderTemplate(camp.message_body || camp.offer_title, {
-          customer_name: c.name,
-          business_name: bizRes.data?.name ?? "Our Store",
-          offer: camp.offer_title,
-        });
+        if (con?.opted_out_at) {
+          skippedNoConsent++;
+          continue;
+        }
         await db.from("loyalty_notification_log").insert({
           business_id: data.businessId,
           customer_id: c.id,
@@ -992,12 +1815,22 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           channel: "in_app",
           category: "promotional",
           recipient: c.name,
-          subject: camp.offer_title || camp.name,
+          subject,
           body: rendered,
           status: "sent",
         });
-        sentOrQueued++;
+        sent++;
       }
     }
-    return { sentOrQueued, suppressed };
+
+    return {
+      sent,
+      queued,
+      skippedNoConsent,
+      skippedFreqCap,
+      notConfigured,
+      failed,
+      sentOrQueued: sent + queued,
+      suppressed: skippedNoConsent + skippedFreqCap + notConfigured + failed,
+    };
   });

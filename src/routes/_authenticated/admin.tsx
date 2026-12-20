@@ -49,6 +49,7 @@ import {
   type GrowthSection,
 } from "@/lib/growth-center";
 import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
+import { SmartConnectWorkspace } from "@/components/smart-connect/SmartConnectWorkspace";
 import { AdminNotificationBell } from "@/components/bulk-qr/distribution/Notifications";
 import type { HubFocus } from "@/components/bulk-qr/distribution/DistributionHub";
 import { OrganizationsAdminPanel } from "@/components/admin/OrganizationsAdminPanel";
@@ -769,16 +770,7 @@ function AdminPage() {
               </div>
             </TabsContent>
             <TabsContent value="smart">
-              <div className="glass rounded-2xl p-5">
-                <h2 className="text-lg font-semibold">Smart Connect</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID
-                  and can be pointed to a new page any time.
-                </p>
-                <Button className="mt-3" variant="hero" asChild>
-                  <Link to="/admin/smart-connect">Open Smart Connect</Link>
-                </Button>
-              </div>
+              <SmartConnectWorkspace embedded />
             </TabsContent>
             <TabsContent value="businesses">
               <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">

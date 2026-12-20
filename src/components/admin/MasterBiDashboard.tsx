@@ -15,7 +15,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { buildBiCsv, DEFAULT_ALERT_RULES, DEFAULT_HEALTH_RULES, type AlertRules, type HealthRules } from "@/lib/admin-bi";
 import { decidePendingBusiness, getMasterBiSnapshot, saveAdminBiSettings, type DatePreset } from "@/lib/admin-bi.functions";
 import { LiveBusinessMap } from "@/components/admin/LiveBusinessMap";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { errorMessage } from "@/lib/db";
+import { canOpenTab, type AdminTab } from "@/lib/platform-admin";
 
 const inr = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 
@@ -30,8 +32,18 @@ const CHART_TOOLTIP_CONTENT = {
 const CHART_TOOLTIP_LABEL = { color: "var(--popover-foreground)", fontWeight: 600 } as const;
 const CHART_TOOLTIP_ITEM = { color: "var(--popover-foreground)" } as const;
 
-export function MasterBiDashboard({ onJumpTab }: { onJumpTab?: (tab: string) => void }) {
+export function MasterBiDashboard({
+  onJumpTab,
+  canBusinesses,
+  canDeleted,
+}: {
+  onJumpTab?: (tab: string) => void;
+  canBusinesses?: boolean;
+  canDeleted?: boolean;
+}) {
   const qc = useQueryClient();
+  const { user } = useSession();
+  const { data: access } = usePlatformAccess(user?.id);
   const fetchBi = useServerFn(getMasterBiSnapshot);
   const saveSettings = useServerFn(saveAdminBiSettings);
   const decideBiz = useServerFn(decidePendingBusiness);
@@ -169,23 +181,43 @@ export function MasterBiDashboard({ onJumpTab }: { onJumpTab?: (tab: string) => 
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {kpiCards.map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            onClick={() => onJumpTab?.(c.tab)}
-            className="glass rounded-xl p-3 text-left transition hover:border-primary/40"
-          >
-            <p className="truncate text-xs text-muted-foreground">{c.label}</p>
-            <p className="mt-1 text-xl font-semibold">{c.value}</p>
-            {c.delta && c.delta.pct !== null && (
-              <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] ${c.delta.direction === "down" ? "text-destructive" : "text-primary"}`}>
-                {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
-                {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
-              </span>
-            )}
-          </button>
-        ))}
+        {kpiCards.map((c) => {
+          const canJump =
+            Boolean(onJumpTab) &&
+            (c.tab === "businesses"
+              ? (canBusinesses ?? (access ? canOpenTab(access, "businesses") : false))
+              : c.tab === "deleted"
+                ? (canDeleted ?? (access ? canOpenTab(access, "deleted") : false))
+                : access
+                  ? canOpenTab(access, c.tab as AdminTab)
+                  : false);
+          const content = (
+            <>
+              <p className="truncate text-xs text-muted-foreground">{c.label}</p>
+              <p className="mt-1 text-xl font-semibold">{c.value}</p>
+              {c.delta && c.delta.pct !== null && (
+                <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] ${c.delta.direction === "down" ? "text-destructive" : "text-primary"}`}>
+                  {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
+                  {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
+                </span>
+              )}
+            </>
+          );
+          return canJump ? (
+            <button
+              key={c.label}
+              type="button"
+              onClick={() => onJumpTab?.(c.tab)}
+              className="glass rounded-xl p-3 text-left transition hover:border-primary/40"
+            >
+              {content}
+            </button>
+          ) : (
+            <div key={c.label} className="glass rounded-xl p-3 text-left">
+              {content}
+            </div>
+          );
+        })}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

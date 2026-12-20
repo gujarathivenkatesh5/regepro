@@ -40,16 +40,29 @@ async function registerSchedules() {
       { name: "db-job", data: { name: job.name, sql: job.sql }, opts: { attempts: 2, backoff: { type: "exponential", delay: 60_000 } } },
     );
   }
+  // Every 30 minutes: evaluate loyalty automation rules, occasion calendar, StampPass reminders & recurring billing drafts
+  await q.upsertJobScheduler(
+    "app:loyalty-automations",
+    { pattern: "*/30 * * * *", tz: "UTC" },
+    { name: "loyalty-automations", data: {}, opts: { attempts: 1 } },
+  );
   // Every minute: drain dynamic ai-key-import-* batch jobs registered in cron.job shim (migrations 0038/0044)
   await q.upsertJobScheduler(
     "db:dynamic-ai-key-imports",
     { pattern: "* * * * *", tz: "UTC" },
     { name: "dynamic-ai-key-imports", data: {}, opts: { attempts: 1 } },
   );
-  console.log(`[worker] Registered ${SCHEDULED_APP_JOBS.length} app schedules, ${SCHEDULED_DB_JOBS.length} DB maintenance schedules, and dynamic AI key import poller (UTC).`);
+  console.log(`[worker] Registered ${SCHEDULED_APP_JOBS.length + 1} app schedules, ${SCHEDULED_DB_JOBS.length} DB maintenance schedules, and dynamic AI key import poller (UTC).`);
 }
 
 async function handleSchedulerJob(job: Job) {
+  if (job.name === "loyalty-automations") {
+    console.log("[worker] Running loyalty-automations tick");
+    const { runLoyaltyAutomationsTick } = await import("../lib/loyalty-scheduler.server");
+    const outcome = await runLoyaltyAutomationsTick();
+    console.log("[worker] Finished loyalty-automations tick:", JSON.stringify(outcome));
+    return outcome;
+  }
   if (job.name === "dynamic-ai-key-imports") {
     const sql = getPg();
     const rows = (await sql`
@@ -129,6 +142,47 @@ async function handleNotificationJob(job: Job) {
     if (!res.ok) throw new Error(`SMS send failed (${res.status})`);
     return { ok: true, channel: "sms" };
   }
+  if (job.name === "web_push") {
+    const { sendWebPushNotification } = await import("../lib/web-push.server");
+    const raw = job.data as {
+      sub?: { endpoint?: string; p256dh?: string; auth?: string };
+      payload?: { title?: string; body?: string; url?: string };
+      endpoint?: string;
+      p256dh?: string;
+      auth?: string;
+      title?: string;
+      body?: string;
+      url?: string;
+    };
+    const sub = raw.sub ?? {
+      endpoint: raw.endpoint,
+      p256dh: raw.p256dh,
+      auth: raw.auth,
+    };
+    const payload = raw.payload ?? {
+      title: raw.title,
+      body: raw.body,
+      url: raw.url,
+    };
+    if (!sub.endpoint || !sub.p256dh || !sub.auth) {
+      throw new Error("Web push job requires subscription endpoint, p256dh, and auth.");
+    }
+    if (!payload.title || !payload.body) {
+      throw new Error("Web push job requires payload title and body.");
+    }
+    const result = await sendWebPushNotification(
+      { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+      {
+        title: payload.title,
+        body: payload.body,
+        ...(payload.url ? { url: payload.url } : {}),
+      },
+    );
+    if (!result.ok) {
+      throw new Error(result.error ?? `Web push failed (${result.statusCode ?? "unknown"})`);
+    }
+    return { ...result, channel: "web_push" };
+  }
   throw new Error(`Unhandled notification job: ${job.name}`);
 }
 
@@ -144,6 +198,128 @@ async function handleWebhookJob(job: Job) {
   const result = await deliverWebhook(supabaseAdmin, businessId, endpointId, event, payload);
   if (!result.ok) throw new Error(`Webhook delivery failed (${result.status ?? "network"})`);
   return result;
+}
+
+async function handleAiJob(job: Job) {
+  if (job.name === "generate-text") {
+    const { prompt, effort, task, businessId, branchId, feature, requestKey } = job.data as {
+      prompt?: string;
+      effort?: "low" | "medium";
+      task?: string;
+      businessId?: string | null;
+      branchId?: string | null;
+      feature?: string;
+      requestKey?: string;
+    };
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      throw new Error("AI job 'generate-text' requires a non-empty prompt string.");
+    }
+    const { generateText } = await import("../lib/ai.server");
+    const text = await generateText(prompt, effort === "medium" ? "medium" : "low", task ?? "default", {
+      ...(businessId ? { businessId } : {}),
+      ...(branchId ? { branchId } : {}),
+      ...(feature ? { feature } : {}),
+      ...(requestKey ? { requestKey } : {}),
+    });
+    return { ok: true, length: text.length };
+  }
+  if (job.name === "review-reply") {
+    const { businessId, reviewId } = job.data as { businessId?: string; reviewId?: string };
+    if (!businessId || !reviewId) {
+      throw new Error("AI job 'review-reply' requires businessId and reviewId.");
+    }
+    const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+    const { data: review, error: revErr } = await supabaseAdmin
+      .from("review_inbox")
+      .select("id, rating, review_text, reviewer_name, reply_status")
+      .eq("id", reviewId)
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (revErr) throw new Error(`Could not load review: ${revErr.message}`);
+    if (!review) throw new Error(`Review ${reviewId} not found for business ${businessId}.`);
+    if (review.reply_status !== "unanswered") {
+      return { ok: true, skipped: true, reason: `reply_status is ${review.reply_status}` };
+    }
+    const { data: biz } = await supabaseAdmin
+      .from("businesses")
+      .select("name")
+      .eq("id", businessId)
+      .maybeSingle();
+    const { generateText } = await import("../lib/ai.server");
+    const safeReview = (review.review_text ?? "").replace(/"""/g, "'''").slice(0, 2000);
+    const prompt = `Write a short, warm reply from ${biz?.name ?? "the business"} to this ${review.rating ?? ""}-star customer review. Only use what the review says; never offer discounts or invent facts; no staff names. Same language as the review.\nReview by ${review.reviewer_name ?? "a customer"}: """${safeReview}"""\nReturn only the reply.`;
+    const output = (
+      await generateText(prompt, "low", "default", {
+        businessId,
+        feature: "review_reply",
+        requestKey: reviewId.replace(/-/g, ""),
+      })
+    ).trim();
+    if (!output || Array.from(output).length > 4000) {
+      throw new Error("Generated reply was empty or exceeded 4,000 characters; nothing was saved.");
+    }
+    const { data: updated, error: updErr } = await supabaseAdmin
+      .from("review_inbox")
+      .update({ reply_text: output, reply_status: "draft" })
+      .eq("id", reviewId)
+      .eq("business_id", businessId)
+      .eq("reply_status", "unanswered")
+      .select("id")
+      .maybeSingle();
+    if (updErr) throw new Error(`Failed saving reply draft: ${updErr.message}`);
+    if (updated) {
+      await supabaseAdmin.from("review_response_history").insert({
+        review_id: reviewId,
+        business_id: businessId,
+        kind: "generated",
+        response_text: output,
+        tone: "warm",
+        length: "short",
+        language: "match",
+      });
+    }
+    return { ok: true, saved: Boolean(updated) };
+  }
+  throw new Error(`Unhandled AI job: ${job.name}`);
+}
+
+async function handleReportJob(job: Job) {
+  const { businessId, reportType } = job.data as { businessId?: string; reportType?: string };
+  if (!businessId || typeof businessId !== "string") {
+    throw new Error("Report job requires a valid businessId.");
+  }
+  if (job.name === "business-summary" || reportType === "business-summary") {
+    const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+    const [feedbackRes, customersRes, loyaltyRes] = await Promise.all([
+      supabaseAdmin
+        .from("feedback")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId),
+      supabaseAdmin
+        .from("customers")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId),
+      supabaseAdmin
+        .from("loyalty_cards")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId),
+    ]);
+    if (feedbackRes.error) throw new Error(`Report feedback query failed: ${feedbackRes.error.message}`);
+    if (customersRes.error) throw new Error(`Report customers query failed: ${customersRes.error.message}`);
+    if (loyaltyRes.error) throw new Error(`Report loyalty query failed: ${loyaltyRes.error.message}`);
+    return {
+      ok: true,
+      businessId,
+      reportType: "business-summary",
+      generatedAt: new Date().toISOString(),
+      counts: {
+        feedback: feedbackRes.count ?? 0,
+        customers: customersRes.count ?? 0,
+        loyaltyCards: loyaltyRes.count ?? 0,
+      },
+    };
+  }
+  throw new Error(`Unsupported report job: ${job.name}${reportType ? ` (${reportType})` : ""}`);
 }
 
 async function handleWalletJob() {
@@ -163,6 +339,10 @@ async function main() {
       connection: createRedisConnection({ forBullMq: true }),
       concurrency: 1,
     }),
+    new Worker(QUEUE_NAMES.ai, handleAiJob, {
+      connection: createRedisConnection({ forBullMq: true }),
+      concurrency: 2,
+    }),
     new Worker(QUEUE_NAMES.wallet, handleWalletJob, {
       connection: createRedisConnection({ forBullMq: true }),
       concurrency: 1,
@@ -174,6 +354,10 @@ async function main() {
     new Worker(QUEUE_NAMES.webhooks, handleWebhookJob, {
       connection: createRedisConnection({ forBullMq: true }),
       concurrency: 3,
+    }),
+    new Worker(QUEUE_NAMES.reports, handleReportJob, {
+      connection: createRedisConnection({ forBullMq: true }),
+      concurrency: 1,
     }),
     new Worker(QUEUE_NAMES.cleanup, handleSchedulerJob, {
       connection: createRedisConnection({ forBullMq: true }),

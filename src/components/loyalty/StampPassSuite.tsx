@@ -89,6 +89,7 @@ export function StampPassSuite({
     name: "Lucky Spin Wheel",
     visitsPerSpin: 3,
     allowPhoneSpin: true,
+    doubleDays: [] as number[],
     prizes: DEFAULT_SPIN_PRIZES as SpinPrize[],
   });
   const [newPrize, setNewPrize] = useState({ title: "", weight: 20, blank: false });
@@ -103,6 +104,7 @@ export function StampPassSuite({
     restDays: 1,
     closedDays: [] as number[],
     countAfterMinutes: 0 as 0 | 15 | 30 | 60 | 120,
+    reminderHour: 19 as number | null,
     finishLabel: "",
     finishUrl: "",
   });
@@ -124,7 +126,9 @@ export function StampPassSuite({
   });
 
   const [csvText, setCsvText] = useState("");
-  const [csvKind, setCsvKind] = useState<"customers_only" | "spin" | "challenge">("customers_only");
+  const [csvKind, setCsvKind] = useState<"customers_only" | "stamp" | "spin" | "challenge">(
+    "customers_only",
+  );
   const [csvProgramId, setCsvProgramId] = useState("");
   const [csvConsent, setCsvConsent] = useState(false);
   const [csvResult, setCsvResult] = useState<{
@@ -154,6 +158,7 @@ export function StampPassSuite({
   }, [q.data?.automation]);
 
   const d = q.data;
+  const stampProgs = d?.stampPrograms ?? [];
   const spinProgs = d?.spinPrograms ?? [];
   const spinCards = d?.spinCards ?? [];
   const chalProgs = d?.challengePrograms ?? [];
@@ -274,6 +279,31 @@ export function StampPassSuite({
                     onCheckedChange={(c) => setSpinForm({ ...spinForm, allowPhoneSpin: c })}
                   />
                 </label>
+              </div>
+              <div className="grid gap-1">
+                <Label>Double-visit days (2× visits toward a spin)</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((w) => {
+                    const on = spinForm.doubleDays.includes(w.id);
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() =>
+                          setSpinForm({
+                            ...spinForm,
+                            doubleDays: on
+                              ? spinForm.doubleDays.filter((x) => x !== w.id)
+                              : [...spinForm.doubleDays, w.id],
+                          })
+                        }
+                        className={`rounded-md border px-2 py-1 text-xs transition-colors ${on ? "border-primary bg-primary/15 font-semibold text-primary" : "border-border text-muted-foreground"}`}
+                      >
+                        {w.short}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="grid gap-1.5">
                 <Label>Weighted prize slices</Label>
@@ -616,6 +646,64 @@ export function StampPassSuite({
                     })}
                   </div>
                 </div>
+                <div className="grid gap-1">
+                  <Label>Count check-in after</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={chalForm.countAfterMinutes}
+                    onChange={(e) =>
+                      setChalForm({
+                        ...chalForm,
+                        countAfterMinutes: Number(e.target.value) as 0 | 15 | 30 | 60 | 120,
+                      })
+                    }
+                  >
+                    <option value={0}>Immediately</option>
+                    <option value={15}>15 minutes</option>
+                    <option value={30}>30 minutes</option>
+                    <option value={60}>1 hour</option>
+                    <option value={120}>2 hours</option>
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label>Evening reminder hour</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                    value={chalForm.reminderHour === null ? "" : String(chalForm.reminderHour)}
+                    onChange={(e) =>
+                      setChalForm({
+                        ...chalForm,
+                        reminderHour: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                  >
+                    <option value="">Off</option>
+                    {[12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((h) => (
+                      <option key={h} value={h}>
+                        {String(h).padStart(2, "0")}:00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label>Finish button label (optional)</Label>
+                  <Input
+                    maxLength={40}
+                    placeholder="e.g. Book celebration"
+                    value={chalForm.finishLabel}
+                    onChange={(e) => setChalForm({ ...chalForm, finishLabel: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label>Finish button URL (optional)</Label>
+                  <Input
+                    type="url"
+                    maxLength={500}
+                    placeholder="https://..."
+                    value={chalForm.finishUrl}
+                    onChange={(e) => setChalForm({ ...chalForm, finishUrl: e.target.value })}
+                  />
+                </div>
               </div>
               <Button
                 variant="hero"
@@ -628,9 +716,9 @@ export function StampPassSuite({
                         data: {
                           businessId,
                           ...chalForm,
-                          reminderHour: 19,
-                          finishLabel: chalForm.finishLabel || null,
-                          finishUrl: chalForm.finishUrl || null,
+                          reminderHour: chalForm.reminderHour,
+                          finishLabel: chalForm.finishLabel.trim() || null,
+                          finishUrl: chalForm.finishUrl.trim() || null,
                           color: "#5574FF",
                         },
                       }).then(() => undefined),
@@ -1028,14 +1116,28 @@ export function StampPassSuite({
                 className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                 value={csvKind}
                 onChange={(e) => {
-                  setCsvKind(e.target.value as "customers_only" | "spin" | "challenge");
+                  setCsvKind(e.target.value as "customers_only" | "stamp" | "spin" | "challenge");
                   setCsvProgramId("");
                 }}
               >
                 <option value="customers_only">CRM Customers (with balance note)</option>
+                <option value="stamp">Stamp cards (with stamp balance)</option>
                 <option value="spin">Spin-to-Win cards (with visit balance)</option>
                 <option value="challenge">Challenge cards (with day streak)</option>
               </select>
+              {csvKind === "stamp" && (
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={csvProgramId || stampProgs[0]?.id || ""}
+                  onChange={(e) => setCsvProgramId(e.target.value)}
+                >
+                  {stampProgs.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.stamps_required} stamps)
+                    </option>
+                  ))}
+                </select>
+              )}
               {csvKind === "spin" && (
                 <select
                   className="h-9 rounded-md border border-border bg-background px-2 text-sm"
@@ -1092,11 +1194,13 @@ export function StampPassSuite({
                         csvText,
                         targetKind: csvKind,
                         programId:
-                          csvKind === "spin"
-                            ? csvProgramId || spinProgs[0]?.id || null
-                            : csvKind === "challenge"
-                              ? csvProgramId || chalProgs[0]?.id || null
-                              : null,
+                          csvKind === "stamp"
+                            ? csvProgramId || stampProgs[0]?.id || null
+                            : csvKind === "spin"
+                              ? csvProgramId || spinProgs[0]?.id || null
+                              : csvKind === "challenge"
+                                ? csvProgramId || chalProgs[0]?.id || null
+                                : null,
                         hasConsent: csvConsent,
                       },
                     }).then((r) => {

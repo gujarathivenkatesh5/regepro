@@ -2,8 +2,8 @@
 // and pushes changes to Google Wallet. Apple devices fetch the newest pass through the PassKit web service.
 import { effectiveWalletState, walletRetryAt } from "./wallet-retry";
 import { BRAND } from "./brand";
-import { googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject, type WalletCard, type WalletPack, type WalletVoucher } from "./wallet-pass";
-import { googleConfig, type GoogleConfig } from "./wallet-config.server";
+import { applePassJson, googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject, type WalletCard, type WalletLocation, type WalletPack, type WalletVoucher } from "./wallet-pass";
+import { appleConfig, googleConfig, type GoogleConfig } from "./wallet-config.server";
 import { updateLoyaltyObject } from "./google-wallet.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -15,18 +15,74 @@ export const packUrl = (code: string) => `${siteOrigin()}/visit-pack/${code}`;
 export const voucherUrl = (code: string) => `${siteOrigin()}/my-voucher/${code}`;
 export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png`;
 
+async function loadBusinessLocations(
+  sa: Admin,
+  businessId: string | null | undefined,
+  biz: { name: string; latitude?: number | null; longitude?: number | null },
+): Promise<WalletLocation[]> {
+  const locs: WalletLocation[] = [];
+  if (businessId) {
+    try {
+      const { data: branches } = await sa
+        .from("branches")
+        .select("name, latitude, longitude")
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .eq("is_active", true)
+        .not("latitude", "is", null)
+        .not("longitude", "is", null)
+        .order("position")
+        .limit(10);
+      for (const br of (branches ?? []) as Array<{
+        name: string;
+        latitude: number | null;
+        longitude: number | null;
+      }>) {
+        if (br.latitude != null && br.longitude != null) {
+          locs.push({
+            latitude: Number(br.latitude),
+            longitude: Number(br.longitude),
+            relevantText: `You're near ${br.name || biz.name} — collect a stamp!`,
+          });
+        }
+      }
+    } catch {
+      // Fallback to business-level coordinates below.
+    }
+  }
+  if (locs.length === 0 && biz.latitude != null && biz.longitude != null) {
+    locs.push({
+      latitude: Number(biz.latitude),
+      longitude: Number(biz.longitude),
+      relevantText: `You're near ${biz.name} — collect a stamp!`,
+    });
+  }
+  return locs.slice(0, 10);
+}
+
 export async function loadWalletCard(sa: Admin, by: { code: string } | { id: string }): Promise<WalletCard | null> {
-  const q = sa.from("loyalty_cards").select("id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at)");
+  const q = sa.from("loyalty_cards").select("id, business_id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at, latitude, longitude)");
   const { data, error } = await ("code" in by ? q.eq("code", by.code) : q.eq("id", by.id)).maybeSingle();
   if (error || !data) return null;
   const p = data.loyalty_programs as { name: string; reward: string; stamps_required: number; color: string; active: boolean } | null;
-  const b = data.businesses as { name: string; deleted_at: string | null } | null;
+  const b = data.businesses as { name: string; deleted_at: string | null; latitude: number | null; longitude: number | null } | null;
   if (!p || !b || b.deleted_at) return null;
+  const locations = await loadBusinessLocations(sa, data.business_id as string | null, b);
   return {
     id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", stamps: data.stamps, stamps_required: p.stamps_required,
     rewards_available: data.rewards_available, rewards_redeemed: data.rewards_redeemed, program_id: data.program_id, program_name: p.name, reward: p.reward,
     color: p.color, business_name: b.name, frozen: !!data.frozen_at, active: p.active,
+    ...(locations.length > 0 ? { locations } : {}),
   };
+}
+
+/** Builds Apple Wallet pass.json for a stamp card including business/branch geofence locations. */
+export function buildApplePassJson(
+  card: WalletCard,
+  o: { passTypeId: string; teamId: string; serial: string; authToken: string; webServiceURL: string; cardUrl: string; locations?: WalletLocation[] },
+) {
+  const locations = o.locations ?? card.locations;
+  return applePassJson(card, { ...o, ...(locations ? { locations } : {}) });
 }
 
 function randomToken(len = 32) {
@@ -51,7 +107,11 @@ export async function ensurePass(sa: Admin, card: WalletCard, platform: "apple" 
 export async function syncGoogleCard(sa: Admin, g: GoogleConfig, cardId: string): Promise<"updated" | "not_saved" | "missing"> {
   const card = await loadWalletCard(sa, { id: cardId });
   if (!card) return "missing";
-  const obj = googleLoyaltyObject(card, { issuerId: g.issuerId, cardUrl: cardUrl(card.code) });
+  const obj = googleLoyaltyObject(card, {
+    issuerId: g.issuerId,
+    cardUrl: cardUrl(card.code),
+    ...(card.locations ? { locations: card.locations } : {}),
+  });
   const pass = await sa.from("wallet_passes").select("status").eq("card_id", cardId).eq("platform", "google").maybeSingle();
   if (pass.error) throw new Error("Couldn't read Wallet status.");
   if (!pass.data) return "not_saved";
@@ -59,6 +119,54 @@ export async function syncGoogleCard(sa: Admin, g: GoogleConfig, cardId: string)
   const r = await updateLoyaltyObject(g, obj);
   if (r === "updated") { const saved = await sa.from("wallet_passes").update({ last_synced_at: new Date().toISOString() }).eq("card_id", cardId).eq("platform", "google"); if (saved.error) throw new Error("Could not record Wallet update."); }
   return r;
+}
+
+/** Sends silent APNs update pushes to Apple Wallet devices registered for a stamp card. Never throws. */
+export async function pushAppleCardUpdates(sa: Admin, cardId: string): Promise<{ configured: boolean; sent: number; failed: number }> {
+  const cfg = appleConfig();
+  if (!cfg) return { configured: false, sent: 0, failed: 0 };
+  try {
+    const { data: pass } = await sa
+      .from("wallet_passes")
+      .select("serial")
+      .eq("card_id", cardId)
+      .eq("platform", "apple")
+      .eq("status", "active")
+      .maybeSingle();
+    if (!pass?.serial) return { configured: true, sent: 0, failed: 0 };
+
+    await sa
+      .from("wallet_passes")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("card_id", cardId)
+      .eq("platform", "apple");
+
+    const { data: devices } = await sa
+      .from("apple_wallet_devices")
+      .select("push_token")
+      .eq("serial", pass.serial)
+      .limit(500);
+    const tokens = ((devices ?? []) as Array<{ push_token?: string }>)
+      .map((d) => String(d.push_token ?? "").trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return { configured: true, sent: 0, failed: 0 };
+
+    const { sendApplePassUpdates } = await import("./apple-apns.server");
+    const res = await sendApplePassUpdates(tokens, cfg.passTypeId);
+    if (res.configured && (res.sent > 0 || res.failed > 0)) {
+      const errSuffix = res.errors.length ? ` (${res.errors[0]})` : "";
+      await logWallet(
+        sa,
+        res.failed > 0 ? "error" : "sync",
+        res.failed === 0,
+        `Apple Wallet APNs push: ${res.sent} sent, ${res.failed} failed${errSuffix}.`,
+      );
+    }
+    return { configured: res.configured, sent: res.sent, failed: res.failed };
+  } catch (e) {
+    await logWallet(sa, "error", false, `Apple Wallet APNs push failed: ${errText(e)}.`);
+    return { configured: true, sent: 0, failed: 1 };
+  }
 }
 
 /** Short entry for Master Admin → Apple & Google Wallet. Never contains keys or customer details. */
@@ -146,17 +254,31 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : "Update failed
 /** Drains queued Google updates for stamp cards, visit packs and personal vouchers (oldest first). Failed items stay queued with their error and an attempt count. */
 export async function drainWalletQueue(sa: Admin, limit = 50) {
   const g = googleConfig();
-  if (!g) return { processed: 0, skipped: "google_not_configured" as const };
+  const a = appleConfig();
+  if (!g && !a) return { processed: 0, skipped: "google_not_configured" as const };
   const { syncGoogleAccount } = await import("./wallet-accounts.server");
   const queues = [
-    { table: "wallet_sync_queue", key: "card_id", sync: (id: string) => syncGoogleCard(sa, g, id) },
-    { table: "visit_pack_wallet_queue", key: "pack_id", sync: (id: string) => syncGooglePack(sa, g, id) },
-    { table: "customer_voucher_wallet_queue", key: "voucher_id", sync: (id: string) => syncGoogleVoucher(sa, g, id) },
-    { table: "loyalty_account_wallet_queue", key: "account_id", sync: (id: string) => syncGoogleAccount(sa as never, g, id) },
+    {
+      table: "wallet_sync_queue",
+      key: "card_id",
+      sync: async (id: string) => {
+        const googleOutcome = g ? await syncGoogleCard(sa, g, id) : ("not_saved" as const);
+        const apns = a ? await pushAppleCardUpdates(sa, id) : { configured: false, sent: 0, failed: 0 };
+        if (googleOutcome === "updated" || apns.sent > 0) return "updated" as const;
+        return googleOutcome;
+      },
+    },
+    ...(g
+      ? [
+          { table: "visit_pack_wallet_queue", key: "pack_id", sync: (id: string) => syncGooglePack(sa, g, id) },
+          { table: "customer_voucher_wallet_queue", key: "voucher_id", sync: (id: string) => syncGoogleVoucher(sa, g, id) },
+          { table: "loyalty_account_wallet_queue", key: "account_id", sync: (id: string) => syncGoogleAccount(sa as never, g, id) },
+        ]
+      : []),
   ];
   let processed = 0, failed = 0, skipped = 0;
   const bound = Math.max(1, Math.min(50, limit));
-  // Fair per-queue budget so a backlog in one queue never starves the other three.
+  // Fair per-queue budget so a backlog in one queue never starves the other queues.
   const perQueueLimit = Math.max(1, Math.ceil(bound / queues.length));
   for (const q of queues) {
     const { data, error } = await sa.from(q.table).select(`${q.key},queued_at,attempts`).lt("attempts", 10).lte("next_attempt_at", new Date().toISOString()).order("queued_at").limit(perQueueLimit);
@@ -165,8 +287,11 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       const id = String(r[q.key]); const queuedAt = String(r["queued_at"]); const attempts = Number(r["attempts"] ?? 0);
       try {
         const outcome = await q.sync(id);
-        const removed = await sa.from(q.table).delete().eq(q.key, id).eq("queued_at", queuedAt);
-        if (removed.error) throw new Error("Couldn't record Wallet completion.");
+        const keepForGoogle = !g && q.table === "wallet_sync_queue" && (await sa.from("wallet_passes").select("serial").eq("card_id", id).eq("platform", "google").maybeSingle()).data;
+        if (!keepForGoogle) {
+          const removed = await sa.from(q.table).delete().eq(q.key, id).eq("queued_at", queuedAt);
+          if (removed.error) throw new Error("Couldn't record Wallet completion.");
+        }
         if (outcome === "updated") processed++; else skipped++;
       } catch (e) {
         failed++;
@@ -175,8 +300,8 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       }
     }
   }
-  if (processed + failed > 0) await logWallet(sa, failed ? "error" : "sync", failed === 0, `Google Wallet updates: ${processed} sent, ${failed} failed${skipped ? `, ${skipped} skipped` : ""}.`);
+  if (processed + failed > 0) await logWallet(sa, failed ? "error" : "sync", failed === 0, `Wallet updates: ${processed} sent, ${failed} failed${skipped ? `, ${skipped} skipped` : ""}.`);
   return { processed, failed, ...(skipped ? { skipped_count: skipped } : {}) };
 }
 
-export { googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject };
+export { applePassJson, googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject };

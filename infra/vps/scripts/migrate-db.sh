@@ -173,3 +173,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/15-api-cont
   echo "[migrate] Applying API Management Control Tower schema..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/15-api-control-tower.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/16-web-push-and-automations.sql" ]]; then
+  echo "[migrate] Applying Web Push & Proximity Automation schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/16-web-push-and-automations.sql" >/dev/null
+fi

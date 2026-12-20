@@ -32,6 +32,38 @@ import {
 } from "@/lib/nfc-attendance.functions";
 
 type Tab = "rules" | "tags" | "assign" | "verify" | "risk";
+type ActionKind = "clock_in" | "clock_out" | "break_start" | "break_end";
+
+const ACTION_LABELS: Record<ActionKind, string> = {
+  clock_in: "Clock in",
+  clock_out: "Clock out",
+  break_start: "Break start",
+  break_end: "Break end",
+};
+
+interface WebNdefRecord {
+  recordType: string;
+  data?: DataView;
+  encoding?: string;
+}
+
+interface WebNdefReadingEvent extends Event {
+  serialNumber?: string;
+  message?: { records?: WebNdefRecord[] };
+}
+
+interface WebNdefReader {
+  scan: (options?: { signal?: AbortSignal }) => Promise<void>;
+  addEventListener: (
+    type: "reading" | "readingerror",
+    listener: (ev: WebNdefReadingEvent) => void,
+    options?: { once?: boolean },
+  ) => void;
+}
+
+type WindowWithNdef = Window & {
+  NDEFReader?: new () => WebNdefReader;
+};
 
 export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) {
   const [tab, setTab] = useState<Tab>("rules");
@@ -77,13 +109,16 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
   const [verifyForm, setVerifyForm] = useState({
     branchId: "",
     staffId: "",
+    actionKind: "clock_in" as ActionKind,
     tagUid: "",
+    tagSecret: "",
     challengeNonce: "",
     lat: "17.3850",
     lng: "78.4867",
     accuracy: "12",
     gpsGranted: true,
   });
+  const [nfcScanning, setNfcScanning] = useState(false);
   const [verifyResult, setVerifyResult] = useState<{
     decision: string;
     nfcVerified: boolean;
@@ -91,7 +126,86 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
     distanceMeters: number | null;
     rejectionReason?: string;
     riskFlags: string[];
+    attendanceSynced?: boolean;
+    attendanceSyncNote?: string;
   } | null>(null);
+
+  async function scanWebNfc(target: "verify" | "tag") {
+    const NdefCtor =
+      typeof window !== "undefined" ? (window as WindowWithNdef).NDEFReader : undefined;
+    if (!NdefCtor) {
+      toast.info(
+        "Web NFC is only supported in Chrome on Android over HTTPS. On iOS Safari or desktop browsers, enter the tag UID manually or use a native reader app.",
+      );
+      return;
+    }
+    setNfcScanning(true);
+    try {
+      const reader = new NdefCtor();
+      await reader.scan();
+      toast.info("Hold the NFC tag near the back of your Android phone…");
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          reject(new Error("Timed out waiting for an NFC tag tap."));
+        }, 20_000);
+        reader.addEventListener(
+          "reading",
+          (ev) => {
+            window.clearTimeout(timer);
+            const rawSerial = (ev.serialNumber ?? "").replace(/[^A-Fa-f0-9]/g, "").toUpperCase();
+            let decodedSecret = "";
+            for (const rec of ev.message?.records ?? []) {
+              if (rec.recordType === "text" && rec.data) {
+                try {
+                  const text = new TextDecoder(rec.encoding || "utf-8").decode(rec.data).trim();
+                  if (text.startsWith("rgpnfc_")) {
+                    decodedSecret = text;
+                  } else if (text.startsWith("{")) {
+                    const parsed = JSON.parse(text) as { tagSecret?: unknown };
+                    if (typeof parsed.tagSecret === "string") decodedSecret = parsed.tagSecret;
+                  }
+                } catch {
+                  // Ignore malformed NDEF text payload and keep serial UID.
+                }
+              }
+            }
+            if (!rawSerial && !decodedSecret) {
+              reject(new Error("Tag tapped, but no UID or text payload could be read."));
+              return;
+            }
+            if (target === "tag") {
+              setTagForm((prev) => ({ ...prev, tagUid: rawSerial || prev.tagUid }));
+            } else {
+              setVerifyForm((prev) => ({
+                ...prev,
+                tagUid: rawSerial || prev.tagUid,
+                ...(decodedSecret ? { tagSecret: decodedSecret } : {}),
+              }));
+            }
+            toast.success(
+              rawSerial
+                ? `NFC tag read: ${rawSerial}${decodedSecret ? " (secret populated)" : ""}`
+                : "NFC payload secret read.",
+            );
+            resolve();
+          },
+          { once: true },
+        );
+        reader.addEventListener(
+          "readingerror",
+          () => {
+            window.clearTimeout(timer);
+            reject(new Error("Could not read this NFC tag. Try tapping again."));
+          },
+          { once: true },
+        );
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Web NFC scan failed.");
+    } finally {
+      setNfcScanning(false);
+    }
+  }
 
   const d = q.data;
   const branches = d?.branches ?? [];
@@ -200,6 +314,18 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               }
             />
           </div>
+          <div className="grid gap-1">
+            <Label className="text-xs">Max GPS reading age (sec)</Label>
+            <Input
+              type="number"
+              min={10}
+              max={600}
+              value={ruleForm.maxReadingAgeSec}
+              onChange={(e) =>
+                setRuleForm({ ...ruleForm, maxReadingAgeSec: Number(e.target.value) || 120 })
+              }
+            />
+          </div>
           <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
             <span>Require NFC tag</span>
             <Switch
@@ -254,7 +380,7 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
       {tab === "tags" && (
         <div className="grid gap-3">
           {branches.length > 0 && (
-            <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-5">
+            <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/60 p-4 md:grid-cols-6">
               <select
                 className="h-9 rounded-md border border-border bg-background px-2 text-xs"
                 value={tagForm.branchId || branches[0]?.id || ""}
@@ -291,28 +417,50 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
                 <option value="keychain">Keychain</option>
                 <option value="reader">Reader</option>
               </select>
-              <Button
-                variant="hero"
-                disabled={busy || tagForm.tagUid.trim().length < 4}
-                onClick={() =>
-                  void run(
-                    () =>
-                      regTagFn({
-                        data: {
-                          businessId,
-                          ...tagForm,
-                          branchId: tagForm.branchId || branches[0]?.id || "",
-                        },
-                      }).then((r) => {
-                        setOneTimeSecret(r.oneTimeProvisionSecret);
-                        setTagForm({ ...tagForm, tagUid: "" });
-                      }),
-                    "NFC tag registered!",
-                  )
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                aria-label="Rotation days"
+                placeholder="Rotate (days)"
+                value={tagForm.rotationDays}
+                onChange={(e) =>
+                  setTagForm({ ...tagForm, rotationDays: Number(e.target.value) || 90 })
                 }
-              >
-                Register tag
-              </Button>
+              />
+              <div className="flex gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || nfcScanning}
+                  onClick={() => void scanWebNfc("tag")}
+                >
+                  <Nfc className="size-3.5" /> {nfcScanning ? "Tap…" : "Scan"}
+                </Button>
+                <Button
+                  variant="hero"
+                  disabled={busy || tagForm.tagUid.trim().length < 4}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        regTagFn({
+                          data: {
+                            businessId,
+                            ...tagForm,
+                            branchId: tagForm.branchId || branches[0]?.id || "",
+                          },
+                        }).then((r) => {
+                          setOneTimeSecret(r.oneTimeProvisionSecret);
+                          setTagForm({ ...tagForm, tagUid: "" });
+                        }),
+                      "NFC tag registered!",
+                    )
+                  }
+                >
+                  Register tag
+                </Button>
+              </div>
             </div>
           )}
           {oneTimeSecret && (
@@ -446,141 +594,289 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
         </div>
       )}
 
-      {tab === "verify" && branches.length > 0 && staff.length > 0 && (
-        <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4">
-          <div className="grid gap-2 md:grid-cols-3">
-            <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-              value={verifyForm.branchId || branches[0]?.id || ""}
-              onChange={(e) => setVerifyForm({ ...verifyForm, branchId: e.target.value })}
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="h-9 rounded-md border border-border bg-background px-2 text-xs"
-              value={verifyForm.staffId || staff[0]?.id || ""}
-              onChange={(e) => setVerifyForm({ ...verifyForm, staffId: e.target.value })}
-            >
-              {staff.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name}
-                </option>
-              ))}
-            </select>
-            <Input
-              placeholder="NFC Tag UID"
-              value={verifyForm.tagUid}
-              onChange={(e) => setVerifyForm({ ...verifyForm, tagUid: e.target.value })}
-            />
-            <Input
-              placeholder="One-time challenge nonce"
-              value={verifyForm.challengeNonce}
-              onChange={(e) => setVerifyForm({ ...verifyForm, challengeNonce: e.target.value })}
-            />
-            <Input
-              placeholder="Latitude"
-              value={verifyForm.lat}
-              onChange={(e) => setVerifyForm({ ...verifyForm, lat: e.target.value })}
-            />
-            <Input
-              placeholder="Longitude"
-              value={verifyForm.lng}
-              onChange={(e) => setVerifyForm({ ...verifyForm, lng: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() =>
-                void run(() =>
-                  challengeFn({
-                    data: {
-                      businessId,
-                      branchId: verifyForm.branchId || branches[0]?.id || "",
-                      staffId: verifyForm.staffId || staff[0]?.id || "",
-                    },
-                  }).then((r) => {
-                    setVerifyForm({ ...verifyForm, challengeNonce: r.nonce });
-                    toast.success("One-time 90s challenge issued");
-                  }),
-                )
-              }
-            >
-              <KeyRound className="size-3.5" /> Issue 90s challenge
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (!navigator.geolocation) {
-                  toast.error("Geolocation unsupported");
-                  return;
-                }
-                navigator.geolocation.getCurrentPosition(
-                  (pos) => {
-                    setVerifyForm({
-                      ...verifyForm,
-                      lat: pos.coords.latitude.toFixed(6),
-                      lng: pos.coords.longitude.toFixed(6),
-                      accuracy: String(Math.round(pos.coords.accuracy)),
-                      gpsGranted: true,
-                    });
-                    toast.success(`GPS fix: ±${Math.round(pos.coords.accuracy)}m`);
-                  },
-                  () => toast.error("Location permission denied"),
-                  { enableHighAccuracy: true, timeout: 10000 },
-                );
-              }}
-            >
-              <MapPin className="size-3.5" /> Read device GPS
-            </Button>
-            <Button
-              size="sm"
-              variant="hero"
-              disabled={busy}
-              onClick={() =>
-                void run(() =>
-                  verifyFn({
-                    data: {
-                      businessId,
-                      branchId: verifyForm.branchId || branches[0]?.id || "",
-                      staffId: verifyForm.staffId || staff[0]?.id || "",
-                      actionKind: "clock_in",
-                      tagUid: verifyForm.tagUid,
-                      challengeNonce: verifyForm.challengeNonce,
-                      gpsGranted: verifyForm.gpsGranted,
-                      latitude: Number(verifyForm.lat),
-                      longitude: Number(verifyForm.lng),
-                      gpsAccuracyM: Number(verifyForm.accuracy),
-                      readingAgeSec: 2,
-                    },
-                  }).then((r) => {
-                    setVerifyResult(r);
-                  }),
-                )
-              }
-            >
-              <CheckCircle2 className="size-3.5" /> Verify &amp; Clock In
-            </Button>
-          </div>
-          {verifyResult && (
-            <div
-              role="alert"
-              className={`rounded-xl border p-3.5 text-xs font-medium ${verifyResult.decision === "accepted" ? "alert-clear-success" : verifyResult.decision === "flagged" ? "alert-clear-warning" : "alert-clear-error"}`}
-            >
-              <p className="font-semibold capitalize">Decision: {verifyResult.decision}</p>
-              <p>
-                {verifyResult.rejectionReason ||
-                  `NFC: ${verifyResult.nfcVerified ? "Verified" : "Off"} · GPS: ${verifyResult.gpsVerified ? `Verified (${verifyResult.distanceMeters}m)` : "Off"}`}
-              </p>
+      {tab === "verify" && (
+        <div className="grid gap-4">
+          {branches.length > 0 && staff.length > 0 && (
+            <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/60 p-4">
+              <div className="grid gap-2 md:grid-cols-3">
+                <div className="grid gap-1">
+                  <Label className="text-xs">Branch</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={verifyForm.branchId || branches[0]?.id || ""}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, branchId: e.target.value })}
+                  >
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Employee</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={verifyForm.staffId || staff[0]?.id || ""}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, staffId: e.target.value })}
+                  >
+                    {staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Action</Label>
+                  <select
+                    className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                    value={verifyForm.actionKind}
+                    onChange={(e) =>
+                      setVerifyForm({
+                        ...verifyForm,
+                        actionKind: e.target.value as ActionKind,
+                      })
+                    }
+                  >
+                    <option value="clock_in">Clock in</option>
+                    <option value="clock_out">Clock out</option>
+                    <option value="break_start">Break start</option>
+                    <option value="break_end">Break end</option>
+                  </select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">NFC Tag UID</Label>
+                  <Input
+                    placeholder="NFC Tag UID"
+                    value={verifyForm.tagUid}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, tagUid: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Tag secret (optional)</Label>
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    placeholder="rgpnfc_…"
+                    value={verifyForm.tagSecret}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, tagSecret: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">One-time challenge nonce</Label>
+                  <Input
+                    placeholder="One-time challenge nonce"
+                    value={verifyForm.challengeNonce}
+                    onChange={(e) =>
+                      setVerifyForm({ ...verifyForm, challengeNonce: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Latitude</Label>
+                  <Input
+                    placeholder="Latitude"
+                    value={verifyForm.lat}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, lat: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">Longitude</Label>
+                  <Input
+                    placeholder="Longitude"
+                    value={verifyForm.lng}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, lng: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs">GPS accuracy (m)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    placeholder="e.g. 12"
+                    value={verifyForm.accuracy}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, accuracy: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || nfcScanning}
+                  onClick={() => void scanWebNfc("verify")}
+                >
+                  <Nfc className="size-3.5" />{" "}
+                  {nfcScanning ? "Waiting for NFC tap…" : "Scan NFC (Chrome Android)"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      challengeFn({
+                        data: {
+                          businessId,
+                          branchId: verifyForm.branchId || branches[0]?.id || "",
+                          staffId: verifyForm.staffId || staff[0]?.id || "",
+                        },
+                      }).then((r) => {
+                        setVerifyForm({ ...verifyForm, challengeNonce: r.nonce });
+                        toast.success("One-time 90s challenge issued");
+                      }),
+                    )
+                  }
+                >
+                  <KeyRound className="size-3.5" /> Issue 90s challenge
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      toast.error("Geolocation unsupported");
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setVerifyForm({
+                          ...verifyForm,
+                          lat: pos.coords.latitude.toFixed(6),
+                          lng: pos.coords.longitude.toFixed(6),
+                          accuracy: String(Math.round(pos.coords.accuracy)),
+                          gpsGranted: true,
+                        });
+                        toast.success(`GPS fix: ±${Math.round(pos.coords.accuracy)}m`);
+                      },
+                      () => toast.error("Location permission denied"),
+                      { enableHighAccuracy: true, timeout: 10000 },
+                    );
+                  }}
+                >
+                  <MapPin className="size-3.5" /> Read device GPS
+                </Button>
+                <Button
+                  size="sm"
+                  variant="hero"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      verifyFn({
+                        data: {
+                          businessId,
+                          branchId: verifyForm.branchId || branches[0]?.id || "",
+                          staffId: verifyForm.staffId || staff[0]?.id || "",
+                          actionKind: verifyForm.actionKind,
+                          tagUid: verifyForm.tagUid,
+                          tagSecret: verifyForm.tagSecret.trim() || undefined,
+                          challengeNonce: verifyForm.challengeNonce,
+                          gpsGranted: verifyForm.gpsGranted,
+                          latitude: verifyForm.lat.trim() === "" ? null : Number(verifyForm.lat),
+                          longitude: verifyForm.lng.trim() === "" ? null : Number(verifyForm.lng),
+                          gpsAccuracyM:
+                            verifyForm.accuracy.trim() === "" ? null : Number(verifyForm.accuracy),
+                          readingAgeSec: 2,
+                        },
+                      }).then((r) => {
+                        setVerifyResult(r);
+                      }),
+                    )
+                  }
+                >
+                  <CheckCircle2 className="size-3.5" /> Verify &amp;{" "}
+                  {ACTION_LABELS[verifyForm.actionKind]}
+                </Button>
+              </div>
+              {verifyResult && (
+                <div
+                  role="alert"
+                  className={`rounded-xl border p-3.5 text-xs font-medium ${verifyResult.decision === "accepted" ? "alert-clear-success" : verifyResult.decision === "flagged" ? "alert-clear-warning" : "alert-clear-error"}`}
+                >
+                  <p className="font-semibold capitalize">Decision: {verifyResult.decision}</p>
+                  <p>
+                    {verifyResult.rejectionReason ||
+                      `NFC: ${verifyResult.nfcVerified ? "Verified" : "Off"} · GPS: ${verifyResult.gpsVerified ? `Verified (${verifyResult.distanceMeters}m)` : "Off"}`}
+                  </p>
+                  {verifyResult.attendanceSyncNote && (
+                    <p className="mt-1 opacity-90">{verifyResult.attendanceSyncNote}</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
+
+          <div className="rounded-xl border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+              <h4 className="text-xs font-semibold">Recent verification events</h4>
+              <span className="text-[11px] text-muted-foreground">
+                {(d?.events ?? []).length} logged
+              </span>
+            </div>
+            {(d?.events ?? []).length === 0 ? (
+              <p className="p-4 text-center text-xs text-muted-foreground">
+                No attendance verification events recorded yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border bg-surface-alt/60 text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Timestamp</th>
+                      <th className="px-3 py-2 font-medium">Employee</th>
+                      <th className="px-3 py-2 font-medium">Action</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                      <th className="px-3 py-2 font-medium">Distance</th>
+                      <th className="px-3 py-2 font-medium">Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(d?.events ?? []).map((ev) => {
+                      const empName =
+                        staff.find((s) => s.id === ev.staff_id)?.full_name ??
+                        (ev.staff_id ? ev.staff_id.slice(0, 8) : "—");
+                      return (
+                        <tr key={ev.id} className="hover:bg-surface-alt/40">
+                          <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                            {new Date(ev.occurred_at).toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2 font-medium">{empName}</td>
+                          <td className="whitespace-nowrap px-3 py-2 capitalize">
+                            {ev.action_kind.replace(/_/g, " ")}
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge
+                              variant={
+                                ev.decision === "accepted"
+                                  ? "secondary"
+                                  : ev.decision === "flagged"
+                                    ? "outline"
+                                    : "destructive"
+                              }
+                              className="capitalize"
+                            >
+                              {ev.decision}
+                            </Badge>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                            {ev.distance_meters != null ? `${ev.distance_meters} m` : "—"}
+                          </td>
+                          <td className="max-w-xs truncate px-3 py-2 text-muted-foreground">
+                            {ev.rejection_reason ||
+                              (ev.risk_flags.length > 0
+                                ? ev.risk_flags.join(", ").replace(/_/g, " ")
+                                : "Verified")}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

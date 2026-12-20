@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { verifyAttendancePresence } from "./nfc-attendance-rules";
+import { localDateIn } from "./people-rules";
 import { asUntypedDb } from "./untyped-db";
 
 export interface AttendanceBranchRow {
@@ -99,6 +100,16 @@ function sha256(v: string): string {
   return crypto.createHash("sha256").update(v).digest("hex");
 }
 
+function timingSafeSha256Match(secret: string, expectedHex: string): boolean {
+  const cleanHex = expectedHex.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanHex)) return false;
+  const expectedBuf = Buffer.from(cleanHex, "hex");
+  const actualBuf = crypto.createHash("sha256").update(secret).digest();
+  return expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+type AttendanceNfcTagDbRow = AttendanceNfcTagRow & { token_secret_hash?: string | null };
+
 async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
   const [canBiz, isAdmin] = await Promise.all([
@@ -107,6 +118,47 @@ async function requireBizManager(supabase: SupabaseClient<Database>, businessId:
   ]);
   if (canBiz.data === true || isAdmin.data === true) return userId;
   throw new Error("You don't have permission to manage attendance security for this business.");
+}
+
+async function requireManagerOrAssignedStaff(
+  supabase: SupabaseClient<Database>,
+  businessId: string,
+  staffId: string,
+): Promise<{ userId: string; isManager: boolean }> {
+  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  if (!userId) throw new Error("Authentication required.");
+  const [canBiz, isAdmin] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+  ]);
+  if (canBiz.data === true || isAdmin.data === true) return { userId, isManager: true };
+
+  const db = await dbAdmin();
+  const { data: member } = await db
+    .from<{ id: string }>("staff_members")
+    .select("id")
+    .eq("id", staffId)
+    .eq("business_id", businessId)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .eq("status", "active")
+    .maybeSingle();
+  if (member) return { userId, isManager: false };
+  throw new Error("You don't have permission to verify attendance for this employee.");
+}
+
+function safeLocalDate(timeZone: string, at: Date): string {
+  try {
+    return localDateIn(timeZone, at);
+  } catch {
+    return localDateIn("Asia/Kolkata", at);
+  }
+}
+
+function appendAttendanceNote(existing: string | null | undefined, entry: string): string {
+  const base = (existing ?? "").trim();
+  const combined = base ? `${base}; ${entry}` : entry;
+  return combined.length <= 300 ? combined : combined.slice(combined.length - 300);
 }
 
 async function dbAdmin() {
@@ -352,6 +404,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
           .enum(["clock_in", "clock_out", "break_start", "break_end"])
           .default("clock_in"),
         tagUid: z.string().trim().max(64).default(""),
+        tagSecret: z.string().max(200).optional(),
         challengeNonce: z.string().trim().max(200).default(""),
         gpsGranted: z.boolean().default(true),
         latitude: z.number().min(-90).max(90).nullable().default(null),
@@ -363,11 +416,17 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireManagerOrAssignedStaff(context.supabase, data.businessId, data.staffId);
     const db = await dbAdmin();
-    const today = new Date().toISOString().slice(0, 10);
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
 
-    const [branchRes, ruleRes, assignRes, tagRes, tokRes, prevRes] = await Promise.all([
+    const [bizRes, branchRes, ruleRes, assignRes, tagRes, tokRes, prevRes] = await Promise.all([
+      db
+        .from<{ timezone: string | null }>("businesses")
+        .select("timezone")
+        .eq("id", data.businessId)
+        .maybeSingle(),
       db
         .from<AttendanceBranchRow>("branches")
         .select("id, latitude, longitude, geofence_m")
@@ -389,7 +448,7 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
         .maybeSingle(),
       data.tagUid
         ? db
-            .from<AttendanceNfcTagRow>("attendance_nfc_tags")
+            .from<AttendanceNfcTagDbRow>("attendance_nfc_tags")
             .select("*")
             .eq("business_id", data.businessId)
             .eq("branch_id", data.branchId)
@@ -417,20 +476,67 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
         .limit(1),
     ]);
 
+    const biz = bizRes.data;
     const branch = branchRes.data;
     const rule = ruleRes.data;
     const assign = assignRes.data;
-    const tag = tagRes.data;
+    const tag = tagRes.data as AttendanceNfcTagDbRow | null;
     const tok = tokRes.data;
     const prev = (prevRes.data ?? [])[0] as
       { latitude: number | null; longitude: number | null; occurred_at: string } | undefined;
 
-    const assignmentValidToday = !!assign && (!assign.valid_until || assign.valid_until >= today);
+    const suppliedSecret = data.tagSecret?.trim() ?? "";
+    if (suppliedSecret && tag?.token_secret_hash) {
+      if (!timingSafeSha256Match(suppliedSecret, tag.token_secret_hash)) {
+        const rejectionReason =
+          "Attendance rejected: NFC tag provisioning secret verification failed.";
+        await db.from("attendance_verification_events").insert({
+          business_id: data.businessId,
+          branch_id: data.branchId,
+          staff_id: data.staffId,
+          nfc_tag_id: tag.id,
+          token_id: null,
+          action_kind: data.actionKind,
+          verification_method: rule && !rule.require_nfc ? "gps_field_only" : "nfc_and_gps",
+          decision: "rejected",
+          rejection_reason: rejectionReason,
+          distance_meters: null,
+          gps_accuracy_m: data.gpsAccuracyM != null ? Math.round(data.gpsAccuracyM) : null,
+          nfc_verified: false,
+          gps_verified: false,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          risk_flags: ["unregistered_nfc"],
+          idempotency_key: `att:${crypto.randomUUID()}`,
+        });
+        await db.from("attendance_risk_events").insert({
+          business_id: data.businessId,
+          branch_id: data.branchId,
+          staff_id: data.staffId,
+          flag_type: "unregistered_nfc",
+          severity: "high",
+          detail: "NFC tag provisioning secret mismatch during verification.",
+        });
+        return {
+          decision: "rejected" as const,
+          nfcVerified: false,
+          gpsVerified: false,
+          distanceMeters: null,
+          rejectionReason,
+          riskFlags: ["unregistered_nfc"],
+          attendanceSynced: false,
+          attendanceSyncNote: "Not written to attendance ledger (tag secret mismatch).",
+        };
+      }
+    }
+
+    const workDate = safeLocalDate(biz?.timezone || "Asia/Kolkata", nowDate);
+    const assignmentValidToday = !!assign && (!assign.valid_until || assign.valid_until >= workDate);
     const tagStatus: "active" | "revoked" | "expired" | "missing" = !tag
       ? "missing"
       : tag.status === "revoked"
         ? "revoked"
-        : tag.expires_at && new Date(tag.expires_at).getTime() <= Date.now()
+        : tag.expires_at && new Date(tag.expires_at).getTime() <= nowDate.getTime()
           ? "expired"
           : "active";
 
@@ -453,12 +559,12 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       nfcTagRegistered: !!tag,
       nfcTagStatus: tagStatus,
       tokenValid: !!tok && tok.status === "issued",
-      tokenExpired: !!tok && new Date(tok.expires_at).getTime() <= Date.now(),
+      tokenExpired: !!tok && new Date(tok.expires_at).getTime() <= nowDate.getTime(),
       tokenAlreadyConsumed: !!tok && tok.status === "consumed",
       prevLat: prev?.latitude != null ? Number(prev.latitude) : null,
       prevLng: prev?.longitude != null ? Number(prev.longitude) : null,
       minutesSincePrevCheckIn: prev
-        ? (Date.now() - new Date(prev.occurred_at).getTime()) / 60_000
+        ? (nowDate.getTime() - new Date(prev.occurred_at).getTime()) / 60_000
         : null,
     });
 
@@ -466,13 +572,13 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
     if (tok && result.decision !== "rejected") {
       await db
         .from("attendance_tokens")
-        .update({ status: "consumed", consumed_at: new Date().toISOString() })
+        .update({ status: "consumed", consumed_at: nowIso })
         .eq("id", tok.id);
     }
     if (tag && result.nfcVerified) {
       await db
         .from("attendance_nfc_tags")
-        .update({ last_used_at: new Date().toISOString() })
+        .update({ last_used_at: nowIso })
         .eq("id", tag.id);
     }
 
@@ -510,7 +616,125 @@ export const verifyAndLogAttendance = createServerFn({ method: "POST" })
       });
     }
 
-    return result;
+    let attendanceSynced = false;
+    let attendanceRecordId: string | null = null;
+    let attendanceSyncNote = "";
+
+    if (result.decision === "accepted") {
+      try {
+        if (data.actionKind === "clock_in") {
+          const { data: inserted, error: insertErr } = await db
+            .from<{ id: string }>("attendance_records")
+            .insert({
+              business_id: data.businessId,
+              staff_id: data.staffId,
+              branch_id: data.branchId,
+              work_date: workDate,
+              check_in_at: nowIso,
+              in_lat: data.latitude,
+              in_lng: data.longitude,
+              in_accuracy_m: data.gpsAccuracyM,
+              in_distance_m: result.distanceMeters != null ? Math.round(result.distanceMeters) : null,
+              flags: [],
+              review_status: "ok",
+              review_note: "Verified via Smart NFC + GPS",
+              source: "self",
+            })
+            .select("id")
+            .single();
+          if (insertErr) {
+            const msg = insertErr.message || "";
+            attendanceSyncNote =
+              insertErr.code === "23505" || /duplicate key|unique/i.test(msg)
+                ? "Duplicate clock-in refused by attendance ledger (already clocked in for this date)."
+                : `Attendance ledger sync failed: ${msg}`;
+          } else {
+            attendanceSynced = true;
+            attendanceRecordId = inserted?.id ?? null;
+            attendanceSyncNote = "Clock-in synced to attendance ledger.";
+          }
+        } else if (data.actionKind === "clock_out") {
+          const { data: openRows, error: findErr } = await db
+            .from<{ id: string; check_in_at: string; work_date: string }>("attendance_records")
+            .select("id, check_in_at, work_date")
+            .eq("business_id", data.businessId)
+            .eq("staff_id", data.staffId)
+            .is("check_out_at", null)
+            .order("check_in_at", { ascending: false })
+            .limit(1);
+          const openRow = (openRows ?? [])[0];
+          if (findErr) {
+            attendanceSyncNote = `Attendance ledger lookup failed: ${findErr.message}`;
+          } else if (!openRow) {
+            attendanceSyncNote = "No open clock-in record found to record clock-out.";
+          } else if (new Date(nowIso).getTime() <= new Date(openRow.check_in_at).getTime()) {
+            attendanceSyncNote = "Clock-out timestamp must be after clock-in time.";
+          } else {
+            const { error: updErr } = await db
+              .from("attendance_records")
+              .update({
+                check_out_at: nowIso,
+                out_lat: data.latitude,
+                out_lng: data.longitude,
+                out_accuracy_m: data.gpsAccuracyM,
+                out_distance_m:
+                  result.distanceMeters != null ? Math.round(result.distanceMeters) : null,
+              })
+              .eq("id", openRow.id)
+              .eq("business_id", data.businessId);
+            if (updErr) {
+              attendanceSyncNote = `Attendance ledger clock-out failed: ${updErr.message}`;
+            } else {
+              attendanceSynced = true;
+              attendanceRecordId = openRow.id;
+              attendanceSyncNote = "Clock-out synced to attendance ledger.";
+            }
+          }
+        } else {
+          // break_start / break_end: attendance_records has no dedicated break columns;
+          // append a concise marker on today's record if present and keep exact timeline in verification events.
+          const { data: openRows, error: findErr } = await db
+            .from<{ id: string; review_note: string | null }>("attendance_records")
+            .select("id, review_note")
+            .eq("business_id", data.businessId)
+            .eq("staff_id", data.staffId)
+            .eq("work_date", workDate)
+            .limit(1);
+          const todayRow = (openRows ?? [])[0];
+          if (findErr) {
+            attendanceSyncNote = `Attendance ledger lookup failed: ${findErr.message}`;
+          } else if (!todayRow) {
+            attendanceSyncNote =
+              "Break event verified, but no clock-in record exists for today in the attendance ledger.";
+          } else {
+            const label = data.actionKind === "break_start" ? "Break started" : "Break ended";
+            const { error: updErr } = await db
+              .from("attendance_records")
+              .update({
+                review_note: appendAttendanceNote(todayRow.review_note, `${label} ${nowIso.slice(11, 16)}Z`),
+              })
+              .eq("id", todayRow.id)
+              .eq("business_id", data.businessId);
+            if (updErr) {
+              attendanceSyncNote = `Attendance ledger note update failed: ${updErr.message}`;
+            } else {
+              attendanceSynced = true;
+              attendanceRecordId = todayRow.id;
+              attendanceSyncNote = `${label} synced to today's attendance record note.`;
+            }
+          }
+        }
+      } catch (e) {
+        attendanceSyncNote = `Attendance ledger sync error: ${e instanceof Error ? e.message : "unknown error"}`;
+      }
+    }
+
+    return {
+      ...result,
+      attendanceSynced,
+      attendanceRecordId,
+      attendanceSyncNote,
+    };
   });
 
 export const reviewRiskEvent = createServerFn({ method: "POST" })

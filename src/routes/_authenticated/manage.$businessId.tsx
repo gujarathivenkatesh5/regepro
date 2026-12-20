@@ -825,6 +825,7 @@ function ManagePage() {
                           businessId={businessId}
                           perms={OWNER}
                           timezone={data.business.timezone}
+                          onNavigate={(t) => go(t as Tab)}
                         />
                       )}
                   </>

@@ -1,5 +1,5 @@
 // Background job catalogue and pure schedule rules for Master Admin → Jobs & Health.
-// `schedule` mirrors the live schedule of each job (changed only through Lovable's schedule tools) — update both together.
+// `schedule` mirrors the live BullMQ schedule of each job in src/worker/index.ts — update both together.
 // Only the four app jobs can be paused from the app (switches in background_job_settings, checked by the runner).
 
 export const RUNNABLE_JOBS = ["wallet-sync", "google-review-sync", "ai-model-sync", "automations"] as const;

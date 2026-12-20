@@ -83,7 +83,7 @@ export function BackgroundJobsPanel() {
     <SectionCard title="Background jobs" description="Work the app does by itself. Times are shown in your local time unless marked UTC." actions={<Button size="sm" variant="glass" onClick={() => void q.refetch()}><RefreshCw /> Refresh</Button>}>
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">{message(q.error)}</p> : (
         <>
-          <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total. Changing how often a job runs is done by asking Lovable, not from this screen.</p>
+          <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total. Schedules are managed in the self-hosted BullMQ worker (<code className="font-mono">src/worker/index.ts</code>).</p>
           <ul className="grid gap-3 lg:grid-cols-2">
             {jobs.map((j) => (
               <JobCard key={j.name} job={j} busy={(runNow.isPending && runNow.variables === j.name) || (setOn.isPending && setOn.variables?.job === j.name)}

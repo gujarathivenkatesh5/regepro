@@ -469,7 +469,7 @@ export function AiProvidersPanel() {
     <div className="grid gap-4">
       <SectionCard
         title="AI providers"
-        description="Built-in Lovable AI is always available. Outside providers and keys remain inactive until a real test succeeds; only approved, tested text models can run."
+        description="Built-in platform AI (configured via server environment or provider keys) is always available. Outside providers and keys remain inactive until a real test succeeds; only approved, tested text models can run."
         actions={
           <div className="flex gap-2">
             <Button size="sm" variant="hero" onClick={() => setPicking(!picking)}>

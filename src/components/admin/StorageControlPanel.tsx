@@ -83,7 +83,7 @@ export function StorageControlPanel() {
             <Stat
               label="Legacy cloud refs"
               value={d.summary.legacyCloudRefs}
-              hint="Supabase/Lovable URLs"
+              hint="Legacy external URLs"
             />
           </div>
 

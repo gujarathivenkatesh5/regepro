@@ -25,7 +25,6 @@ import { onCloudRecovered, suspectCloudFailure } from "@/lib/cloud-health-store"
 import { registerAppOfflineSupport } from "@/lib/pwa-registration";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
   const { user } = useSession();
@@ -61,7 +60,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const { user } = useSession();
   useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
     // A page that failed to load may be an outage: check once so the notice can say so.
     suspectCloudFailure();
   }, [error]);

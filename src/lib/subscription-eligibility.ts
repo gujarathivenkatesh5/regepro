@@ -43,11 +43,10 @@ export function purchaseEligibility(
   if (isContractPlan(current)) return { ok: false, reason: "contract", message: "Your plan is under a contract. Plan changes need Master Admin approval — please contact us." };
   if (target.id === s.planId) {
     if (!inRenewalWindow(s, now)) return { ok: false, reason: "current_plan", message: "You are already subscribed to this plan" };
-    if (opts.scheduledChangeTo) return { ok: false, reason: "scheduled_change", message: "Cancel your scheduled downgrade before renewing this plan" };
+    // A pending downgrade does not block purchase; verified payment resolves it atomically in the database.
     return { ok: true, kind: "renewal" };
   }
   if (target.position <= (current?.position ?? 0)) return { ok: false, reason: "downgrade", message: "Downgrade Not Available for Immediate Purchase" };
-  if (opts.scheduledChangeTo) return { ok: false, reason: "scheduled_change", message: "Cancel your scheduled downgrade before upgrading" };
   return { ok: true, kind: "upgrade" };
 }
 

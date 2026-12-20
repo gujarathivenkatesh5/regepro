@@ -46,9 +46,13 @@ describe("subscription eligibility", () => {
     expect(purchaseEligibility(active("enterprise", 100), plan("pro"), plans, { now })).toMatchObject({ ok: false, reason: "contract" });
     expect(purchaseEligibility(active("acme-custom", 100), plan("pro"), plans, { now })).toMatchObject({ ok: false, reason: "contract" });
   });
-  it("blocks upgrades and renewals while a downgrade is scheduled", () => {
-    expect(purchaseEligibility(active("pro", 3), plan("pro"), plans, { now, scheduledChangeTo: "starter" })).toMatchObject({ ok: false, reason: "scheduled_change" });
-    expect(purchaseEligibility(active("growth", 20), plan("pro"), plans, { now, scheduledChangeTo: "starter" })).toMatchObject({ ok: false, reason: "scheduled_change" });
+  it("allows eligible upgrades and renewals while a downgrade is scheduled", () => {
+    expect(purchaseEligibility(active("pro", 3), plan("pro"), plans, { now, scheduledChangeTo: "starter" })).toEqual({ ok: true, kind: "renewal" });
+    expect(purchaseEligibility(active("growth", 20), plan("pro"), plans, { now, scheduledChangeTo: "starter" })).toEqual({ ok: true, kind: "upgrade" });
+  });
+  it("does not widen the renewal window or allow immediate downgrades when a change is scheduled", () => {
+    expect(purchaseEligibility(active("pro", 8), plan("pro"), plans, { now, scheduledChangeTo: "starter" })).toMatchObject({ ok: false, reason: "current_plan" });
+    expect(purchaseEligibility(active("pro", 3), plan("starter"), plans, { now, scheduledChangeTo: "starter" })).toMatchObject({ ok: false, reason: "downgrade" });
   });
   it("only schedules real downgrades of an active paid plan", () => {
     expect(canScheduleDowngrade(active("pro", 20), plan("starter"), plans, now)).toBe(true);

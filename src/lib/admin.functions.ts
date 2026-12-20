@@ -11,6 +11,7 @@ import {
   TEMP_PASSWORD_DAYS,
 } from "./account-rules";
 import { EMAIL_RE } from "./review-rules";
+import { deletionVerified, storageRemovalCounts } from "./deletion-rules";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 
@@ -214,8 +215,8 @@ export const purgeBusiness = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId, confirm: z.string().max(20) }).parse(d))
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const { data: docs, error: docsError } = await admin.from("staff_documents").select("file_path").eq("business_id", data.businessId);
-    if (docsError) throw new Error("Could not list the business's files. Nothing was removed.");
+    const { data: docs, error: docsError, count: docsCount } = await admin.from("staff_documents").select("file_path", { count: "exact" }).eq("business_id", data.businessId);
+    if (docsError || docsCount == null || docs == null || docs.length !== docsCount) throw new Error("Could not completely list the business's files. Nothing was removed.");
     const { count: qr } = await admin.from("smart_codes" as never).select("id", { count: "exact", head: true }).eq("business_id", data.businessId);
     const { error } = await context.supabase.rpc("purge_business", { _business_id: data.businessId, _typed_id: data.confirm });
     if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
@@ -226,8 +227,15 @@ export const purgeBusiness = createServerFn({ method: "POST" })
       const { error: rmError } = await admin.storage.from("hr-documents").remove(chunk);
       if (rmError) { filesLeft += chunk.length; console.error("purgeBusiness: storage cleanup failed", rmError.message); }
     }
-    const { data: receipts } = await admin.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
+    const hrRemoved = paths.length - filesLeft;
+    const { data: receipts, error: receiptListError } = await admin.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
     const receiptPaths = (receipts ?? []).map((f) => `${data.businessId}/${f.name}`);
-    if (receiptPaths.length) await admin.storage.from("finance-receipts").remove(receiptPaths);
-    return { qrRetired: qr ?? 0, filesRemoved: paths.length - filesLeft + receiptPaths.length, filesLeft };
+    let receiptsRemoved = 0;
+    if (receiptPaths.length) {
+      const result = await admin.storage.from("finance-receipts").remove(receiptPaths);
+      const outcome = storageRemovalCounts(receiptPaths.length, result.error);
+      filesLeft += outcome.left; receiptsRemoved = outcome.removed;
+    }
+    const verification = await admin.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
+    return { qrRetired: qr ?? 0, filesRemoved: hrRemoved + receiptsRemoved, filesLeft, verified: deletionVerified(verification), hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft === 0 };
   });

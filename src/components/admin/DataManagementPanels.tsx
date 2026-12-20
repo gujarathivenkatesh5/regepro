@@ -58,7 +58,7 @@ export function DataManagementPanel() {
       </SectionCard>
       <SectionCard title="Permanent deletion record" description="Every permanent deletion with its reference, reason and what was removed or kept. This record can't be edited or cleared."
         actions={<Button size="sm" variant="ghost" onClick={() => setHideDeletions((v) => !v)}>{hideDeletions ? "Show record" : "Hide record"}</Button>}>
-        {hideDeletions ? <p className="text-sm text-muted-foreground">Permanent deletion record hidden from view.</p> : q.isLoading ? <Loader2 className="animate-spin" /> : !q.data?.deletions.length ? <p className="text-sm text-muted-foreground">No permanent deletions yet.</p> : (
+        {hideDeletions ? <p className="text-sm text-muted-foreground">Permanent deletion record hidden from view.</p> : q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">The deletion record could not be loaded. {errorMessage(q.error)}</p> : !q.data?.deletions.length ? <p className="text-sm text-muted-foreground">No permanent deletions yet.</p> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Reference</th><th>Record</th><th>Reason</th><th>Details</th></tr></thead>
             <tbody>{q.data.deletions.map((d) => {
               const i = d.impact_summary ?? {};

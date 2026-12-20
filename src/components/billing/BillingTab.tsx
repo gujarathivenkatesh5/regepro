@@ -64,11 +64,12 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
     void qc.invalidateQueries({ queryKey: ["billing", businessId] });
     void qc.invalidateQueries({ queryKey: ["subscription-status", businessId] });
     void qc.invalidateQueries({ queryKey: ["plan-prices", businessId] });
+    void qc.invalidateQueries({ queryKey: ["entitlements", businessId] });
   };
   const planName = (id: string) => plans.find((p) => p.id === id)?.name ?? PLAN_NAMES[id] ?? id;
   async function doSchedule(plan: string) {
     setBusy(`schedule-${plan}`);
-    try { await schedule({ data: { businessId, plan } }); toast.success(`${planName(plan)} will start when your current period ends. Nothing is charged now.`); }
+    try { await schedule({ data: { businessId, plan } }); toast.success(`Downgrade to ${planName(plan)} scheduled. Pay for that plan after your current period ends to activate it. Nothing is charged now.`); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); refresh(); }
   }
   async function doCancelChange() {
@@ -136,7 +137,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
         </div>
         <p className="mt-2 text-xs text-muted-foreground">Prices {GST_INCLUDED ? "include" : "exclude"} GST. You can renew the same plan in the last 7 days of your period (the time is added to the end). Upgrades start immediately, with credit for the unused days of your current plan.</p>
         {sub.data?.scheduled && <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-          <span>Pending change: <b>{planName(sub.data.scheduled.to_plan)}</b> starts {sub.data.scheduled.effective_at ? `on ${new Date(sub.data.scheduled.effective_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}` : "when your current period ends"}. Pay for it then to continue.</span>
+          <span>Pending downgrade: <b>{planName(sub.data.scheduled.to_plan)}</b>. Your current period ends {sub.data.scheduled.effective_at ? `on ${new Date(sub.data.scheduled.effective_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}` : "at the end of the current cycle"}. Pay for the target plan after that to activate it; scheduling alone does not activate it. An eligible renewal or upgrade cancels this downgrade only after payment is confirmed.</span>
           <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void doCancelChange()}>{busy === "cancel-change" ? <Loader2 className="animate-spin" /> : null}Cancel scheduled change</Button>
         </div>}
       </section>

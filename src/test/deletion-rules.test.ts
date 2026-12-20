@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { confirmIdMatches, purgeConfirmed, retentionDaysLeft, retentionDeadline, summariseDependencies } from "@/lib/deletion-rules";
+import { confirmIdMatches, deletionVerified, purgeConfirmed, retentionDaysLeft, retentionDeadline, storageRemovalCounts, summariseDependencies } from "@/lib/deletion-rules";
+
+describe("truthful deletion completion", () => {
+  it("verifies deletion only with a successful exact zero count", () => {
+    expect(deletionVerified({ count: 0, error: null })).toBe(true);
+    expect(deletionVerified({ count: null, error: null })).toBe(false);
+    expect(deletionVerified({ count: 0, error: { message: "Read failed" } })).toBe(false);
+    expect(deletionVerified({ count: 1, error: null })).toBe(false);
+  });
+  it("does not report failed receipt removal as erased files", () => {
+    expect(storageRemovalCounts(3, { message: "Removal failed" })).toEqual({ removed: 0, left: 3 });
+    expect(storageRemovalCounts(3, null)).toEqual({ removed: 3, left: 0 });
+  });
+});
 
 describe("deleted items retention", () => {
   it("keeps a deleted business for 30 days", () => {

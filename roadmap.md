@@ -1,5 +1,17 @@
 # Roadmap
 
+## Current request: universal data management, deletion and subscription completion (file-157; owner answered "all by care")
+- [x] Reported mobile-hook error: current hook imports React; full TypeScript check passed without reproducing TS2686.
+- [x] Audit existing data-management/recovery, legal holds, dependency checks, loyalty protection, plan catalogue, overrides, usage and billing paths; reuse these systems, no duplicate modules.
+- [x] First safeguards: deletion verification fails closed, failed file removals are not counted as erased, incomplete staff-file inventory blocks deletion, missing dependency/hold reads disable confirmation, deletion-history/retention read errors are visible. No live deletion exercised.
+- [x] Usage display: visible read failure and retry, remaining allowance/percentage; refresh after billing changes; scheduled downgrade wording no longer promises automatic activation.
+- [x] Verification: 168 files / 1,472 tests passed, latest build OK; independent review's cleanup-scope finding fixed; live baseline counts unchanged, zero disposable payment-test businesses remain. Signed-in owner/admin browser flows and actual file erasure/provider payments not exercised. Audit saved in docs/audits/data-management-and-plans-dec20.md.
+- [ ] Complete universal request/approval and business-closure workflows, category-wide data management/export/import, resumable file cleanup including Design Studio, retention propagation and granular branch permissions. Retention durations, legally required record classes and external-erasure requirements need owner-confirmed policy; no compliance certification claimed.
+- [x] Owner chose eligible renewal/upgrade while a downgrade is scheduled, cancelling it only after verified payment. Retention protections stay as they are; no new automatic erasure. Removed the conflicting purchase blocker; the live purchase guard already allows this, and live payment application already resolves the scheduled change atomically. Rollback-only database check passed for checkout, failure, application, repeat application and preserved renewal time. No external payment sent.
+- [ ] Complete entitlement catalogue/atomic limits and reconcile branch usage with enforcement. Existing counting and price policies stay unchanged.
+- [ ] Configurable plan policies, effective-dated/approved overrides, automatic transitions, refund reconciliation and provider-order concurrency verification remain outside this first repair batch. No provider payment or refund was executed.
+- Rules: preserve all data, IDs, histories, permissions, balances and connections; never silently delete on expiry/downgrade/cancellation; no publishing or infrastructure migration without explicit approval.
+
 ## Current request: attendance upgrade with live QR + remaining loyalty permissions (file-156)
 - [x] Independent review follow-up: terminal-only staff can open Team attendance without loading team records; branch terminal changes check both existing and target locations; unchanged archived locations no longer block rename/on-off. Attendance UI tests and rollback-only branch-access checks retained. No publishing.
 - [x] Audit: one attendance system exists (attendance records, corrections, shifts, leave requests, button check-in/out with location flags, owner Attendance tab, staff My work). No breaks, holidays, overtime or terminals existed. Nothing duplicated.

@@ -112,3 +112,13 @@ export function forceDeleteBlockReason(input: { legalHold: boolean; reason: stri
 
 /** Kept after any permanent deletion: money, refunds, security evidence and AI usage totals. */
 export const ALWAYS_KEPT = ["Plan payments", "Finance ledger", "Refunds", "Security audit log", "AI usage totals"] as const;
+
+/** An unsuccessful or missing count is never evidence that deletion succeeded. */
+export function deletionVerified(result: { count: number | null; error: unknown }): boolean {
+  return !result.error && result.count === 0;
+}
+
+/** Only confirmed storage removals belong in the removed-file total. */
+export function storageRemovalCounts(requested: number, error: unknown): { removed: number; left: number } {
+  return error ? { removed: 0, left: requested } : { removed: requested, left: 0 };
+}

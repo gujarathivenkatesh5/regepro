@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MAX_AI_LOG_RETENTION_DAYS, MIN_AI_LOG_RETENTION_DAYS } from "./log-rules";
+import { deletionVerified, storageRemovalCounts } from "./deletion-rules";
 
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type AnyDb = { from: (t: string) => any; storage: any };
@@ -31,8 +32,8 @@ export const forcePurgeBusiness = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await mainAdmin(context);
     const db = await serviceDb();
-    const { data: docs, error: docsError } = await db.from("staff_documents").select("file_path").eq("business_id", data.businessId);
-    if (docsError) throw new Error("Could not list the business's files. Nothing was removed.");
+    const { data: docs, error: docsError, count: docsCount } = await db.from("staff_documents").select("file_path", { count: "exact" }).eq("business_id", data.businessId);
+    if (docsError || docsCount == null || docs == null || docs.length !== docsCount) throw new Error("Could not completely list the business's files. Nothing was removed.");
     const { data: result, error } = await (context.supabase as Rpc).rpc("force_purge_business", { _business_id: data.businessId, _typed_id: data.confirm, _reason: data.reason });
     if (error) throw new Error(error.message.replace(/^loyalty_protected: /, ""));
     const r = (result ?? {}) as { reference?: string; qr_retired?: number; ai_logs_cleared?: number; ai_keys_revoked?: number; credentials_revoked?: number; bypassed_window?: boolean };
@@ -45,17 +46,19 @@ export const forcePurgeBusiness = createServerFn({ method: "POST" })
       if (rmError) filesLeft += chunk.length;
     }
     let receiptsLeft = 0; let receiptsRemoved = 0;
-    const { data: receipts } = await db.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
+    const { data: receipts, error: receiptListError } = await db.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
     const receiptPaths = ((receipts ?? []) as { name: string }[]).map((f) => `${data.businessId}/${f.name}`);
     if (receiptPaths.length) {
       const { error: recError } = await db.storage.from("finance-receipts").remove(receiptPaths);
-      if (recError) receiptsLeft = receiptPaths.length; else receiptsRemoved = receiptPaths.length;
+      const outcome = storageRemovalCounts(receiptPaths.length, recError);
+      receiptsLeft = outcome.left; receiptsRemoved = outcome.removed;
     }
     // Verify nothing came back.
-    const { count } = await db.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
+    const verification = await db.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
     return {
       reference: r.reference ?? "",
-      verified: (count ?? 0) === 0,
+      verified: deletionVerified(verification),
+      hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft + receiptsLeft === 0,
       qrRetired: r.qr_retired ?? 0,
       aiLogsCleared: r.ai_logs_cleared ?? 0,
       aiKeysRevoked: r.ai_keys_revoked ?? 0,
@@ -135,7 +138,7 @@ export const aiLogManagementInfo = createServerFn({ method: "GET" })
       db.from("ai_log_cleanup_runs").select("id, mode, filters, reason, deleted_count, protected_count, status, created_at").order("created_at", { ascending: false }).limit(25),
       db.from("ai_platform_settings").select("log_retention_days").eq("id", 1).maybeSingle(),
     ]);
-    if (runs.error) throw new Error("Cleanup history could not be loaded.");
+    if (runs.error || settings.error) throw new Error("Cleanup history or retention settings could not be loaded.");
     return {
       canDelete,
       canManageRetention: canDelete && canManage,

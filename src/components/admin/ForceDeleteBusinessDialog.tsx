@@ -50,9 +50,12 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
     mutationFn: () => run({ data: { businessId: business.id, confirm: typed.trim(), reason: reason.trim() } }),
     onSuccess: (r) => {
       for (const key of ["recovery-center", "admin-businesses", "deleted-businesses", "data-management"]) void qc.invalidateQueries({ queryKey: [key] });
-      toast.success(`Deleted permanently${r.verified ? " and verified" : ""}. Reference ${r.reference}. ${r.qrRetired} QR code(s) retired, ${r.aiKeysRevoked + r.credentialsRevoked} credential(s) revoked, ${r.aiLogsCleared} AI log(s) cleared, ${r.filesRemoved} file(s) removed.`);
-      if (r.filesLeft) toast.error(`${r.filesLeft} file(s) could not be removed from storage. Try again from storage cleanup or contact support.`);
-      if (!r.verified) toast.error("The business still appears in the database. Deletion was not verified.");
+      const notice = `Reference ${r.reference}. ${r.qrRetired} QR code(s) retired, ${r.aiKeysRevoked + r.credentialsRevoked} credential(s) revoked, ${r.aiLogsCleared} AI log(s) cleared, ${r.filesRemoved} file(s) confirmed removed.`;
+      if (r.verified && r.hrAndReceiptCleanupVerified) toast.success(`Business record deletion verified; HR and receipt cleanup checked. ${notice}`);
+      else toast.warning(`Deletion was processed, but completion could not be fully verified. ${notice} Do not repeat deletion; check the deletion record and remaining files first.`);
+      if (r.filesLeft) toast.error(`${r.filesLeft} known file(s) could not be removed.`);
+      if (!r.hrAndReceiptCleanupVerified) toast.warning("HR and receipt cleanup is incomplete or could not be checked.");
+      toast.warning("Design Studio files, other stored files and backup copies were not verified or erased by this cleanup. This is not confirmation of complete data erasure.");
       onDone?.();
       onClose();
     },
@@ -125,7 +128,7 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
         <ConfirmIdInput id="force-confirm" expected={business.id} value={typed} onChange={setTyped} label="To confirm, enter the business ID:" />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="destructive" disabled={!!blocked || hold.isLoading || mut.isPending} title={blocked ?? undefined} onClick={() => mut.mutate()}>
+          <Button variant="destructive" disabled={!!blocked || !report.data || !!report.error || hold.data === undefined || !!hold.error || hold.isLoading || mut.isPending} title={blocked ?? undefined} onClick={() => mut.mutate()}>
             {mut.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Force delete permanently now
           </Button>
         </DialogFooter>

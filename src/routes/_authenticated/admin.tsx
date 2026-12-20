@@ -40,6 +40,7 @@ import { DeletedItemsPanel } from "@/components/admin/DeletedItemsPanel";
 import { DeletedQrCodes } from "@/components/manage/DeletedQrCodes";
 import { PlatformThemePolicyCard } from "@/components/admin/PlatformThemePolicyCard";
 import { DataManagementPanel } from "@/components/admin/DataManagementPanels";
+import { DeletionRequestsPanel } from "@/components/data/DeletionRequestsPanel";
 import { IconCoveragePanel } from "@/components/admin/IconCoveragePanel";
 import { SvgRegistryPanel } from "@/components/admin/SvgRegistryPanel";
 import { DeleteBusinessDialog } from "@/components/admin/DeleteBusinessDialog";
@@ -331,7 +332,7 @@ function AdminPage() {
             )}
           <TabsContent value="overview"><MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} /></TabsContent>
           <TabsContent value="directory"><DirectoryPanel access={access} /></TabsContent>
-          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletedItemsPanel /><DeletedQrCodes /><DataManagementPanel /></div></TabsContent>
+          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletionRequestsPanel isAdmin canManage /><DeletedItemsPanel /><DeletedQrCodes /><DataManagementPanel /></div></TabsContent>
           <TabsContent value="svg"><div className="grid grid-cols-1 gap-4"><IconCoveragePanel /><SvgRegistryPanel /></div></TabsContent>
           <TabsContent value="finance"><div className="grid grid-cols-1 gap-4"><PaymentsMonitorPanel /><FinancePanel /></div></TabsContent>
           <TabsContent value="viewas">{user && <ViewAsSessionsPanel access={access} userId={user.id} />}</TabsContent>

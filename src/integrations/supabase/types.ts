@@ -7149,6 +7149,79 @@ export type Database = {
           },
         ]
       }
+      data_deletion_requests: {
+        Row: {
+          business_id: string
+          completed_at: string | null
+          completion_report: Json | null
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decided_by_email: string
+          decision_note: string
+          dependencies: NonNullable<Json>
+          history: NonNullable<Json>
+          id: string
+          reason: string
+          reference: string
+          requested_by: string | null
+          requested_by_email: string
+          reviewer_scope: string
+          status: string
+          subject_id: string
+          subject_label: string
+          subject_type: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          business_id: string
+          completed_at?: string | null
+          completion_report?: Json | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_by_email?: string
+          decision_note?: string
+          dependencies?: NonNullable<Json>
+          history?: NonNullable<Json>
+          id?: string
+          reason: string
+          reference: string
+          requested_by?: string | null
+          requested_by_email?: string
+          reviewer_scope: string
+          status?: string
+          subject_id: string
+          subject_label?: string
+          subject_type: string
+          updated_at?: string
+        }
+        Update: {
+          business_id?: string
+          completed_at?: string | null
+          completion_report?: Json | null
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_by_email?: string
+          decision_note?: string
+          dependencies?: NonNullable<Json>
+          history?: NonNullable<Json>
+          id?: string
+          reason?: string
+          reference?: string
+          requested_by?: string | null
+          requested_by_email?: string
+          reviewer_scope?: string
+          status?: string
+          subject_id?: string
+          subject_label?: string
+          subject_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       deletion_audit_logs: {
         Row: {
           action: string
@@ -18975,6 +19048,32 @@ export type Database = {
         Args: { _approve: boolean; _reason?: string; _referral_id: string }
         Returns: undefined
       }
+      deletion_request_cancel: {
+        Args: { _id: string; _note: string }
+        Returns: Json
+      }
+      deletion_request_create: {
+        Args: {
+          _business_id: string
+          _confirm: string
+          _reason: string
+          _subject_id: string
+          _subject_type: string
+        }
+        Returns: Json
+      }
+      deletion_request_decide: {
+        Args: { _decision: string; _id: string; _note: string }
+        Returns: Json
+      }
+      deletion_request_owner_options: {
+        Args: { _business_id: string }
+        Returns: {
+          email: string
+          id: string
+        }[]
+      }
+      deletion_request_verify: { Args: { _id: string }; Returns: Json }
       distance_m: {
         Args: { lat1: number; lat2: number; lng1: number; lng2: number }
         Returns: number

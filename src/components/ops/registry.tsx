@@ -23,6 +23,7 @@ const ai = () => import("./AiScreens");
 const aiChat = () => import("./AiChatScreen");
 const org = () => import("./OrgScreens");
 const sv = () => import("./ServiceScreens");
+const dr = () => import("./DataRequestScreens");
 
 export const MODULE_GROUPS = ["Organisation", "Operations", "Inventory & purchasing", "Finance", "Customers", "Growth", "AI & automation", "Reports & integrations", "Services & agency", "Account"] as const;
 
@@ -73,6 +74,7 @@ export const MODULES: ModuleDef[] = [
   { id: "client_approvals", label: "Client approvals", group: "Services & agency", view: ["marketing.manage"], screen: load(sv, "ClientApprovalsScreen") },
   { id: "agency", label: "Agency & franchise", group: "Services & agency", view: [], screen: load(sv, "AgencyScreen") },
   { id: "billing", label: "Plan & billing", group: "Account", view: [], screen: load(sv, "BillingScreen") },
+  { id: "data_requests", label: "Data & deletion requests", group: "Account", view: ["crm.manage", "staff.manage"], screen: load(dr, "DataRequestsScreen") },
 ];
 
 export const MODULE_IDS = new Set(MODULES.map((m) => m.id));

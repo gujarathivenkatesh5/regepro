@@ -1,5 +1,17 @@
 # Roadmap
 
+## Current request: complete remaining data management and subscription repair (file-158, continues file-157)
+- [x] Reported mobile-hook error: full TypeScript check passed again; TS2686 not reproduced. Every file is covered by that check.
+- [x] 1. Deletion requests and closure approvals: tracked requests for a customer record, a staff member, a co-owner's access or closing the business account; typed confirmation, reason, one open request per record, legal-hold block, last-owner/main-owner protection; business owner/manager decides customer and staff requests, main admin decides co-owner and closure requests; approval removes nothing; completion is recorded only when the database confirms the record is gone or in Deleted items; history on each request plus audit log. Owner section "Data & deletion requests" (Settings), main admin list in Data Management. Self-undoing database check passed (src/test/sql/deletion-requests.sql, run with privileged SQL); rule and screen tests added. Not opened in a browser as a signed-in owner, staff member or admin (no test sign-ins available).
+- [ ] 1b. Not built: customers asking for their own data to be removed from the customer Wallet; a one-click "approve and remove" (removal stays in the existing delete screens); email/bell notice to the requester when decided (admin gets a notice for closure/co-owner requests only).
+- [ ] 2. Complete file cleanup (every bucket and reference, orphan detection, retry, cleanup history): not started. Design Studio and other files remain outside verified cleanup.
+- [ ] 3. Category-wide imports/exports with preview, mapping, duplicate detection and background processing: not started.
+- [ ] 4. Atomic plan limits across all modules, resets, override expiry, reconciliation: not started.
+- [ ] 5. Configurable plan policies (grace, renewal, cancellation, effective dates): not started. Rule kept: only a verified renewal/upgrade payment cancels a pending downgrade.
+- [ ] 6. Payment reconciliation reports, refunds, duplicate-webhook checks: not started. No payment simulated.
+- [ ] 7. Signed-in browser tests as Master Admin / owner / branch manager / staff: need authorised test sign-ins from the owner.
+- Rules: no publishing without approval, no destructive production operations, no invented retention periods, additive database changes only.
+
 ## Current request: universal data management, deletion and subscription completion (file-157; owner answered "all by care")
 - [x] Reported mobile-hook error: current hook imports React; full TypeScript check passed without reproducing TS2686.
 - [x] Audit existing data-management/recovery, legal holds, dependency checks, loyalty protection, plan catalogue, overrides, usage and billing paths; reuse these systems, no duplicate modules.

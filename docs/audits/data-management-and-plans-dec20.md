@@ -39,3 +39,10 @@ The full file-157 brief is **not complete**. This report distinguishes source in
 - Final full suite: **168 test files, 1,472 tests passed**. Latest compilation entry reports **build OK**.
 - Post-change counts match the baseline: 24 businesses, 12 CRM customers, 12 stamp cards, 0 balance cards, 1 attendance record, 1 plan payment, 5 locations; zero disposable payment-test businesses remain. Count equality is not a complete row-by-row checksum verification.
 - Signed-in owner/admin browser flows, actual file erasure and real provider transactions were not exercised. No live deletion or real payment was run, and no migration or publish occurred.
+
+## Second batch (file-158): deletion requests and closure approvals
+- Added one request record with database functions for raising, deciding, cancelling and checking completion. No existing table, permission or record was changed; both migrations are additive.
+- Owners are stored as one main owner per business plus optional co-owners; owner-removal requests therefore apply to co-owners only, and the main or last owner cannot be put forward.
+- Approval never removes a record. Removal still runs through the existing guarded delete screens; a request is completed only when the database shows the record is gone (customer, co-owner), in its recovery period (staff) or in Deleted items / permanently deleted (business). Completion reports state that stored files and backups are not covered.
+- Verification: privileged self-undoing database check passed for stranger, staff, owner and admin cases, typed confirmation, duplicates, legal hold, visibility and every completion path; all fixtures rolled back. Rule tests (8) and screen tests (4) pass.
+- Not verified: signed-in browser use by owner, staff or admin. Sections 2 to 7 of file-158 are not started.

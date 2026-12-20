@@ -3,10 +3,30 @@ import { useMemo, useState } from "react";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Ban, CheckCircle2, Download, ExternalLink, KeyRound, Loader2, Pencil, Plus, Search, Settings2, Trash2 } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  Plus,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BillingAdminPanel, MarketplaceAdminPanel, PlatformHealthPanel } from "@/components/admin/GrowthAdminPanels";
+import {
+  BillingAdminPanel,
+  MarketplaceAdminPanel,
+  PlatformHealthPanel,
+} from "@/components/admin/GrowthAdminPanels";
+import { EmailDomainAdminPanel } from "@/components/admin/EmailDomainAdminPanel";
+import { StorageControlPanel } from "@/components/admin/StorageControlPanel";
+import { OpsControlTowerPanel } from "@/components/admin/OpsControlTowerPanel";
+import { IconBrandManagerPanel } from "@/components/admin/IconBrandManagerPanel";
+import { IndustryCapabilitiesAdminPanel } from "@/components/admin/IndustryCapabilitiesAdminPanel";
 import { PlansAdminPanel } from "@/components/plans/PlansAdminPanel";
 import { PaymentsMonitorPanel } from "@/components/admin/PaymentsMonitorPanel";
 import { AdminAiHub, ADMIN_AI_AREAS } from "@/components/admin/AdminAiHub";
@@ -22,12 +42,18 @@ import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsP
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
 import { PromotionSuitePanel } from "@/components/admin/PromotionSuitePanel";
-import { growthSectionsFor, canonicalGrowthTarget, isGrowthSection, type GrowthSection } from "@/lib/growth-center";
+import {
+  growthSectionsFor,
+  canonicalGrowthTarget,
+  isGrowthSection,
+  type GrowthSection,
+} from "@/lib/growth-center";
 import { BulkQrAdmin } from "@/components/bulk-qr/AdminPanel";
 import { AdminNotificationBell } from "@/components/bulk-qr/distribution/Notifications";
 import type { HubFocus } from "@/components/bulk-qr/distribution/DistributionHub";
 import { OrganizationsAdminPanel } from "@/components/admin/OrganizationsAdminPanel";
-import { OwnerAccountDialog, PasswordOnce, type OwnerAccountRow } from "@/components/admin/OwnerAccountDialog";
+import { PasswordOnce, type OwnerAccountRow } from "@/components/admin/OwnerAccountDialog";
+import { BusinessControlDialog } from "@/components/admin/BusinessAccountControl";
 import { TemplatesPanel } from "@/components/admin/TemplatesPanel";
 import { QrTemplatesPanel } from "@/components/admin/QrTemplatesPanel";
 import { ActivityPanel } from "@/components/admin/ActivityPanel";
@@ -45,36 +71,69 @@ import { IconCoveragePanel } from "@/components/admin/IconCoveragePanel";
 import { SvgRegistryPanel } from "@/components/admin/SvgRegistryPanel";
 import { DeleteBusinessDialog } from "@/components/admin/DeleteBusinessDialog";
 import { ViewAsSessionsPanel } from "@/components/view-as/ViewAsSessionsPanel";
-import { ADMIN_TABS, hasAnyAdminAccess, visibleAdminTabs, type AdminTab } from "@/lib/platform-admin";
+import {
+  ADMIN_TABS,
+  hasAnyAdminAccess,
+  visibleAdminTabs,
+  type AdminTab,
+} from "@/lib/platform-admin";
 import { createOwnerAccount } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { AppHeader } from "@/components/AppHeader";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { BUSINESS_TYPES, getBusinessType, getDefaultServices } from "@/lib/business-types";
-import { ACCOUNT_STATUSES, classifySetup, demoEndDateFrom, EMAIL_RE, type AccountStatus, type SubscriptionStatus } from "@/lib/review-rules";
+import {
+  ACCOUNT_STATUSES,
+  classifySetup,
+  demoEndDateFrom,
+  EMAIL_RE,
+  type AccountStatus,
+  type SubscriptionStatus,
+} from "@/lib/review-rules";
 import { isMobileLoginEmail, isValidMobile } from "@/lib/account-rules";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { publicOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   staticData: { sitemap: false },
-  validateSearch: (s: Record<string, unknown>): { tab?: string; business?: string; section?: GrowthSection; sub?: string } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { tab?: string; business?: string; section?: GrowthSection; sub?: string } => ({
     ...(typeof s["tab"] === "string" ? { tab: s["tab"] } : {}),
     ...(typeof s["sub"] === "string" ? { sub: s["sub"] } : {}),
-    ...(typeof s["business"] === "string" && BUSINESS_ID_RE.test(s["business"]) ? { business: s["business"] } : {}),
+    ...(typeof s["business"] === "string" && BUSINESS_ID_RE.test(s["business"])
+      ? { business: s["business"] }
+      : {}),
     ...(isGrowthSection(s["section"]) ? { section: s["section"] } : {}),
   }),
   beforeLoad: ({ search }) => {
     if (search.tab === "commercial" || search.tab === "promotions") {
       const target = canonicalGrowthTarget(search.tab, search.section);
-      throw redirect({ to: "/admin", search: { ...search, ...target, tab: "growth" }, replace: true });
+      throw redirect({
+        to: "/admin",
+        search: { ...search, ...target, tab: "growth" },
+        replace: true,
+      });
     }
   },
   head: () => ({
@@ -89,7 +148,6 @@ export const Route = createFileRoute("/_authenticated/admin")({
   }),
   component: AdminPage,
 });
-
 
 type Row = {
   id: string;
@@ -107,12 +165,13 @@ type Row = {
   feedback_count: number;
 };
 
-const STATUS_TONE: Record<SubscriptionStatus, "default" | "secondary" | "destructive" | "outline"> = {
-  active: "default",
-  demo: "secondary",
-  expired: "destructive",
-  inactive: "outline",
-};
+const STATUS_TONE: Record<SubscriptionStatus, "default" | "secondary" | "destructive" | "outline"> =
+  {
+    active: "default",
+    demo: "secondary",
+    expired: "destructive",
+    inactive: "outline",
+  };
 
 function AdminPage() {
   const { user } = useSession();
@@ -126,17 +185,28 @@ function AdminPage() {
   const setTab = (next: string | undefined) => {
     const target = canonicalGrowthTarget(next);
     const { tab: _oldTab, section: _oldSection, sub: _oldSub, ...rest } = urlSearch;
-    void navigate({ search: { ...rest, ...(target.tab ? { tab: target.tab } : {}), ...(target.section ? { section: target.section } : {}) } });
+    void navigate({
+      search: {
+        ...rest,
+        ...(target.tab ? { tab: target.tab } : {}),
+        ...(target.section ? { section: target.section } : {}),
+      },
+    });
   };
   const [bulkFocus, setBulkFocus] = useState<HubFocus | undefined>();
-  const [accessTarget, setAccessTarget] = useState<{ type: "business" | "organization"; id: string; label: string } | undefined>(urlSearch.business ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` } : undefined);
+  const [accessTarget, setAccessTarget] = useState<
+    { type: "business" | "organization"; id: string; label: string } | undefined
+  >(
+    urlSearch.business
+      ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` }
+      : undefined,
+  );
   const [navSearch, setNavSearch] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
+  const [controlFor, setControlFor] = useState<Row | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
-  const [ownerFor, setOwnerFor] = useState<Row | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
 
   const { data = [], isLoading } = useQuery({
@@ -144,10 +214,27 @@ function AdminPage() {
     enabled: !!isAdmin,
     queryFn: async (): Promise<Row[]> => {
       const [b, o, f, a] = await Promise.all([
-        supabase.from("businesses").select("id, name, location, business_type, setup_completed, subscription_status, account_status, demo_end_date, created_at, updated_at").is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("created_at", { ascending: false }),
+        supabase
+          .from("businesses")
+          .select(
+            "id, name, location, business_type, setup_completed, subscription_status, account_status, demo_end_date, created_at, updated_at",
+          )
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .neq("account_status", "archived")
+          .order("created_at", { ascending: false }),
         supabase.from("business_owners").select("business_id, email"),
-        supabase.from("feedback").select("business_id").is("deleted_at", null).is("archived_at", null).limit(100000),
-        supabase.from("owner_accounts").select("business_id, full_name, login_email, mobile, must_change_password, credentials_delivered"),
+        supabase
+          .from("feedback")
+          .select("business_id")
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .limit(100000),
+        supabase
+          .from("owner_accounts")
+          .select(
+            "business_id, full_name, login_email, mobile, must_change_password, credentials_delivered",
+          ),
       ]);
       if (b.error) throw b.error;
       const owners = new Map((o.data ?? []).map((x) => [x.business_id, x.email]));
@@ -169,7 +256,9 @@ function AdminPage() {
     enabled: !!isAdmin,
     queryFn: async () => {
       const now = new Date();
-      const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+      const day = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      ).toISOString();
       const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
       const c = (from?: string) => {
         let q = supabase.from("review_drafts").select("id", { count: "exact", head: true });
@@ -183,7 +272,10 @@ function AdminPage() {
 
   const setAccountStatus = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: AccountStatus }) => {
-      const { error } = await supabase.from("businesses").update({ account_status: status }).eq("id", id);
+      const { error } = await supabase
+        .from("businesses")
+        .update({ account_status: status })
+        .eq("id", id);
       if (error) throw error;
     },
     onSuccess: (_d, v) => {
@@ -204,10 +296,48 @@ function AdminPage() {
   }, [data, search, filter, statusFilter]);
 
   function exportCsv() {
-    const header = ["ID", "Name", "Location", "Type", "Account status", "Setup", "Subscription", "Demo ends", "Owner email", "Owner login", "Feedback", "Created", "Updated"];
-    const esc = (v: string | number) => { const s = String(v); const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; return `"${safe.replace(/"/g, '""')}"`; };
+    const header = [
+      "ID",
+      "Name",
+      "Location",
+      "Type",
+      "Account status",
+      "Setup",
+      "Subscription",
+      "Demo ends",
+      "Owner email",
+      "Owner login",
+      "Feedback",
+      "Created",
+      "Updated",
+    ];
+    const esc = (v: string | number) => {
+      const s = String(v);
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = data.map((r) =>
-      [r.id, r.name, r.location, getBusinessType(r.business_type).label, r.account_status, classifySetup(r), r.subscription_status, r.demo_end_date ?? "", r.owner_email, r.owner_account ? (r.owner_account.must_change_password ? "temporary password" : "active") : "none", r.feedback_count, r.created_at, r.updated_at].map(esc).join(","),
+      [
+        r.id,
+        r.name,
+        r.location,
+        getBusinessType(r.business_type).label,
+        r.account_status,
+        classifySetup(r),
+        r.subscription_status,
+        r.demo_end_date ?? "",
+        r.owner_email,
+        r.owner_account
+          ? r.owner_account.must_change_password
+            ? "temporary password"
+            : "active"
+          : "none",
+        r.feedback_count,
+        r.created_at,
+        r.updated_at,
+      ]
+        .map(esc)
+        .join(","),
     );
     const blob = new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
@@ -216,7 +346,12 @@ function AdminPage() {
     a.click();
   }
 
-  if (roleLoading) return <div className="min-h-screen"><AppHeader /></div>;
+  if (roleLoading)
+    return (
+      <div className="min-h-screen">
+        <AppHeader />
+      </div>
+    );
   if (!access || !hasAnyAdminAccess(access)) {
     return (
       <div className="min-h-screen">
@@ -231,9 +366,17 @@ function AdminPage() {
 
   const tabs: AdminTab[] = visibleAdminTabs(access);
   const growthTarget = canonicalGrowthTarget(tab, urlSearch.section);
-  const activeTab: AdminTab = growthTarget.tab && tabs.includes(growthTarget.tab as AdminTab) ? (growthTarget.tab as AdminTab) : tabs[0] ?? "overview";
+  const activeTab: AdminTab =
+    growthTarget.tab && tabs.includes(growthTarget.tab as AdminTab)
+      ? (growthTarget.tab as AdminTab)
+      : (tabs[0] ?? "overview");
   const groupedTabs = (() => {
-    const visible = ADMIN_TABS.filter((t) => tabs.includes(t.id) && (!navSearch.trim() || `${t.label} ${t.section}`.toLowerCase().includes(navSearch.trim().toLowerCase())));
+    const visible = ADMIN_TABS.filter(
+      (t) =>
+        tabs.includes(t.id) &&
+        (!navSearch.trim() ||
+          `${t.label} ${t.section}`.toLowerCase().includes(navSearch.trim().toLowerCase())),
+    );
     const map = new Map<string, typeof visible>();
     for (const item of visible) map.set(item.section, [...(map.get(item.section) ?? []), item]);
     return [...map.entries()];
@@ -251,48 +394,103 @@ function AdminPage() {
     { label: "Review drafts (total)", value: usage?.total ?? "…" },
     { label: "Drafts today", value: usage?.today ?? "…" },
     { label: "Drafts this month", value: usage?.month ?? "…" },
-    { label: "New businesses this month", value: data.filter((r) => r.created_at.slice(0, 7) === monthStart).length },
-    { label: "Demo subscriptions", value: data.filter((r) => r.subscription_status === "demo").length },
+    {
+      label: "New businesses this month",
+      value: data.filter((r) => r.created_at.slice(0, 7) === monthStart).length,
+    },
+    {
+      label: "Demo subscriptions",
+      value: data.filter((r) => r.subscription_status === "demo").length,
+    },
     { label: "Total feedback", value: data.reduce((a, r) => a + r.feedback_count, 0) },
   ];
   const alerts = [
-    ...data.filter((r) => r.account_status === "pending").map((r) => `#${r.id} ${r.name || ""} is pending`),
-    ...data.filter((r) => r.owner_account && !r.owner_account.credentials_delivered).map((r) => `#${r.id}: owner credentials not marked as delivered`),
-    ...data.filter((r) => r.subscription_status === "demo" && r.demo_end_date && r.demo_end_date < new Date().toISOString().slice(0, 10)).map((r) => `#${r.id}: demo ended on ${r.demo_end_date}`),
+    ...data
+      .filter((r) => r.account_status === "pending")
+      .map((r) => `#${r.id} ${r.name || ""} is pending`),
+    ...data
+      .filter((r) => r.owner_account && !r.owner_account.credentials_delivered)
+      .map((r) => `#${r.id}: owner credentials not marked as delivered`),
+    ...data
+      .filter(
+        (r) =>
+          r.subscription_status === "demo" &&
+          r.demo_end_date &&
+          r.demo_end_date < new Date().toISOString().slice(0, 10),
+      )
+      .map((r) => `#${r.id}: demo ended on ${r.demo_end_date}`),
   ].slice(0, 6);
 
   return (
     <div className="min-h-screen">
       <AppHeader />
-      <main className="mx-auto max-w-6xl px-4 py-8">
+      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold">Admin dashboard</h1>
-            <p className="text-muted-foreground">{isAdmin ? "Every business on ReviewGeniePro." : `${access.role ?? "Admin"} — only the areas your role allows.`}</p>
+            <h1 className="text-3xl font-bold tracking-tight">Admin Control Tower</h1>
+            <p className="text-sm text-muted-foreground">
+              {isAdmin
+                ? "Every business, reseller, wallet, AI model, and platform system."
+                : `${access.role ?? "Admin"} — only the areas your role allows.`}
+            </p>
           </div>
           {isAdmin && (
             <div className="flex flex-wrap gap-2">
-              <AdminNotificationBell onOpen={() => { setTab("bulk"); setBulkFocus({ section: "notifications", n: Date.now() }); }} />
-              <Button variant="glass" onClick={exportCsv} disabled={!data.length}><Download /> Export CSV</Button>
-              <Button variant="hero" onClick={() => setCreateOpen(true)}><Plus /> New business</Button>
+              <AdminNotificationBell
+                onOpen={() => {
+                  setTab("bulk");
+                  setBulkFocus({ section: "notifications", n: Date.now() });
+                }}
+              />
+              <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
+                <Download /> Export CSV
+              </Button>
+              <Button variant="hero" onClick={() => setCreateOpen(true)}>
+                <Plus /> New business
+              </Button>
             </div>
           )}
         </div>
 
-        <Tabs value={activeTab} onValueChange={(v) => { setTab(v); setAccessTarget(undefined); }} className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
-          <aside aria-label="Admin sections" className="glass rounded-2xl p-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
-            <Input aria-label="Search admin navigation" placeholder="Find a module…" value={navSearch} onChange={(e) => setNavSearch(e.target.value)} className="mb-3" />
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            setTab(v);
+            setAccessTarget(undefined);
+          }}
+          className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start"
+        >
+          <aside
+            aria-label="Admin sections"
+            className="glass rounded-2xl p-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+          >
+            <Input
+              aria-label="Search admin navigation"
+              placeholder="Find a module…"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              className="mb-3"
+            />
             <div className="lg:hidden">
-              <Label htmlFor="admin-mobile-nav" className="sr-only">Admin section</Label>
+              <Label htmlFor="admin-mobile-nav" className="sr-only">
+                Admin section
+              </Label>
               <select
                 id="admin-mobile-nav"
                 className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
                 value={activeTab}
-                onChange={(e) => { setTab(e.target.value); setAccessTarget(undefined); }}
+                onChange={(e) => {
+                  setTab(e.target.value);
+                  setAccessTarget(undefined);
+                }}
               >
                 {groupedTabs.map(([section, items]) => (
                   <optgroup key={section} label={section}>
-                    {items.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    {items.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
                   </optgroup>
                 ))}
               </select>
@@ -300,15 +498,20 @@ function AdminPage() {
             <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
               {groupedTabs.map(([section, items]) => (
                 <details key={section} open>
-                  <summary className="cursor-pointer px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{section}</summary>
+                  <summary className="cursor-pointer px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {section}
+                  </summary>
                   <div className="grid gap-0.5">
                     {items.map((t) => (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => { setTab(t.id); setAccessTarget(undefined); }}
+                        onClick={() => {
+                          setTab(t.id);
+                          setAccessTarget(undefined);
+                        }}
                         aria-current={activeTab === t.id ? "page" : undefined}
-                        className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${activeTab === t.id ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}
+                        className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors duration-150 ${activeTab === t.id ? "border border-primary/25 bg-primary/15 font-semibold text-primary" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}
                       >
                         {t.label}
                       </button>
@@ -317,10 +520,98 @@ function AdminPage() {
                 </details>
               ))}
             </nav>
-            {tabs.includes("growth") && <details open={activeTab === "growth"} className="mt-4"><summary className="cursor-pointer text-xs font-semibold">Growth &amp; Revenue submodules</summary><nav aria-label="Growth submodules" className="mt-2 grid gap-1">{growthSectionsFor(access.permissions).filter((item) => item.id !== "plans" && (!navSearch.trim() || item.label.toLowerCase().includes(navSearch.trim().toLowerCase()))).map((item) => <Link key={item.id} to="/admin" search={{ tab: "growth", section: item.id }} aria-current={activeTab === "growth" && urlSearch.section === item.id ? "page" : undefined} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{item.label}</Link>)}</nav></details>}
-            {tabs.includes("ai") && access.permissions.includes("ai.manage") && <details open={activeTab === "ai"} className="mt-4"><summary className="cursor-pointer text-xs font-semibold">AI submodules</summary><nav aria-label="AI submodules" className="mt-2 grid gap-1">{ADMIN_AI_AREAS.flatMap((area) => [...area.sections]).filter((item) => !navSearch.trim() || item.label.toLowerCase().includes(navSearch.trim().toLowerCase())).map((item) => <Link key={item.id} to="/admin" search={{ tab: "ai", sub: item.id }} aria-current={activeTab === "ai" && urlSearch.sub === item.id ? "page" : undefined} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{item.label}</Link>)}</nav></details>}
-            {access.master && <details className="mt-4"><summary className="cursor-pointer text-xs font-semibold">API &amp; Integrations Center</summary><nav aria-label="Platform integration settings" className="mt-2 grid gap-1">{([ ["categories", "Integrations"], ["oauth", "Developer applications"], ["shortcuts", "Developer shortcuts"], ["places", "Place IDs"], ["credentials", "API credentials"], ["health", "Integration health"], ["tools", "ID lookup & routes"] ] as const).filter(([, label]) => !navSearch.trim() || label.toLowerCase().includes(navSearch.trim().toLowerCase())).map(([tab, label]) => <Link key={tab} to="/api-center" search={{ tab }} className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50">{label}</Link>)}</nav></details>}
-
+            {tabs.includes("growth") && (
+              <details open={activeTab === "growth"} className="mt-4">
+                <summary className="cursor-pointer text-xs font-semibold">
+                  Growth &amp; Revenue submodules
+                </summary>
+                <nav aria-label="Growth submodules" className="mt-2 grid gap-1">
+                  {growthSectionsFor(access.permissions)
+                    .filter(
+                      (item) =>
+                        item.id !== "plans" &&
+                        (!navSearch.trim() ||
+                          item.label.toLowerCase().includes(navSearch.trim().toLowerCase())),
+                    )
+                    .map((item) => (
+                      <Link
+                        key={item.id}
+                        to="/admin"
+                        search={{ tab: "growth", section: item.id }}
+                        aria-current={
+                          activeTab === "growth" && urlSearch.section === item.id
+                            ? "page"
+                            : undefined
+                        }
+                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                </nav>
+              </details>
+            )}
+            {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
+              <details open={activeTab === "ai"} className="mt-4">
+                <summary className="cursor-pointer text-xs font-semibold">AI submodules</summary>
+                <nav aria-label="AI submodules" className="mt-2 grid gap-1">
+                  {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
+                    .filter(
+                      (item) =>
+                        !navSearch.trim() ||
+                        item.label.toLowerCase().includes(navSearch.trim().toLowerCase()),
+                    )
+                    .map((item) => (
+                      <Link
+                        key={item.id}
+                        to="/admin"
+                        search={{ tab: "ai", sub: item.id }}
+                        aria-current={
+                          activeTab === "ai" && urlSearch.sub === item.id ? "page" : undefined
+                        }
+                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                </nav>
+              </details>
+            )}
+            {access.master && (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-xs font-semibold">
+                  API &amp; Integrations Center
+                </summary>
+                <nav aria-label="Platform integration settings" className="mt-2 grid gap-1">
+                  {(
+                    [
+                      ["categories", "Integrations"],
+                      ["oauth", "Developer applications"],
+                      ["shortcuts", "Developer shortcuts"],
+                      ["places", "Place IDs"],
+                      ["credentials", "API credentials"],
+                      ["health", "Integration health"],
+                      ["tools", "ID lookup & routes"],
+                    ] as const
+                  )
+                    .filter(
+                      ([, label]) =>
+                        !navSearch.trim() ||
+                        label.toLowerCase().includes(navSearch.trim().toLowerCase()),
+                    )
+                    .map(([tab, label]) => (
+                      <Link
+                        key={tab}
+                        to="/api-center"
+                        search={{ tab }}
+                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
+                      >
+                        {label}
+                      </Link>
+                    ))}
+                </nav>
+              </details>
+            )}
           </aside>
           <div className="min-w-0">
             {activeMeta && (
@@ -330,157 +621,414 @@ function AdminPage() {
                 <span className="font-medium text-foreground">{activeMeta.label}</span>
               </div>
             )}
-          <TabsContent value="overview"><MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} /></TabsContent>
-          <TabsContent value="directory"><DirectoryPanel access={access} /></TabsContent>
-          <TabsContent value="deleted"><div className="grid grid-cols-1 gap-4"><DeletionRequestsPanel isAdmin canManage /><DeletedItemsPanel /><DeletedQrCodes /><DataManagementPanel /></div></TabsContent>
-          <TabsContent value="svg"><div className="grid grid-cols-1 gap-4"><IconCoveragePanel /><SvgRegistryPanel /></div></TabsContent>
-          <TabsContent value="finance"><div className="grid grid-cols-1 gap-4"><PaymentsMonitorPanel /><FinancePanel /></div></TabsContent>
-          <TabsContent value="viewas">{user && <ViewAsSessionsPanel access={access} userId={user.id} />}</TabsContent>
-          <TabsContent value="team"><AdminTeamPanel /></TabsContent>
-          <TabsContent value="templates"><TemplatesPanel /></TabsContent>
-          <TabsContent value="qr_templates"><QrTemplatesPanel /></TabsContent>
-          <TabsContent value="activity"><ActivityPanel /></TabsContent>
-          <TabsContent value="brand"><div className="grid grid-cols-1 gap-4"><BrandPanel /><PlatformThemePolicyCard /></div></TabsContent>
-          <TabsContent value="marketplace"><MarketplaceAdminPanel /></TabsContent>
-          <TabsContent value="billing"><BillingAdminPanel /></TabsContent>
-          <TabsContent value="plans"><PlansAdminPanel /></TabsContent>
-          <TabsContent value="ai"><AdminAiHub selectedSection={urlSearch.sub} onSectionChange={(sub) => void navigate({ search: { ...urlSearch, tab: "ai", sub } })} canManage={access.permissions.includes("ai.manage")} onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
-          <TabsContent value="categories"><IndustryCategoriesPanel /></TabsContent>
-          <TabsContent value="accounts"><AccountsPanel access={access} /></TabsContent>
-          <TabsContent value="access"><div className="grid grid-cols-1 gap-4"><AccessControlPanel initial={accessTarget} /><BulkAccessCard /></div></TabsContent>
-          <TabsContent value="requests"><PermissionRequestsPanel /></TabsContent>
-          <TabsContent value="modules"><ModulesFeaturesPanel onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined} /></TabsContent>
-          <TabsContent value="growth"><PromotionSuitePanel permissions={access.permissions} {...(growthTarget.section ? { section: growthTarget.section } : {})} onSectionChange={(section) => { setTab("growth"); void navigate({ search: { ...urlSearch, tab: "growth", section }, replace: true }); }} /></TabsContent>
-          <TabsContent value="bulk"><BulkQrAdmin selectedSection={urlSearch.sub} onSectionChange={(sub) => void navigate({ search: { ...urlSearch, tab: "bulk", sub } })} {...(bulkFocus ? { focus: bulkFocus } : {})} /></TabsContent>
-          <TabsContent value="orgs"><OrganizationsAdminPanel onOpenAccess={tabs.includes("access") ? (id, label) => { setAccessTarget({ type: "organization", id, label }); setTab("access"); } : undefined} /></TabsContent>
-          <TabsContent value="loyalty"><LoyaltyCentrePanel /></TabsContent>
-          <TabsContent value="loyalty_limits"><LoyaltyLimitsPanel /></TabsContent>
-          <TabsContent value="referral_settings"><ReferralSettingsPanel /></TabsContent>
-          <TabsContent value="wallets"><WalletManagementPanel canManage={access.permissions.includes("wallets.manage") || access.master} /></TabsContent>
-          <TabsContent value="digital_wallets"><DigitalWalletsPanel /></TabsContent>
-          <TabsContent value="health"><PlatformHealthPanel /></TabsContent>
-          <TabsContent value="smart"><div className="glass rounded-2xl p-5"><h2 className="text-lg font-semibold">Smart Connect</h2><p className="mt-1 text-sm text-muted-foreground">QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID and can be pointed to a new page any time.</p><Button className="mt-3" variant="hero" asChild><Link to="/admin/smart-connect">Open Smart Connect</Link></Button></div></TabsContent>
-          <TabsContent value="businesses">
-        <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
-          {stats.map((s) => (
-            <div key={s.label} className="glass rounded-2xl p-4">
-              <p className="text-xs text-muted-foreground">{s.label}</p>
-              <p className="mt-1 font-display text-2xl font-bold">{s.value}</p>
-            </div>
-          ))}
-        </div>
+            <TabsContent value="overview">
+              <MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} />
+            </TabsContent>
+            <TabsContent value="directory">
+              <DirectoryPanel access={access} />
+            </TabsContent>
+            <TabsContent value="deleted">
+              <div className="grid grid-cols-1 gap-4">
+                <DeletionRequestsPanel isAdmin canManage />
+                <DeletedItemsPanel />
+                <DeletedQrCodes />
+                <DataManagementPanel />
+              </div>
+            </TabsContent>
+            <TabsContent value="svg">
+              <div className="grid grid-cols-1 gap-4">
+                <IconCoveragePanel />
+                <SvgRegistryPanel />
+              </div>
+            </TabsContent>
+            <TabsContent value="finance">
+              <div className="grid grid-cols-1 gap-4">
+                <PaymentsMonitorPanel />
+                <FinancePanel />
+              </div>
+            </TabsContent>
+            <TabsContent value="viewas">
+              {user && <ViewAsSessionsPanel access={access} userId={user.id} />}
+            </TabsContent>
+            <TabsContent value="team">
+              <AdminTeamPanel />
+            </TabsContent>
+            <TabsContent value="templates">
+              <TemplatesPanel />
+            </TabsContent>
+            <TabsContent value="qr_templates">
+              <QrTemplatesPanel />
+            </TabsContent>
+            <TabsContent value="activity">
+              <ActivityPanel />
+            </TabsContent>
+            <TabsContent value="brand">
+              <div className="grid grid-cols-1 gap-4">
+                <BrandPanel />
+                <PlatformThemePolicyCard />
+              </div>
+            </TabsContent>
+            <TabsContent value="marketplace">
+              <MarketplaceAdminPanel />
+            </TabsContent>
+            <TabsContent value="billing">
+              <BillingAdminPanel />
+            </TabsContent>
+            <TabsContent value="plans">
+              <PlansAdminPanel />
+            </TabsContent>
+            <TabsContent value="ai">
+              <AdminAiHub
+                selectedSection={urlSearch.sub}
+                onSectionChange={(sub) =>
+                  void navigate({ search: { ...urlSearch, tab: "ai", sub } })
+                }
+                canManage={access.permissions.includes("ai.manage")}
+                onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined}
+              />
+            </TabsContent>
+            <TabsContent value="categories">
+              <IndustryCategoriesPanel />
+            </TabsContent>
+            <TabsContent value="accounts">
+              <AccountsPanel access={access} />
+            </TabsContent>
+            <TabsContent value="access">
+              <div className="grid grid-cols-1 gap-4">
+                <AccessControlPanel initial={accessTarget} />
+                <BulkAccessCard />
+              </div>
+            </TabsContent>
+            <TabsContent value="requests">
+              <PermissionRequestsPanel />
+            </TabsContent>
+            <TabsContent value="modules">
+              <ModulesFeaturesPanel
+                onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined}
+              />
+            </TabsContent>
+            <TabsContent value="growth">
+              <PromotionSuitePanel
+                permissions={access.permissions}
+                {...(growthTarget.section ? { section: growthTarget.section } : {})}
+                onSectionChange={(section) => {
+                  setTab("growth");
+                  void navigate({
+                    search: { ...urlSearch, tab: "growth", section },
+                    replace: true,
+                  });
+                }}
+              />
+            </TabsContent>
+            <TabsContent value="bulk">
+              <BulkQrAdmin
+                selectedSection={urlSearch.sub}
+                onSectionChange={(sub) =>
+                  void navigate({ search: { ...urlSearch, tab: "bulk", sub } })
+                }
+                {...(bulkFocus ? { focus: bulkFocus } : {})}
+              />
+            </TabsContent>
+            <TabsContent value="orgs">
+              <OrganizationsAdminPanel
+                onOpenAccess={
+                  tabs.includes("access")
+                    ? (id, label) => {
+                        setAccessTarget({ type: "organization", id, label });
+                        setTab("access");
+                      }
+                    : undefined
+                }
+              />
+            </TabsContent>
+            <TabsContent value="loyalty">
+              <LoyaltyCentrePanel />
+            </TabsContent>
+            <TabsContent value="loyalty_limits">
+              <LoyaltyLimitsPanel />
+            </TabsContent>
+            <TabsContent value="referral_settings">
+              <ReferralSettingsPanel />
+            </TabsContent>
+            <TabsContent value="wallets">
+              <WalletManagementPanel
+                canManage={access.permissions.includes("wallets.manage") || access.master}
+              />
+            </TabsContent>
+            <TabsContent value="digital_wallets">
+              <DigitalWalletsPanel />
+            </TabsContent>
+            <TabsContent value="health">
+              <div className="grid gap-4">
+                <PlatformHealthPanel />
+                <OpsControlTowerPanel />
+                <IndustryCapabilitiesAdminPanel />
+                <IconBrandManagerPanel />
+                <StorageControlPanel />
+                <EmailDomainAdminPanel />
+              </div>
+            </TabsContent>
+            <TabsContent value="smart">
+              <div className="glass rounded-2xl p-5">
+                <h2 className="text-lg font-semibold">Smart Connect</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  QR batches, NFC chips, physical stock and orders. Each printed code keeps its ID
+                  and can be pointed to a new page any time.
+                </p>
+                <Button className="mt-3" variant="hero" asChild>
+                  <Link to="/admin/smart-connect">Open Smart Connect</Link>
+                </Button>
+              </div>
+            </TabsContent>
+            <TabsContent value="businesses">
+              <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+                {stats.map((s) => (
+                  <div key={s.label} className="glass rounded-2xl p-4">
+                    <p className="text-xs text-muted-foreground">{s.label}</p>
+                    <p className="mt-1 font-display text-2xl font-bold">{s.value}</p>
+                  </div>
+                ))}
+              </div>
 
-        {alerts.length > 0 && (
-          <div className="glass mt-4 rounded-2xl p-4 text-sm">
-            <p className="font-medium">Alerts</p>
-            <ul className="mt-1 list-disc pl-5 text-muted-foreground">{alerts.map((a) => <li key={a}>{a}</li>)}</ul>
-          </div>
-        )}
+              {alerts.length > 0 && (
+                <div className="glass mt-4 rounded-2xl p-4 text-sm">
+                  <p className="font-medium">Alerts</p>
+                  <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                    {alerts.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-        <div className="mt-6 flex flex-wrap gap-2">
-          <div className="relative min-w-56 flex-1">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-9" placeholder="Search by ID, name or owner email" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <Select value={filter} onValueChange={setFilter}>
-            <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All setup states</SelectItem>
-              <SelectItem value="Setup Completed">Setup completed</SelectItem>
-              <SelectItem value="Partially Setup">Partially set up</SelectItem>
-              <SelectItem value="Un-setup / Empty">Un-setup / empty</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-44" aria-label="Account status filter"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              {ACCOUNT_STATUSES.map((st) => <SelectItem key={st} value={st} className="capitalize">{st}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <div className="relative min-w-56 flex-1">
+                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Search by ID, name or owner email"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+                <Select value={filter} onValueChange={setFilter}>
+                  <SelectTrigger className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All setup states</SelectItem>
+                    <SelectItem value="Setup Completed">Setup completed</SelectItem>
+                    <SelectItem value="Partially Setup">Partially set up</SelectItem>
+                    <SelectItem value="Un-setup / Empty">Un-setup / empty</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger className="w-44" aria-label="Account status filter">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    {ACCOUNT_STATUSES.map((st) => (
+                      <SelectItem key={st} value={st} className="capitalize">
+                        {st}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-        <div className="glass mt-4 overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead className="border-b border-border text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="p-3">ID</th><th className="p-3">Business</th><th className="p-3">Owner</th><th className="p-3">Status</th><th className="p-3">Setup</th>
-                <th className="p-3">Subscription</th><th className="p-3">Feedback</th><th className="p-3">Created</th><th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">Loading…</td></tr>}
-              {!isLoading && rows.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No businesses yet.</td></tr>}
-              {rows.map((r) => (
-                <tr key={r.id} className="border-b border-border/60 last:border-0">
-                  <td className="p-3 font-mono text-xs">{r.id}</td>
-                  <td className="p-3">
-                    <p className="font-medium"><CategoryIcon id={getBusinessType(r.business_type).id} className="mr-1 inline size-4 align-[-2px] text-primary" />{r.name || "Unnamed business"}</p>
-                    <p className="text-xs text-muted-foreground">{r.location || getBusinessType(r.business_type).label}</p>
-                  </td>
-                  <td className="p-3 text-xs">
-                    {r.owner_account ? (
-                      <>
-                        <p>{r.owner_account.full_name || (isMobileLoginEmail(r.owner_account.login_email) ? "" : r.owner_account.login_email)}</p>
-                        <p className="text-muted-foreground">
-                          {r.owner_account.mobile ? `+${r.owner_account.mobile} · ` : ""}
-                          {r.owner_account.must_change_password ? "temp password" : "password set"}
-                        </p>
-                      </>
-                    ) : r.owner_email ? (
-                      <span>{r.owner_email}<span className="block text-muted-foreground">own login</span></span>
-                    ) : (
-                      <span className="text-muted-foreground">Not set</span>
+              <div className="glass mt-4 overflow-x-auto rounded-2xl">
+                <table className="w-full min-w-[900px] text-sm">
+                  <thead className="border-b border-border text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="p-3">ID</th>
+                      <th className="p-3">Business</th>
+                      <th className="p-3">Owner</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Setup</th>
+                      <th className="p-3">Subscription</th>
+                      <th className="p-3">Feedback</th>
+                      <th className="p-3">Created</th>
+                      <th className="p-3" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {isLoading && (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                          Loading…
+                        </td>
+                      </tr>
                     )}
-                  </td>
-                  <td className="p-3"><Badge variant={r.account_status === "active" ? "default" : r.account_status === "suspended" ? "destructive" : "outline"} className="capitalize">{r.account_status}</Badge></td>
-                  <td className="p-3 text-xs">{classifySetup(r)}</td>
-                  <td className="p-3">
-                    <Badge variant={STATUS_TONE[r.subscription_status]}>{r.subscription_status}</Badge>
-                    {r.subscription_status === "demo" && r.demo_end_date && <p className="mt-1 text-xs text-muted-foreground">until {r.demo_end_date}</p>}
-                  </td>
-                  <td className="p-3">{r.feedback_count}</td>
-                  <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">{new Date(r.created_at).toLocaleDateString("en-IN")}</td>
-                  <td className="whitespace-nowrap p-3 text-right">
-                    <Button asChild variant="ghost" size="icon" aria-label="Open review page"><a href={`/r/${r.id}`} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>
-                    <Button asChild variant="ghost" size="icon" aria-label="Manage"><Link to="/manage/$businessId" params={{ businessId: r.id }}><Settings2 /></Link></Button>
-                    <Button variant="ghost" size="icon" aria-label="Owner login" onClick={() => setOwnerFor(r)}><KeyRound /></Button>
-                    {r.account_status === "suspended" ? (
-                      <Button variant="ghost" size="icon" aria-label="Reactivate" onClick={() => setAccountStatus.mutate({ id: r.id, status: "active" })}><CheckCircle2 /></Button>
-                    ) : (
-                      <Button variant="ghost" size="icon" aria-label="Suspend" onClick={() => setAccountStatus.mutate({ id: r.id, status: "suspended" })}><Ban /></Button>
+                    {!isLoading && rows.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                          No businesses yet.
+                        </td>
+                      </tr>
                     )}
-                    <Button variant="ghost" size="icon" aria-label="Edit status" onClick={() => setEditing(r)}><Pencil /></Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => setDeleting(r)}><Trash2 /></Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-          </TabsContent>
+                    {rows.map((r) => (
+                      <tr key={r.id} className="border-b border-border/60 last:border-0">
+                        <td className="p-3 font-mono text-xs">{r.id}</td>
+                        <td className="p-3">
+                          <p className="font-medium">
+                            <CategoryIcon
+                              id={getBusinessType(r.business_type).id}
+                              className="mr-1 inline size-4 align-[-2px] text-primary"
+                            />
+                            {r.name || "Unnamed business"}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {r.location || getBusinessType(r.business_type).label}
+                          </p>
+                        </td>
+                        <td className="p-3 text-xs">
+                          {r.owner_account ? (
+                            <>
+                              <p>
+                                {r.owner_account.full_name ||
+                                  (isMobileLoginEmail(r.owner_account.login_email)
+                                    ? ""
+                                    : r.owner_account.login_email)}
+                              </p>
+                              <p className="text-muted-foreground">
+                                {r.owner_account.mobile ? `+${r.owner_account.mobile} · ` : ""}
+                                {r.owner_account.must_change_password
+                                  ? "temp password"
+                                  : "password set"}
+                              </p>
+                            </>
+                          ) : r.owner_email ? (
+                            <span>
+                              {r.owner_email}
+                              <span className="block text-muted-foreground">own login</span>
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">Not set</span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <Badge
+                            variant={
+                              r.account_status === "active"
+                                ? "default"
+                                : r.account_status === "suspended"
+                                  ? "destructive"
+                                  : "outline"
+                            }
+                            className="capitalize"
+                          >
+                            {r.account_status}
+                          </Badge>
+                        </td>
+                        <td className="p-3 text-xs">{classifySetup(r)}</td>
+                        <td className="p-3">
+                          <Badge variant={STATUS_TONE[r.subscription_status]}>
+                            {r.subscription_status}
+                          </Badge>
+                          {r.subscription_status === "demo" && r.demo_end_date && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              until {r.demo_end_date}
+                            </p>
+                          )}
+                        </td>
+                        <td className="p-3">{r.feedback_count}</td>
+                        <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">
+                          {new Date(r.created_at).toLocaleDateString("en-IN")}
+                        </td>
+                        <td className="whitespace-nowrap p-3 text-right">
+                          <Button asChild variant="ghost" size="icon" aria-label="Open review page">
+                            <a href={`/r/${r.id}`} target="_blank" rel="noreferrer">
+                              <ExternalLink />
+                            </a>
+                          </Button>
+                          <Button asChild variant="ghost" size="icon" aria-label="Manage">
+                            <Link to="/manage/$businessId" params={{ businessId: r.id }}>
+                              <Settings2 />
+                            </Link>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Subscription, setup, plan & owner login"
+                            aria-label="Manage subscription, setup, plan and owner login"
+                            onClick={() => setControlFor(r)}
+                          >
+                            <SlidersHorizontal />
+                          </Button>
+                          {r.account_status === "suspended" ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Reactivate"
+                              onClick={() =>
+                                setAccountStatus.mutate({ id: r.id, status: "active" })
+                              }
+                            >
+                              <CheckCircle2 />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Suspend"
+                              onClick={() =>
+                                setAccountStatus.mutate({ id: r.id, status: "suspended" })
+                              }
+                            >
+                              <Ban />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Delete"
+                            onClick={() => setDeleting(r)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </TabsContent>
           </div>
         </Tabs>
       </main>
-      {ownerFor && (
-        <OwnerAccountDialog
-          key={ownerFor.id}
-          businessId={ownerFor.id}
-          businessName={ownerFor.name}
-          account={data.find((d) => d.id === ownerFor.id)?.owner_account ?? null}
-          onClose={() => setOwnerFor(null)}
+      {controlFor && (
+        <BusinessControlDialog
+          key={controlFor.id}
+          businessId={controlFor.id}
+          businessName={controlFor.name}
+          onClose={() => setControlFor(null)}
         />
       )}
 
       <CreateBusinessDialog open={createOpen} onOpenChange={setCreateOpen} />
-      {editing && <EditStatusDialog row={editing} onClose={() => setEditing(null)} />}
 
-      {deleting && <DeleteBusinessDialog business={{ id: deleting.id, name: deleting.name, account_status: deleting.account_status }} onClose={() => setDeleting(null)} />}
+      {deleting && (
+        <DeleteBusinessDialog
+          business={{
+            id: deleting.id,
+            name: deleting.name,
+            account_status: deleting.account_status,
+          }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
     </div>
   );
 }
 
-function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function CreateBusinessDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
   const qc = useQueryClient();
   const [type, setType] = useState<string | null>(null);
   const createOwner = useServerFn(createOwnerAccount);
@@ -515,11 +1063,23 @@ function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   }
 
   async function create() {
-    if (!type) { toast.error("Choose a business category"); return; }
+    if (!type) {
+      toast.error("Choose a business category");
+      return;
+    }
     const email = ownerEmail.trim().toLowerCase();
-    if (email && !EMAIL_RE.test(email)) { toast.error("Enter a valid owner email"); return; }
-    if (ownerMobile.trim() && !isValidMobile(ownerMobile)) { toast.error("Enter a valid owner mobile number"); return; }
-    if (reviewUrl.trim() && !/^https:\/\/\S+$/i.test(reviewUrl.trim())) { toast.error("Google review link must start with https://"); return; }
+    if (email && !EMAIL_RE.test(email)) {
+      toast.error("Enter a valid owner email");
+      return;
+    }
+    if (ownerMobile.trim() && !isValidMobile(ownerMobile)) {
+      toast.error("Enter a valid owner mobile number");
+      return;
+    }
+    if (reviewUrl.trim() && !/^https:\/\/\S+$/i.test(reviewUrl.trim())) {
+      toast.error("Google review link must start with https://");
+      return;
+    }
     setBusy(true);
     try {
       const { data: id, error: idErr } = await supabase.rpc("generate_business_id");
@@ -537,17 +1097,37 @@ function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         manual_review_url: reviewUrl.trim(),
       });
       if (error) throw error;
-      const services = getDefaultServices(type).map((s, i) => ({ business_id: id, name: s.name, emoji: s.emoji, position: i }));
+      const services = getDefaultServices(type).map((s, i) => ({
+        business_id: id,
+        name: s.name,
+        emoji: s.emoji,
+        position: i,
+      }));
       const sv = await supabase.from("business_services").insert(services);
       if (sv.error) throw sv.error;
       setCreated(id);
       if (email || ownerMobile.trim()) {
         try {
-          const r = await createOwner({ data: { businessId: id, password: ownerPassword, owner: { fullName: ownerName, email, mobile: ownerMobile } } });
-          if (r.linkedExisting) setOwnerNote("This owner already had an account; the business is linked to it and they use their own password.");
-          else setCredentials({ password: r.password ?? "", login: [email, r.mobile ? `+${r.mobile}` : ""].filter(Boolean).join(" or ") });
+          const r = await createOwner({
+            data: {
+              businessId: id,
+              password: ownerPassword,
+              owner: { fullName: ownerName, email, mobile: ownerMobile },
+            },
+          });
+          if (r.linkedExisting)
+            setOwnerNote(
+              "This owner already had an account; the business is linked to it and they use their own password.",
+            );
+          else
+            setCredentials({
+              password: r.password ?? "",
+              login: [email, r.mobile ? `+${r.mobile}` : ""].filter(Boolean).join(" or "),
+            });
         } catch (e) {
-          setOwnerNote(`Business created, but the owner login wasn't: ${e instanceof Error ? e.message : "unknown error"} You can add it from the key button in the list.`);
+          setOwnerNote(
+            `Business created, but the owner login wasn't: ${e instanceof Error ? e.message : "unknown error"} You can add it from the key button in the list.`,
+          );
         }
       }
       qc.invalidateQueries({ queryKey: ["admin-businesses"] });
@@ -559,30 +1139,63 @@ function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) reset(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) reset();
+      }}
+    >
       <DialogContent className="glass max-h-[90vh] max-w-3xl overflow-y-auto">
         {created ? (
           <>
             <DialogHeader>
               <DialogTitle>Business #{created} created</DialogTitle>
-              <DialogDescription>It starts with a 7-day demo. Finish the setup or share the owner login.</DialogDescription>
+              <DialogDescription>
+                It starts with a 7-day demo. Finish the setup or share the owner login.
+              </DialogDescription>
             </DialogHeader>
             {credentials && <PasswordOnce {...credentials} />}
-            {ownerNote && <p className="rounded-xl border border-border p-3 text-sm">{ownerNote}</p>}
+            {ownerNote && (
+              <p className="rounded-xl border border-border p-3 text-sm">{ownerNote}</p>
+            )}
             <div className="flex gap-2">
               <Input readOnly value={`${publicOrigin()}/r/${created}`} />
-              <Button variant="glass" onClick={() => navigator.clipboard?.writeText(`${publicOrigin()}/r/${created}`).then(() => toast.success("Copied"))}>Copy</Button>
+              <Button
+                variant="glass"
+                onClick={() =>
+                  navigator.clipboard
+                    ?.writeText(`${publicOrigin()}/r/${created}`)
+                    .then(() => toast.success("Copied"))
+                }
+              >
+                Copy
+              </Button>
             </div>
             <DialogFooter className="gap-2">
-              <Button asChild variant="glass"><a href={`/r/${created}`} target="_blank" rel="noreferrer">Preview page</a></Button>
-              <Button asChild variant="hero"><Link to="/manage/$businessId" params={{ businessId: created }} search={{ tab: "setup" }}>Complete setup</Link></Button>
+              <Button asChild variant="glass">
+                <a href={`/r/${created}`} target="_blank" rel="noreferrer">
+                  Preview page
+                </a>
+              </Button>
+              <Button asChild variant="hero">
+                <Link
+                  to="/manage/$businessId"
+                  params={{ businessId: created }}
+                  search={{ tab: "setup" }}
+                >
+                  Complete setup
+                </Link>
+              </Button>
             </DialogFooter>
           </>
         ) : (
           <>
             <DialogHeader>
               <DialogTitle>Create a new business</DialogTitle>
-              <DialogDescription>Pick a category — it fills in starter services you can edit later.</DialogDescription>
+              <DialogDescription>
+                Pick a category — it fills in starter services you can edit later.
+              </DialogDescription>
             </DialogHeader>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
               {BUSINESS_TYPES.map((t) => (
@@ -599,25 +1212,111 @@ function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5"><Label htmlFor="nb-name">Business name (optional)</Label><Input id="nb-name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="nb-city">City (optional)</Label><Input id="nb-city" maxLength={100} value={city} onChange={(e) => setCity(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="nb-phone">Business phone (optional)</Label><Input id="nb-phone" type="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="nb-name">Business name (optional)</Label>
+                <Input
+                  id="nb-name"
+                  maxLength={200}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="nb-city">City (optional)</Label>
+                <Input
+                  id="nb-city"
+                  maxLength={100}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="nb-phone">Business phone (optional)</Label>
+                <Input
+                  id="nb-phone"
+                  type="tel"
+                  maxLength={30}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
               <div className="grid gap-1.5">
                 <Label>Account status</Label>
                 <Select value={status} onValueChange={(v) => setStatus(v as AccountStatus)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{(["active", "pending"] as const).map((st) => <SelectItem key={st} value={st} className="capitalize">{st}</SelectItem>)}</SelectContent>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["active", "pending"] as const).map((st) => (
+                      <SelectItem key={st} value={st} className="capitalize">
+                        {st}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="nb-review">Google review link (optional)</Label><Input id="nb-review" maxLength={500} placeholder="https://g.page/r/…/review" value={reviewUrl} onChange={(e) => setReviewUrl(e.target.value)} /></div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <Label htmlFor="nb-review">Google review link (optional)</Label>
+                <Input
+                  id="nb-review"
+                  maxLength={500}
+                  placeholder="https://g.page/r/…/review"
+                  value={reviewUrl}
+                  onChange={(e) => setReviewUrl(e.target.value)}
+                />
+              </div>
             </div>
             <fieldset className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
-              <legend className="px-1 text-sm font-medium">Owner login (optional — can be added later)</legend>
-              <div className="grid gap-1.5"><Label htmlFor="owner-name">Owner full name</Label><Input id="owner-name" maxLength={120} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="owner-email">Login email</Label><Input id="owner-email" type="email" maxLength={255} placeholder="owner@example.com" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="owner-mobile">Login mobile</Label><Input id="owner-mobile" type="tel" maxLength={20} placeholder="98765 43210" value={ownerMobile} onChange={(e) => setOwnerMobile(e.target.value)} /></div>
-              <div className="grid gap-1.5"><Label htmlFor="owner-pw">Initial password</Label><Input id="owner-pw" type="text" autoComplete="off" maxLength={200} placeholder="Empty = generate a secure one" value={ownerPassword} onChange={(e) => setOwnerPassword(e.target.value)} /></div>
-              <p className="text-xs text-muted-foreground sm:col-span-2">The owner signs in with the email or mobile and must change the password the first time. The business email shown to customers is set separately in the profile.</p>
+              <legend className="px-1 text-sm font-medium">
+                Owner login (optional — can be added later)
+              </legend>
+              <div className="grid gap-1.5">
+                <Label htmlFor="owner-name">Owner full name</Label>
+                <Input
+                  id="owner-name"
+                  maxLength={120}
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="owner-email">Login email</Label>
+                <Input
+                  id="owner-email"
+                  type="email"
+                  maxLength={255}
+                  placeholder="owner@example.com"
+                  value={ownerEmail}
+                  onChange={(e) => setOwnerEmail(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="owner-mobile">Login mobile</Label>
+                <Input
+                  id="owner-mobile"
+                  type="tel"
+                  maxLength={20}
+                  placeholder="98765 43210"
+                  value={ownerMobile}
+                  onChange={(e) => setOwnerMobile(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="owner-pw">Initial password</Label>
+                <Input
+                  id="owner-pw"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={200}
+                  placeholder="Empty = generate a secure one"
+                  value={ownerPassword}
+                  onChange={(e) => setOwnerPassword(e.target.value)}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                The owner signs in with the email or mobile and must change the password the first
+                time. The business email shown to customers is set separately in the profile.
+              </p>
             </fieldset>
             <DialogFooter>
               <Button variant="hero" onClick={create} disabled={busy || !type}>
@@ -626,91 +1325,6 @@ function CreateBusinessDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             </DialogFooter>
           </>
         )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditStatusDialog({ row, onClose }: { row: Row; onClose: () => void }) {
-  const qc = useQueryClient();
-  const [setup, setSetup] = useState(row.setup_completed);
-  const [status, setStatus] = useState<SubscriptionStatus>(row.subscription_status);
-  const [account, setAccount] = useState<AccountStatus>(row.account_status);
-  const [demoEnd, setDemoEnd] = useState(row.demo_end_date ?? "");
-  const [email, setEmail] = useState(row.owner_email);
-  const [busy, setBusy] = useState(false);
-
-  async function save() {
-    const e = email.trim().toLowerCase();
-    if (e && !EMAIL_RE.test(e)) { toast.error("Enter a valid owner email"); return; }
-    setBusy(true);
-    try {
-      const { error } = await supabase
-        .from("businesses")
-        .update({ setup_completed: setup, subscription_status: status, account_status: account, demo_end_date: demoEnd || null })
-        .eq("id", row.id);
-      if (error) throw error;
-      if (e) {
-        const r = await supabase.from("business_owners").upsert({ business_id: row.id, email: e });
-        if (r.error) throw r.error;
-      } else if (row.owner_email) {
-        const r = await supabase.from("business_owners").delete().eq("business_id", row.id);
-        if (r.error) throw r.error;
-      }
-      qc.invalidateQueries({ queryKey: ["admin-businesses"] });
-      toast.success("Saved");
-      onClose();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't save");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="glass max-w-md">
-        <DialogHeader>
-          <DialogTitle>{row.name || `Business #${row.id}`}</DialogTitle>
-          <DialogDescription>Subscription, setup state and owner login.</DialogDescription>
-        </DialogHeader>
-        <div className="grid grid-cols-1 gap-4">
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
-            Setup completed <Switch checked={setup} onCheckedChange={setSetup} />
-          </label>
-          <div className="grid gap-1.5">
-            <Label>Account status</Label>
-            <Select value={account} onValueChange={(v) => setAccount(v as AccountStatus)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {ACCOUNT_STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">Only “active” businesses show their review page. Suspended owners can't manage their business.</p>
-          </div>
-          <div className="grid gap-1.5">
-            <Label>Subscription</Label>
-            <Select value={status} onValueChange={(v) => setStatus(v as SubscriptionStatus)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(["active", "demo", "expired", "inactive"] as const).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="demo-end">Demo end date</Label>
-            <Input id="demo-end" type="date" value={demoEnd} onChange={(e) => setDemoEnd(e.target.value)} />
-            <p className="text-xs text-muted-foreground">Only used while the subscription is "demo".</p>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-email">Owner email (links this business to someone's login)</Label>
-            <Input id="edit-email" type="email" maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="hero" onClick={save} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -38,6 +38,7 @@ import { Route as AuthenticatedMyQrRouteImport } from './routes/_authenticated/m
 import { Route as AuthenticatedOrganizationsRouteImport } from './routes/_authenticated/organizations'
 import { Route as ActivateQrIdRouteImport } from './routes/activate.$qrId'
 import { Route as AffiliateJoinRouteImport } from './routes/affiliate.join'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
 import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
 import { Route as AttendanceDisplayKeyRouteImport } from './routes/attendance-display.$key'
@@ -60,6 +61,7 @@ import { Route as LoyaltyCardCodeRouteImport } from './routes/loyalty-card.$code
 import { Route as MyVoucherCodeRouteImport } from './routes/my-voucher.$code'
 import { Route as OfferCodeRouteImport } from './routes/offer.$code'
 import { Route as OrderBusinessIdRouteImport } from './routes/order.$businessId'
+import { Route as PortalTokenRouteImport } from './routes/portal.$token'
 import { Route as ProductsIndexRouteImport } from './routes/products.index'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
 import { Route as QTokenRouteImport } from './routes/q.$token'
@@ -91,12 +93,14 @@ import { Route as AuthenticatedQuoteQuoteIdRouteImport } from './routes/_authent
 import { Route as AuthenticatedWorkIndexRouteImport } from './routes/_authenticated/work.index'
 import { Route as AuthenticatedWorkStaffIdRouteImport } from './routes/_authenticated/work.$staffId'
 import { Route as ApiAiReviewReplyStreamRouteImport } from './routes/api/ai/review-reply-stream'
+import { Route as ApiMediaIdRouteImport } from './routes/api/media/$id'
 import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
 import { Route as ApiPublicReviewStreamRouteImport } from './routes/api/public/review-stream'
 import { Route as IndiaStateSecondRouteImport } from './routes/india.$state_.$second'
 import { Route as PBusinessIdSlugRouteImport } from './routes/p.$businessId.$slug'
 import { Route as QueueBusinessIdBoardRouteImport } from './routes/queue.$businessId_.board'
 import { Route as ShopBusinessIdItemIdRouteImport } from './routes/shop.$businessId_.$itemId'
+import { Route as StorageV1SplatRouteImport } from './routes/storage/v1/$'
 import { Route as LangIndiaStateSecondRouteImport } from './routes/$lang.india.$state_.$second'
 import { Route as AuthenticatedAdminBusinessBusinessIdRouteImport } from './routes/_authenticated/admin_.business.$businessId'
 import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId'
@@ -266,6 +270,11 @@ const AffiliateJoinRoute = AffiliateJoinRouteImport.update({
   path: '/affiliate/join',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppreciateCodeRoute = AppreciateCodeRouteImport.update({
   id: '/appreciate/$code',
   path: '/appreciate/$code',
@@ -374,6 +383,11 @@ const OfferCodeRoute = OfferCodeRouteImport.update({
 const OrderBusinessIdRoute = OrderBusinessIdRouteImport.update({
   id: '/order/$businessId',
   path: '/order/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PortalTokenRoute = PortalTokenRouteImport.update({
+  id: '/portal/$token',
+  path: '/portal/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProductsIndexRoute = ProductsIndexRouteImport.update({
@@ -539,6 +553,11 @@ const ApiAiReviewReplyStreamRoute = ApiAiReviewReplyStreamRouteImport.update({
   path: '/api/ai/review-reply-stream',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMediaIdRoute = ApiMediaIdRouteImport.update({
+  id: '/api/media/$id',
+  path: '/api/media/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicRazorpayWebhookRoute =
   ApiPublicRazorpayWebhookRouteImport.update({
     id: '/api/public/razorpay-webhook',
@@ -568,6 +587,11 @@ const QueueBusinessIdBoardRoute = QueueBusinessIdBoardRouteImport.update({
 const ShopBusinessIdItemIdRoute = ShopBusinessIdItemIdRouteImport.update({
   id: '/shop/$businessId_/$itemId',
   path: '/shop/$businessId/$itemId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StorageV1SplatRoute = StorageV1SplatRouteImport.update({
+  id: '/storage/v1/$',
+  path: '/storage/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LangIndiaStateSecondRoute = LangIndiaStateSecondRouteImport.update({
@@ -730,6 +754,7 @@ export interface FileRoutesByFullPath {
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
@@ -749,6 +774,7 @@ export interface FileRoutesByFullPath {
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
+  '/portal/$token': typeof PortalTokenRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
@@ -780,12 +806,14 @@ export interface FileRoutesByFullPath {
   '/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
   '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/media/$id': typeof ApiMediaIdRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
   '/shop/$businessId/$itemId': typeof ShopBusinessIdItemIdRoute
+  '/storage/v1/$': typeof StorageV1SplatRoute
   '/$lang/india/': typeof LangIndiaIndexRoute
   '/$lang/products/': typeof LangProductsIndexRoute
   '/work/': typeof AuthenticatedWorkIndexRoute
@@ -842,6 +870,7 @@ export interface FileRoutesByTo {
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
@@ -861,6 +890,7 @@ export interface FileRoutesByTo {
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
+  '/portal/$token': typeof PortalTokenRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
@@ -892,12 +922,14 @@ export interface FileRoutesByTo {
   '/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
   '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/media/$id': typeof ApiMediaIdRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId/board': typeof QueueBusinessIdBoardRoute
   '/shop/$businessId/$itemId': typeof ShopBusinessIdItemIdRoute
+  '/storage/v1/$': typeof StorageV1SplatRoute
   '/$lang/india': typeof LangIndiaIndexRoute
   '/$lang/products': typeof LangProductsIndexRoute
   '/work': typeof AuthenticatedWorkIndexRoute
@@ -956,6 +988,7 @@ export interface FileRoutesById {
   '/_authenticated/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
   '/attendance-display/$key': typeof AttendanceDisplayKeyRoute
@@ -975,6 +1008,7 @@ export interface FileRoutesById {
   '/my-voucher/$code': typeof MyVoucherCodeRoute
   '/offer/$code': typeof OfferCodeRoute
   '/order/$businessId': typeof OrderBusinessIdRoute
+  '/portal/$token': typeof PortalTokenRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/q/$token': typeof QTokenRoute
   '/qr-business/$qrId': typeof QrBusinessQrIdRoute
@@ -1006,12 +1040,14 @@ export interface FileRoutesById {
   '/_authenticated/quote/$quoteId': typeof AuthenticatedQuoteQuoteIdRoute
   '/_authenticated/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
+  '/api/media/$id': typeof ApiMediaIdRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state_/$second': typeof IndiaStateSecondRoute
   '/p/$businessId/$slug': typeof PBusinessIdSlugRoute
   '/queue/$businessId_/board': typeof QueueBusinessIdBoardRoute
   '/shop/$businessId_/$itemId': typeof ShopBusinessIdItemIdRoute
+  '/storage/v1/$': typeof StorageV1SplatRoute
   '/$lang/india/': typeof LangIndiaIndexRoute
   '/$lang/products/': typeof LangProductsIndexRoute
   '/_authenticated/work/': typeof AuthenticatedWorkIndexRoute
@@ -1070,6 +1106,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/attendance-display/$key'
@@ -1089,6 +1126,7 @@ export interface FileRouteTypes {
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
+    | '/portal/$token'
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
@@ -1120,12 +1158,14 @@ export interface FileRouteTypes {
     | '/quote/$quoteId'
     | '/work/$staffId'
     | '/api/ai/review-reply-stream'
+    | '/api/media/$id'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId/board'
     | '/shop/$businessId/$itemId'
+    | '/storage/v1/$'
     | '/$lang/india/'
     | '/$lang/products/'
     | '/work/'
@@ -1182,6 +1222,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/attendance-display/$key'
@@ -1201,6 +1242,7 @@ export interface FileRouteTypes {
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
+    | '/portal/$token'
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
@@ -1232,12 +1274,14 @@ export interface FileRouteTypes {
     | '/quote/$quoteId'
     | '/work/$staffId'
     | '/api/ai/review-reply-stream'
+    | '/api/media/$id'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId/board'
     | '/shop/$businessId/$itemId'
+    | '/storage/v1/$'
     | '/$lang/india'
     | '/$lang/products'
     | '/work'
@@ -1295,6 +1339,7 @@ export interface FileRouteTypes {
     | '/_authenticated/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
     | '/attendance-display/$key'
@@ -1314,6 +1359,7 @@ export interface FileRouteTypes {
     | '/my-voucher/$code'
     | '/offer/$code'
     | '/order/$businessId'
+    | '/portal/$token'
     | '/products/$slug'
     | '/q/$token'
     | '/qr-business/$qrId'
@@ -1345,12 +1391,14 @@ export interface FileRouteTypes {
     | '/_authenticated/quote/$quoteId'
     | '/_authenticated/work/$staffId'
     | '/api/ai/review-reply-stream'
+    | '/api/media/$id'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state_/$second'
     | '/p/$businessId/$slug'
     | '/queue/$businessId_/board'
     | '/shop/$businessId_/$itemId'
+    | '/storage/v1/$'
     | '/$lang/india/'
     | '/$lang/products/'
     | '/_authenticated/work/'
@@ -1402,6 +1450,7 @@ export interface RootRouteChildren {
   WalletRoute: typeof WalletRoute
   ActivateQrIdRoute: typeof ActivateQrIdRoute
   AffiliateJoinRoute: typeof AffiliateJoinRoute
+  ApiHealthRoute: typeof ApiHealthRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
   ApproveTokenRoute: typeof ApproveTokenRoute
   AttendanceDisplayKeyRoute: typeof AttendanceDisplayKeyRoute
@@ -1421,6 +1470,7 @@ export interface RootRouteChildren {
   MyVoucherCodeRoute: typeof MyVoucherCodeRoute
   OfferCodeRoute: typeof OfferCodeRoute
   OrderBusinessIdRoute: typeof OrderBusinessIdRoute
+  PortalTokenRoute: typeof PortalTokenRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
   QTokenRoute: typeof QTokenRoute
   QrBusinessQrIdRoute: typeof QrBusinessQrIdRoute
@@ -1444,12 +1494,14 @@ export interface RootRouteChildren {
   LangIndiaStateRoute: typeof LangIndiaStateRoute
   LangProductsSlugRoute: typeof LangProductsSlugRoute
   ApiAiReviewReplyStreamRoute: typeof ApiAiReviewReplyStreamRoute
+  ApiMediaIdRoute: typeof ApiMediaIdRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
   ApiPublicReviewStreamRoute: typeof ApiPublicReviewStreamRoute
   IndiaStateSecondRoute: typeof IndiaStateSecondRoute
   PBusinessIdSlugRoute: typeof PBusinessIdSlugRoute
   QueueBusinessIdBoardRoute: typeof QueueBusinessIdBoardRoute
   ShopBusinessIdItemIdRoute: typeof ShopBusinessIdItemIdRoute
+  StorageV1SplatRoute: typeof StorageV1SplatRoute
   LangIndiaIndexRoute: typeof LangIndiaIndexRoute
   LangProductsIndexRoute: typeof LangProductsIndexRoute
   LangIndiaStateSecondRoute: typeof LangIndiaStateSecondRoute
@@ -1679,6 +1731,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AffiliateJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/appreciate/$code': {
       id: '/appreciate/$code'
       path: '/appreciate/$code'
@@ -1831,6 +1890,13 @@ declare module '@tanstack/react-router' {
       path: '/order/$businessId'
       fullPath: '/order/$businessId'
       preLoaderRoute: typeof OrderBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/portal/$token': {
+      id: '/portal/$token'
+      path: '/portal/$token'
+      fullPath: '/portal/$token'
+      preLoaderRoute: typeof PortalTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/products/': {
@@ -2050,6 +2116,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiReviewReplyStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/media/$id': {
+      id: '/api/media/$id'
+      path: '/api/media/$id'
+      fullPath: '/api/media/$id'
+      preLoaderRoute: typeof ApiMediaIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/razorpay-webhook': {
       id: '/api/public/razorpay-webhook'
       path: '/api/public/razorpay-webhook'
@@ -2090,6 +2163,13 @@ declare module '@tanstack/react-router' {
       path: '/shop/$businessId/$itemId'
       fullPath: '/shop/$businessId/$itemId'
       preLoaderRoute: typeof ShopBusinessIdItemIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/storage/v1/$': {
+      id: '/storage/v1/$'
+      path: '/storage/v1/$'
+      fullPath: '/storage/v1/$'
+      preLoaderRoute: typeof StorageV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$lang/india/$state_/$second': {
@@ -2329,6 +2409,7 @@ const rootRouteChildren: RootRouteChildren = {
   WalletRoute: WalletRoute,
   ActivateQrIdRoute: ActivateQrIdRoute,
   AffiliateJoinRoute: AffiliateJoinRoute,
+  ApiHealthRoute: ApiHealthRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,
   ApproveTokenRoute: ApproveTokenRoute,
   AttendanceDisplayKeyRoute: AttendanceDisplayKeyRoute,
@@ -2348,6 +2429,7 @@ const rootRouteChildren: RootRouteChildren = {
   MyVoucherCodeRoute: MyVoucherCodeRoute,
   OfferCodeRoute: OfferCodeRoute,
   OrderBusinessIdRoute: OrderBusinessIdRoute,
+  PortalTokenRoute: PortalTokenRoute,
   ProductsSlugRoute: ProductsSlugRoute,
   QTokenRoute: QTokenRoute,
   QrBusinessQrIdRoute: QrBusinessQrIdRoute,
@@ -2371,12 +2453,14 @@ const rootRouteChildren: RootRouteChildren = {
   LangIndiaStateRoute: LangIndiaStateRoute,
   LangProductsSlugRoute: LangProductsSlugRoute,
   ApiAiReviewReplyStreamRoute: ApiAiReviewReplyStreamRoute,
+  ApiMediaIdRoute: ApiMediaIdRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
   ApiPublicReviewStreamRoute: ApiPublicReviewStreamRoute,
   IndiaStateSecondRoute: IndiaStateSecondRoute,
   PBusinessIdSlugRoute: PBusinessIdSlugRoute,
   QueueBusinessIdBoardRoute: QueueBusinessIdBoardRoute,
   ShopBusinessIdItemIdRoute: ShopBusinessIdItemIdRoute,
+  StorageV1SplatRoute: StorageV1SplatRoute,
   LangIndiaIndexRoute: LangIndiaIndexRoute,
   LangProductsIndexRoute: LangProductsIndexRoute,
   LangIndiaStateSecondRoute: LangIndiaStateSecondRoute,

@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Idempotent PostgreSQL migration runner for ReviewGeniePro.
+# Prerequisite: GoTrue container must already be running so `auth.users` exists.
+# 1. Applies infra/vps/postgres/00-init-supabase-compat.sql (sets authenticator password)
+# 2. Applies every drizzle/migrations/*.sql in strict C-locale lexicographical order
+#    (safely skips `create extension if not exists pg_cron;` when pg_cron is absent
+#    on stock postgres:16-alpine — BullMQ runs all schedules!)
+# 3. Tracks applied files + SHA-256 checksums in public._vps_migration_history
+# 4. Stops immediately on any SQL error; never drops production data automatically.
+#
+# Usage:
+#   bash infra/vps/scripts/migrate-db.sh             # apply pending migrations
+#   bash infra/vps/scripts/migrate-db.sh --dry-run   # list pending migrations only
+# =============================================================================
+set -euo pipefail
+export LC_ALL=C
+
+DRY_RUN=false
+if [[ "${1:-}" == "--dry-run" ]]; then
+  DRY_RUN=true
+fi
+
+ENV_FILE="${ENV_FILE:-/etc/reviewgeniepro/.env}"
+if [[ -f "${ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  set +a
+fi
+
+if [[ -z "${DATABASE_URL:-}" ]]; then
+  echo "ERROR: DATABASE_URL is not set." >&2
+  exit 1
+fi
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+COMPAT_SQL="${REPO_ROOT}/infra/vps/postgres/00-init-supabase-compat.sql"
+MIGRATIONS_DIR="${REPO_ROOT}/drizzle/migrations"
+
+echo "[migrate] Testing database connectivity..."
+psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "SELECT current_database(), version();" >/dev/null
+
+# Ensure GoTrue has initialized auth.users BEFORE applying migrations that reference/trigger it.
+HAS_AUTH_USERS="$(psql "${DATABASE_URL}" -tAc "SELECT to_regclass('auth.users') IS NOT NULL;")"
+if [[ "${HAS_AUTH_USERS}" != "t" ]]; then
+  echo "ERROR: auth.users does not exist yet! Start the gotrue container first so it initializes the auth schema:" >&2
+  echo "  docker compose -f infra/vps/docker-compose.yml --env-file /etc/reviewgeniepro/.env up -d postgres gotrue" >&2
+  exit 1
+fi
+
+HAS_PG_CRON="$(psql "${DATABASE_URL}" -tAc "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron');")"
+if [[ "${HAS_PG_CRON}" == "t" ]]; then
+  echo "[migrate] Native pg_cron extension is available."
+else
+  echo "[migrate] pg_cron not bundled in this Postgres image — skipping 'create extension pg_cron' via cron shim (BullMQ executes schedules)."
+fi
+
+if [[ "${DRY_RUN}" == "false" ]]; then
+  echo "[migrate] Ensuring self-hosted compatibility bootstrap..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${COMPAT_SQL}" >/dev/null
+
+  if [[ -n "${AUTHENTICATOR_PASSWORD:-}" ]]; then
+    psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 \
+      -v auth_pw="${AUTHENTICATOR_PASSWORD}" \
+      <<< "ALTER ROLE authenticator WITH PASSWORD :'auth_pw';" >/dev/null
+  fi
+fi
+
+APPLIED=0
+SKIPPED=0
+FAILED=0
+
+for file in "${MIGRATIONS_DIR}"/*.sql; do
+  name="$(basename "${file}")"
+  checksum="$(sha256sum "${file}" | awk '{print $1}')"
+
+  existing="$(psql "${DATABASE_URL}" -tAc "SELECT checksum_sha256 FROM public._vps_migration_history WHERE filename = '${name}';" 2>/dev/null || true)"
+  if [[ -n "${existing}" ]]; then
+    if [[ "${existing}" != "${checksum}" ]]; then
+      echo "WARNING: Checksum mismatch for already-applied migration ${name} (recorded=${existing:0:12}, disk=${checksum:0:12}). Skipping safely." >&2
+    fi
+    SKIPPED=$((SKIPPED + 1))
+    continue
+  fi
+
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    echo "[dry-run] PENDING: ${name}"
+    APPLIED=$((APPLIED + 1))
+    continue
+  fi
+
+  echo "[migrate] Applying ${name}..."
+  if [[ "${HAS_PG_CRON}" != "t" ]] && grep -qiE '^\s*create\s+extension\s+(if\s+not\s+exists\s+)?pg_cron\s*;' "${file}"; then
+    RUN_OK=0
+    sed -E 's/^([[:space:]]*create[[:space:]]+extension[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?pg_cron[[:space:]]*;)/-- [vps-shim] \1/I' "${file}" \
+      | psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 --single-transaction >/dev/null || RUN_OK=$?
+  else
+    RUN_OK=0
+    psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 --single-transaction -f "${file}" >/dev/null || RUN_OK=$?
+  fi
+
+  if [[ "${RUN_OK}" -eq 0 ]]; then
+    psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c \
+      "INSERT INTO public._vps_migration_history (filename, checksum_sha256) VALUES ('${name}', '${checksum}');" >/dev/null
+    APPLIED=$((APPLIED + 1))
+  else
+    echo "ERROR: Migration failed on ${name}. Stopping immediately without proceeding." >&2
+    FAILED=$((FAILED + 1))
+    exit 1
+  fi
+done
+
+echo "[migrate] Done. Applied: ${APPLIED}, Skipped: ${SKIPPED}, Failed: ${FAILED}."
+
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/01-fix-wallet-queue-triggers.sql" ]]; then
+  echo "[migrate] Applying additive wallet-queue trigger patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/01-fix-wallet-queue-triggers.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/02-saas-reseller-and-email.sql" ]]; then
+  echo "[migrate] Applying SaaS reseller & email_logs schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/02-saas-reseller-and-email.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/03-stamppass-complete.sql" ]]; then
+  echo "[migrate] Applying additive StampPass 1.4.2 complete loyalty suite schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/03-stamppass-complete.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/04-footfall-proximity-engine.sql" ]]; then
+  echo "[migrate] Applying Footfall, Proximity & Retention Engine schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/04-footfall-proximity-engine.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/05-enterprise-theme-system.sql" ]]; then
+  echo "[migrate] Applying Enterprise Global Theme & Branding schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/05-enterprise-theme-system.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/06-vps-media-storage.sql" ]]; then
+  echo "[migrate] Applying VPS Persistent Media Storage schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/06-vps-media-storage.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/07-smart-nfc-attendance.sql" ]]; then
+  echo "[migrate] Applying Smart NFC Attendance & Location Restriction schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/07-smart-nfc-attendance.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/08-business-operations-suite.sql" ]]; then
+  echo "[migrate] Applying Complete Business Operations Suite schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/08-business-operations-suite.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/09-icon-brand-media-growth.sql" ]]; then
+  echo "[migrate] Applying Icon, Brand, Multi-Image Galleries & Growth Profile schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/09-icon-brand-media-growth.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/10-universal-assets-contracts.sql" ]]; then
+  echo "[migrate] Applying Universal Equipment, Kits & Contracts Engine schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/10-universal-assets-contracts.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/11-industry-capabilities.sql" ]]; then
+  echo "[migrate] Applying Database-Driven Industry Capability Engine schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/11-industry-capabilities.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/12-allow-vps-media-urls.sql" ]]; then
+  echo "[migrate] Applying VPS media URL constraints patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/12-allow-vps-media-urls.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/13-worldwide-business-os.sql" ]]; then
+  echo "[migrate] Applying Worldwide All-in-One Business OS schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/13-worldwide-business-os.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/14-universal-customisation-engine.sql" ]]; then
+  echo "[migrate] Applying Universal Business Feature Customisation Engine schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/14-universal-customisation-engine.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/15-api-control-tower.sql" ]]; then
+  echo "[migrate] Applying API Management Control Tower schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/15-api-control-tower.sql" >/dev/null
+fi

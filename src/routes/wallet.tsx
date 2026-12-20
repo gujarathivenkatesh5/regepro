@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import { ChevronDown, Gift, Loader2, LogOut, Mail, Plus, Stamp, Wallet } from "lucide-react";
-import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +11,10 @@ import { PublicShell, publicHead } from "@/components/public/PublicShell";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
 import { CounterCode, cardAccent } from "@/components/loyalty/CustomerCardParts";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { useSession } from "@/hooks/use-auth";
 import { db } from "@/lib/db";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
-import { oauthCallbackMessage, oauthErrorMessage, type OAuthProvider } from "@/lib/auth-errors";
 import { InstallApp } from "@/components/system/InstallApp";
 
 type WalletCard = {
@@ -47,13 +44,7 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
-  const [oauthError, setOauthError] = useState<string | null>(null);
   const back = () => { const u = new URL("/wallet", window.location.origin); if (add) u.searchParams.set("add", add); return u.toString(); };
-  useEffect(() => {
-    const callbackError = oauthCallbackMessage(window.location.search, window.location.hash);
-    if (callbackError) setOauthError(callbackError);
-  }, []);
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("Please enter a valid email address"); return; }
@@ -62,26 +53,6 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
     setBusy(false);
     if (error) toast.error(/rate|seconds/i.test(error.message) ? "Please wait a minute before asking for another link." : "Couldn't send the sign-in link. Please try again.");
     else setSent(true);
-  }
-  async function oauth(provider: OAuthProvider) {
-    if (oauthBusy || busy) return;
-    setOauthBusy(provider);
-    setOauthError(null);
-    try {
-      const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: back() });
-      if (result.redirected) return;
-      if (result.error) {
-        setOauthError(oauthErrorMessage(result.error, provider));
-        return;
-      }
-      const { data, error } = await supabase.auth.getSession();
-      if (error) throw error;
-      if (!data.session) throw new Error("Sign-in session was not saved");
-    } catch (error) {
-      setOauthError(oauthErrorMessage(error, provider));
-    } finally {
-      setOauthBusy(null);
-    }
   }
   return (
     <PublicShell title="My loyalty wallet" subtitle="All your stamp cards and rewards, on any phone or computer">
@@ -93,11 +64,6 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
         <form onSubmit={submit} className="glass grid gap-3 rounded-2xl p-5">
           <div className="grid gap-1.5"><Label htmlFor="w-email">Email</Label><Input id="w-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
           <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Email me a sign-in link</Button>
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" disabled={busy || oauthBusy !== null} onClick={() => oauth("google")}>{oauthBusy === "google" ? "Opening…" : "Google"}</Button>
-            <Button type="button" variant="outline" disabled={busy || oauthBusy !== null} onClick={() => oauth("lovable")}><LovableMark /> {oauthBusy === "lovable" ? "Opening…" : "Lovable"}</Button>
-          </div>
-          {oauthError && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{oauthError}</p>}
           <p className="text-xs text-muted-foreground">No password needed. You don't need an account to collect stamps; the wallet just keeps your cards together.</p>
         </form>
       )}

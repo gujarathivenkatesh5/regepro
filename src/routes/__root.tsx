@@ -1,5 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Outlet, Link, createRootRouteWithContext, useRouter, HeadContent, Scripts, type ErrorComponentProps, useRouterState } from "@tanstack/react-router";
+import {
+  Outlet,
+  Link,
+  createRootRouteWithContext,
+  useRouter,
+  HeadContent,
+  Scripts,
+  type ErrorComponentProps,
+  useRouterState,
+} from "@tanstack/react-router";
 import { langFromPath } from "@/lib/site-i18n";
 import { useEffect, type ReactNode } from "react";
 import { captureReferral } from "@/lib/referral-capture";
@@ -35,7 +44,10 @@ function NotFoundComponent() {
           >
             {user ? "Go to dashboard" : "Go home"}
           </Link>
-          <Link to="/contact" className="ml-2 inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent">
+          <Link
+            to="/contact"
+            className="ml-2 inline-flex items-center justify-center rounded-md border border-input px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+          >
             Contact Our Team
           </Link>
         </div>
@@ -53,38 +65,44 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     // A page that failed to load may be an outage: check once so the notice can say so.
     suspectCloudFailure();
   }, [error]);
-  useEffect(() => onCloudRecovered(() => { void router.invalidate().then(() => reset()); }), [router, reset]);
+  useEffect(
+    () =>
+      onCloudRecovered(() => {
+        void router.invalidate().then(() => reset());
+      }),
+    [router, reset],
+  );
 
   return (
     <div className="min-h-screen bg-background">
-    <CloudStatusBanner />
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Try again
-          </button>
-          <a
-            href={user ? "/dashboard" : "/"}
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            {user ? "Go to dashboard" : "Go home"}
-          </a>
+      <CloudStatusBanner />
+      <div className="flex min-h-[80vh] items-center justify-center px-4">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            This page didn't load
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Something went wrong on our end. You can try refreshing or head back home.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <button
+              onClick={() => {
+                router.invalidate();
+                reset();
+              }}
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Try again
+            </button>
+            <a
+              href={user ? "/dashboard" : "/"}
+              className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              {user ? "Go to dashboard" : "Go home"}
+            </a>
+          </div>
         </div>
       </div>
-    </div>
     </div>
   );
 }
@@ -110,7 +128,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "ReviewGeniePro" },
       {
         property: "og:description",
-        content: "AI-written Google reviews for local businesses, with private feedback for low ratings.",
+        content:
+          "AI-written Google reviews for local businesses, with private feedback for low ratings.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -144,7 +163,12 @@ function RootShell({ children }: { children: ReactNode }) {
   const lang = useRouterState({ select: (st) => langFromPath(st.location.pathname) });
   return (
     // The original dark look is the default; the head script swaps in a saved theme before the first paint.
-    <html lang={lang || "en"} className="dark" style={{ colorScheme: "dark" }} suppressHydrationWarning>
+    <html
+      lang={lang || "en"}
+      className="dark"
+      style={{ colorScheme: "dark" }}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <HeadContent />
@@ -162,7 +186,9 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
-  useEffect(() => { void registerAppOfflineSupport().catch(() => undefined); }, []);
+  useEffect(() => {
+    void registerAppOfflineSupport().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
@@ -174,12 +200,26 @@ function RootComponent() {
   }, [router, queryClient]);
 
   // When the service comes back, reload what is on screen instead of leaving stale or failed data.
-  useEffect(() => onCloudRecovered(() => { void router.invalidate(); void queryClient.invalidateQueries(); }), [router, queryClient]);
+  useEffect(
+    () =>
+      onCloudRecovered(() => {
+        void router.invalidate();
+        void queryClient.invalidateQueries();
+      }),
+    [router, queryClient],
+  );
 
   useEffect(() => {
     let code: string | null = null;
-    try { code = captureReferral(window.location.search, window.localStorage); } catch { /* storage blocked */ }
-    if (code) void trackAffiliateVisit({ data: { code, path: window.location.pathname.slice(0, 200) } }).catch(() => undefined);
+    try {
+      code = captureReferral(window.location.search, window.localStorage);
+    } catch {
+      /* storage blocked */
+    }
+    if (code)
+      void trackAffiliateVisit({
+        data: { code, path: window.location.pathname.slice(0, 200) },
+      }).catch(() => undefined);
   }, []);
 
   return (
@@ -197,5 +237,5 @@ function RootComponent() {
 
 function ThemedToaster() {
   const { resolved } = useTheme();
-  return <Toaster richColors position="top-center" theme={resolved} />;
+  return <Toaster position="bottom-right" closeButton theme={resolved} />;
 }

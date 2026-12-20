@@ -3,7 +3,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
 
-
 // Public (visitor) side of the industry tools. Everything goes through security-definer functions that
 // re-check prices, capacity and availability; visitors can never read other customers' records.
 
@@ -17,66 +16,249 @@ function fail(error: { message: string } | null): never {
 }
 
 async function businessCard(sb: ReturnType<typeof createPublicClient>, id: string) {
-  const { data } = await sb.from("businesses").select("id, name, logo_url, location, phone, business_type, account_status").eq("id", id).maybeSingle();
+  const { data } = await sb
+    .from("businesses")
+    .select("id, name, logo_url, location, phone, business_type, account_status")
+    .eq("id", id)
+    .maybeSingle();
   if (!data || ["suspended", "archived"].includes(data.account_status)) return null;
-  return { id: data.id, name: data.name, logo_url: data.logo_url, location: data.location, phone: data.phone, business_type: data.business_type };
+  return {
+    id: data.id,
+    name: data.name,
+    logo_url: data.logo_url,
+    location: data.location,
+    phone: data.phone,
+    business_type: data.business_type,
+  };
 }
 
 // ---------- Menu & orders ----------
 export const getPublicMenu = createServerFn({ method: "GET" })
-  .inputValidator((i: unknown) => z.object({ businessId, table: z.string().max(40).optional() }).parse(i))
+  .inputValidator((i: unknown) =>
+    z.object({ businessId, table: z.string().max(40).optional() }).parse(i),
+  )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
     const business = await businessCard(sb, data.businessId);
     if (!business) return null;
-    const { data: items, error } = await sb.rpc("public_catalog", { _business_id: data.businessId });
+    const { data: items, error } = await sb.rpc("public_catalog", {
+      _business_id: data.businessId,
+    });
     if (error) fail(error);
     let table: { id: string; label: string } | null = null;
     if (data.table) {
-      const { data: t } = await sb.rpc("public_table", { _business_id: data.businessId, _token: data.table });
+      const { data: t } = await sb.rpc("public_table", {
+        _business_id: data.businessId,
+        _token: data.table,
+      });
       table = t?.[0] ?? null;
     }
-    return { business, items: (items ?? []).map((i) => ({ ...i, price: Number(i.price) })), table };
+    return {
+      business,
+      items: (
+        (items ?? []) as Array<{
+          id: string;
+          category: string;
+          name: string;
+          description: string;
+          price: number | string;
+          diet: string;
+          is_available: boolean;
+          image_url?: string;
+        }>
+      ).map((i) => ({
+        ...i,
+        price: Number(i.price),
+        image_url: i.image_url ?? "",
+      })),
+      table,
+    };
   });
 
 export const placeOrder = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) =>
-    z.object({
-      businessId,
-      table: z.string().max(40).default(""),
-      mode: z.enum(["dine_in", "takeaway", "pickup", "delivery"]),
-      items: z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(1).max(50) })).min(1).max(40),
-      name: z.string().trim().max(80).default(""),
-      phone: z.string().trim().max(20).default(""),
-      address: z.string().trim().max(300).default(""),
-      note: z.string().trim().max(300).default(""),
-    }).parse(i))
+    z
+      .object({
+        businessId,
+        table: z.string().max(40).default(""),
+        mode: z.enum(["dine_in", "takeaway", "pickup", "delivery"]),
+        items: z
+          .array(z.object({ id: z.string().uuid(), qty: z.number().int().min(1).max(50) }))
+          .min(1)
+          .max(40),
+        name: z.string().trim().max(80).default(""),
+        phone: z.string().trim().max(20).default(""),
+        address: z.string().trim().max(300).default(""),
+        note: z.string().trim().max(300).default(""),
+      })
+      .parse(i),
+  )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
     const { data: rows, error } = await sb.rpc("place_customer_order", {
-      _business_id: data.businessId, _table_token: data.table, _mode: data.mode, _items: data.items,
-      _name: data.name, _phone: data.phone, _address: data.address, _note: data.note,
+      _business_id: data.businessId,
+      _table_token: data.table,
+      _mode: data.mode,
+      _items: data.items,
+      _name: data.name,
+      _phone: data.phone,
+      _address: data.address,
+      _note: data.note,
     });
     if (error) fail(error);
     const r = rows?.[0];
     if (!r) throw new Error("Order could not be placed");
+    // Auto-route placed QR order items into KOT/BOT station tickets
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { asUntypedDb } = await import("./untyped-db");
+      const { splitItemsIntoStationTickets } = await import("./ops-suite-rules");
+      const db = asUntypedDb(supabaseAdmin);
+      const [ordRes, catRes, stRes] = await Promise.all([
+        db
+          .from<{ table_label: string; table_id: string | null }>("customer_orders")
+          .select("table_label, table_id")
+          .eq("id", r.order_id)
+          .maybeSingle(),
+        db
+          .from<{ id: string; name: string; kot_station_id: string | null; prep_time_min: number }>(
+            "catalog_items",
+          )
+          .select("id, name, kot_station_id, prep_time_min")
+          .eq("business_id", data.businessId),
+        db
+          .from<{ id: string; name: string; station_kind: "kot" | "bot"; target_prep_min: number }>(
+            "kitchen_stations",
+          )
+          .select("id, name, station_kind, target_prep_min")
+          .eq("business_id", data.businessId),
+      ]);
+      const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
+      const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
+      const groups = splitItemsIntoStationTickets(
+        data.items
+          .map((it) => {
+            const cat = catMap.get(it.id);
+            if (!cat) return null;
+            const st = cat.kot_station_id ? stMap.get(cat.kot_station_id) : undefined;
+            return {
+              name: cat.name,
+              qty: it.qty,
+              specialNote: data.note,
+              stationId: st?.id ?? null,
+              stationName: st?.name ?? "Main Kitchen",
+              stationKind: (st?.station_kind ?? "kot") as "kot" | "bot",
+              targetPrepMin: st?.target_prep_min ?? cat.prep_time_min ?? 15,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null),
+      );
+      let idx = 1;
+      for (const grp of groups) {
+        const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
+        const { data: ticket } = await db
+          .from<{ id: string }>("kot_tickets")
+          .insert({
+            business_id: data.businessId,
+            order_id: r.order_id,
+            station_id: grp.stationId,
+            station_name: grp.stationName,
+            ticket_kind: grp.ticketKind,
+            ticket_no: `${prefix}-${r.order_no}-${idx++}`,
+            table_label: ordRes.data?.table_label ?? "",
+            order_type: data.mode,
+            status: "new",
+            target_prep_min: grp.targetPrepMin,
+            note: data.note,
+          })
+          .select("id")
+          .single();
+        if (ticket) {
+          await db.from("kot_ticket_items").insert(
+            grp.items.map((it) => ({
+              ticket_id: ticket.id,
+              business_id: data.businessId,
+              item_name: it.name,
+              qty: it.qty,
+              special_note: it.specialNote ?? "",
+              status: "new",
+            })),
+          );
+        }
+      }
+      if (ordRes.data?.table_id) {
+        await db
+          .from("dining_tables")
+          .update({ status: "order_placed", updated_at: new Date().toISOString() })
+          .eq("id", ordRes.data.table_id);
+      }
+    } catch {
+      // Ticket routing failure never drops a valid accepted customer order
+    }
     const { orderToken } = await import("./order-token.server");
-    return { orderId: r.order_id, orderNo: r.order_no, subtotal: Number(r.subtotal), token: await orderToken(r.order_id) };
+    return {
+      orderId: r.order_id,
+      orderNo: r.order_no,
+      subtotal: Number(r.subtotal),
+      token: await orderToken(r.order_id),
+    };
+  });
+
+export const requestTableAction = createServerFn({ method: "POST" })
+  .inputValidator((i: unknown) =>
+    z
+      .object({
+        businessId,
+        tableToken: z.string().min(8).max(40),
+        action: z.enum(["waiter_assistance", "request_bill"]),
+      })
+      .parse(i),
+  )
+  .handler(async ({ data }) => {
+    const sb = createPublicClient();
+    const { data: tRows } = await sb.rpc("public_table", {
+      _business_id: data.businessId,
+      _token: data.tableToken,
+    });
+    const tbl = tRows?.[0];
+    if (!tbl) throw new Error("This table QR token is invalid or inactive.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { asUntypedDb } = await import("./untyped-db");
+    const db = asUntypedDb(supabaseAdmin);
+    if (data.action === "request_bill") {
+      await db
+        .from("dining_tables")
+        .update({ status: "bill_requested", updated_at: new Date().toISOString() })
+        .eq("id", tbl.id)
+        .eq("business_id", data.businessId);
+    }
+    return { ok: true, tableLabel: tbl.label, action: data.action };
   });
 
 export const getOrderStatus = createServerFn({ method: "GET" })
-  .inputValidator((i: unknown) => z.object({ orderId: z.string().uuid(), token: z.string().regex(/^[a-f0-9]{32}$/) }).parse(i))
+  .inputValidator((i: unknown) =>
+    z.object({ orderId: z.string().uuid(), token: z.string().regex(/^[a-f0-9]{32}$/) }).parse(i),
+  )
   .handler(async ({ data }) => {
     const { orderTokenMatches } = await import("./order-token.server");
     if (!(await orderTokenMatches(data.orderId, data.token))) return null;
     // The database function is closed to visitors; only this token-checked handler may call it.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows, error } = await supabaseAdmin.rpc("customer_order_status", { _order_id: data.orderId });
+    const { data: rows, error } = await supabaseAdmin.rpc("customer_order_status", {
+      _order_id: data.orderId,
+    });
     if (error) fail(error);
     const r = rows?.[0];
-    return r ? { orderNo: r.order_no, status: r.status, subtotal: Number(r.subtotal), table: r.table_label, items: r.items as { name: string; qty: number; price: number }[] } : null;
+    return r
+      ? {
+          orderNo: r.order_no,
+          status: r.status,
+          subtotal: Number(r.subtotal),
+          table: r.table_label,
+          items: r.items as { name: string; qty: number; price: number }[],
+        }
+      : null;
   });
-
 
 export const getStayPage = createServerFn({ method: "GET" })
   .inputValidator((i: unknown) => z.object({ businessId }).parse(i))
@@ -89,19 +271,59 @@ export const getRoomAvailability = createServerFn({ method: "GET" })
   .inputValidator((i: unknown) => z.object({ businessId, from: day, to: day }).parse(i))
   .handler(async ({ data }) => {
     const sb = createPublicClient();
-    const { data: rows, error } = await sb.rpc("public_room_availability", { _business_id: data.businessId, _from: data.from, _to: data.to });
+    const { data: rows, error } = await sb.rpc("public_room_availability", {
+      _business_id: data.businessId,
+      _from: data.from,
+      _to: data.to,
+    });
     if (error) fail(error);
-    return (rows ?? []).map((r) => ({ ...r, base_rate: Number(r.base_rate) }));
+    return (
+      (rows ?? []) as Array<{
+        room_type_id: string;
+        name: string;
+        description: string;
+        capacity: number;
+        base_rate: number | string;
+        free: number;
+        image_url?: string;
+      }>
+    ).map((r) => ({
+      ...r,
+      base_rate: Number(r.base_rate),
+      image_url: r.image_url ?? "",
+    }));
   });
 
 export const requestStay = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) =>
-    z.object({ businessId, roomTypeId: z.string().uuid(), checkIn: day, checkOut: day, rooms: z.number().int().min(1).max(50), guests: z.number().int().min(1).max(200), name, phone, email: z.union([z.literal(""), z.string().email().max(120)]).default(""), note: z.string().trim().max(500).default("") }).parse(i))
+    z
+      .object({
+        businessId,
+        roomTypeId: z.string().uuid(),
+        checkIn: day,
+        checkOut: day,
+        rooms: z.number().int().min(1).max(50),
+        guests: z.number().int().min(1).max(200),
+        name,
+        phone,
+        email: z.union([z.literal(""), z.string().email().max(120)]).default(""),
+        note: z.string().trim().max(500).default(""),
+      })
+      .parse(i),
+  )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
     const { data: id, error } = await sb.rpc("request_stay", {
-      _business_id: data.businessId, _room_type_id: data.roomTypeId, _check_in: data.checkIn, _check_out: data.checkOut, _rooms: data.rooms, _guests: data.guests,
-      _name: data.name, _phone: data.phone, _email: data.email, _note: data.note,
+      _business_id: data.businessId,
+      _room_type_id: data.roomTypeId,
+      _check_in: data.checkIn,
+      _check_out: data.checkOut,
+      _rooms: data.rooms,
+      _guests: data.guests,
+      _name: data.name,
+      _phone: data.phone,
+      _email: data.email,
+      _note: data.note,
     });
     if (error) fail(error);
     return { id: id as string };

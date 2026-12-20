@@ -6,8 +6,21 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { AppHeader } from "@/components/AppHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { listCredentials } from "@/lib/credentials.functions";
 import { CategoriesPanel } from "@/components/api-center/CategoriesPanel";
@@ -20,7 +33,16 @@ import { OwnerConnections } from "@/components/social/OwnerConnections";
 import { IdToolsPanel } from "@/components/api-center/IdToolsPanel";
 import type { CenterBusiness, CenterOrg } from "@/components/api-center/shared";
 
-const TABS = ["categories", "shortcuts", "places", "credentials", "health", "tools", "accounts", "oauth"] as const;
+const TABS = [
+  "categories",
+  "shortcuts",
+  "places",
+  "credentials",
+  "health",
+  "tools",
+  "accounts",
+  "oauth",
+] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/_authenticated/api-center")({
@@ -32,9 +54,17 @@ export const Route = createFileRoute("/_authenticated/api-center")({
   head: () => ({
     meta: [
       { title: "API & Integrations Center — ReviewGeniePro" },
-      { name: "description", content: "Developer shortcuts, Google Place IDs, API credentials and integration health in one place." },
+      {
+        name: "description",
+        content:
+          "Developer shortcuts, Google Place IDs, API credentials and integration health in one place.",
+      },
       { property: "og:title", content: "API & Integrations Center — ReviewGeniePro" },
-      { property: "og:description", content: "Developer shortcuts, Google Place IDs, API credentials and integration health in one place." },
+      {
+        property: "og:description",
+        content:
+          "Developer shortcuts, Google Place IDs, API credentials and integration health in one place.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -55,7 +85,17 @@ function ApiCenterPage() {
   const { data: businesses = [] } = useQuery({
     queryKey: ["api-center-businesses", user?.id],
     enabled: !!user,
-    queryFn: async (): Promise<CenterBusiness[]> => (await supabase.from("businesses").select("id, name").is("deleted_at", null).is("archived_at", null).neq("account_status", "archived").order("name").limit(500)).data ?? [],
+    queryFn: async (): Promise<CenterBusiness[]> =>
+      (
+        await supabase
+          .from("businesses")
+          .select("id, name")
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .neq("account_status", "archived")
+          .order("name")
+          .limit(500)
+      ).data ?? [],
   });
   const { data: orgs = [] } = useQuery({
     queryKey: ["api-center-orgs", user?.id],
@@ -63,38 +103,101 @@ function ApiCenterPage() {
     queryFn: async (): Promise<CenterOrg[]> => {
       const { data } = await supabase.rpc("my_organizations");
       type Row = { id: string; public_id: string; name: string; kind: string; role: string | null };
-      return ((data ?? []) as Row[]).filter((o) => o.kind === "agency" || o.kind === "enterprise")
-        .map((o) => ({ group_id: o.id, public_id: o.public_id, name: o.name, kind: o.kind, access_level: o.role }));
+      return ((data ?? []) as Row[])
+        .filter((o) => o.kind === "agency" || o.kind === "enterprise")
+        .map((o) => ({
+          group_id: o.id,
+          public_id: o.public_id,
+          name: o.name,
+          kind: o.kind,
+          access_level: o.role,
+        }));
     },
   });
-  const businessId = business ?? businesses[0]?.id ?? null;
-  const credKey = ["credentials", businessId];
-  const { data: credentials = [] } = useQuery({ queryKey: credKey, enabled: !!user, queryFn: () => list({ data: businessId ? { businessId } : {} }) });
+  // Master Admin opens in separate Platform-wide scope by default (no auto-selection of one business).
+  // A single business is scoped only when explicitly selected via `?business=<id>`.
+  const PLATFORM_SCOPE = "__platform__";
+  const businessId = business ?? (isAdmin ? null : (businesses[0]?.id ?? null));
+  const credKey = ["credentials", isAdmin ? "platform" : "owner", businessId];
+  const { data: credentials = [] } = useQuery({
+    queryKey: credKey,
+    enabled: !!user,
+    queryFn: () => list({ data: businessId ? { businessId } : {} }),
+  });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["credentials"] });
-  const active: Tab = tab ?? "categories";
+  const active: Tab = tab ?? (isAdmin && !businessId ? "oauth" : "categories");
 
   return (
     <div className="min-h-screen bg-background">
       <AppHeader />
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
-        <Breadcrumb><BreadcrumbList>
-          <BreadcrumbItem><BreadcrumbLink asChild><Link to="/dashboard">Dashboard</Link></BreadcrumbLink></BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem><BreadcrumbPage>API & Integrations</BreadcrumbPage></BreadcrumbItem>
-        </BreadcrumbList></Breadcrumb>
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link to={isAdmin ? "/admin" : "/dashboard"}>
+                  {isAdmin ? "Admin Control Tower" : "Dashboard"}
+                </Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>
+                {isAdmin && !businessId ? "Platform API & Integrations" : "API & Integrations"}
+              </BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">API & Integrations Center</h1>
-            <p className="text-sm text-muted-foreground">Developer consoles, Google Place IDs, credentials and connection health.</p>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {isAdmin && !businessId
+                ? "Master Admin — Platform API & Integrations"
+                : "API & Integrations Center"}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {isAdmin && !businessId
+                ? "Platform-wide OAuth applications, global API keys, developer shortcuts, and all-business integration health."
+                : "Developer consoles, Google Place IDs, credentials and connection health."}
+            </p>
           </div>
-          {businesses.length > 0 && (
-            <Select {...(businessId ? { value: businessId } : {})} onValueChange={(v) => navigate({ search: (s) => ({ ...s, business: v }) })}>
-              <SelectTrigger className="w-full sm:w-72" aria-label="Business"><SelectValue placeholder="Choose a business" /></SelectTrigger>
-              <SelectContent>{businesses.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+          {(isAdmin || businesses.length > 0) && (
+            <Select
+              value={businessId ?? PLATFORM_SCOPE}
+              onValueChange={(v) =>
+                navigate({
+                  search: (s) => {
+                    if (v === PLATFORM_SCOPE) {
+                      const { business: _old, ...rest } = s;
+                      return rest;
+                    }
+                    return { ...s, business: v };
+                  },
+                })
+              }
+            >
+              <SelectTrigger className="w-full sm:w-80" aria-label="Scope">
+                <SelectValue
+                  placeholder={isAdmin ? "Platform-wide (Master Admin)" : "Choose a business"}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {isAdmin && (
+                  <SelectItem value={PLATFORM_SCOPE}>Platform-wide (Master Admin)</SelectItem>
+                )}
+                {businesses.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           )}
         </div>
-        <Tabs value={active} onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}>
+        <Tabs
+          value={active}
+          onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}
+        >
           <TabsList className="flex h-auto flex-wrap justify-start">
             <TabsTrigger value="categories">Integrations</TabsTrigger>
             {!isAdmin && <TabsTrigger value="accounts">Connected accounts</TabsTrigger>}
@@ -105,17 +208,71 @@ function ApiCenterPage() {
             <TabsTrigger value="health">Health</TabsTrigger>
             <TabsTrigger value="tools">ID lookup & routes</TabsTrigger>
           </TabsList>
-          <TabsContent value="categories"><CategoriesPanel businessId={businessId} credentials={credentials} onChanged={refresh} /></TabsContent>
-          {!isAdmin && <TabsContent value="accounts">{businessId ? <OwnerConnections key={businessId} businessId={businessId} /> : <p className="text-sm text-muted-foreground">No business is available for this account.</p>}</TabsContent>}
-          {isAdmin && <TabsContent value="oauth"><OAuthApplications /></TabsContent>}
-          <TabsContent value="shortcuts"><ShortcutsPanel isAdmin={isAdmin} /></TabsContent>
-          {business && businesses.length > 0 && !businesses.some((b) => b.id === business) && (
-            <p className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">This business is archived, deleted or not one you manage. Restore it from the Recovery Center to change its settings.</p>
+          <TabsContent value="categories">
+            <CategoriesPanel
+              businessId={businessId}
+              credentials={credentials}
+              isAdmin={isAdmin}
+              onChanged={refresh}
+            />
+          </TabsContent>
+          {!isAdmin && (
+            <TabsContent value="accounts">
+              {businessId ? (
+                <OwnerConnections key={businessId} businessId={businessId} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No business is available for this account.
+                </p>
+              )}
+            </TabsContent>
           )}
-          <TabsContent value="places">{businessId ? <PlaceIdManager key={businessId} businessId={businessId} /> : <p className="text-sm text-muted-foreground">Place IDs belong to a business. You don't manage any business yet.</p>}</TabsContent>
-          <TabsContent value="credentials"><CredentialsPanel businessId={businessId} businesses={businesses} orgs={orgs} isAdmin={isAdmin} credentials={credentials} onChanged={refresh} /></TabsContent>
-          <TabsContent value="health"><HealthPanel credentials={credentials} businesses={businesses} orgs={orgs} businessId={businessId} /></TabsContent>
-          <TabsContent value="tools"><IdToolsPanel isAdmin={isAdmin} /></TabsContent>
+          {isAdmin && (
+            <TabsContent value="oauth">
+              <OAuthApplications />
+            </TabsContent>
+          )}
+          <TabsContent value="shortcuts">
+            <ShortcutsPanel isAdmin={isAdmin} />
+          </TabsContent>
+          {business && businesses.length > 0 && !businesses.some((b) => b.id === business) && (
+            <p className="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              This business is archived, deleted or not one you manage. Restore it from the Recovery
+              Center to change its settings.
+            </p>
+          )}
+          <TabsContent value="places">
+            {businessId ? (
+              <PlaceIdManager key={businessId} businessId={businessId} />
+            ) : (
+              <p className="rounded-md border border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+                {isAdmin
+                  ? "Platform-wide mode is active. Select a specific business in the scope picker above only if you want to inspect that business's Place IDs."
+                  : "Place IDs belong to a business. You don't manage any business yet."}
+              </p>
+            )}
+          </TabsContent>
+          <TabsContent value="credentials">
+            <CredentialsPanel
+              businessId={businessId}
+              businesses={businesses}
+              orgs={orgs}
+              isAdmin={isAdmin}
+              credentials={credentials}
+              onChanged={refresh}
+            />
+          </TabsContent>
+          <TabsContent value="health">
+            <HealthPanel
+              credentials={credentials}
+              businesses={businesses}
+              orgs={orgs}
+              businessId={businessId}
+            />
+          </TabsContent>
+          <TabsContent value="tools">
+            <IdToolsPanel isAdmin={isAdmin} />
+          </TabsContent>
         </Tabs>
       </main>
     </div>

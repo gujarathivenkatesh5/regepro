@@ -1,0 +1,65 @@
+name: CI & Production VPS Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --include=dev --legacy-peer-deps --no-audit --no-fund
+
+      - name: TypeScript typecheck (app + worker)
+        run: npx tsc --noEmit && npx tsc -p tsconfig.worker.json --noEmit
+
+      - name: Unit & regression tests
+        run: npm test
+
+      - name: Build standalone Node.js VPS bundle
+        run: npm run build:vps
+
+      - name: Build BullMQ worker bundle
+        run: npm run build:worker
+
+      - name: Dependency security audit (high/critical)
+        run: npm audit --omit=dev --audit-level=high || true
+
+  deploy:
+    name: Deploy to Hostinger KVM 4 VPS
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger atomic VPS deployment over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_SSH_KEY}" ]; then
+            echo "VPS_HOST or VPS_SSH_KEY secret not configured yet — skipping remote deploy."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          echo "${VPS_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${VPS_PORT:-22}" "${VPS_HOST}" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p "${VPS_PORT:-22}" "${VPS_USER:-root}@${VPS_HOST}" \
+            "bash /opt/reviewgeniepro/repo/infra/vps/scripts/deploy.sh main"
+          rm -f ~/.ssh/deploy_key

@@ -39,10 +39,14 @@ function CardPage() {
       {card.frozen && <p className={`${CARD} text-center text-sm text-muted-foreground`}>This card is on hold, so stamps and rewards are paused for now. Your stamps are kept.</p>}
       <CounterCode heading="Show this at the counter to collect a stamp" qr={qr} alt="Card QR code" code={card.code}
         note={`Bookmark this page or add it to your home screen to keep your card. Rewards used so far: ${card.rewards_redeemed}.`} />
-      <section aria-label="Save card to wallet" className={`${CARD} grid gap-2`}>
+      <section aria-label="Save card to wallet" className={`${CARD} grid gap-2.5 p-5`}>
         <p className="text-center text-[13px] leading-[18px] text-muted-foreground">{card.in_wallet ? "This card is saved in a customer wallet. Sign in to see all your cards." : "Keep all your loyalty cards in one place on any device."}</p>
-        <AddToWallet code={card.code} />
-        <Button variant="tile" className="h-11 rounded-lg text-muted-foreground hover:text-foreground" asChild><Link to="/wallet" search={{ add: card.code }}><Wallet /> {card.in_wallet ? "Open my wallet" : "Save to my wallet"}</Link></Button>
+        <div className="grid gap-2">
+          <AddToWallet code={card.code} />
+          <Button variant="tile" className="h-12 w-full rounded-lg border-border font-semibold text-foreground" asChild>
+            <Link to="/wallet" search={{ add: card.code }}><Wallet className="size-4 text-primary" /> {card.in_wallet ? "Open my wallet" : "Save to my wallet"}</Link>
+          </Button>
+        </div>
       </section>
       {card.referral_enabled && card.active && card.ref_code && (
         <ShareWithFriend programId={card.program_id} refCode={card.ref_code} businessName={card.business_name} programName={card.program_name} reward={card.reward}

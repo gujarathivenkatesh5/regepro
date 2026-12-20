@@ -1,88 +1,89 @@
-import * as React from 'react'
-import { createAuthEmailHandler } from '@lovable.dev/email-js'
-import { createFileRoute } from '@tanstack/react-router'
-import { SignupEmail } from '@/lib/email-templates/signup'
-import { InviteEmail } from '@/lib/email-templates/invite'
-import { MagicLinkEmail } from '@/lib/email-templates/magic-link'
-import { RecoveryEmail } from '@/lib/email-templates/recovery'
-import { EmailChangeEmail } from '@/lib/email-templates/email-change'
-import { ReauthenticationEmail } from '@/lib/email-templates/reauthentication'
+// Self-hosted auth email webhook replacing @lovable.dev/email-js.
+// Requires dedicated INTERNAL_EMAIL_SECRET (timing-safe comparison).
+// Validates recipient email and link origin to prevent phishing/open-relay abuse.
+import { createFileRoute } from "@tanstack/react-router";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { renderAuthEmail, sendEmail, type AuthEmailType } from "@/lib/email.server";
 
-// Configuration
-const SITE_NAME = "ReviewGeniePro"
-const SENDER_DOMAIN = "reviewgeniepro.app"
-const ROOT_DOMAIN = "reviewgeniepro.in"
-const FROM_DOMAIN = "reviewgeniepro.app"
-const SITE_URL = `https://${ROOT_DOMAIN}`
+const ALLOWED_TYPES = new Set<AuthEmailType>([
+  "signup",
+  "invite",
+  "magiclink",
+  "recovery",
+  "email_change",
+  "reauthentication",
+]);
 
-// The SDK handler owns verification, dispatch, and retry semantics; this file
-// owns only the email decisions: subjects, templates, and per-type props.
+const ALLOWED_LINK_HOSTS = new Set(["reviewgeniepro.app", "www.reviewgeniepro.app", "reviewgeniepro.in", "www.reviewgeniepro.in"]);
+
+function authorized(request: Request): boolean {
+  const secret = (process.env["INTERNAL_EMAIL_SECRET"] ?? "").trim();
+  if (!secret) return false;
+  const auth = request.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return false;
+  const provided = auth.slice(7).trim();
+  const digest = (s: string) => createHash("sha256").update(s, "utf8").digest();
+  return provided.length > 0 && timingSafeEqual(digest(provided), digest(secret));
+}
+
+function validEmail(value: string): boolean {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function validActionUrl(value: string | undefined): boolean {
+  if (!value) return true;
+  try {
+    const u = new URL(value);
+    const configured = process.env["APP_ORIGIN"] ? new URL(process.env["APP_ORIGIN"]).hostname : null;
+    return u.protocol === "https:" && (ALLOWED_LINK_HOSTS.has(u.hostname) || (configured !== null && u.hostname === configured));
+  } catch {
+    return false;
+  }
+}
+
 export const Route = createFileRoute("/lovable/email/auth/webhook")({
   staticData: { sitemap: false },
   server: {
     handlers: {
-      POST: ({ request }) => {
-        const handler = createAuthEmailHandler({
-          apiKey: process.env['LOVABLE_API_KEY']!,
-          from: { name: SITE_NAME, address: `noreply@${FROM_DOMAIN}` },
-          senderDomain: SENDER_DOMAIN,
-          sendUrl: process.env['LOVABLE_SEND_URL'],
-          emails: {
-            signup: {
-              subject: 'Confirm your email',
-              render: (data) =>
-                React.createElement(SignupEmail, {
-                  siteName: SITE_NAME,
-                  siteUrl: SITE_URL,
-                  recipient: data.email,
-                  confirmationUrl: data.url,
-                }),
-            },
-            invite: {
-              subject: "You've been invited",
-              render: (data) =>
-                React.createElement(InviteEmail, {
-                  siteName: SITE_NAME,
-                  siteUrl: SITE_URL,
-                  confirmationUrl: data.url,
-                }),
-            },
-            magiclink: {
-              subject: 'Your login link',
-              render: (data) =>
-                React.createElement(MagicLinkEmail, {
-                  siteName: SITE_NAME,
-                  confirmationUrl: data.url,
-                }),
-            },
-            recovery: {
-              subject: 'Reset your password',
-              render: (data) =>
-                React.createElement(RecoveryEmail, {
-                  siteName: SITE_NAME,
-                  confirmationUrl: data.url,
-                }),
-            },
-            email_change: {
-              subject: 'Confirm your new email',
-              render: (data) =>
-                React.createElement(EmailChangeEmail, {
-                  siteName: SITE_NAME,
-                  oldEmail: data.old_email ?? '',
-                  email: data.email,
-                  newEmail: data.new_email ?? '',
-                  confirmationUrl: data.url,
-                }),
-            },
-            reauthentication: {
-              subject: 'Your verification code',
-              render: (data) =>
-                React.createElement(ReauthenticationEmail, { token: data.token ?? '' }),
-            },
-          },
-        })
-        return handler(request)
+      POST: async ({ request }) => {
+        if (!authorized(request)) {
+          return Response.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        let body: {
+          type?: string;
+          email?: string;
+          url?: string;
+          new_email?: string;
+          old_email?: string;
+          token?: string;
+        };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "Invalid JSON" }, { status: 400 });
+        }
+        const type = String(body.type ?? "") as AuthEmailType;
+        if (!ALLOWED_TYPES.has(type) || !body.email || !validEmail(body.email)) {
+          return Response.json({ error: "Invalid email type or recipient" }, { status: 400 });
+        }
+        if (!validActionUrl(body.url)) {
+          return Response.json({ error: "Invalid confirmation URL" }, { status: 400 });
+        }
+        try {
+          const rendered = await renderAuthEmail(type, {
+            email: body.email,
+            ...(body.url ? { url: body.url } : {}),
+            ...(body.new_email ? { new_email: body.new_email } : {}),
+            ...(body.old_email ? { old_email: body.old_email } : {}),
+            ...(body.token ? { token: body.token } : {}),
+          });
+          const result = await sendEmail({ to: body.email, subject: rendered.subject, html: rendered.html });
+          return Response.json(result);
+        } catch (err) {
+          console.error("[auth-email-webhook] send failed:", err instanceof Error ? err.message : err);
+          return Response.json({ error: "Email delivery failed" }, { status: 502 });
+        }
       },
     },
   },
-})
+});

@@ -9,7 +9,7 @@ import { updateLoyaltyObject } from "./google-wallet.server";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Admin = { from: (t: string) => any };
 
-export const siteOrigin = () => BRAND.website.replace(/\/$/, "");
+export const siteOrigin = () => (process.env["APP_ORIGIN"]?.trim() || BRAND.website).replace(/\/$/, "");
 export const cardUrl = (code: string) => `${siteOrigin()}/stamp-card/${code}`;
 export const packUrl = (code: string) => `${siteOrigin()}/visit-pack/${code}`;
 export const voucherUrl = (code: string) => `${siteOrigin()}/my-voucher/${code}`;
@@ -94,7 +94,7 @@ export async function ensurePackPass(sa: Admin, pack: WalletPack, objectId: stri
 export async function syncGooglePack(sa: Admin, g: GoogleConfig, packId: string): Promise<"updated" | "not_saved" | "missing"> {
   const pack = await loadWalletPack(sa, { id: packId });
   if (!pack) return "missing";
-  const pass = await sa.from("visit_pack_wallet_passes").select("status").eq("pack_id", packId).maybeSingle();
+  const pass = await sa.from("visit_pack_wallet_passes").select("status").eq("pack_id", packId).eq("platform", "google").maybeSingle();
   if (pass.error) throw new Error("Couldn't read Wallet status."); if (!pass.data) return "not_saved";
   const obj = googlePackObject(pack, { issuerId: g.issuerId, packUrl: packUrl(pack.code) });
   obj.state = effectiveWalletState(obj.state, pass.data.status);
@@ -132,7 +132,7 @@ export async function ensureVoucherPass(sa: Admin, v: WalletVoucher, objectId: s
 export async function syncGoogleVoucher(sa: Admin, g: GoogleConfig, voucherId: string): Promise<"updated" | "not_saved" | "missing"> {
   const v = await loadWalletVoucher(sa, { id: voucherId });
   if (!v) return "missing";
-  const pass = await sa.from("customer_voucher_wallet_passes").select("status").eq("voucher_id", voucherId).maybeSingle();
+  const pass = await sa.from("customer_voucher_wallet_passes").select("status").eq("voucher_id", voucherId).eq("platform", "google").maybeSingle();
   if (pass.error) throw new Error("Couldn't read Wallet status."); if (!pass.data) return "not_saved";
   const obj = googleVoucherObject(v, { issuerId: g.issuerId, voucherUrl: voucherUrl(v.code) });
   obj.state = effectiveWalletState(obj.state, pass.data.status);
@@ -154,20 +154,20 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
     { table: "customer_voucher_wallet_queue", key: "voucher_id", sync: (id: string) => syncGoogleVoucher(sa, g, id) },
     { table: "loyalty_account_wallet_queue", key: "account_id", sync: (id: string) => syncGoogleAccount(sa as never, g, id) },
   ];
-  let processed = 0, failed = 0;
+  let processed = 0, failed = 0, skipped = 0;
   const bound = Math.max(1, Math.min(50, limit));
+  // Fair per-queue budget so a backlog in one queue never starves the other three.
+  const perQueueLimit = Math.max(1, Math.ceil(bound / queues.length));
   for (const q of queues) {
-    const left = bound - processed - failed;
-    if (left <= 0) break;
-    const { data, error } = await sa.from(q.table).select(`${q.key},queued_at,attempts`).lt("attempts", 10).lte("next_attempt_at", new Date().toISOString()).order("queued_at").limit(left);
+    const { data, error } = await sa.from(q.table).select(`${q.key},queued_at,attempts`).lt("attempts", 10).lte("next_attempt_at", new Date().toISOString()).order("queued_at").limit(perQueueLimit);
     if (error) throw new Error("Couldn't read Wallet update queue.");
     for (const r of (data ?? []) as Record<string, unknown>[]) {
       const id = String(r[q.key]); const queuedAt = String(r["queued_at"]); const attempts = Number(r["attempts"] ?? 0);
       try {
-        await q.sync(id);
+        const outcome = await q.sync(id);
         const removed = await sa.from(q.table).delete().eq(q.key, id).eq("queued_at", queuedAt);
         if (removed.error) throw new Error("Couldn't record Wallet completion.");
-        processed++;
+        if (outcome === "updated") processed++; else skipped++;
       } catch (e) {
         failed++;
         const saved = await sa.from(q.table).update({ attempts: attempts + 1, last_error: errText(e), next_attempt_at: walletRetryAt(attempts + 1) }).eq(q.key, id).eq("queued_at", queuedAt);
@@ -175,8 +175,8 @@ export async function drainWalletQueue(sa: Admin, limit = 50) {
       }
     }
   }
-  if (processed + failed > 0) await logWallet(sa, failed ? "error" : "sync", failed === 0, `Google Wallet updates: ${processed} sent, ${failed} failed.`);
-  return { processed, failed };
+  if (processed + failed > 0) await logWallet(sa, failed ? "error" : "sync", failed === 0, `Google Wallet updates: ${processed} sent, ${failed} failed${skipped ? `, ${skipped} skipped` : ""}.`);
+  return { processed, failed, ...(skipped ? { skipped_count: skipped } : {}) };
 }
 
 export { googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject };

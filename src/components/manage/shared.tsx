@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export function csvCell(v: unknown) {
   let s = String(v ?? "");
@@ -18,12 +24,32 @@ export function downloadCsv(filename: string, header: string[], rows: unknown[][
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string | undefined }) {
+export function Stat({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string | undefined;
+}) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-2xl font-bold">{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>}
+    <div className="rgp-card-interactive group relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+      <span
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-primary/0 via-primary/60 to-primary/0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+      />
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+        {value}
+      </p>
+      {hint && (
+        <p className="mt-2 inline-flex rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -62,15 +88,31 @@ export function SimpleSelect({
   );
 }
 
-export function SectionCard({ title, description, actions, children }: { title: string; description?: string | undefined; actions?: ReactNode; children: ReactNode }) {
+export function SectionCard({
+  title,
+  description,
+  actions,
+  children,
+}: {
+  title: string;
+  description?: string | undefined;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="rounded-2xl border border-border bg-card p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-semibold">{title}</h3>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+    <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
+        <div className="min-w-0">
+          <h3 className="font-display text-lg font-semibold tracking-tight text-foreground">
+            {title}
+          </h3>
+          {description && (
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          )}
         </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </section>

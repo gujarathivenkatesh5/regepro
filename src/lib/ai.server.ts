@@ -1,4 +1,4 @@
-import { generateResponse, streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
+import { generateResponse, streamResponse, GatewayError } from "./ai-builtin.server";
 import { recordModelOutcome } from "./ai-health.server";
 import { capabilityAllowedForBusiness, classifyAiError, DEFAULT_ACCESS, estimateCost, featureAllowed, isCircuitOpen, isIncompleteAiOutput, isTextGenerationModelType, isTransientAiFailure, keyQuotaExceeded, keyUsable, modelAllowedForBusiness, nextCircuitState, providerAllowedForBusiness, redactErrorText, shouldCountProviderFailure, isOwnServerNetworkFailure, slotMessage, todayKey, type BusinessAiAccess } from "./ai-hub-rules";
 import { resolveOwnKeyRoute } from "./ai-own-route.server";

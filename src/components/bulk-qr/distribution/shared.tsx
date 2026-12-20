@@ -34,11 +34,32 @@ export const STATE_LABEL: Record<string, string> = {
   paused: "Paused", failed: "Failed", opened: "Opened", shared: "Shared", pending: "Pending", unassigned: "Unassigned",
 };
 export function StateBadge({ state }: { state: string }) {
-  const tone = state === "activated" || state === "opened" || state === "shared" ? "border-primary/40 text-primary" : state === "failed" || state === "revoked" || state === "recalled" || state === "deleted" ? "border-destructive/40 text-destructive" : "border-border text-muted-foreground";
-  return <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${tone}`}>{STATE_LABEL[state] ?? state}</span>;
+  const tone =
+    state === "activated"
+      ? "border-success/30 bg-success/10 text-success"
+      : state === "opened" || state === "shared"
+        ? "border-primary/30 bg-primary/10 text-primary"
+        : state === "pending" || state === "paused" || state === "expired"
+          ? "border-warning/30 bg-warning/10 text-warning"
+          : state === "failed" || state === "revoked" || state === "recalled" || state === "deleted"
+            ? "border-destructive/30 bg-destructive/10 text-destructive"
+            : "border-border bg-muted/50 text-muted-foreground";
+  return (
+    <span
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${tone}`}
+    >
+      {STATE_LABEL[state] ?? state}
+    </span>
+  );
 }
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
-  return <div className="rounded-md border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-2xl font-semibold">{value}</p>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</div>;
+  return (
+    <div className="rounded-xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-primary/30">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 font-display text-2xl font-bold tabular-nums tracking-tight">{value}</p>
+      {hint && <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p>}
+    </div>
+  );
 }
 export function NativeSelect({ id, label, value, onChange, children, className = "" }: { id: string; label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string }) {
   return <div className={className}><Label htmlFor={id} className="text-xs">{label}</Label><select id={id} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></div>;

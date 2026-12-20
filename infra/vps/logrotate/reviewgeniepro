@@ -1,0 +1,25 @@
+/var/log/reviewgeniepro/*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    copytruncate
+    create 0640 rgp rgp
+}
+
+/var/log/nginx/reviewgeniepro.*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    sharedscripts
+    postrotate
+        if [ -f /var/run/nginx.pid ]; then
+            kill -USR1 "$(cat /var/run/nginx.pid)"
+        fi
+    endscript
+}

@@ -1,0 +1,1099 @@
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import {
+  CalendarClock,
+  CheckCircle2,
+  CreditCard,
+  LayoutGrid,
+  Minus,
+  Plus,
+  Printer,
+  QrCode,
+  ShoppingCart,
+  Trash2,
+  Users,
+  UtensilsCrossed,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SectionCard } from "@/components/manage/shared";
+import {
+  addWaitlistEntry,
+  closeCashShift,
+  createPosOrder,
+  getOpsWorkspace,
+  makeOpsKey,
+  openCashShift,
+  openTableSession,
+  recordPosPayment,
+  saveDiningTable,
+  saveFloor,
+  saveKitchenStation,
+  saveReservation,
+  updateMenuItemMeta,
+  updateReservationStatus,
+  updateTableStatus,
+  updateWaitlistStatus,
+} from "@/lib/ops-suite.functions";
+import { calculateGstBill, TABLE_STATUS_META, type TableStatus } from "@/lib/ops-suite-rules";
+import type { ModuleScreenProps } from "./registry";
+
+type SubTab = "floor" | "pos" | "menu_stations" | "reservations";
+
+export function RestaurantFloorPosPanel({
+  businessId,
+  initialTab = "floor",
+}: {
+  businessId: string;
+  initialTab?: SubTab;
+}) {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<SubTab>(initialTab);
+  const [busy, setBusy] = useState(false);
+
+  const loadFn = useServerFn(getOpsWorkspace);
+  const floorFn = useServerFn(saveFloor);
+  const tableFn = useServerFn(saveDiningTable);
+  const tableStatusFn = useServerFn(updateTableStatus);
+  const openSessionFn = useServerFn(openTableSession);
+  const stationFn = useServerFn(saveKitchenStation);
+  const menuMetaFn = useServerFn(updateMenuItemMeta);
+  const createOrderFn = useServerFn(createPosOrder);
+  const payFn = useServerFn(recordPosPayment);
+  const openShiftFn = useServerFn(openCashShift);
+  const closeShiftFn = useServerFn(closeCashShift);
+  const resFn = useServerFn(saveReservation);
+  const resStatusFn = useServerFn(updateReservationStatus);
+  const waitFn = useServerFn(addWaitlistEntry);
+  const waitStatusFn = useServerFn(updateWaitlistStatus);
+
+  const q = useQuery({
+    queryKey: ["ops-suite", businessId],
+    queryFn: () => loadFn({ data: { businessId } }),
+  });
+
+  const d = q.data;
+  const floors = d?.floors ?? [];
+  const tables = d?.tables ?? [];
+  const stations = d?.stations ?? [];
+  const menu = d?.menu ?? [];
+  const orders = d?.orders ?? [];
+  const openShift = (d?.cashShifts ?? []).find((s) => s.status === "open") ?? null;
+
+  // Floor & table form
+  const [floorName, setFloorName] = useState("");
+  const [floorKind, setFloorKind] = useState<
+    "indoor" | "outdoor" | "rooftop" | "family" | "private" | "bar"
+  >("indoor");
+  const [tblForm, setTblForm] = useState({
+    label: "",
+    capacity: "4",
+    shape: "square" as "square" | "round" | "rect" | "combined",
+    floorId: "",
+  });
+
+  // POS cart
+  const [search, setSearch] = useState("");
+  const [orderType, setOrderType] = useState<"dine_in" | "takeaway" | "delivery" | "counter">(
+    "dine_in",
+  );
+  const [posTableId, setPosTableId] = useState("");
+  const [posCustomerName, setPosCustomerName] = useState("Walk-in");
+  const [posDiscount, setPosDiscount] = useState("0");
+  const [posNote, setPosNote] = useState("");
+  const [cart, setCart] = useState<
+    { id: string; name: string; price: number; taxRate: number; qty: number }[]
+  >([]);
+  const [payMethod, setPayMethod] = useState<
+    "cash" | "upi" | "card" | "bank" | "wallet" | "credit"
+  >("upi");
+  const [payAmount, setPayAmount] = useState("");
+  const [openingCash, setOpeningCash] = useState("2000");
+
+  // Station form
+  const [stForm, setStForm] = useState({ name: "", kind: "kot" as "kot" | "bot", targetMin: "15" });
+
+  // Reservations & Waitlist
+  const [resForm, setResForm] = useState({
+    customerName: "",
+    phone: "",
+    date: new Date().toISOString().slice(0, 10),
+    time: "20:00",
+    partySize: "4",
+  });
+  const [waitForm, setWaitForm] = useState({ customerName: "", phone: "", partySize: "2" });
+
+  const filteredMenu = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return menu.filter(
+      (m) => !s || m.name.toLowerCase().includes(s) || m.category.toLowerCase().includes(s),
+    );
+  }, [menu, search]);
+
+  const billPreview = useMemo(
+    () =>
+      calculateGstBill(
+        cart.map((c) => ({ price: c.price, qty: c.qty, taxRate: c.taxRate })),
+        Number(posDiscount) || 0,
+        {
+          defaultTaxRate: Number(d?.taxConfig.default_tax_rate ?? 5),
+          pricesIncludeTax: Boolean(d?.taxConfig.prices_include_tax),
+          interstateMode: Boolean(d?.taxConfig.interstate_mode),
+          serviceChargeEnabled: Boolean(d?.taxConfig.service_charge_enabled),
+          serviceChargePct: Number(d?.taxConfig.service_charge_pct ?? 0),
+        },
+      ),
+    [cart, posDiscount, d?.taxConfig],
+  );
+
+  async function run(fn: () => Promise<unknown>, okMsg: string) {
+    setBusy(true);
+    try {
+      await fn();
+      toast.success(okMsg);
+      await qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Operation failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addToCart(item: (typeof menu)[number]) {
+    setCart((prev) => {
+      const idx = prev.findIndex((x) => x.id === item.id);
+      if (idx >= 0) {
+        return prev.map((x, i) => (i === idx ? { ...x, qty: x.qty + 1 } : x));
+      }
+      return [
+        ...prev,
+        { id: item.id, name: item.name, price: item.price, taxRate: item.tax_rate, qty: 1 },
+      ];
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { id: "floor", label: "Floor & Tables", icon: LayoutGrid },
+            { id: "pos", label: "POS Billing", icon: ShoppingCart },
+            { id: "menu_stations", label: "Menu & KOT Stations", icon: UtensilsCrossed },
+            { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => (
+          <Button
+            key={id}
+            size="sm"
+            variant={tab === id ? "hero" : "outline"}
+            onClick={() => setTab(id)}
+          >
+            <Icon className="size-4" /> {label}
+          </Button>
+        ))}
+      </div>
+
+      {/* ---------- FLOOR & TABLES ---------- */}
+      {tab === "floor" && (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SectionCard
+              title="Floors & Dining Areas"
+              description="Indoor, outdoor, rooftop, family, private dining or bar."
+            >
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  className="flex-1"
+                  placeholder="e.g. Rooftop Lounge"
+                  value={floorName}
+                  onChange={(e) => setFloorName(e.target.value)}
+                />
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={floorKind}
+                  onChange={(e) => setFloorKind(e.target.value as typeof floorKind)}
+                >
+                  <option value="indoor">Indoor</option>
+                  <option value="outdoor">Outdoor</option>
+                  <option value="rooftop">Rooftop</option>
+                  <option value="family">Family</option>
+                  <option value="private">Private</option>
+                  <option value="bar">Bar</option>
+                </select>
+                <Button
+                  variant="hero"
+                  disabled={busy || !floorName.trim()}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        floorFn({
+                          data: { businessId, name: floorName.trim(), sectionKind: floorKind },
+                        }).then(() => setFloorName("")),
+                      "Floor added",
+                    )
+                  }
+                >
+                  Add floor
+                </Button>
+              </div>
+              {floors.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {floors.map((f) => (
+                    <Badge key={f.id} variant="outline" className="capitalize">
+                      {f.name} ({f.section_kind})
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </SectionCard>
+
+            <SectionCard
+              title="Add Table"
+              description="Every table receives a unique tamper-proof QR ordering token."
+            >
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Input
+                  placeholder="Label (T1)"
+                  value={tblForm.label}
+                  onChange={(e) => setTblForm({ ...tblForm, label: e.target.value })}
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  max={40}
+                  placeholder="Seats"
+                  value={tblForm.capacity}
+                  onChange={(e) => setTblForm({ ...tblForm, capacity: e.target.value })}
+                />
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={tblForm.shape}
+                  onChange={(e) =>
+                    setTblForm({ ...tblForm, shape: e.target.value as typeof tblForm.shape })
+                  }
+                >
+                  <option value="square">Square</option>
+                  <option value="round">Round</option>
+                  <option value="rect">Rectangle</option>
+                  <option value="combined">Combined</option>
+                </select>
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={tblForm.floorId}
+                  onChange={(e) => setTblForm({ ...tblForm, floorId: e.target.value })}
+                >
+                  <option value="">Main floor</option>
+                  {floors.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                className="mt-3"
+                variant="hero"
+                disabled={busy || !tblForm.label.trim()}
+                onClick={() =>
+                  void run(
+                    () =>
+                      tableFn({
+                        data: {
+                          businessId,
+                          label: tblForm.label.trim(),
+                          capacity: Number(tblForm.capacity) || 4,
+                          shape: tblForm.shape,
+                          floorId: tblForm.floorId || null,
+                        },
+                      }).then(() => setTblForm({ ...tblForm, label: "" })),
+                    "Table added with QR token",
+                  )
+                }
+              >
+                <Plus className="size-4" /> Create table
+              </Button>
+            </SectionCard>
+          </div>
+
+          <SectionCard
+            title={`Live Floor Map (${d?.analytics.occupiedTables ?? 0}/${tables.length} occupied)`}
+            description="Open table sessions, change status, copy QR ordering link, or jump straight to POS billing."
+          >
+            {tables.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                No tables yet. Create your first table above.
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {tables.map((t) => {
+                  const meta = TABLE_STATUS_META[t.status] ?? TABLE_STATUS_META.available;
+                  const qrUrl = `/order/${businessId}?table=${encodeURIComponent(t.token)}`;
+                  return (
+                    <article
+                      key={t.id}
+                      className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 ${
+                        t.shape === "round" ? "rounded-3xl" : ""
+                      } border-border bg-card`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-display text-lg font-bold">{t.label}</p>
+                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Users className="size-3" /> {t.current_guests}/{t.capacity} · {t.shape}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
+                        >
+                          <span className={`size-1.5 rounded-full ${meta.dotClass}`} />
+                          {meta.label}
+                        </span>
+                      </div>
+
+                      <select
+                        className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                        value={t.status}
+                        onChange={(e) =>
+                          void run(
+                            () =>
+                              tableStatusFn({
+                                data: {
+                                  businessId,
+                                  tableId: t.id,
+                                  status: e.target.value as TableStatus,
+                                },
+                              }),
+                            `${t.label} marked ${e.target.value.replace(/_/g, " ")}`,
+                          )
+                        }
+                      >
+                        {(Object.keys(TABLE_STATUS_META) as TableStatus[]).map((st) => (
+                          <option key={st} value={st}>
+                            {TABLE_STATUS_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {t.status === "available" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            onClick={() =>
+                              void run(
+                                () =>
+                                  openSessionFn({
+                                    data: {
+                                      businessId,
+                                      tableId: t.id,
+                                      guestCount: Math.min(2, t.capacity),
+                                    },
+                                  }),
+                                `Session opened for ${t.label}`,
+                              )
+                            }
+                          >
+                            Seat guests
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="hero"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            setPosTableId(t.id);
+                            setOrderType("dine_in");
+                            setTab("pos");
+                          }}
+                        >
+                          POS Order
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            const full = `${window.location.origin}${qrUrl}`;
+                            void navigator.clipboard.writeText(full);
+                            toast.success(`QR URL copied for ${t.label}`);
+                          }}
+                        >
+                          <QrCode className="size-3" /> QR Link
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
+
+      {/* ---------- POS TERMINAL ---------- */}
+      {tab === "pos" && (
+        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+          <div className="space-y-4">
+            <SectionCard
+              title="POS Terminal"
+              description="Fast billing with server-side GST math, automatic KOT/BOT routing, split payments & cash drawer shift tracking."
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                <Input
+                  className="max-w-xs"
+                  placeholder="Search menu item or category..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {openShift ? (
+                  <div className="flex items-center gap-2 text-xs">
+                    <Badge variant="outline">Drawer open (₹{openShift.opening_cash})</Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const c = window.prompt(
+                          "Counted closing cash (₹):",
+                          String(openShift.opening_cash),
+                        );
+                        if (c !== null && !Number.isNaN(Number(c))) {
+                          void run(
+                            () =>
+                              closeShiftFn({
+                                data: { businessId, shiftId: openShift.id, countedCash: Number(c) },
+                              }),
+                            "Cash drawer closed & reconciled",
+                          );
+                        }
+                      }}
+                    >
+                      Close Drawer
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      className="h-8 w-24 text-xs"
+                      type="number"
+                      value={openingCash}
+                      onChange={(e) => setOpeningCash(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void run(
+                          () =>
+                            openShiftFn({
+                              data: { businessId, openingCash: Number(openingCash) || 0 },
+                            }),
+                          "Cash drawer opened",
+                        )
+                      }
+                    >
+                      Open Drawer
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {filteredMenu.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  No menu items found. Add items in the Menu tab first.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {filteredMenu.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!item.is_available}
+                      onClick={() => addToCart(item)}
+                      className="flex flex-col items-start gap-1 rounded-xl border border-border bg-card p-3 text-left transition hover:border-primary disabled:opacity-50"
+                    >
+                      <span className="line-clamp-1 font-medium">{item.name}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {item.category || "General"} · GST {item.tax_rate}%
+                      </span>
+                      <span className="mt-auto font-mono text-sm font-bold text-primary tabular-nums">
+                        ₹{item.price.toFixed(2)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </SectionCard>
+
+            <SectionCard
+              title="Recent POS Orders & Split Payments"
+              description="Record partial/split payments, issue linked tax invoices & deduct recipes once."
+            >
+              <div className="space-y-2.5">
+                {orders.slice(0, 12).map((o) => (
+                  <div
+                    key={o.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold">
+                        #{o.order_no} · {o.table_label ? `Table ${o.table_label}` : o.order_type} ·{" "}
+                        {o.customer_name || "Walk-in"}
+                      </p>
+                      <p className="text-muted-foreground tabular-nums">
+                        ₹{o.grand_total.toFixed(2)} · GST ₹{o.tax_total.toFixed(2)}
+                        {o.inventory_deducted_at ? " · Stock deducted" : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={o.payment_status === "paid" ? "default" : "outline"}
+                        className="capitalize"
+                      >
+                        {o.payment_status}
+                      </Badge>
+                      {o.payment_status !== "paid" && (
+                        <>
+                          <select
+                            className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                            value={payMethod}
+                            onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}
+                          >
+                            <option value="upi">UPI</option>
+                            <option value="cash">Cash</option>
+                            <option value="card">Card</option>
+                            <option value="bank">Bank</option>
+                            <option value="wallet">Wallet</option>
+                            <option value="credit">Credit</option>
+                          </select>
+                          <Button
+                            size="sm"
+                            variant="hero"
+                            className="h-7 text-[11px]"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(
+                                () =>
+                                  payFn({
+                                    data: {
+                                      businessId,
+                                      orderId: o.id,
+                                      method: payMethod,
+                                      amount:
+                                        Number(payAmount) > 0 ? Number(payAmount) : o.grand_total,
+                                      idempotencyKey: makeOpsKey("pay"),
+                                    },
+                                  }).then(() => setPayAmount("")),
+                                "Payment recorded & invoice synced",
+                              )
+                            }
+                          >
+                            <CreditCard className="size-3" /> Collect
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        onClick={() => window.print()}
+                      >
+                        <Printer className="size-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          </div>
+
+          <SectionCard
+            title="Current Bill"
+            description="Auto-routes items to KOT / BOT stations on submit."
+          >
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  value={orderType}
+                  onChange={(e) => setOrderType(e.target.value as typeof orderType)}
+                >
+                  <option value="dine_in">Dine-in</option>
+                  <option value="takeaway">Takeaway</option>
+                  <option value="delivery">Delivery</option>
+                  <option value="counter">Counter sale</option>
+                </select>
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                  value={posTableId}
+                  onChange={(e) => setPosTableId(e.target.value)}
+                >
+                  <option value="">No table</option>
+                  {tables.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Input
+                placeholder="Customer name"
+                value={posCustomerName}
+                onChange={(e) => setPosCustomerName(e.target.value)}
+              />
+              {cart.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  Tap menu items to build an order.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {cart.map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                      <span className="truncate font-medium">{c.name}</span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="size-6"
+                          onClick={() =>
+                            setCart((p) =>
+                              p
+                                .map((x) => (x.id === c.id ? { ...x, qty: x.qty - 1 } : x))
+                                .filter((x) => x.qty > 0),
+                            )
+                          }
+                        >
+                          <Minus className="size-3" />
+                        </Button>
+                        <span className="w-5 text-center tabular-nums">{c.qty}</span>
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="size-6"
+                          onClick={() =>
+                            setCart((p) =>
+                              p.map((x) => (x.id === c.id ? { ...x, qty: x.qty + 1 } : x)),
+                            )
+                          }
+                        >
+                          <Plus className="size-3" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-6 text-destructive"
+                          onClick={() => setCart((p) => p.filter((x) => x.id !== c.id))}
+                        >
+                          <Trash2 className="size-3" />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <Label className="text-[11px]">Discount (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={posDiscount}
+                    onChange={(e) => setPosDiscount(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label className="text-[11px]">Split pay amt (optional)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="Full bill"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                  />
+                </div>
+              </div>
+              <Input
+                placeholder="Kitchen / special note"
+                value={posNote}
+                onChange={(e) => setPosNote(e.target.value)}
+              />
+              <div className="space-y-1 rounded-xl border border-border bg-muted/30 p-3 text-xs tabular-nums">
+                <div className="flex justify-between">
+                  <span>Subtotal</span>
+                  <span>₹{billPreview.subtotal.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Tax (GST)</span>
+                  <span>₹{billPreview.taxTotal.toFixed(2)}</span>
+                </div>
+                {billPreview.serviceCharge > 0 && (
+                  <div className="flex justify-between">
+                    <span>Service charge</span>
+                    <span>₹{billPreview.serviceCharge.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-border pt-1.5 text-sm font-bold">
+                  <span>Total</span>
+                  <span>₹{billPreview.grandTotal.toFixed(2)}</span>
+                </div>
+              </div>
+              <Button
+                variant="hero"
+                className="w-full"
+                disabled={busy || cart.length === 0}
+                onClick={() =>
+                  void run(
+                    () =>
+                      createOrderFn({
+                        data: {
+                          businessId,
+                          tableId: posTableId || null,
+                          customerName: posCustomerName || "Walk-in",
+                          orderType,
+                          items: cart.map((c) => ({ id: c.id, qty: c.qty })),
+                          discount: Number(posDiscount) || 0,
+                          note: posNote,
+                          idempotencyKey: makeOpsKey("ord"),
+                        },
+                      }).then(() => {
+                        setCart([]);
+                        setPosNote("");
+                        setPosDiscount("0");
+                      }),
+                    "Order sent & KOT/BOT tickets generated!",
+                  )
+                }
+              >
+                <CheckCircle2 className="size-4" /> Send Order &amp; Generate KOT
+              </Button>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {/* ---------- STATIONS & MENU ROUTING ---------- */}
+      {tab === "menu_stations" && (
+        <div className="space-y-4">
+          <SectionCard
+            title="Kitchen & Bar Stations"
+            description="Create Main Kitchen, Tandoor, Chinese, Bakery, Beverage Counter, Dessert or Bar stations."
+          >
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="flex-1"
+                placeholder="Station name (e.g. Tandoor)"
+                value={stForm.name}
+                onChange={(e) => setStForm({ ...stForm, name: e.target.value })}
+              />
+              <select
+                className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                value={stForm.kind}
+                onChange={(e) => setStForm({ ...stForm, kind: e.target.value as "kot" | "bot" })}
+              >
+                <option value="kot">Kitchen (KOT)</option>
+                <option value="bot">Bar / Beverage (BOT)</option>
+              </select>
+              <Input
+                className="w-24"
+                type="number"
+                min={1}
+                placeholder="Target min"
+                value={stForm.targetMin}
+                onChange={(e) => setStForm({ ...stForm, targetMin: e.target.value })}
+              />
+              <Button
+                variant="hero"
+                disabled={busy || !stForm.name.trim()}
+                onClick={() =>
+                  void run(
+                    () =>
+                      stationFn({
+                        data: {
+                          businessId,
+                          name: stForm.name.trim(),
+                          stationKind: stForm.kind,
+                          targetPrepMin: Number(stForm.targetMin) || 15,
+                        },
+                      }).then(() => setStForm({ ...stForm, name: "" })),
+                    "Station created",
+                  )
+                }
+              >
+                Add station
+              </Button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {stations.map((s) => (
+                <Badge key={s.id} variant={s.station_kind === "bot" ? "secondary" : "outline"}>
+                  {s.name} · {s.station_kind.toUpperCase()} ({s.target_prep_min}m)
+                </Badge>
+              ))}
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="Item Routing & GST Mapping"
+            description="Map every menu item to its kitchen/bar station and GST rate."
+          >
+            <div className="divide-y divide-border text-xs">
+              {menu.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                >
+                  <div>
+                    <p className="text-sm font-medium">{item.name}</p>
+                    <p className="text-muted-foreground">
+                      ₹{item.price.toFixed(2)} · {item.category || "Menu"} · {item.menu_window}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      className="h-8 rounded border border-border bg-background px-2 text-xs"
+                      value={item.kot_station_id ?? ""}
+                      onChange={(e) =>
+                        void run(
+                          () =>
+                            menuMetaFn({
+                              data: {
+                                businessId,
+                                itemId: item.id,
+                                kotStationId: e.target.value || null,
+                                taxRate: item.tax_rate,
+                                spiceLevel: (item.spice_level as "none") || "none",
+                                prepTimeMin: item.prep_time_min,
+                                menuWindow: (item.menu_window as "all_day") || "all_day",
+                                imageUrl: item.image_url,
+                              },
+                            }),
+                          `${item.name} station updated`,
+                        )
+                      }
+                    >
+                      <option value="">Default Kitchen</option>
+                      {stations.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.station_kind.toUpperCase()})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {/* ---------- RESERVATIONS & WAITLIST ---------- */}
+      {tab === "reservations" && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <SectionCard
+            title="Table Reservations"
+            description="Track bookings, deposits, seated status & no-shows."
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                placeholder="Guest name"
+                value={resForm.customerName}
+                onChange={(e) => setResForm({ ...resForm, customerName: e.target.value })}
+              />
+              <Input
+                placeholder="Phone"
+                value={resForm.phone}
+                onChange={(e) => setResForm({ ...resForm, phone: e.target.value })}
+              />
+              <Input
+                type="date"
+                value={resForm.date}
+                onChange={(e) => setResForm({ ...resForm, date: e.target.value })}
+              />
+              <Input
+                type="time"
+                value={resForm.time}
+                onChange={(e) => setResForm({ ...resForm, time: e.target.value })}
+              />
+              <Input
+                type="number"
+                min={1}
+                placeholder="Guests"
+                value={resForm.partySize}
+                onChange={(e) => setResForm({ ...resForm, partySize: e.target.value })}
+              />
+              <Button
+                variant="hero"
+                disabled={busy || !resForm.customerName.trim()}
+                onClick={() =>
+                  void run(
+                    () =>
+                      resFn({
+                        data: {
+                          businessId,
+                          customerName: resForm.customerName.trim(),
+                          customerPhone: resForm.phone,
+                          reservationDate: resForm.date,
+                          reservationTime: resForm.time,
+                          partySize: Number(resForm.partySize) || 2,
+                        },
+                      }).then(() => setResForm({ ...resForm, customerName: "", phone: "" })),
+                    "Reservation saved",
+                  )
+                }
+              >
+                Book table
+              </Button>
+            </div>
+            <div className="mt-3 space-y-2 text-xs">
+              {(d?.reservations ?? []).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
+                >
+                  <div>
+                    <p className="font-semibold">
+                      {r.customer_name} ({r.party_size} guests)
+                    </p>
+                    <p className="text-muted-foreground">
+                      {r.reservation_date} · {r.reservation_time}{" "}
+                      {r.customer_phone ? `· ${r.customer_phone}` : ""}
+                    </p>
+                  </div>
+                  <select
+                    className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                    value={r.status}
+                    onChange={(e) =>
+                      void run(
+                        () =>
+                          resStatusFn({
+                            data: {
+                              businessId,
+                              id: r.id,
+                              status: e.target.value as
+                                | "pending"
+                                | "confirmed"
+                                | "seated"
+                                | "completed"
+                                | "cancelled"
+                                | "no_show",
+                            },
+                          }),
+                        "Reservation updated",
+                      )
+                    }
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="seated">Seated</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                    <option value="no_show">No-show</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="Walk-In Waitlist"
+            description="Estimated wait time calculates automatically from parties ahead and party size."
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                placeholder="Guest name"
+                value={waitForm.customerName}
+                onChange={(e) => setWaitForm({ ...waitForm, customerName: e.target.value })}
+              />
+              <Input
+                placeholder="Phone"
+                value={waitForm.phone}
+                onChange={(e) => setWaitForm({ ...waitForm, phone: e.target.value })}
+              />
+              <Input
+                type="number"
+                min={1}
+                placeholder="Party size"
+                value={waitForm.partySize}
+                onChange={(e) => setWaitForm({ ...waitForm, partySize: e.target.value })}
+              />
+              <Button
+                variant="hero"
+                disabled={busy || !waitForm.customerName.trim()}
+                onClick={() =>
+                  void run(
+                    () =>
+                      waitFn({
+                        data: {
+                          businessId,
+                          customerName: waitForm.customerName.trim(),
+                          customerPhone: waitForm.phone,
+                          partySize: Number(waitForm.partySize) || 2,
+                        },
+                      }).then(() => setWaitForm({ ...waitForm, customerName: "", phone: "" })),
+                    "Added to waitlist",
+                  )
+                }
+              >
+                Add to queue
+              </Button>
+            </div>
+            <div className="mt-3 space-y-2 text-xs">
+              {(d?.waitlist ?? []).map((w) => (
+                <div
+                  key={w.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3"
+                >
+                  <div>
+                    <p className="font-semibold">
+                      #{w.queue_no} · {w.customer_name} ({w.party_size})
+                    </p>
+                    <p className="text-muted-foreground">Est. wait ~{w.estimated_wait_min} min</p>
+                  </div>
+                  <select
+                    className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                    value={w.status}
+                    onChange={(e) =>
+                      void run(
+                        () =>
+                          waitStatusFn({
+                            data: {
+                              businessId,
+                              id: w.id,
+                              status: e.target.value as
+                                "waiting" | "notified" | "seated" | "abandoned",
+                            },
+                          }),
+                        "Waitlist updated",
+                      )
+                    }
+                  >
+                    <option value="waiting">Waiting</option>
+                    <option value="notified">Notified</option>
+                    <option value="seated">Seated</option>
+                    <option value="abandoned">Abandoned</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          </SectionCard>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PosFloorScreen(props: ModuleScreenProps) {
+  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="floor" />;
+}
+
+export function PosBillingScreen(props: ModuleScreenProps) {
+  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="pos" />;
+}
+
+export function ReservationsScreen(props: ModuleScreenProps) {
+  return <RestaurantFloorPosPanel businessId={props.businessId} initialTab="reservations" />;
+}

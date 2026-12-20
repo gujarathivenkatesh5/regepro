@@ -1,0 +1,818 @@
+// Server functions for the complete native StampPass 1.4.2 loyalty suite:
+// Spin-to-Win wheels, Challenge streak cards, Gifts/Prizes queue, CSV Customer Import,
+// Card Enhancements (treats, earn_by, double days, style, pattern, expiry, station token),
+// and Loyalty Automations (birthday, win-back, quiet hours, weekly cap).
+import crypto from "node:crypto";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  generateLoyaltyCode,
+  guessCsvMapping,
+  isBlankPrize,
+  parseCsvText,
+  parseWholeBalance,
+  reviewChallengeStreak,
+  selectWeightedPrize,
+  type ChallengeProgress,
+  type SpinPrize,
+} from "./stamppass-rules";
+import { asUntypedDb } from "./untyped-db";
+
+export interface SpinProgramRow {
+  id: string;
+  business_id: string;
+  name: string;
+  description: string;
+  visits_per_spin: number;
+  prizes: SpinPrize[];
+  color: string;
+  allow_phone_spin: boolean;
+  double_days: number[];
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SpinCardRow {
+  id: string;
+  program_id: string;
+  business_id: string;
+  code: string;
+  customer_name: string;
+  phone_key: string;
+  visits_balance: number;
+  total_spins: number;
+  last_visit_at: string | null;
+  frozen: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LoyaltyGiftRow {
+  id: string;
+  business_id: string;
+  card_kind: string;
+  card_code: string;
+  customer_name: string;
+  title: string;
+  source: string;
+  expires_at: string;
+  redeemed_at: string | null;
+  redeemed_by_phone: boolean;
+  created_at: string;
+}
+
+export interface ChallengeProgramRow {
+  id: string;
+  business_id: string;
+  name: string;
+  reward: string;
+  days: number;
+  layout: "weeks" | "calendar" | "count" | "ring" | "stamps";
+  count_after_minutes: number;
+  rest_per: "week" | "total";
+  rest_days: number;
+  closed_days: number[];
+  reminder_hour: number | null;
+  finish_label: string | null;
+  finish_url: string | null;
+  color: string;
+  allow_phone_redeem: boolean;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChallengeCardRow {
+  id: string;
+  program_id: string;
+  business_id: string;
+  code: string;
+  customer_name: string;
+  phone_key: string;
+  balance: number;
+  completed_count: number;
+  counts_at: string | null;
+  progress: ChallengeProgress;
+  last_check_in_at: string | null;
+  frozen: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LoyaltyAutomationSettingsRow {
+  business_id: string;
+  birthday_enabled: boolean;
+  birthday_gift: string;
+  birthday_message: string;
+  win_back_enabled: boolean;
+  win_back_days: number;
+  win_back_message: string;
+  challenge_reminder_enabled: boolean;
+  quiet_start_hour: number;
+  quiet_end_hour: number;
+  weekly_message_limit: number;
+  expire_warning_days: number;
+  station_enabled: boolean;
+}
+
+export interface LoyaltyTxExtRow {
+  id: string;
+  business_id: string;
+  card_kind: string;
+  card_code: string;
+  tx_type: string;
+  amount: number;
+  balance_after: number;
+  title: string;
+  note: string;
+  by_customer_phone: boolean;
+  created_at: string;
+}
+
+const uuid = z.string().uuid();
+const bizId = z.string().min(1).max(40);
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+async function requireBusinessManager(supabase: SupabaseClient<Database>, businessId: string) {
+  const [canBiz, isAdmin] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", {
+      _user_id: (await supabase.auth.getUser()).data.user?.id ?? "",
+      _role: "admin",
+    }),
+  ]);
+  if (canBiz.data === true || isAdmin.data === true) return;
+  throw new Error("You don't have permission to manage loyalty for this business.");
+}
+
+async function dbAdmin() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return asUntypedDb(supabaseAdmin);
+}
+
+function csprngInt(maxInclusive: number): number {
+  return crypto.randomInt(1, Math.max(2, maxInclusive + 1));
+}
+
+export const getStampPassSuite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    await db
+      .from("loyalty_automation_settings")
+      .upsert(
+        { business_id: data.businessId },
+        { onConflict: "business_id", ignoreDuplicates: true },
+      );
+
+    const [spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx] = await Promise.all([
+      db
+        .from<SpinProgramRow>("loyalty_spin_programs")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false }),
+      db
+        .from<SpinCardRow>("loyalty_spin_cards")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      db
+        .from<ChallengeProgramRow>("loyalty_challenge_programs")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false }),
+      db
+        .from<ChallengeCardRow>("loyalty_challenge_cards")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      db
+        .from<LoyaltyGiftRow>("loyalty_gifts")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(150),
+      db
+        .from<LoyaltyAutomationSettingsRow>("loyalty_automation_settings")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<LoyaltyTxExtRow>("loyalty_transactions_ext")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(80),
+    ]);
+
+    return {
+      spinPrograms: spinProgs.data ?? [],
+      spinCards: spinCards.data ?? [],
+      challengePrograms: chalProgs.data ?? [],
+      challengeCards: chalCards.data ?? [],
+      gifts: gifts.data ?? [],
+      automation: auto.data ?? null,
+      transactions: tx.data ?? [],
+    };
+  });
+
+// --- Spin-to-Win ---
+export const saveSpinProgram = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        name: z.string().trim().min(1).max(80),
+        description: z.string().trim().max(300).default(""),
+        visitsPerSpin: z.number().int().min(1).max(50).default(3),
+        color: hexColor.default("#26D9E8"),
+        allowPhoneSpin: z.boolean().default(true),
+        doubleDays: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+        prizes: z
+          .array(
+            z.object({
+              title: z.string().trim().min(1).max(60),
+              weight: z.number().int().min(1).max(1000),
+              blank: z.boolean().default(false),
+            }),
+          )
+          .min(2)
+          .max(12),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: row, error } = await db
+      .from<SpinProgramRow>("loyalty_spin_programs")
+      .insert({
+        business_id: data.businessId,
+        name: data.name,
+        description: data.description,
+        visits_per_spin: data.visitsPerSpin,
+        color: data.color,
+        allow_phone_spin: data.allowPhoneSpin,
+        double_days: data.doubleDays,
+        prizes: data.prizes,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const issueSpinCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        programId: uuid,
+        customerName: z.string().trim().min(1).max(80),
+        phone: z.string().trim().min(6).max(20),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
+    if (phoneKey.length < 6) throw new Error("Enter a valid phone number.");
+    const existing = await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .select("*")
+      .eq("program_id", data.programId)
+      .eq("phone_key", phoneKey)
+      .maybeSingle();
+    if (existing.data) return existing.data;
+    const { data: row, error } = await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .insert({
+        program_id: data.programId,
+        business_id: data.businessId,
+        code: generateLoyaltyCode(8),
+        customer_name: data.customerName,
+        phone_key: phoneKey,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const spinCardAddVisit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        cardId: uuid,
+        count: z.number().int().min(1).max(10).default(1),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: card } = await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .select("*")
+      .eq("id", data.cardId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!card) throw new Error("Spin card not found.");
+    const { data: prog } = await db
+      .from<SpinProgramRow>("loyalty_spin_programs")
+      .select("double_days")
+      .eq("id", card.program_id)
+      .maybeSingle();
+    const doubled =
+      Array.isArray(prog?.double_days) && prog.double_days.includes(new Date().getDay());
+    const delta = doubled ? data.count * 2 : data.count;
+    const next = Number(card.visits_balance) + delta;
+    await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .update({
+        visits_balance: next,
+        last_visit_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", card.id);
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: data.businessId,
+      card_kind: "spin",
+      card_code: card.code,
+      tx_type: "earn",
+      amount: delta,
+      balance_after: next,
+      title: doubled ? "Double-day visit stamp" : "Visit stamp",
+      idempotency_key: `spin-visit:${card.id}:${crypto.randomUUID()}`,
+      created_by: context.userId,
+      meta: doubled ? { double: true } : {},
+    });
+    return { balance: next, added: delta, doubled };
+  });
+
+export const spinWheelDraw = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, cardId: uuid, byPhone: z.boolean().default(false) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: card } = await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .select("*")
+      .eq("id", data.cardId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!card) throw new Error("Spin card not found.");
+    const { data: prog } = await db
+      .from<SpinProgramRow>("loyalty_spin_programs")
+      .select("*")
+      .eq("id", card.program_id)
+      .maybeSingle();
+    if (!prog) throw new Error("Spin programme not found.");
+    const cost = Number(prog.visits_per_spin ?? 3);
+    if (Number(card.visits_balance) < cost)
+      throw new Error(`Need ${cost - Number(card.visits_balance)} more visit(s) to spin.`);
+    const prizes = (prog.prizes ?? []) as SpinPrize[];
+    const totalWeight = prizes.reduce((s, p) => s + Math.max(0, Number(p.weight || 0)), 0);
+    const picked = selectWeightedPrize(prizes, csprngInt(totalWeight));
+    const blank = isBlankPrize(picked.prize);
+    const nextBalance = Number(card.visits_balance) - cost;
+
+    await db
+      .from<SpinCardRow>("loyalty_spin_cards")
+      .update({
+        visits_balance: nextBalance,
+        total_spins: Number(card.total_spins ?? 0) + 1,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", card.id);
+
+    let giftId: string | null = null;
+    if (!blank) {
+      const { data: gift } = await db
+        .from<LoyaltyGiftRow>("loyalty_gifts")
+        .insert({
+          business_id: data.businessId,
+          card_kind: "spin",
+          card_code: card.code,
+          customer_name: card.customer_name,
+          title: picked.prize.title,
+          source: data.byPhone ? "phone_spin" : "counter_spin",
+          expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        })
+        .select("id")
+        .single();
+      giftId = gift?.id ?? null;
+    }
+
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: data.businessId,
+      card_kind: "spin",
+      card_code: card.code,
+      tx_type: "spin",
+      amount: -cost,
+      balance_after: nextBalance,
+      title: picked.prize.title,
+      by_customer_phone: data.byPhone,
+      idempotency_key: `spin:${card.id}:${crypto.randomUUID()}`,
+      created_by: context.userId,
+      meta: { prize_index: picked.index, blank, ...(giftId ? { prize_gift: giftId } : {}) },
+    });
+
+    return { prize: picked.prize, prizeIndex: picked.index, blank, balance: nextBalance, giftId };
+  });
+
+// --- Gifts / Prizes Collection Queue ---
+export const collectOrUndoGift = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, giftId: uuid, undo: z.boolean().default(false) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: gift } = await db
+      .from<LoyaltyGiftRow>("loyalty_gifts")
+      .select("*")
+      .eq("id", data.giftId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!gift) throw new Error("Gift not found.");
+    const patch = data.undo
+      ? { redeemed_at: null, redeemed_by: null }
+      : { redeemed_at: new Date().toISOString(), redeemed_by: context.userId };
+    const { error } = await db.from("loyalty_gifts").update(patch).eq("id", gift.id);
+    if (error) throw new Error(error.message);
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: data.businessId,
+      card_kind: "gift",
+      card_code: gift.card_code,
+      tx_type: data.undo ? "reversal" : "gift",
+      amount: 0,
+      balance_after: 0,
+      title: data.undo ? `Undo handover: ${gift.title}` : `Handed over: ${gift.title}`,
+      idempotency_key: `gift:${gift.id}:${data.undo ? "undo" : "redeem"}:${Date.now()}`,
+      created_by: context.userId,
+    });
+    return { ok: true };
+  });
+
+// --- Challenge Streak Cards (9th Card Type) ---
+export const saveChallengeProgram = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        name: z.string().trim().min(1).max(80),
+        reward: z.string().trim().min(1).max(80),
+        days: z.number().int().min(3).max(60).default(14),
+        layout: z.enum(["weeks", "calendar", "count", "ring", "stamps"]).default("weeks"),
+        countAfterMinutes: z
+          .union([z.literal(0), z.literal(15), z.literal(30), z.literal(60), z.literal(120)])
+          .default(0),
+        restPer: z.enum(["week", "total"]).default("week"),
+        restDays: z.number().int().min(0).max(10).default(1),
+        closedDays: z.array(z.number().int().min(0).max(6)).max(6).default([]),
+        reminderHour: z.number().int().min(12).max(22).nullable().default(19),
+        finishLabel: z.string().trim().max(40).nullable().default(null),
+        finishUrl: z.string().trim().max(500).nullable().default(null),
+        color: hexColor.default("#5574FF"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: row, error } = await db
+      .from<ChallengeProgramRow>("loyalty_challenge_programs")
+      .insert({
+        business_id: data.businessId,
+        name: data.name,
+        reward: data.reward,
+        days: data.days,
+        layout: data.layout,
+        count_after_minutes: data.countAfterMinutes,
+        rest_per: data.restPer,
+        rest_days: data.restDays,
+        closed_days: data.closedDays,
+        reminder_hour: data.reminderHour,
+        finish_label: data.finishLabel || null,
+        finish_url: data.finishUrl || null,
+        color: data.color,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const issueChallengeCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        programId: uuid,
+        customerName: z.string().trim().min(1).max(80),
+        phone: z.string().trim().min(6).max(20),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const phoneKey = data.phone.replace(/\D/g, "").slice(-15);
+    const existing = await db
+      .from<ChallengeCardRow>("loyalty_challenge_cards")
+      .select("*")
+      .eq("program_id", data.programId)
+      .eq("phone_key", phoneKey)
+      .maybeSingle();
+    if (existing.data) return existing.data;
+    const { data: row, error } = await db
+      .from<ChallengeCardRow>("loyalty_challenge_cards")
+      .insert({
+        program_id: data.programId,
+        business_id: data.businessId,
+        code: generateLoyaltyCode(8),
+        customer_name: data.customerName,
+        phone_key: phoneKey,
+      })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const challengeCheckIn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, cardId: uuid, redeem: z.boolean().default(false) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: card } = await db
+      .from<ChallengeCardRow>("loyalty_challenge_cards")
+      .select("*")
+      .eq("id", data.cardId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!card) throw new Error("Challenge card not found.");
+    const { data: prog } = await db
+      .from<ChallengeProgramRow>("loyalty_challenge_programs")
+      .select("*")
+      .eq("id", card.program_id)
+      .maybeSingle();
+    if (!prog) throw new Error("Challenge programme not found.");
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    if (data.redeem) {
+      if (Number(card.balance) < Number(prog.days))
+        throw new Error("Challenge isn't complete yet.");
+      const prev = (card.progress ?? {}) as ChallengeProgress;
+      await db
+        .from<ChallengeCardRow>("loyalty_challenge_cards")
+        .update({
+          balance: 0,
+          completed_count: Number(card.completed_count ?? 0) + 1,
+          counts_at: null,
+          progress: { finished: true, ...(prev.reminded ? { reminded: prev.reminded } : {}) },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", card.id);
+      await db.from("loyalty_transactions_ext").insert({
+        business_id: data.businessId,
+        card_kind: "challenge",
+        card_code: card.code,
+        tx_type: "redeem",
+        amount: -Number(prog.days),
+        balance_after: 0,
+        title: `Challenge reward: ${prog.reward}`,
+        idempotency_key: `chal-redeem:${card.id}:${crypto.randomUUID()}`,
+        created_by: context.userId,
+      });
+      return { status: "redeemed", balance: 0 };
+    }
+
+    const caught = reviewChallengeStreak({
+      rules: {
+        days: Number(prog.days),
+        restPer: prog.rest_per,
+        restDays: Number(prog.rest_days),
+        closedDays: prog.closed_days ?? [],
+      },
+      progress: (card.progress ?? {}) as ChallengeProgress,
+      balance: Number(card.balance),
+      todayStr,
+    });
+
+    if (caught.progress.log?.[todayStr] === "c") {
+      throw new Error("Today already counts. Come back tomorrow.");
+    }
+
+    const nextProgress: ChallengeProgress = {
+      ...caught.progress,
+      start: caught.progress.start ?? todayStr,
+      log: { ...(caught.progress.log ?? {}), [todayStr]: "c" },
+    };
+    const nextBalance = caught.balance + 1;
+    await db
+      .from<ChallengeCardRow>("loyalty_challenge_cards")
+      .update({
+        balance: nextBalance,
+        progress: nextProgress,
+        last_check_in_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", card.id);
+
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: data.businessId,
+      card_kind: "challenge",
+      card_code: card.code,
+      tx_type: "check_in",
+      amount: 1,
+      balance_after: nextBalance,
+      title:
+        nextBalance >= Number(prog.days) ? "Challenge complete!" : `Day ${nextBalance} checked in`,
+      idempotency_key: `chal-day:${card.id}:${todayStr}`,
+      created_by: context.userId,
+    });
+
+    return {
+      status: nextBalance >= Number(prog.days) ? "completed" : "checked_in",
+      balance: nextBalance,
+      lostStreak: caught.lostStreak,
+    };
+  });
+
+// --- Loyalty Automations (Birthday, Win-back, Quiet Hours, Weekly Cap) ---
+export const saveLoyaltyAutomations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        birthdayEnabled: z.boolean(),
+        birthdayGift: z.string().trim().max(120),
+        birthdayMessage: z.string().trim().max(300),
+        winBackEnabled: z.boolean(),
+        winBackDays: z.number().int().min(7).max(365),
+        winBackMessage: z.string().trim().max(300),
+        challengeReminderEnabled: z.boolean(),
+        quietStartHour: z.number().int().min(0).max(23),
+        quietEndHour: z.number().int().min(0).max(23),
+        weeklyMessageLimit: z.number().int().min(1).max(3),
+        expireWarningDays: z.number().int().min(1).max(30),
+        stationEnabled: z.boolean(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { error } = await db.from("loyalty_automation_settings").upsert({
+      business_id: data.businessId,
+      birthday_enabled: data.birthdayEnabled,
+      birthday_gift: data.birthdayGift,
+      birthday_message: data.birthdayMessage,
+      win_back_enabled: data.winBackEnabled,
+      win_back_days: data.winBackDays,
+      win_back_message: data.winBackMessage,
+      challenge_reminder_enabled: data.challengeReminderEnabled,
+      quiet_start_hour: data.quietStartHour,
+      quiet_end_hour: data.quietEndHour,
+      weekly_message_limit: data.weeklyMessageLimit,
+      expire_warning_days: data.expireWarningDays,
+      station_enabled: data.stationEnabled,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// --- Native CSV Customer Import with Auto-Column Mapping & Old Balances ---
+export const importLoyaltyCsv = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        csvText: z.string().min(1).max(500_000),
+        programId: z.string().uuid().nullable().default(null),
+        targetKind: z
+          .enum(["customers_only", "stamp", "spin", "challenge"])
+          .default("customers_only"),
+        hasConsent: z.boolean().default(false),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const parsed = parseCsvText(data.csvText);
+    const map = guessCsvMapping(parsed.headings);
+    if (map.name === null)
+      throw new Error("CSV needs a 'name' (or 'full name' / 'customer') column.");
+
+    const batch = parsed.rows.slice(0, 500);
+    let imported = 0;
+    let skipped = 0;
+    const problems: string[] = [];
+
+    for (let i = 0; i < batch.length; i++) {
+      const row = batch[i]!;
+      const name = (row[map.name] ?? "").slice(0, 80).trim();
+      const email = map.email !== null ? (row[map.email] ?? "").trim().toLowerCase() : "";
+      const phone = map.phone !== null ? (row[map.phone] ?? "").trim() : "";
+      const phoneKey = phone.replace(/\D/g, "").slice(-15);
+      const balance = map.balance !== null ? parseWholeBalance(row[map.balance] ?? "") : 0;
+
+      if (!name) {
+        skipped++;
+        if (problems.length < 20) problems.push(`Row ${i + 2}: missing name`);
+        continue;
+      }
+
+      if (data.targetKind === "spin" && data.programId && phoneKey.length >= 6) {
+        const res = await db.from("loyalty_spin_cards").upsert(
+          {
+            program_id: data.programId,
+            business_id: data.businessId,
+            code: generateLoyaltyCode(8),
+            customer_name: name,
+            phone_key: phoneKey,
+            visits_balance: balance,
+          },
+          { onConflict: "program_id,phone_key", ignoreDuplicates: true },
+        );
+        if (res.error) {
+          skipped++;
+          if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
+          continue;
+        }
+      } else if (data.targetKind === "challenge" && data.programId && phoneKey.length >= 6) {
+        const res = await db.from("loyalty_challenge_cards").upsert(
+          {
+            program_id: data.programId,
+            business_id: data.businessId,
+            code: generateLoyaltyCode(8),
+            customer_name: name,
+            phone_key: phoneKey,
+            balance,
+          },
+          { onConflict: "program_id,phone_key", ignoreDuplicates: true },
+        );
+        if (res.error) {
+          skipped++;
+          if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
+          continue;
+        }
+      } else {
+        const res = await db.from("customers").insert({
+          business_id: data.businessId,
+          name,
+          ...(email ? { email } : {}),
+          ...(phone ? { phone } : {}),
+          notes: `Imported via StampPass CSV${balance > 0 ? ` · Old balance: ${balance}` : ""}${data.hasConsent ? " · Offers consent" : ""}`,
+        });
+        if (res.error) {
+          skipped++;
+          if (problems.length < 20) problems.push(`Row ${i + 2}: ${res.error.message}`);
+          continue;
+        }
+      }
+      imported++;
+    }
+
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: data.businessId,
+      card_kind: "import",
+      card_code: "CSV",
+      tx_type: "adjust",
+      amount: imported,
+      balance_after: 0,
+      title: `CSV imported ${imported} (${skipped} skipped)`,
+      idempotency_key: `csv-import:${crypto.randomUUID()}`,
+      created_by: context.userId,
+    });
+
+    return { imported, skipped, totalRows: parsed.rows.length, mapping: map, problems };
+  });

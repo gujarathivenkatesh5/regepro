@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
+import { authenticateCronRequest } from "@/lib/cron-auth.server";
 
 // Scheduled: retries queued Google Wallet pass updates (counter actions push immediately).
 // The work lives in src/lib/background-job-runner.server.ts so Master Admin "Run now" runs exactly the same code.

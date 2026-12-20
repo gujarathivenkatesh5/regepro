@@ -1,8 +1,8 @@
 // Regenerates src/content/site-i18n/<code>.json from the English source (src/lib/site-i18n.ts).
-// Run: bun scripts/translate-site.ts [codes...]   (needs LOVABLE_API_KEY). Review output before publishing.
-// Only some page texts changed? bun scripts/translate-site.ts --keys=key1,key2 [codes...] retranslates just those
+// Run: npx tsx scripts/translate-site.ts [codes...]   (needs OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY). Review output before publishing.
+// Only some page texts changed? npx tsx scripts/translate-site.ts --keys=key1,key2 [codes...] retranslates just those
 // keys into the existing bundles (and drops keys the English source no longer has).
-import { generateResponse } from "@lovable.dev/ai-gateway";
+import { generateResponse } from "../src/lib/ai-builtin.server";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { placeholders, siteSource, SITE_LANGS, TRANSLATED_LANGS, type SiteBundle } from "../src/lib/site-i18n";
 

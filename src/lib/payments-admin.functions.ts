@@ -15,8 +15,9 @@ async function perm(context: Ctx, p: "payments.view" | "payments.manage") {
 
 export const paymentsMonitor = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const db = await perm(context, "payments.view");
-  const keyId = process.env["RAZORPAY_CONNECTION_KEY_ID"] ?? "";
-  const configured = !!(process.env["LOVABLE_API_KEY"] && process.env["RAZORPAY_CONNECTION_KEY"] && keyId);
+  const { razorpayConfigured } = await import("./razorpay.server");
+  const keyId = (process.env["RAZORPAY_KEY_ID"] ?? process.env["RAZORPAY_CONNECTION_KEY_ID"] ?? "").trim();
+  const configured = razorpayConfigured();
   let verified = false; let verifyError = "";
   if (configured) {
     try { const { razorpay } = await import("./razorpay.server"); await razorpay("orders?count=1"); verified = true; }

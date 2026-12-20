@@ -53,28 +53,96 @@ export function DistributionHub({ brand, focus }: { brand: BulkBrand; focus?: Hu
     ...(can(data, "bulk.notifications.view") ? [["Admin notifications", [{ id: "notifications", label: "Notification Center" }]] as [string, { id: string; label: string }[]]] : []),
   ];
   const label = groups.flatMap(([, items]) => items).find((i) => i.id === section)?.label ?? "";
-  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-    <aside aria-label="Distribution sections" className="rounded-md border border-border p-2">
-      <div className="lg:hidden"><Label htmlFor="dist-section" className="sr-only">Distribution section</Label><select id="dist-section" className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={section} onChange={(e) => setSection(e.target.value)}>{groups.map(([g, items]) => <optgroup key={g} label={g}>{items.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}</select></div>
-      <nav className="hidden max-h-[80vh] space-y-3 overflow-y-auto lg:block">{groups.map(([g, items]) => <div key={g}><p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g}</p>{items.map((i) => <button key={i.id} type="button" aria-current={section === i.id ? "page" : undefined} onClick={() => setSection(i.id)} className={`block w-full rounded px-2 py-1 text-left text-sm ${section === i.id ? "bg-primary/15 font-medium" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}>{i.label}</button>)}</div>)}</nav>
-    </aside>
-    <section className="min-w-0 space-y-3" aria-label={label}>
-      <h2 className="text-xl font-semibold">{label}</h2>
-      {section === "overview" && <Overview rows={rows} data={data} />}
-      {section.startsWith("view:") && <ViewSection id={section.slice(5) as DistViewId} rows={rows} data={data} brand={brand} />}
-      {section === "create" && <CreateDistribution rows={rows} data={data} />}
-      {section === "campaigns" && <CampaignManager rows={rows} data={data} />}
-      {section === "batches" && <BatchManager rows={rows} data={data} />}
-      {section === "recipients" && <RecipientManager data={data} rows={rows} />}
-      {section === "history" && <HistorySection rows={rows} data={data} initial={qrFocus} />}
-      {section === "analytics" && <Analytics rows={rows} data={data} />}
-      {section === "settings" && <NotificationSettings />}
-      {section === "templates" && <TemplateManager data={data} brand={brand} />}
-      {section.startsWith("lead:") && <LeadsSection view={section.slice(5) as LeadViewId} data={data} focus={leadFocus} onFocusDone={() => setLeadFocus(undefined)} />}
-      {section === "notifications" && can(data, "bulk.notifications.view") && <NotificationsSection onOpen={open} />}
-      {section === "revoked" && can(data, "revoked.view") && <RevokedRecords scope="bulk" />}
-    </section>
-  </div>;
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <aside
+        aria-label="Distribution sections"
+        className="rounded-2xl border border-border bg-card p-3 shadow-sm lg:self-start"
+      >
+        <div className="lg:hidden">
+          <Label htmlFor="dist-section" className="sr-only">
+            Distribution section
+          </Label>
+          <select
+            id="dist-section"
+            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+            value={section}
+            onChange={(e) => setSection(e.target.value)}
+          >
+            {groups.map(([g, items]) => (
+              <optgroup key={g} label={g}>
+                {items.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        <nav className="hidden max-h-[78vh] space-y-4 overflow-y-auto pr-1 lg:block">
+          {groups.map(([g, items]) => (
+            <div key={g}>
+              <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {g}
+              </p>
+              <div className="space-y-0.5">
+                {items.map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    aria-current={section === i.id ? "page" : undefined}
+                    onClick={() => setSection(i.id)}
+                    className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                      section === i.id
+                        ? "bg-primary text-primary-foreground font-medium shadow-sm"
+                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                    }`}
+                  >
+                    {i.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+      </aside>
+      <section className="min-w-0 space-y-4" aria-label={label}>
+        <div className="rounded-2xl border border-border bg-card px-5 py-3.5 shadow-sm">
+          <h2 className="font-display text-xl font-semibold tracking-tight">{label}</h2>
+        </div>
+        {section === "overview" && <Overview rows={rows} data={data} />}
+        {section.startsWith("view:") && (
+          <ViewSection
+            id={section.slice(5) as DistViewId}
+            rows={rows}
+            data={data}
+            brand={brand}
+          />
+        )}
+        {section === "create" && <CreateDistribution rows={rows} data={data} />}
+        {section === "campaigns" && <CampaignManager rows={rows} data={data} />}
+        {section === "batches" && <BatchManager rows={rows} data={data} />}
+        {section === "recipients" && <RecipientManager data={data} rows={rows} />}
+        {section === "history" && <HistorySection rows={rows} data={data} initial={qrFocus} />}
+        {section === "analytics" && <Analytics rows={rows} data={data} />}
+        {section === "settings" && <NotificationSettings />}
+        {section === "templates" && <TemplateManager data={data} brand={brand} />}
+        {section.startsWith("lead:") && (
+          <LeadsSection
+            view={section.slice(5) as LeadViewId}
+            data={data}
+            focus={leadFocus}
+            onFocusDone={() => setLeadFocus(undefined)}
+          />
+        )}
+        {section === "notifications" && can(data, "bulk.notifications.view") && (
+          <NotificationsSection onOpen={open} />
+        )}
+        {section === "revoked" && can(data, "revoked.view") && <RevokedRecords scope="bulk" />}
+      </section>
+    </div>
+  );
 }
 
 function ViewSection({ id, rows, data, brand }: { id: DistViewId; rows: DistRow[]; data: DistributionData; brand: BulkBrand }) {
@@ -100,20 +168,41 @@ function Overview({ rows, data }: { rows: DistRow[]; data: DistributionData }) {
     ["Expired invitations", f.expired], ["Paused distributions", live.filter((r) => r.state === "paused").length], ["Recalled invitations", list.filter((r) => r.state === "recalled").length],
     ["Archived distributions", list.filter((r) => r.state === "archived").length], ["Revoked invitations", data.counts.revoked, "Kept separately under Revoked & Recalled — never in active totals"],
   ];
-  return <div className="space-y-4">
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-      <NativeSelect id="ov-campaign" label="Campaign" value={campaign} onChange={setCampaign}><option value="">All</option>{data.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
-      <NativeSelect id="ov-batch" label="Batch" value={batch} onChange={setBatch}><option value="">All</option>{data.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</NativeSelect>
-      <div><Label htmlFor="ov-qr" className="text-xs">QR ID</Label><Input id="ov-qr" className="h-9" value={qr} onChange={(e) => setQr(e.target.value)} /></div>
-      <NativeSelect id="ov-channel" label="Channel" value={channel} onChange={setChannel}><option value="">All</option>{["whatsapp", "sms", "email", "social", "copy", "qr_download", "print"].map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect>
-      <div><Label htmlFor="ov-recipient" className="text-xs">Recipient</Label><Input id="ov-recipient" className="h-9" value={recipient} onChange={(e) => setRecipient(e.target.value)} /></div>
-      <NativeSelect id="ov-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
-      <NativeSelect id="ov-state" label="Status" value={state} onChange={setState}><option value="">All</option>{["unassigned", "pending", "shared", "opened", "failed", "paused", "archived", "recalled", "expired", "activated"].map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
-      <div><Label htmlFor="ov-from" className="text-xs">Generated from</Label><Input id="ov-from" type="date" className="h-9" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-      <div><Label htmlFor="ov-to" className="text-xs">Generated to</Label><Input id="ov-to" type="date" className="h-9" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+  const hasFilters = !!(campaign || batch || qr || channel || recipient || product || state || from || to);
+  const clearFilters = () => {
+    setCampaign(""); setBatch(""); setQr(""); setChannel(""); setRecipient("");
+    setProduct(""); setState(""); setFrom(""); setTo("");
+  };
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Filter distribution metrics
+          </p>
+          {hasFilters && (
+            <Button size="sm" variant="ghost" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-5">
+          <NativeSelect id="ov-campaign" label="Campaign" value={campaign} onChange={setCampaign}><option value="">All</option>{data.campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
+          <NativeSelect id="ov-batch" label="Batch" value={batch} onChange={setBatch}><option value="">All</option>{data.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</NativeSelect>
+          <div><Label htmlFor="ov-qr" className="text-xs">QR ID</Label><Input id="ov-qr" className="h-9" value={qr} onChange={(e) => setQr(e.target.value)} /></div>
+          <NativeSelect id="ov-channel" label="Channel" value={channel} onChange={setChannel}><option value="">All</option>{["whatsapp", "sms", "email", "social", "copy", "qr_download", "print"].map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect>
+          <div><Label htmlFor="ov-recipient" className="text-xs">Recipient</Label><Input id="ov-recipient" className="h-9" value={recipient} onChange={(e) => setRecipient(e.target.value)} /></div>
+          <NativeSelect id="ov-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
+          <NativeSelect id="ov-state" label="Status" value={state} onChange={setState}><option value="">All</option>{["unassigned", "pending", "shared", "opened", "failed", "paused", "archived", "recalled", "expired", "activated"].map((s) => <option key={s} value={s}>{s}</option>)}</NativeSelect>
+          <div><Label htmlFor="ov-from" className="text-xs">Generated from</Label><Input id="ov-from" type="date" className="h-9" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div><Label htmlFor="ov-to" className="text-xs">Generated to</Label><Input id="ov-to" type="date" className="h-9" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {cards.map(([l, v, h]) => <Stat key={l} label={l} value={v} {...(h ? { hint: h } : {})} />)}
+      </div>
     </div>
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{cards.map(([l, v, h]) => <Stat key={l} label={l} value={v} {...(h ? { hint: h } : {})} />)}</div>
-  </div>;
+  );
 }
 
 function Analytics({ rows, data }: { rows: DistRow[]; data: DistributionData }) {
@@ -122,15 +211,40 @@ function Analytics({ rows, data }: { rows: DistRow[]; data: DistributionData }) 
   const groups = by === "campaign" ? data.campaigns.map((c) => ({ id: c.id, name: c.name, rows: rows.filter((r) => r.campaign?.id === c.id) })) : data.batches.map((b) => ({ id: b.id, name: b.name, rows: rows.filter((r) => r.batch_id === b.id) }));
   const stats = groups.map((g) => ({ ...g, f: funnel(g.rows, data.events, leads, data.nfcRequests.filter((n) => n.kind === "nfc" && g.rows.some((r) => r.id === n.inventory_id)).length) })).sort((a, b) => b.f.registered - a.f.registered || b.f.paid - a.f.paid);
   const pct = (v: number | null) => (v === null ? "—" : `${v}%`);
-  return <div className="space-y-3">
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-4"><NativeSelect id="an-by" label="Group by" value={by} onChange={(v) => setBy(v as "campaign" | "batch")}><option value="campaign">Campaign</option><option value="batch">Batch</option></NativeSelect>
-      <div><Label htmlFor="an-state" className="text-xs">Lead state</Label><Input id="an-state" className="h-9" value={state} onChange={(e) => setState(e.target.value)} /></div>
-      <div><Label htmlFor="an-district" className="text-xs">District</Label><Input id="an-district" className="h-9" value={district} onChange={(e) => setDistrict(e.target.value)} /></div>
-      <div><Label htmlFor="an-city" className="text-xs">City</Label><Input id="an-city" className="h-9" value={city} onChange={(e) => setCity(e.target.value)} /></div></div>
-    <p className="text-xs text-muted-foreground">Open rate = invitations opened ÷ distributed. Lead rate = leads with contact details ÷ opened. Registration rate = businesses registered ÷ opened. Paid rate = paying customers ÷ registered. Scans never count as leads.</p>
-    <div className="overflow-x-auto rounded-md border border-border"><table className="w-full min-w-[1100px] text-sm"><thead className="bg-muted/40 text-left text-xs"><tr>{["Name", "Generated", "Distributed", "Opened", "Scans", "Reg. starts", "Leads", "Registered", "Free Basic", "Smart AI", "Trials", "Paid", "NFC", "Abandoned", "Expired", "Open %", "Lead %", "Reg. %", "Paid %"].map((h) => <th key={h} className="p-2">{h}</th>)}</tr></thead>
-      <tbody>{stats.map((s) => <tr key={s.id} className="border-t border-border"><td className="p-2 font-medium">{s.name}</td>{[s.f.generated, s.f.distributed, s.f.opened, s.f.scans, s.f.registrationStarts, s.f.capturedLeads, s.f.registered, s.f.freeBasic, s.f.smartSelected, s.f.trials, s.f.paid, s.f.nfcRequests, s.f.abandoned, s.f.expired].map((v, i) => <td key={i} className="p-2">{v}</td>)}<td className="p-2">{pct(s.f.rates.openRate)}</td><td className="p-2">{pct(s.f.rates.leadRate)}</td><td className="p-2">{pct(s.f.rates.registrationRate)}</td><td className="p-2">{pct(s.f.rates.paidRate)}</td></tr>)}</tbody></table></div>
-  </div>;
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+          <NativeSelect id="an-by" label="Group by" value={by} onChange={(v) => setBy(v as "campaign" | "batch")}><option value="campaign">Campaign</option><option value="batch">Batch</option></NativeSelect>
+          <div><Label htmlFor="an-state" className="text-xs">Lead state</Label><Input id="an-state" className="h-9" value={state} onChange={(e) => setState(e.target.value)} /></div>
+          <div><Label htmlFor="an-district" className="text-xs">District</Label><Input id="an-district" className="h-9" value={district} onChange={(e) => setDistrict(e.target.value)} /></div>
+          <div><Label htmlFor="an-city" className="text-xs">City</Label><Input id="an-city" className="h-9" value={city} onChange={(e) => setCity(e.target.value)} /></div>
+        </div>
+        <p className="mt-3 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+          Open rate = invitations opened ÷ distributed. Lead rate = leads with contact details ÷ opened. Registration rate = businesses registered ÷ opened. Paid rate = paying customers ÷ registered. Scans never count as leads.
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-2xl border border-border bg-card shadow-sm">
+        <table className="w-full min-w-[1100px] text-sm">
+          <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+            <tr>{["Name", "Generated", "Distributed", "Opened", "Scans", "Reg. starts", "Leads", "Registered", "Free Basic", "Smart AI", "Trials", "Paid", "NFC", "Abandoned", "Expired", "Open %", "Lead %", "Reg. %", "Paid %"].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-border/70">
+            {stats.map((s) => (
+              <tr key={s.id} className="transition-colors hover:bg-muted/30">
+                <td className="px-3 py-2.5 font-medium">{s.name}</td>
+                {[s.f.generated, s.f.distributed, s.f.opened, s.f.scans, s.f.registrationStarts, s.f.capturedLeads, s.f.registered, s.f.freeBasic, s.f.smartSelected, s.f.trials, s.f.paid, s.f.nfcRequests, s.f.abandoned, s.f.expired].map((v, i) => <td key={i} className="px-3 py-2.5 tabular-nums">{v}</td>)}
+                <td className="px-3 py-2.5 tabular-nums">{pct(s.f.rates.openRate)}</td>
+                <td className="px-3 py-2.5 tabular-nums">{pct(s.f.rates.leadRate)}</td>
+                <td className="px-3 py-2.5 tabular-nums">{pct(s.f.rates.registrationRate)}</td>
+                <td className="px-3 py-2.5 font-semibold tabular-nums">{pct(s.f.rates.paidRate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 function HistorySection({ rows, data, initial }: { rows: DistRow[]; data: DistributionData; initial: string | undefined }) {
@@ -163,8 +277,20 @@ function CreateDistribution({ rows, data }: { rows: DistRow[]; data: Distributio
       setDone(`Distribution created for ${label}. Share it from All Distributions or the Distribution Queue.`);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not create the distribution"); } finally { setBusy(false); }
   }
-  if (!available.length) return <p className="text-sm text-muted-foreground">No unassigned QR codes in active campaigns. Generate a new batch first.</p>;
-  return <form className="grid max-w-3xl gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+  if (!available.length)
+    return (
+      <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground shadow-sm">
+        No unassigned QR codes in active campaigns. Generate a new batch first.
+      </div>
+    );
+  return (
+    <form
+      className="grid max-w-3xl gap-3.5 rounded-2xl border border-border bg-card p-5 shadow-sm sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
     <NativeSelect id="create-qr" label={`QR code (${available.length} available)`} value={chosen} onChange={setQr}>{available.slice(0, 500).map((r) => <option key={r.id} value={r.id}>{r.qr_id} · {r.campaign?.name ?? ""}</option>)}</NativeSelect>
     <NativeSelect id="create-contact" label="From recipient directory (optional)" value={contact} onChange={pickContact}><option value="">Type details instead</option>{data.contacts.filter((c) => !c.opted_out).map((c) => <option key={c.id} value={c.id}>{c.name || c.business_name} · {c.mobile || c.email}</option>)}</NativeSelect>
     <div><Label htmlFor="create-name">Recipient name</Label><Input id="create-name" value={form.name} maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
@@ -174,5 +300,6 @@ function CreateDistribution({ rows, data }: { rows: DistRow[]; data: Distributio
     <div className="sm:col-span-2"><Label htmlFor="create-message">Message (optional — the campaign template is used when empty)</Label><Textarea id="create-message" value={form.message} maxLength={2000} onChange={(e) => setForm({ ...form, message: e.target.value })} /></div>
     <div className="sm:col-span-2"><Label htmlFor="create-notes">Internal notes</Label><Textarea id="create-notes" value={form.notes} maxLength={2000} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
     <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create distribution"}</Button>{done && <p role="status" className="mt-2 text-sm">{done}</p>}</div>
-  </form>;
+    </form>
+  );
 }

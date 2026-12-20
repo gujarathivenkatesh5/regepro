@@ -1,0 +1,110 @@
+# 100% Local Self-Hosted Stack for ReviewGeniePro (macOS / Docker Desktop)
+# Zero Supabase Cloud, Zero Lovable Cloud, Zero Google OAuth login!
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rgp-local-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-reviewgeniepro}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - rgp_local_pgdata:/var/lib/postgresql/data
+      - ../vps/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-reviewgeniepro}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - rgp-local
+
+  postgrest:
+    image: postgrest/postgrest:v12.2.3
+    container_name: rgp-local-postgrest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${AUTHENTICATOR_PASSWORD:?required}@postgres:5432/${POSTGRES_DB:-reviewgeniepro}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_POOL: "10"
+      PGRST_JWT_SECRET: ${JWT_SECRET:?required}
+      PGRST_SERVER_PORT: "3001"
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_MAX_ROWS: "1000"
+      PGRST_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - rgp-local
+
+  gotrue:
+    image: supabase/gotrue:v2.167.0
+    container_name: rgp-local-gotrue
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://127.0.0.1:8080/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?required}@postgres:5432/${POSTGRES_DB:-reviewgeniepro}?search_path=auth
+      GOTRUE_SITE_URL: http://127.0.0.1:3000
+      GOTRUE_URI_ALLOW_LIST: http://127.0.0.1:3000/*,http://localhost:3000/*
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_SECRET: ${JWT_SECRET:?required}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
+    ports:
+      - "127.0.0.1:9999:9999"
+    networks:
+      - rgp-local
+
+  redis:
+    image: redis:7-alpine
+    container_name: rgp-local-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?required}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - rgp_local_redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - rgp-local
+
+volumes:
+  rgp_local_pgdata:
+  rgp_local_redisdata:
+
+networks:
+  rgp-local:
+    driver: bridge

@@ -3,18 +3,15 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Brand } from "@/components/Brand";
 import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { signInWithIdentifier } from "@/lib/account.functions";
 import { reportCloudFailure } from "@/lib/cloud-health-store";
 import { isEmailIdentifier, isValidMobile } from "@/lib/account-rules";
-import { oauthCallbackMessage, oauthErrorMessage, type OAuthProvider } from "@/lib/auth-errors";
 
 const searchSchema = z.object({ redirect: z.string().optional() });
 
@@ -45,15 +42,6 @@ function safeRedirect(r: string | undefined) {
   }
 }
 
-const GoogleLogo = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-    <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
-    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
-    <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
-    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
-  </svg>
-);
-
 function AuthPage() {
   const { redirect } = Route.useSearch();
   const navigate = useNavigate();
@@ -62,23 +50,13 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
-  const [oauthError, setOauthError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    const callbackError = oauthCallbackMessage(window.location.search, window.location.hash);
-    if (callbackError) setOauthError(callbackError);
-    supabase.auth.getSession().then(({ data, error }) => {
+    supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      if (error) {
-        setOauthError(oauthErrorMessage(error, null));
-        return;
-      }
       if (data.session) void navigate({ to: safeRedirect(redirect), replace: true });
-    }).catch((error: unknown) => {
-      if (active) setOauthError(oauthErrorMessage(error, null));
-    });
+    }).catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
       if (e === "SIGNED_IN" && s) void navigate({ to: safeRedirect(redirect), replace: true });
     });
@@ -150,30 +128,6 @@ function AuthPage() {
     }
   }
 
-  async function oauth(provider: OAuthProvider) {
-    if (oauthBusy || busy) return;
-    setOauthBusy(provider);
-    setOauthError(null);
-    try {
-      const returnUrl = new URL("/auth", window.location.origin);
-      if (redirect) returnUrl.searchParams.set("redirect", safeRedirect(redirect));
-      const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: returnUrl.toString() });
-      if (result.redirected) return;
-      if (result.error) {
-        setOauthError(oauthErrorMessage(result.error, provider));
-        return;
-      }
-      const { data, error } = await supabase.auth.getSession();
-      if (error) throw error;
-      if (!data.session) throw new Error("Sign-in session was not saved");
-      await navigate({ to: safeRedirect(redirect), replace: true });
-    } catch (error) {
-      setOauthError(oauthErrorMessage(error, provider));
-    } finally {
-      setOauthBusy(null);
-    }
-  }
-
   return (
     <div className="grid min-h-screen place-items-center px-4 pb-28 pt-12 md:pb-12">
       <div className="w-full max-w-sm animate-rise">
@@ -191,19 +145,7 @@ function AuthPage() {
                 ? "We'll email you a link to set a new password."
                 : "Use the email your admin registered for your business."}
           </p>
-          <div className="mt-6 grid gap-2">
-            <Button type="button" variant="outline" className="h-10" disabled={busy || oauthBusy !== null} onClick={() => oauth("google")}>
-              <GoogleLogo /> {oauthBusy === "google" ? "Opening Google…" : "Continue with Google"}
-            </Button>
-            <Button type="button" variant="outline" className="h-10" disabled={busy || oauthBusy !== null} onClick={() => oauth("lovable")}>
-              <LovableMark className="size-[18px]" /> {oauthBusy === "lovable" ? "Opening Lovable…" : "Continue with Lovable"}
-            </Button>
-          </div>
-          {oauthError && <p role="alert" className="mt-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{oauthError}</p>}
-          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
-          </div>
-          <form onSubmit={submit} className="grid gap-4">
+          <form onSubmit={submit} className="mt-6 grid gap-4">
             <div className="grid gap-2">
               <Label htmlFor="email">{mode === "signin" ? "Email or mobile number" : "Email"}</Label>
               <Input
@@ -232,7 +174,7 @@ function AuthPage() {
               )}
             </div>
             )}
-            <Button type="submit" variant="hero" className="h-10" disabled={busy || oauthBusy !== null}>
+            <Button type="submit" variant="hero" className="h-10" disabled={busy}>
               {busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "forgot" ? "Send reset link" : "Create account"}
             </Button>
           </form>

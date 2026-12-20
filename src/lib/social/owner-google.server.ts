@@ -48,7 +48,7 @@ export async function ownerGoogle(businessId: string): Promise<OwnerGoogle> {
         throw new OwnerGoogleUnavailable('expired', 'Your Google access has expired or was removed. Reconnect your Google account.');
       }
       const sealed = await sealSecrets({ access_token: JSON.stringify(bag) });
-      const saved = await db.from('integration_credentials').update({ secrets_ciphertext: sealed.ciphertext, secrets_iv: sealed.iv, token_expires_at: bag.expires_in ? new Date(Date.now() + bag.expires_in * 1000).toISOString() : null, oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
+      const saved = await db.from('integration_credentials').update({ status: 'ok', last_error: '', secrets_ciphertext: sealed.ciphertext, secrets_iv: sealed.iv, token_expires_at: bag.expires_in ? new Date(Date.now() + bag.expires_in * 1000).toISOString() : null, oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
       if (saved.error) throw new Error('Renewed Google access could not be saved. Try again.');
     } catch (e) {
       await db.from('integration_credentials').update({ oauth_refresh_lease_until: null }).eq('id', row.id).eq('oauth_refresh_lease_until', lease);
@@ -64,6 +64,6 @@ export async function ownerGoogle(businessId: string): Promise<OwnerGoogle> {
 /** Business IDs whose owner connected Google and picked a location (for the scheduled review sync). */
 export async function ownerGoogleBusinesses(limit = 25): Promise<string[]> {
   const { supabaseAdmin: db } = await import('@/integrations/supabase/client.server');
-  const { data } = await db.from('integration_credentials').select('business_id').eq('scope', 'business').eq('provider', 'owner_oauth_google_profile').is('revoked_at', null).neq('account_id', '').order('last_success_at', { ascending: true, nullsFirst: true }).limit(limit);
+  const { data } = await db.from('integration_credentials').select('business_id').eq('scope', 'business').eq('provider', 'owner_oauth_google_profile').is('revoked_at', null).neq('account_id', '').neq('status', 'error').order('last_success_at', { ascending: true, nullsFirst: true }).limit(limit);
   return (data ?? []).map((r) => r.business_id).filter((x): x is string => !!x);
 }

@@ -21,8 +21,17 @@ export async function syncBusinessGoogle(sb: Sb, businessId: string): Promise<{ 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const mark = async (patch: { last_synced_at?: string; sync_error: string }) => {
     if (platform) await sb.from("review_platforms").update(patch).eq("id", platform.id);
-    await supabaseAdmin.from("integration_credentials").update(patch.sync_error ? { last_error: patch.sync_error } : { last_error: "", last_success_at: new Date().toISOString() })
-      .eq("business_id", businessId).eq("provider", "owner_oauth_google_profile").is("revoked_at", null);
+    const credPatch = patch.sync_error
+      ? { status: "error", last_error: patch.sync_error }
+      : { status: "ok", last_error: "", last_success_at: new Date().toISOString() };
+    const { error: credErr } = await supabaseAdmin
+      .from("integration_credentials")
+      .update(credPatch)
+      .eq("business_id", businessId)
+      .eq("scope", "business")
+      .eq("provider", "owner_oauth_google_profile")
+      .is("revoked_at", null);
+    if (credErr) console.error("Failed to update Google sync status:", credErr.message);
   };
   let added = 0, updated = 0;
   try {

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
+import { authenticateCronRequest } from "@/lib/cron-auth.server";
 
 // Scheduled: runs due automation steps, overdue-invoice checks and outgoing webhooks.
 // The work lives in src/lib/background-job-runner.server.ts so Master Admin "Run now" runs exactly the same code.

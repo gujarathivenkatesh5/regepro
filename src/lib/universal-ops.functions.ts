@@ -1,0 +1,548 @@
+// Server functions for ReviewGeniePro's Universal Business Operations Engine:
+// Equipment & Assets, Kits (with strict overlap conflict prevention), Checkout/Return,
+// Maintenance Logs, Documents & Contracts (with expiry tracking), and Shoot->Project linking.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { asUntypedDb } from "./untyped-db";
+import { findAssetConflicts, findKitConflicts } from "./universal-ops-rules";
+
+const uuid = z.string().uuid();
+const bizId = z.string().min(1).max(40);
+
+async function requireBizManager(supabase: SupabaseClient<Database>, businessId: string) {
+  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const [canBiz, isAdmin] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+  ]);
+  if (canBiz.data === true || isAdmin.data === true) return userId;
+  throw new Error("You don't have permission to manage assets & resources for this business.");
+}
+
+async function dbAdmin() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return asUntypedDb(supabaseAdmin);
+}
+
+export interface BusinessAssetRow {
+  id: string;
+  business_id: string;
+  asset_code: string;
+  name: string;
+  category: string;
+  serial_number: string;
+  brand: string;
+  model: string;
+  image_url: string;
+  nfc_tag_id: string;
+  storage_location: string;
+  purchase_value: number;
+  warranty_until: string | null;
+  status: string;
+  condition_note: string;
+}
+
+export interface AssetKitRow {
+  id: string;
+  business_id: string;
+  name: string;
+  description: string;
+  assetIds: string[];
+}
+
+export interface AssetAllocationRow {
+  id: string;
+  business_id: string;
+  asset_id: string;
+  kit_id: string | null;
+  project_id: string | null;
+  shoot_id: string | null;
+  staff_id: string | null;
+  purpose: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+  deposit_amount: number;
+  late_fee: number;
+  checkout_note: string;
+  return_note: string;
+}
+
+export interface AssetMaintenanceRow {
+  id: string;
+  asset_id: string;
+  log_kind: string;
+  summary: string;
+  cost: number;
+  next_due_date: string | null;
+  performed_by: string;
+  created_at: string;
+}
+
+export interface BusinessDocumentRow {
+  id: string;
+  business_id: string;
+  doc_kind: string;
+  title: string;
+  project_id: string | null;
+  customer_id: string | null;
+  media_asset_id: string | null;
+  version: number;
+  status: string;
+  expires_on: string | null;
+  notes: string;
+  created_at: string;
+}
+
+export const getUniversalWorkspace = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const [
+      assetsRes,
+      kitsRes,
+      kitItemsRes,
+      allocRes,
+      maintRes,
+      docsRes,
+      projRes,
+      shootsRes,
+      staffRes,
+      custRes,
+    ] = await Promise.all([
+      db
+        .from<BusinessAssetRow>("business_assets")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("name"),
+      db
+        .from<{ id: string; business_id: string; name: string; description: string }>("asset_kits")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("name"),
+      db
+        .from<{ kit_id: string; asset_id: string }>("asset_kit_items")
+        .select("kit_id, asset_id")
+        .eq("business_id", data.businessId),
+      db
+        .from<AssetAllocationRow>("asset_allocations")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("start_at", { ascending: false })
+        .limit(150),
+      db
+        .from<AssetMaintenanceRow>("asset_maintenance_logs")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(80),
+      db
+        .from<BusinessDocumentRow>("business_documents")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(120),
+      db
+        .from<{ id: string; name: string; status: string }>("projects")
+        .select("id, name, status")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+      db
+        .from<{ id: string; title: string; project_id: string | null; status: string }>(
+          "studio_shoots",
+        )
+        .select("id, title, project_id, status")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+      db
+        .from<{ id: string; full_name: string }>("staff_members")
+        .select("id, full_name")
+        .eq("business_id", data.businessId)
+        .is("deleted_at", null)
+        .order("full_name"),
+      db
+        .from<{ id: string; name: string }>("customers")
+        .select("id, name")
+        .eq("business_id", data.businessId)
+        .order("name")
+        .limit(200),
+    ]);
+
+    const itemsByKit = new Map<string, string[]>();
+    for (const ki of kitItemsRes.data ?? []) {
+      const list = itemsByKit.get(ki.kit_id) ?? [];
+      list.push(ki.asset_id);
+      itemsByKit.set(ki.kit_id, list);
+    }
+
+    const kits: AssetKitRow[] = (kitsRes.data ?? []).map((k) => ({
+      ...k,
+      assetIds: itemsByKit.get(k.id) ?? [],
+    }));
+
+    return {
+      assets: assetsRes.data ?? [],
+      kits,
+      allocations: allocRes.data ?? [],
+      maintenanceLogs: maintRes.data ?? [],
+      documents: docsRes.data ?? [],
+      projects: projRes.data ?? [],
+      shoots: shootsRes.data ?? [],
+      staff: staffRes.data ?? [],
+      customers: custRes.data ?? [],
+    };
+  });
+
+export const saveBusinessAsset = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        assetCode: z.string().trim().min(1).max(40),
+        name: z.string().trim().min(1).max(120),
+        category: z.string().trim().max(60).default("general"),
+        serialNumber: z.string().trim().max(80).default(""),
+        brand: z.string().trim().max(60).default(""),
+        model: z.string().trim().max(60).default(""),
+        storageLocation: z.string().trim().max(100).default(""),
+        purchaseValue: z.number().min(0).max(100_000_000).default(0),
+        imageUrl: z.string().max(500).default(""),
+        nfcTagId: z.string().max(64).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const userId = await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: row, error } = await db
+      .from<BusinessAssetRow>("business_assets")
+      .insert({
+        business_id: data.businessId,
+        asset_code: data.assetCode.toUpperCase(),
+        name: data.name,
+        category: data.category,
+        serial_number: data.serialNumber,
+        brand: data.brand,
+        model: data.model,
+        storage_location: data.storageLocation,
+        purchase_value: data.purchaseValue,
+        image_url: data.imageUrl,
+        nfc_tag_id: data.nfcTagId,
+        status: "available",
+        created_by: userId,
+      })
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to create asset.");
+    return row;
+  });
+
+export const saveAssetKit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        name: z.string().trim().min(1).max(100),
+        description: z.string().max(240).default(""),
+        assetIds: z.array(uuid).min(1).max(30),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: kit, error } = await db
+      .from<{ id: string }>("asset_kits")
+      .insert({ business_id: data.businessId, name: data.name, description: data.description })
+      .select("id")
+      .single();
+    if (error || !kit) throw new Error(error?.message ?? "Failed to create equipment kit.");
+    await db.from("asset_kit_items").insert(
+      data.assetIds.map((assetId) => ({
+        kit_id: kit.id,
+        asset_id: assetId,
+        business_id: data.businessId,
+      })),
+    );
+    return { kitId: kit.id };
+  });
+
+/** Reserves a single asset OR every component inside a kit with strict server-side overlap checks. */
+export const allocateAssetOrKit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        assetId: uuid.nullable().default(null),
+        kitId: uuid.nullable().default(null),
+        projectId: uuid.nullable().default(null),
+        shootId: uuid.nullable().default(null),
+        staffId: uuid.nullable().default(null),
+        purpose: z.string().trim().max(180).default(""),
+        startAt: z.string().min(10),
+        endAt: z.string().min(10),
+        depositAmount: z.number().min(0).max(5_000_000).default(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const userId = await requireBizManager(context.supabase, data.businessId);
+    if (!data.assetId && !data.kitId) throw new Error("Select an asset or equipment kit.");
+    if (new Date(data.endAt).getTime() <= new Date(data.startAt).getTime()) {
+      throw new Error("Return time must be after start time.");
+    }
+    const db = await dbAdmin();
+    let targetAssetIds: string[] = [];
+    if (data.kitId) {
+      const items = await db
+        .from<{ asset_id: string }>("asset_kit_items")
+        .select("asset_id")
+        .eq("kit_id", data.kitId)
+        .eq("business_id", data.businessId);
+      targetAssetIds = (items.data ?? []).map((i) => i.asset_id);
+      if (targetAssetIds.length === 0) throw new Error("This equipment kit has no assets.");
+    } else if (data.assetId) {
+      targetAssetIds = [data.assetId];
+    }
+
+    const existingRes = await db
+      .from<AssetAllocationRow>("asset_allocations")
+      .select("id, asset_id, start_at, end_at, status")
+      .eq("business_id", data.businessId)
+      .in("status", ["reserved", "checked_out"]);
+
+    const normalized = (existingRes.data ?? []).map((r) => ({
+      id: r.id,
+      assetId: r.asset_id,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      status: r.status,
+    }));
+
+    const window = { startAt: data.startAt, endAt: data.endAt };
+    if (targetAssetIds.length > 1) {
+      const kitCheck = findKitConflicts(targetAssetIds, window, normalized);
+      if (!kitCheck.ok) {
+        throw new Error(
+          `Equipment kit conflict: ${kitCheck.conflictingAssetIds.length} asset(s) already booked during this time window.`,
+        );
+      }
+    } else {
+      const single = findAssetConflicts(targetAssetIds[0]!, window, normalized);
+      if (single.length > 0) {
+        throw new Error(
+          "Conflict: this asset is already reserved or checked out during that time.",
+        );
+      }
+    }
+
+    await db.from("asset_allocations").insert(
+      targetAssetIds.map((assetId) => ({
+        business_id: data.businessId,
+        asset_id: assetId,
+        kit_id: data.kitId,
+        project_id: data.projectId,
+        shoot_id: data.shootId,
+        staff_id: data.staffId,
+        purpose: data.purpose,
+        start_at: data.startAt,
+        end_at: data.endAt,
+        deposit_amount: data.depositAmount,
+        status: "reserved",
+        created_by: userId,
+      })),
+    );
+    await db
+      .from("business_assets")
+      .update({ status: "reserved", updated_at: new Date().toISOString() })
+      .in("id", targetAssetIds)
+      .eq("business_id", data.businessId);
+    return { ok: true, count: targetAssetIds.length };
+  });
+
+export const transitionAllocationStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        allocationId: uuid,
+        status: z.enum(["checked_out", "returned", "damaged", "cancelled"]),
+        note: z.string().max(240).default(""),
+        lateFee: z.number().min(0).max(500_000).default(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: alloc } = await db
+      .from<{ id: string; asset_id: string }>("asset_allocations")
+      .select("id, asset_id")
+      .eq("id", data.allocationId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!alloc) throw new Error("Allocation not found.");
+
+    const nowIso = new Date().toISOString();
+    const patch: Record<string, unknown> = { status: data.status, late_fee: data.lateFee };
+    if (data.status === "checked_out") {
+      patch["checked_out_at"] = nowIso;
+      patch["checkout_note"] = data.note;
+    } else if (data.status === "returned" || data.status === "damaged") {
+      patch["returned_at"] = nowIso;
+      patch["return_note"] = data.note;
+    }
+    await db.from("asset_allocations").update(patch).eq("id", alloc.id);
+
+    const nextAssetStatus =
+      data.status === "checked_out"
+        ? "in_use"
+        : data.status === "damaged"
+          ? "damaged"
+          : "available";
+    await db
+      .from("business_assets")
+      .update({ status: nextAssetStatus, condition_note: data.note, updated_at: nowIso })
+      .eq("id", alloc.asset_id);
+    return { ok: true };
+  });
+
+export const logAssetMaintenance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        assetId: uuid,
+        logKind: z.enum(["maintenance", "inspection", "damage", "calibration", "repair"]),
+        summary: z.string().trim().min(1).max(240),
+        cost: z.number().min(0).max(5_000_000).default(0),
+        nextDueDate: z.string().nullable().default(null),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    await db.from("asset_maintenance_logs").insert({
+      business_id: data.businessId,
+      asset_id: data.assetId,
+      log_kind: data.logKind,
+      summary: data.summary,
+      cost: data.cost,
+      next_due_date: data.nextDueDate,
+    });
+    if (data.logKind === "maintenance" || data.logKind === "repair") {
+      await db
+        .from("business_assets")
+        .update({ status: "under_maintenance", updated_at: new Date().toISOString() })
+        .eq("id", data.assetId)
+        .eq("business_id", data.businessId);
+    }
+    return { ok: true };
+  });
+
+export const linkShootToProject = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, shootId: uuid, projectId: uuid.nullable() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("studio_shoots")
+      .update({ project_id: data.projectId })
+      .eq("id", data.shootId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const saveBusinessDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        docKind: z.enum([
+          "contract",
+          "agreement",
+          "quotation",
+          "work_order",
+          "job_card",
+          "call_sheet",
+          "shot_list",
+          "warranty",
+          "certificate",
+          "license",
+          "service_report",
+          "delivery_proof",
+          "design_proof",
+          "rental_agreement",
+          "other",
+        ]),
+        title: z.string().trim().min(1).max(120),
+        projectId: uuid.nullable().default(null),
+        customerId: uuid.nullable().default(null),
+        mediaAssetId: uuid.nullable().default(null),
+        expiresOn: z.string().nullable().default(null),
+        notes: z.string().max(400).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const userId = await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    const { data: row, error } = await db
+      .from<BusinessDocumentRow>("business_documents")
+      .insert({
+        business_id: data.businessId,
+        doc_kind: data.docKind,
+        title: data.title,
+        project_id: data.projectId,
+        customer_id: data.customerId,
+        media_asset_id: data.mediaAssetId,
+        expires_on: data.expiresOn,
+        notes: data.notes,
+        status: "draft",
+        created_by: userId,
+      })
+      .select("*")
+      .single();
+    if (error || !row) throw new Error(error?.message ?? "Failed to save document.");
+    return row;
+  });
+
+export const updateDocumentStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        id: uuid,
+        status: z.enum(["draft", "sent", "approved", "signed", "expired", "archived"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBizManager(context.supabase, data.businessId);
+    const db = await dbAdmin();
+    await db
+      .from("business_documents")
+      .update({ status: data.status, updated_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    return { ok: true };
+  });

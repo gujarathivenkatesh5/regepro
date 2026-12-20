@@ -6,7 +6,11 @@ import { assertPublicHost } from "./ai-providers.server";
 import { validateWebhookUrl } from "./webhook-rules";
 
 export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: string, endpointId: string, event: string, payload: unknown): Promise<{ ok: boolean; status: number | null }> {
-  const { data: ep } = await sb.from("webhook_endpoints").select("url, secret, secret_ciphertext, secret_iv, active").eq("id", endpointId).eq("business_id", businessId).maybeSingle();
+  const { data: ep, error: epError } = await sb.from("webhook_endpoints").select("url, secret, secret_ciphertext, secret_iv, active").eq("id", endpointId).eq("business_id", businessId).maybeSingle();
+  if (epError) {
+    console.error("Webhook endpoint lookup failed:", epError.message);
+    return { ok: false, status: null };
+  }
   if (!ep || !ep.active) return { ok: false, status: null };
   const target = validateWebhookUrl(ep.url);
   if (!target.ok) return saveResult(sb, businessId, endpointId, event, false, null, "Destination rejected by network safety checks.");
@@ -32,7 +36,8 @@ export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: s
     }
     await assertPublicHost(target.url.hostname);
   } catch (e) {
-    const reason = e instanceof Error && e.message.includes("Address not allowed") ? e.message : "Webhook secret could not be read safely.";
+    const msg = e instanceof Error ? e.message : "";
+    const reason = msg.includes("Address not allowed") || msg.includes("Encryption secret is not set") ? msg : "Webhook secret could not be read safely.";
     console.warn("Webhook delivery blocked", reason);
     return saveResult(sb, businessId, endpointId, event, false, null, reason);
   }
@@ -46,7 +51,9 @@ export async function deliverWebhook(sb: SupabaseClient<Database>, businessId: s
 }
 
 async function saveResult(sb: SupabaseClient<Database>, businessId: string, endpointId: string, event: string, ok: boolean, status: number | null, response: string) {
-  await sb.from("webhook_deliveries").insert({ business_id: businessId, endpoint_id: endpointId, event, ok, status_code: status, response: response.slice(0, 1000) });
-  await sb.from("webhook_endpoints").update({ last_status: status, last_delivery_at: new Date().toISOString() }).eq("id", endpointId).eq("business_id", businessId);
+  const ins = await sb.from("webhook_deliveries").insert({ business_id: businessId, endpoint_id: endpointId, event, ok, status_code: status, response: response.slice(0, 1000) });
+  if (ins.error) console.error("Failed to record webhook delivery:", ins.error.message);
+  const upd = await sb.from("webhook_endpoints").update({ last_status: status, last_delivery_at: new Date().toISOString() }).eq("id", endpointId).eq("business_id", businessId);
+  if (upd.error) console.error("Failed to update webhook endpoint status:", upd.error.message);
   return { ok, status };
 }

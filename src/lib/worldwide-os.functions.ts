@@ -1,0 +1,644 @@
+// Server functions for Worldwide All-in-One Business OS:
+// Global tax/currency settings, Unified Omnichannel Inbox, Client Portal & E-Signatures,
+// Recurring Billing Plans, Automation Playbooks, and Double-Entry Accounting Exports.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { asUntypedDb } from "@/lib/untyped-db";
+import {
+  DEFAULT_AUTOMATION_PLAYBOOKS,
+  nextBillingDate,
+  type BillingCadence,
+  type JournalExpense,
+  type JournalInvoice,
+} from "@/lib/worldwide-os-rules";
+
+const bid = z.string().regex(BUSINESS_ID_RE);
+
+export type GlobalSettingsRow = {
+  business_id: string;
+  country_iso: string;
+  currency: string;
+  tax_system: "gst" | "vat" | "sales_tax" | "consumption_tax" | "none";
+  tax_label: string;
+  tax_rate: number;
+  tax_inclusive: boolean;
+  tax_id_label: string;
+  tax_id_value: string;
+  invoice_title: string;
+  default_language: string;
+  rtl_enabled: boolean;
+};
+
+export type ConversationRow = {
+  id: string;
+  business_id: string;
+  customer_name: string;
+  customer_contact: string;
+  channel: "whatsapp" | "sms" | "email" | "instagram" | "facebook" | "webchat" | "review";
+  status: "open" | "pending" | "resolved" | "spam";
+  subject: string;
+  assigned_to: string;
+  unread_count: number;
+  last_message_preview: string;
+  last_message_at: string;
+};
+
+export type MessageRow = {
+  id: string;
+  conversation_id: string;
+  direction: "inbound" | "outbound" | "note";
+  sender_name: string;
+  body: string;
+  created_at: string;
+};
+
+export type PortalDocRow = {
+  id: string;
+  token: string;
+  doc_type: "proposal" | "contract" | "waiver" | "payment_link";
+  title: string;
+  customer_name: string;
+  customer_email: string;
+  body: string;
+  amount: number;
+  currency: string;
+  status: "draft" | "sent" | "signed" | "paid" | "expired" | "cancelled";
+  expires_at: string | null;
+  signed_at: string | null;
+  signer_name: string;
+  signature_sha256: string;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export type RecurringPlanRow = {
+  id: string;
+  customer_name: string;
+  customer_email: string;
+  title: string;
+  amount: number;
+  currency: string;
+  tax_rate: number;
+  cadence: BillingCadence;
+  next_bill_date: string;
+  dunning_days: number;
+  cycles_completed: number;
+  status: "active" | "paused" | "cancelled";
+  last_billed_at: string | null;
+};
+
+export type PlaybookRow = {
+  id: string;
+  playbook_key: string;
+  title: string;
+  trigger_event: string;
+  channel: "whatsapp" | "sms" | "email" | "push" | "internal";
+  delay_minutes: number;
+  template_body: string;
+  enabled: boolean;
+  runs_count: number;
+  last_run_at: string | null;
+};
+
+type RpcCaller = {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+};
+
+async function assertManage(supabase: unknown, businessId: string) {
+  const { data } = await (supabase as RpcCaller).rpc("can_manage_business", {
+    _business_id: businessId,
+  });
+  if (data !== true) throw new Error("You don't have permission to manage this business.");
+  return asUntypedDb(supabase);
+}
+
+// -------- Global Settings --------
+export const getGlobalSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }): Promise<GlobalSettingsRow | null> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: row, error } = await db
+      .from("business_global_settings")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (row as GlobalSettingsRow | null) ?? null;
+  });
+
+export const saveGlobalSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        country_iso: z.string().trim().min(2).max(10),
+        currency: z.string().trim().length(3),
+        tax_system: z.enum(["gst", "vat", "sales_tax", "consumption_tax", "none"]),
+        tax_label: z.string().trim().min(1).max(30),
+        tax_rate: z.number().min(0).max(100),
+        tax_inclusive: z.boolean(),
+        tax_id_label: z.string().trim().min(1).max(40),
+        tax_id_value: z.string().trim().max(80).default(""),
+        invoice_title: z.string().trim().min(1).max(60),
+        default_language: z.string().trim().min(2).max(10).default("en"),
+        rtl_enabled: z.boolean().default(false),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { businessId, ...rest } = data;
+    const { error } = await db.from("business_global_settings").upsert({
+      business_id: businessId,
+      ...rest,
+      currency: rest.currency.toUpperCase(),
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// -------- Omnichannel Inbox --------
+export const listInboxConversations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }): Promise<ConversationRow[]> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: rows, error } = await db
+      .from("omnichannel_conversations")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .order("last_message_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (rows ?? []) as ConversationRow[];
+  });
+
+export const createInboxConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        customer_name: z.string().trim().min(1).max(120),
+        customer_contact: z.string().trim().max(160).default(""),
+        channel: z.enum(["whatsapp", "sms", "email", "instagram", "facebook", "webchat", "review"]),
+        subject: z.string().trim().max(180).default(""),
+        body: z.string().trim().min(1).max(4000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: conv, error } = await db
+      .from("omnichannel_conversations")
+      .insert({
+        business_id: data.businessId,
+        customer_name: data.customer_name,
+        customer_contact: data.customer_contact,
+        channel: data.channel,
+        subject: data.subject,
+        status: "open",
+        unread_count: 1,
+        last_message_preview: data.body.slice(0, 140),
+        last_message_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    if (error || !conv) throw new Error(error?.message ?? "Could not create conversation");
+    const convId = String((conv as { id: string }).id);
+    const msgRes = await db.from("omnichannel_messages").insert({
+      business_id: data.businessId,
+      conversation_id: convId,
+      direction: "inbound",
+      sender_name: data.customer_name,
+      body: data.body,
+    });
+    if (msgRes.error) throw new Error(msgRes.error.message);
+    return { id: convId };
+  });
+
+export const getInboxMessages = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bid, conversationId: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }): Promise<MessageRow[]> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    await db
+      .from("omnichannel_conversations")
+      .update({ unread_count: 0 })
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId);
+    const { data: rows, error } = await db
+      .from("omnichannel_messages")
+      .select("id, conversation_id, direction, sender_name, body, created_at")
+      .eq("business_id", data.businessId)
+      .eq("conversation_id", data.conversationId)
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (rows ?? []) as MessageRow[];
+  });
+
+export const sendInboxMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        conversationId: z.string().uuid(),
+        direction: z.enum(["outbound", "note", "inbound"]).default("outbound"),
+        sender_name: z.string().trim().max(100).default("Team"),
+        body: z.string().trim().min(1).max(4000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db.from("omnichannel_messages").insert({
+      business_id: data.businessId,
+      conversation_id: data.conversationId,
+      direction: data.direction,
+      sender_name: data.sender_name,
+      body: data.body,
+    });
+    if (error) throw new Error(error.message);
+    await db
+      .from("omnichannel_conversations")
+      .update({
+        last_message_preview: data.body.slice(0, 140),
+        last_message_at: new Date().toISOString(),
+      })
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId);
+    return { ok: true };
+  });
+
+export const setInboxStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        conversationId: z.string().uuid(),
+        status: z.enum(["open", "pending", "resolved", "spam"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db
+      .from("omnichannel_conversations")
+      .update({ status: data.status })
+      .eq("id", data.conversationId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// -------- Client Portal & E-Signatures --------
+export const listPortalDocuments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }): Promise<PortalDocRow[]> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: rows, error } = await db
+      .from("client_portal_documents")
+      .select(
+        "id, token, doc_type, title, customer_name, customer_email, body, amount, currency, status, expires_at, signed_at, signer_name, signature_sha256, paid_at, created_at",
+      )
+      .eq("business_id", data.businessId)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r) => ({
+      ...(r as PortalDocRow),
+      amount: Number((r as { amount?: number | string }).amount ?? 0),
+    }));
+  });
+
+export const createPortalDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        doc_type: z.enum(["proposal", "contract", "waiver", "payment_link"]),
+        title: z.string().trim().min(2).max(180),
+        customer_name: z.string().trim().min(1).max(120),
+        customer_email: z.string().trim().max(200).default(""),
+        body: z.string().max(15000).default(""),
+        amount: z.number().min(0).max(100_000_000).default(0),
+        currency: z.string().trim().length(3).default("INR"),
+        expires_at: z.string().nullable().default(null),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: row, error } = await db
+      .from("client_portal_documents")
+      .insert({
+        business_id: data.businessId,
+        doc_type: data.doc_type,
+        title: data.title,
+        customer_name: data.customer_name,
+        customer_email: data.customer_email,
+        body: data.body,
+        amount: data.amount,
+        currency: data.currency.toUpperCase(),
+        status: "sent",
+        expires_at: data.expires_at ? new Date(`${data.expires_at}T23:59:59Z`).toISOString() : null,
+      })
+      .select("id, token")
+      .single();
+    if (error) throw new Error(error.message);
+    return row as { id: string; token: string };
+  });
+
+export const markPortalDocPaid = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db
+      .from("client_portal_documents")
+      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// Public token-scoped portal read & e-signature
+export type PublicPortalDoc = {
+  id: string;
+  business_id: string;
+  business_name: string;
+  business_logo: string;
+  doc_type: string;
+  title: string;
+  customer_name: string;
+  body: string;
+  amount: number;
+  currency: string;
+  status: string;
+  expires_at: string | null;
+  signed_at: string | null;
+  signer_name: string;
+  signature_sha256: string;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export const getPublicPortalDocument = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ token: z.string().trim().min(8).max(120) }).parse(d))
+  .handler(async ({ data }): Promise<PublicPortalDoc | null> => {
+    const { createPublicClient } = await import("@/lib/public-client.server");
+    const { data: rows, error } = await (createPublicClient() as unknown as RpcCaller).rpc(
+      "get_portal_document_by_token",
+      { _token: data.token },
+    );
+    if (error) throw new Error(error.message);
+    const first = (rows as PublicPortalDoc[] | null)?.[0];
+    return first ? { ...first, amount: Number(first.amount ?? 0) } : null;
+  });
+
+export const signPublicPortalDocument = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        token: z.string().trim().min(8).max(120),
+        signerName: z.string().trim().min(2).max(120),
+        signerEmail: z.string().trim().max(200).default(""),
+        signatureData: z.string().max(150000).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { createPublicClient } = await import("@/lib/public-client.server");
+    const { data: rows, error } = await (createPublicClient() as unknown as RpcCaller).rpc(
+      "sign_portal_document",
+      {
+        _token: data.token,
+        _signer_name: data.signerName,
+        _signer_email: data.signerEmail,
+        _signature_data: data.signatureData,
+        _signer_ip: "",
+        _signer_ua: "",
+      },
+    );
+    if (error) throw new Error(error.message);
+    const res = (
+      rows as { ok: boolean; status: string; signature_sha256: string; signed_at: string }[] | null
+    )?.[0];
+    if (!res) throw new Error("Signature failed");
+    return res;
+  });
+
+// -------- Recurring Billing Plans --------
+export const listRecurringPlans = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }): Promise<RecurringPlanRow[]> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: rows, error } = await db
+      .from("recurring_billing_plans")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .order("next_bill_date", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r) => ({
+      ...(r as RecurringPlanRow),
+      amount: Number((r as { amount?: number | string }).amount ?? 0),
+      tax_rate: Number((r as { tax_rate?: number | string }).tax_rate ?? 0),
+    }));
+  });
+
+export const createRecurringPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        customer_name: z.string().trim().min(1).max(120),
+        customer_email: z.string().trim().max(200).default(""),
+        title: z.string().trim().min(2).max(160),
+        amount: z.number().positive().max(100_000_000),
+        currency: z.string().trim().length(3).default("INR"),
+        tax_rate: z.number().min(0).max(100).default(0),
+        cadence: z.enum(["weekly", "monthly", "quarterly", "yearly"]).default("monthly"),
+        next_bill_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        dunning_days: z.number().int().min(0).max(60).default(3),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { businessId, ...rest } = data;
+    const { error } = await db.from("recurring_billing_plans").insert({
+      business_id: businessId,
+      ...rest,
+      currency: rest.currency.toUpperCase(),
+      status: "active",
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const runRecurringCycle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: plan, error } = await db
+      .from("recurring_billing_plans")
+      .select("*")
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .single();
+    if (error || !plan) throw new Error(error?.message ?? "Plan not found");
+    const p = plan as RecurringPlanRow;
+    const nextDate = nextBillingDate(p.next_bill_date, p.cadence);
+    const upd = await db
+      .from("recurring_billing_plans")
+      .update({
+        cycles_completed: p.cycles_completed + 1,
+        next_bill_date: nextDate,
+        last_billed_at: new Date().toISOString(),
+      })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (upd.error) throw new Error(upd.error.message);
+    return { nextDate, cycles: p.cycles_completed + 1 };
+  });
+
+export const setRecurringStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        status: z.enum(["active", "paused", "cancelled"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { error } = await db
+      .from("recurring_billing_plans")
+      .update({ status: data.status })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// -------- Automation Playbooks --------
+export const listAutomationPlaybooks = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(async ({ data, context }): Promise<PlaybookRow[]> => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const { data: existing, error } = await db
+      .from("business_automation_playbooks")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    if ((existing ?? []).length === 0) {
+      await db.from("business_automation_playbooks").insert(
+        DEFAULT_AUTOMATION_PLAYBOOKS.map((p) => ({
+          business_id: data.businessId,
+          ...p,
+          enabled: false,
+        })),
+      );
+      const seeded = await db
+        .from("business_automation_playbooks")
+        .select("*")
+        .eq("business_id", data.businessId)
+        .order("created_at", { ascending: true });
+      return (seeded.data ?? []) as PlaybookRow[];
+    }
+    return (existing ?? []) as PlaybookRow[];
+  });
+
+export const toggleAutomationPlaybook = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bid,
+        id: z.string().uuid(),
+        enabled: z.boolean(),
+        template_body: z.string().trim().min(5).max(1000).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await assertManage(context.supabase, data.businessId);
+    const patch: Record<string, unknown> = { enabled: data.enabled };
+    if (data.template_body !== undefined) patch["template_body"] = data.template_body;
+    const { error } = await db
+      .from("business_automation_playbooks")
+      .update(patch)
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// -------- Accounting Export Data --------
+export const loadAccountingExportData = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      businessName: string;
+      invoices: JournalInvoice[];
+      expenses: JournalExpense[];
+    }> => {
+      const db = await assertManage(context.supabase, data.businessId);
+      const [biz, inv, exp] = await Promise.all([
+        db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
+        db
+          .from("invoices")
+          .select("number, issue_date, customer_name, subtotal, tax_total, total, currency, status")
+          .eq("business_id", data.businessId)
+          .neq("status", "cancelled")
+          .order("issue_date", { ascending: false })
+          .limit(500),
+        db
+          .from("expenses")
+          .select("expense_date, created_at, category, description, amount")
+          .eq("business_id", data.businessId)
+          .order("created_at", { ascending: false })
+          .limit(500),
+      ]);
+      return {
+        businessName: String((biz.data as { name?: string } | null)?.name ?? "Business"),
+        invoices: ((inv.data ?? []) as JournalInvoice[]).map((i) => ({
+          ...i,
+          subtotal: Number(i.subtotal ?? 0),
+          tax_total: Number(i.tax_total ?? 0),
+          total: Number(i.total ?? 0),
+        })),
+        expenses: ((exp.data ?? []) as JournalExpense[]).map((e) => ({
+          ...e,
+          amount: Number(e.amount ?? 0),
+        })),
+      };
+    },
+  );

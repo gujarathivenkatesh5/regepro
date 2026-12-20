@@ -38,8 +38,12 @@ async function aiModelSync(): Promise<Work> {
   const { speedCheckDue } = await import("@/lib/ai-features");
   if (sp?.model_selection === "fastest" && speedCheckDue(sp.last_speed_check_at, sp.speed_check_hours)) {
     const { runSpeedChecks } = await import("@/lib/ai-speed.server");
-    speed = await runSpeedChecks(supabaseAdmin as unknown as { from: (t: string) => any }).catch(() => null);
-    await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: new Date().toISOString() }).eq("id", 1);
+    try {
+      speed = await runSpeedChecks(supabaseAdmin as unknown as { from: (t: string) => any });
+      await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: new Date().toISOString() }).eq("id", 1);
+    } catch (e) {
+      console.error("AI speed checks failed; keeping previous last_speed_check_at", e instanceof Error ? e.message : e);
+    }
   }
   return { summary: `${r.providers} providers checked, ${r.added} models added, ${r.errors.length} errors`, detail: { providers: r.providers, added: r.added, errors: r.errors.length, speed } };
 }
@@ -48,7 +52,8 @@ async function automations(): Promise<Work> {
   const { deliverWebhook } = await import("@/lib/webhooks.server");
   const { data: tick, error } = await supabaseAdmin.rpc("automation_tick");
   if (error) throw new Error("The automation step runner failed.");
-  const { data: due } = await supabaseAdmin.from("automation_queue").select("*").eq("status", "pending").in("kind", ["webhook", "ai_reply"]).lte("run_at", new Date().toISOString()).order("run_at").limit(50);
+  const { data: due, error: dueError } = await supabaseAdmin.from("automation_queue").select("*").eq("status", "pending").in("kind", ["webhook", "ai_reply"]).lte("run_at", new Date().toISOString()).order("run_at").limit(50);
+  if (dueError) throw new Error("The automation queue couldn't be read.");
   let sent = 0; let failed = 0;
   for (const q of due ?? []) {
     let ok = false; let err = "";
@@ -56,7 +61,11 @@ async function automations(): Promise<Work> {
       if (q.kind === "webhook") {
         const action = q.action as { endpoint_id?: string; params?: { endpoint_id?: string } };
         const endpoint = action.endpoint_id ?? action.params?.endpoint_id;
-        if (endpoint) ok = (await deliverWebhook(supabaseAdmin, q.business_id, endpoint, q.event, q.payload)).ok; else err = "no endpoint";
+        if (endpoint) {
+          const delivery = await deliverWebhook(supabaseAdmin, q.business_id, endpoint, q.event, q.payload);
+          ok = delivery.ok;
+          if (!ok) err = delivery.status ? `Webhook HTTP ${delivery.status}` : "Webhook delivery failed";
+        } else err = "no endpoint";
       } else {
         // AI reply drafts for new reviews: saved as a draft for the owner, never published automatically.
         const p = q.payload as { id?: string; rating?: number; review_text?: string; reviewer_name?: string };

@@ -1,0 +1,35 @@
+[Unit]
+Description=ReviewGeniePro Web Application (TanStack Start Node.js)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rgp
+Group=rgp
+WorkingDirectory=/opt/reviewgeniepro/current
+EnvironmentFile=/etc/reviewgeniepro/.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=NODE_OPTIONS=--max-old-space-size=2048
+ExecStart=/usr/bin/node /opt/reviewgeniepro/current/.output/server/index.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening & resource bounds (KVM 4 safe)
+MemoryMax=2560M
+CPUQuota=200%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/reviewgeniepro/storage /var/log/reviewgeniepro
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rgp-web
+
+[Install]
+WantedBy=multi-user.target

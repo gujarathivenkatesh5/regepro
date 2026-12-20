@@ -295,8 +295,14 @@ export const platformHealth = createServerFn({ method: "POST" }).middleware([req
   ]);
   const syncs = ((sync.data ?? []) as { last_success_at: string | null; last_error: string | null }[]).map((r) => ({ last_synced_at: r.last_success_at, sync_error: r.last_error }));
   const hooks = (wh.data ?? []) as { ok: boolean }[];
+  const [{ builtinAiConfigured }, { cronSecretConfigured }, { razorpayConfigured }, { emailConfigured }] = await Promise.all([
+    import("./ai-builtin.server"),
+    import("./cron-auth.server"),
+    import("./razorpay.server"),
+    import("./email.server"),
+  ]);
   return {
-    env: { ai: !!process.env["LOVABLE_API_KEY"], google: !!process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"], cron: !!process.env["LOVABLE_CRON_SECRET"], aiKeys: !!process.env["AI_KEYS_SECRET"], payments: !!(process.env["RAZORPAY_CONNECTION_KEY"] && process.env["RAZORPAY_CONNECTION_KEY_ID"]) },
+    env: { ai: builtinAiConfigured(), google: !!process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"], cron: cronSecretConfigured(), aiKeys: !!process.env["AI_KEYS_SECRET"], payments: razorpayConfigured(), email: emailConfigured() },
     queuePending: q.count ?? 0, queueFailed: failed.count ?? 0,
     lastAutomationRun: ((runs.data ?? []) as { created_at: string }[])[0]?.created_at ?? null,
     googleLinked: syncs.length, googleLastSync: syncs.map((s) => s.last_synced_at).filter(Boolean).sort().at(-1) ?? null, googleErrors: syncs.filter((s) => s.sync_error).length,

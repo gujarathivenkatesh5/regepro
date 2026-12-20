@@ -7,7 +7,14 @@ import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
 
 export type ModuleScreenProps = ModuleProps & { myStaffId?: string | undefined };
 type Screen = LazyExoticComponent<ComponentType<ModuleScreenProps>>;
-export type ModuleDef = { id: string; label: string; group: string; view: string[]; screen: Screen; everyone?: boolean };
+export type ModuleDef = {
+  id: string;
+  label: string;
+  group: string;
+  view: string[];
+  screen: Screen;
+  everyone?: boolean;
+};
 
 function load<T extends Record<string, unknown>>(imp: () => Promise<T>, name: keyof T): Screen {
   return lazy(() => imp().then((m) => ({ default: m[name] as ComponentType<ModuleScreenProps> })));
@@ -24,57 +31,469 @@ const aiChat = () => import("./AiChatScreen");
 const org = () => import("./OrgScreens");
 const sv = () => import("./ServiceScreens");
 const dr = () => import("./DataRequestScreens");
+const posFloor = () => import("./RestaurantFloorPosPanel");
+const kds = () => import("./KitchenBarDisplayPanel");
+const recipes = () => import("./RecipeTaxHardwarePanel");
+const indHub = () => import("./IndustryToolsHub");
+const brandHub = () => import("../growth/GrowthExpansionHub");
+const uniOps = () => import("./UniversalOpsWorkspace");
+const indSetup = () => import("../manage/IndustryModuleSetupPanel");
+const worldwideHub = () => import("./WorldwideOsHub");
+const customEngine = () => import("./FeatureCustomisationEngine");
 
-export const MODULE_GROUPS = ["Organisation", "Operations", "Inventory & purchasing", "Finance", "Customers", "Growth", "AI & automation", "Reports & integrations", "Services & agency", "Account"] as const;
+export const MODULE_GROUPS = [
+  "Organisation",
+  "Operations",
+  "Inventory & purchasing",
+  "Finance",
+  "Customers",
+  "Growth",
+  "AI & automation",
+  "Reports & integrations",
+  "Services & agency",
+  "Account",
+] as const;
 
 export const MODULES: ModuleDef[] = [
-  { id: "appointments", label: "Appointments", group: "Operations", view: ["bookings.view", "bookings.manage"], screen: load(bk, "AppointmentsScreen") },
-  { id: "calendars", label: "Staff & room calendars", group: "Operations", view: ["bookings.manage"], screen: load(bk, "ResourcesScreen") },
-  { id: "booking_page", label: "Online booking page", group: "Operations", view: ["bookings.manage"], screen: load(bk, "BookingSettingsScreen") },
-  { id: "booking_rules", label: "Blocked times & special days", group: "Operations", view: ["bookings.manage"], screen: load(bk, "BookingCalendarRulesScreen") },
-  { id: "queue", label: "Queue tokens", group: "Operations", view: ["queue.manage", "bookings.view"], screen: load(bk, "QueueScreen") },
-  { id: "projects", label: "Projects", group: "Operations", view: ["projects.view", "projects.manage"], screen: load(pj, "ProjectsScreen") },
-  { id: "products", label: "Products & services", group: "Inventory & purchasing", view: ["inventory.view", "inventory.manage"], screen: load(inv, "ProductsScreen") },
-  { id: "stock", label: "Stock & ledger", group: "Inventory & purchasing", view: ["inventory.view", "inventory.manage"], screen: load(inv, "StockScreen") },
-  { id: "warehouses", label: "Warehouses", group: "Inventory & purchasing", view: ["inventory.view", "inventory.manage"], screen: load(inv, "WarehousesScreen") },
-  { id: "suppliers", label: "Suppliers", group: "Inventory & purchasing", view: ["purchasing.manage", "inventory.view"], screen: load(inv, "SuppliersScreen") },
-  { id: "purchase_orders", label: "Purchase orders", group: "Inventory & purchasing", view: ["purchasing.manage", "inventory.view"], screen: load(inv, "PurchaseOrdersScreen") },
-  { id: "finance", label: "Finance dashboard", group: "Finance", view: ["finance.view", "finance.manage"], screen: load(fin, "FinanceDashboard") },
-  { id: "invoices", label: "Invoices & payments", group: "Finance", view: ["finance.view", "finance.manage"], screen: load(fin, "InvoicesScreen") },
-  { id: "expenses", label: "Expenses", group: "Finance", view: ["finance.view", "finance.manage", "expenses.approve"], screen: load(fin, "ExpensesScreen"), everyone: true },
-  { id: "budgets", label: "Budgets", group: "Finance", view: ["finance.view", "finance.manage"], screen: load(fin, "BudgetsScreen") },
-  { id: "advances", label: "Staff advances & loans", group: "Finance", view: ["finance.manage", "payroll.manage"], screen: load(fin, "AdvancesScreen") },
-  { id: "tickets", label: "Support tickets", group: "Customers", view: ["support.view", "support.manage"], screen: load(sp, "TicketsScreen") },
-  { id: "loyalty", label: "Loyalty & referrals", group: "Customers", view: ["loyalty.manage", "loyalty.view", "loyalty.enrol", "loyalty.earn", "loyalty.redeem", "loyalty.sell", "loyalty.correct", "loyalty.referrals"], screen: load(ls, "LoyaltyScreen") },
-  { id: "promotions", label: "Vouchers & coupons", group: "Customers", view: ["promotions.view", "promotions.create", "promotions.manage", "promotions.redeem", "promotions.approve", "promotions.reports", "loyalty.manage"], screen: load(() => import("./BusinessPromotionsPanel"), "PromotionsScreen") },
-  { id: "shop", label: "Online shop", group: "Customers", view: ["shop.manage"], screen: load(ls, "ShopScreen") },
-  { id: "approvals", label: "Approvals", group: "Organisation", view: ["approvals.decide"], screen: load(org, "ApprovalsScreen"), everyone: true },
-  { id: "org_units", label: "Regions, zones & teams", group: "Organisation", view: ["org.manage", "staff.view"], screen: load(org, "OrgUnitsScreen") },
-  { id: "invitations", label: "Staff invitations", group: "Organisation", view: ["staff.manage"], screen: load(org, "InvitationsScreen") },
-  { id: "exits", label: "Exits & handover", group: "Organisation", view: ["org.manage", "staff.view"], screen: load(org, "ExitsScreen") },
-  { id: "workflows", label: "Workflows", group: "Organisation", view: ["workflows.manage"], screen: load(org, "WorkflowsScreen"), everyone: true },
-  { id: "templates", label: "Industry templates", group: "Organisation", view: ["org.manage"], screen: load(org, "IndustryTemplatesScreen") },
-  { id: "custom_fields", label: "Custom fields", group: "Organisation", view: [], screen: load(org, "CustomFieldsScreen") },
-  { id: "seo_audit", label: "Website check (SEO)", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "SeoAuditScreen") },
-  { id: "repairs", label: "Repair Centre", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "RepairCentreScreen") },
-  { id: "google_profile", label: "Google Business Profile", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "GoogleProfileScreen") },
-  { id: "listings", label: "Listings manager", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "ListingsScreen") },
-  { id: "keywords", label: "Keywords & rank tracking", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "KeywordsScreen") },
-  { id: "competitors", label: "Competitors", group: "Growth", view: ["seo.view", "seo.manage"], screen: load(gr, "CompetitorsScreen") },
-  { id: "campaigns", label: "Campaigns", group: "Growth", view: ["marketing.manage"], screen: load(gr, "CampaignsScreen") },
-  { id: "content_calendar", label: "Content calendar", group: "Growth", view: ["marketing.manage"], screen: load(gr, "ContentCalendarScreen") },
-  { id: "media", label: "Media library", group: "Growth", view: ["marketing.manage"], screen: load(gr, "MediaLibraryScreen") },
-  { id: "ai_studio", label: "AI Studio", group: "AI & automation", view: ["ai.use"], screen: load(ai, "AiStudioScreen") },
-  { id: "ai_chat", label: "AI Chat", group: "AI & automation", view: ["ai.use"], screen: load(aiChat, "AiChatScreen") },
-  { id: "attendance_insights", label: "Attendance insights", group: "AI & automation", view: ["attendance.approve", "attendance.view"], screen: load(ai, "AttendanceInsightsScreen") },
-  { id: "automations", label: "Automations", group: "AI & automation", view: ["automation.manage"], screen: load(ai, "AutomationsScreen") },
-  { id: "reports", label: "Report builder", group: "Reports & integrations", view: ["reports.view"], screen: load(ai, "ReportsScreen") },
-  { id: "integrations", label: "Integrations & Social Media", group: "Reports & integrations", view: ["integrations.manage"], screen: load(ai, "IntegrationsScreen") },
-  { id: "marketplace", label: "Professional services", group: "Services & agency", view: [], screen: load(sv, "MarketplaceScreen") },
-  { id: "client_approvals", label: "Client approvals", group: "Services & agency", view: ["marketing.manage"], screen: load(sv, "ClientApprovalsScreen") },
-  { id: "agency", label: "Agency & franchise", group: "Services & agency", view: [], screen: load(sv, "AgencyScreen") },
-  { id: "billing", label: "Plan & billing", group: "Account", view: [], screen: load(sv, "BillingScreen") },
-  { id: "data_requests", label: "Data & deletion requests", group: "Account", view: ["crm.manage", "staff.manage"], screen: load(dr, "DataRequestsScreen") },
+  {
+    id: "appointments",
+    label: "Appointments",
+    group: "Operations",
+    view: ["bookings.view", "bookings.manage"],
+    screen: load(bk, "AppointmentsScreen"),
+  },
+  {
+    id: "pos_floor",
+    label: "Floor & tables",
+    group: "Operations",
+    view: ["bookings.view", "bookings.manage", "finance.manage"],
+    screen: load(posFloor, "PosFloorScreen"),
+  },
+  {
+    id: "pos_billing",
+    label: "POS billing",
+    group: "Operations",
+    view: ["finance.view", "finance.manage", "bookings.manage"],
+    screen: load(posFloor, "PosBillingScreen"),
+  },
+  {
+    id: "kds_kot",
+    label: "Kitchen display (KOT)",
+    group: "Operations",
+    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    screen: load(kds, "KotScreen"),
+  },
+  {
+    id: "kds_bot",
+    label: "Bar display (BOT)",
+    group: "Operations",
+    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    screen: load(kds, "BotScreen"),
+  },
+  {
+    id: "reservations",
+    label: "Reservations & waitlist",
+    group: "Operations",
+    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    screen: load(posFloor, "ReservationsScreen"),
+  },
+  {
+    id: "recipes_reports",
+    label: "Recipes, GST & printers",
+    group: "Operations",
+    view: ["inventory.view", "inventory.manage", "finance.manage"],
+    screen: load(recipes, "OpsRecipesReportsScreen"),
+  },
+  {
+    id: "industry_tools",
+    label: "Industry tools hub",
+    group: "Operations",
+    view: [],
+    screen: load(indHub, "IndustryToolsScreen"),
+    everyone: true,
+  },
+  {
+    id: "universal_workspace",
+    label: "Assets, kits & blueprints",
+    group: "Operations",
+    view: [],
+    screen: load(uniOps, "UniversalWorkspaceScreen"),
+    everyone: true,
+  },
+  {
+    id: "industry_setup",
+    label: "Industry & module setup",
+    group: "Account",
+    view: [],
+    screen: load(indSetup, "IndustrySetupScreen"),
+    everyone: true,
+  },
+  {
+    id: "worldwide_hub",
+    label: "Worldwide Business OS",
+    group: "Operations",
+    view: [],
+    screen: load(worldwideHub, "WorldwideOsHub"),
+    everyone: true,
+  },
+  {
+    id: "customisation_engine",
+    label: "Feature customisation",
+    group: "Account",
+    view: [],
+    screen: load(customEngine, "FeatureCustomisationEngine"),
+    everyone: true,
+  },
+  {
+    id: "calendars",
+    label: "Staff & room calendars",
+    group: "Operations",
+    view: ["bookings.manage"],
+    screen: load(bk, "ResourcesScreen"),
+  },
+  {
+    id: "booking_page",
+    label: "Online booking page",
+    group: "Operations",
+    view: ["bookings.manage"],
+    screen: load(bk, "BookingSettingsScreen"),
+  },
+  {
+    id: "booking_rules",
+    label: "Blocked times & special days",
+    group: "Operations",
+    view: ["bookings.manage"],
+    screen: load(bk, "BookingCalendarRulesScreen"),
+  },
+  {
+    id: "queue",
+    label: "Queue tokens",
+    group: "Operations",
+    view: ["queue.manage", "bookings.view"],
+    screen: load(bk, "QueueScreen"),
+  },
+  {
+    id: "projects",
+    label: "Projects",
+    group: "Operations",
+    view: ["projects.view", "projects.manage"],
+    screen: load(pj, "ProjectsScreen"),
+  },
+  {
+    id: "products",
+    label: "Products & services",
+    group: "Inventory & purchasing",
+    view: ["inventory.view", "inventory.manage"],
+    screen: load(inv, "ProductsScreen"),
+  },
+  {
+    id: "stock",
+    label: "Stock & ledger",
+    group: "Inventory & purchasing",
+    view: ["inventory.view", "inventory.manage"],
+    screen: load(inv, "StockScreen"),
+  },
+  {
+    id: "warehouses",
+    label: "Warehouses",
+    group: "Inventory & purchasing",
+    view: ["inventory.view", "inventory.manage"],
+    screen: load(inv, "WarehousesScreen"),
+  },
+  {
+    id: "suppliers",
+    label: "Suppliers",
+    group: "Inventory & purchasing",
+    view: ["purchasing.manage", "inventory.view"],
+    screen: load(inv, "SuppliersScreen"),
+  },
+  {
+    id: "purchase_orders",
+    label: "Purchase orders",
+    group: "Inventory & purchasing",
+    view: ["purchasing.manage", "inventory.view"],
+    screen: load(inv, "PurchaseOrdersScreen"),
+  },
+  {
+    id: "finance",
+    label: "Finance dashboard",
+    group: "Finance",
+    view: ["finance.view", "finance.manage"],
+    screen: load(fin, "FinanceDashboard"),
+  },
+  {
+    id: "invoices",
+    label: "Invoices & payments",
+    group: "Finance",
+    view: ["finance.view", "finance.manage"],
+    screen: load(fin, "InvoicesScreen"),
+  },
+  {
+    id: "expenses",
+    label: "Expenses",
+    group: "Finance",
+    view: ["finance.view", "finance.manage", "expenses.approve"],
+    screen: load(fin, "ExpensesScreen"),
+    everyone: true,
+  },
+  {
+    id: "budgets",
+    label: "Budgets",
+    group: "Finance",
+    view: ["finance.view", "finance.manage"],
+    screen: load(fin, "BudgetsScreen"),
+  },
+  {
+    id: "advances",
+    label: "Staff advances & loans",
+    group: "Finance",
+    view: ["finance.manage", "payroll.manage"],
+    screen: load(fin, "AdvancesScreen"),
+  },
+  {
+    id: "tickets",
+    label: "Support tickets",
+    group: "Customers",
+    view: ["support.view", "support.manage"],
+    screen: load(sp, "TicketsScreen"),
+  },
+  {
+    id: "loyalty",
+    label: "Loyalty & referrals",
+    group: "Customers",
+    view: [
+      "loyalty.manage",
+      "loyalty.view",
+      "loyalty.enrol",
+      "loyalty.earn",
+      "loyalty.redeem",
+      "loyalty.sell",
+      "loyalty.correct",
+      "loyalty.referrals",
+    ],
+    screen: load(ls, "LoyaltyScreen"),
+  },
+  {
+    id: "promotions",
+    label: "Vouchers & coupons",
+    group: "Customers",
+    view: [
+      "promotions.view",
+      "promotions.create",
+      "promotions.manage",
+      "promotions.redeem",
+      "promotions.approve",
+      "promotions.reports",
+      "loyalty.manage",
+    ],
+    screen: load(() => import("./BusinessPromotionsPanel"), "PromotionsScreen"),
+  },
+  {
+    id: "shop",
+    label: "Online shop",
+    group: "Customers",
+    view: ["shop.manage"],
+    screen: load(ls, "ShopScreen"),
+  },
+  {
+    id: "approvals",
+    label: "Approvals",
+    group: "Organisation",
+    view: ["approvals.decide"],
+    screen: load(org, "ApprovalsScreen"),
+    everyone: true,
+  },
+  {
+    id: "org_units",
+    label: "Regions, zones & teams",
+    group: "Organisation",
+    view: ["org.manage", "staff.view"],
+    screen: load(org, "OrgUnitsScreen"),
+  },
+  {
+    id: "invitations",
+    label: "Staff invitations",
+    group: "Organisation",
+    view: ["staff.manage"],
+    screen: load(org, "InvitationsScreen"),
+  },
+  {
+    id: "exits",
+    label: "Exits & handover",
+    group: "Organisation",
+    view: ["org.manage", "staff.view"],
+    screen: load(org, "ExitsScreen"),
+  },
+  {
+    id: "workflows",
+    label: "Workflows",
+    group: "Organisation",
+    view: ["workflows.manage"],
+    screen: load(org, "WorkflowsScreen"),
+    everyone: true,
+  },
+  {
+    id: "templates",
+    label: "Industry templates",
+    group: "Organisation",
+    view: ["org.manage"],
+    screen: load(org, "IndustryTemplatesScreen"),
+  },
+  {
+    id: "custom_fields",
+    label: "Custom fields",
+    group: "Organisation",
+    view: [],
+    screen: load(org, "CustomFieldsScreen"),
+  },
+  {
+    id: "seo_audit",
+    label: "Website check (SEO)",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "SeoAuditScreen"),
+  },
+  {
+    id: "repairs",
+    label: "Repair Centre",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "RepairCentreScreen"),
+  },
+  {
+    id: "google_profile",
+    label: "Google Business Profile",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "GoogleProfileScreen"),
+  },
+  {
+    id: "listings",
+    label: "Listings manager",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "ListingsScreen"),
+  },
+  {
+    id: "keywords",
+    label: "Keywords & rank tracking",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "KeywordsScreen"),
+  },
+  {
+    id: "competitors",
+    label: "Competitors",
+    group: "Growth",
+    view: ["seo.view", "seo.manage"],
+    screen: load(gr, "CompetitorsScreen"),
+  },
+  {
+    id: "campaigns",
+    label: "Campaigns",
+    group: "Growth",
+    view: ["marketing.manage"],
+    screen: load(gr, "CampaignsScreen"),
+  },
+  {
+    id: "content_calendar",
+    label: "Content calendar",
+    group: "Growth",
+    view: ["marketing.manage"],
+    screen: load(gr, "ContentCalendarScreen"),
+  },
+  {
+    id: "media",
+    label: "Media library",
+    group: "Growth",
+    view: ["marketing.manage"],
+    screen: load(gr, "MediaLibraryScreen"),
+  },
+  {
+    id: "growth_brand_hub",
+    label: "Growth & Brand Studio",
+    group: "Growth",
+    view: [],
+    screen: load(brandHub, "GrowthBrandStudioScreen"),
+    everyone: true,
+  },
+  {
+    id: "ai_studio",
+    label: "AI Studio",
+    group: "AI & automation",
+    view: ["ai.use"],
+    screen: load(ai, "AiStudioScreen"),
+  },
+  {
+    id: "ai_chat",
+    label: "AI Chat",
+    group: "AI & automation",
+    view: ["ai.use"],
+    screen: load(aiChat, "AiChatScreen"),
+  },
+  {
+    id: "attendance_insights",
+    label: "Attendance insights",
+    group: "AI & automation",
+    view: ["attendance.approve", "attendance.view"],
+    screen: load(ai, "AttendanceInsightsScreen"),
+  },
+  {
+    id: "automations",
+    label: "Automations",
+    group: "AI & automation",
+    view: ["automation.manage"],
+    screen: load(ai, "AutomationsScreen"),
+  },
+  {
+    id: "reports",
+    label: "Report builder",
+    group: "Reports & integrations",
+    view: ["reports.view"],
+    screen: load(ai, "ReportsScreen"),
+  },
+  {
+    id: "integrations",
+    label: "Integrations & Social Media",
+    group: "Reports & integrations",
+    view: ["integrations.manage"],
+    screen: load(ai, "IntegrationsScreen"),
+  },
+  {
+    id: "marketplace",
+    label: "Professional services",
+    group: "Services & agency",
+    view: [],
+    screen: load(sv, "MarketplaceScreen"),
+  },
+  {
+    id: "client_approvals",
+    label: "Client approvals",
+    group: "Services & agency",
+    view: ["marketing.manage"],
+    screen: load(sv, "ClientApprovalsScreen"),
+  },
+  {
+    id: "agency",
+    label: "Agency & franchise",
+    group: "Services & agency",
+    view: [],
+    screen: load(sv, "AgencyScreen"),
+  },
+  {
+    id: "billing",
+    label: "Plan & billing",
+    group: "Account",
+    view: [],
+    screen: load(sv, "BillingScreen"),
+  },
+  {
+    id: "data_requests",
+    label: "Data & deletion requests",
+    group: "Account",
+    view: ["crm.manage", "staff.manage"],
+    screen: load(dr, "DataRequestsScreen"),
+  },
 ];
 
 export const MODULE_IDS = new Set(MODULES.map((m) => m.id));
@@ -87,5 +506,9 @@ export function ModuleView({ id, ...props }: ModuleScreenProps & { id: string })
   const m = MODULES.find((x) => x.id === id);
   if (!m) return null;
   const S = m.screen;
-  return <Suspense fallback={<div className="glass h-48 animate-pulse rounded-2xl" />}><S {...props} /></Suspense>;
+  return (
+    <Suspense fallback={<div className="glass h-48 animate-pulse rounded-2xl" />}>
+      <S {...props} />
+    </Suspense>
+  );
 }

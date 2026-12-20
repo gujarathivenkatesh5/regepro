@@ -96,8 +96,9 @@ export const confirmPlanPayment = createServerFn({ method: "POST" })
 
 /** Whether Razorpay is connected (no secret values are returned). */
 export const paymentsReady = createServerFn({ method: "GET" }).handler(async () => {
-  const id = process.env["RAZORPAY_CONNECTION_KEY_ID"] ?? "";
-  return { ready: !!(process.env["LOVABLE_API_KEY"] && process.env["RAZORPAY_CONNECTION_KEY"] && id), live: id.startsWith("rzp_live_") };
+  const { razorpayConfigured } = await import("./razorpay.server");
+  const id = (process.env["RAZORPAY_KEY_ID"] ?? process.env["RAZORPAY_CONNECTION_KEY_ID"] ?? "").trim();
+  return { ready: razorpayConfigured(), live: id.startsWith("rzp_live_") };
 });
 
 /** Plans this business can pay for online, with prices from the database (standard active plans + its own custom plan). */

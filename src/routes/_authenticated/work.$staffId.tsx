@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
 import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin, QrCode } from "lucide-react";
@@ -13,7 +14,14 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { StaffTab } from "@/components/people/StaffTab";
 import { AttendanceTab } from "@/components/people/AttendanceTab";
@@ -36,28 +44,77 @@ import { MyPayslipsTab, PayrollTab } from "@/components/people/PayrollTab";
 import { HrDocumentsTab, MyDocumentsTab } from "@/components/people/HrDocumentsTab";
 import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MODULES, MODULE_IDS, ModuleView, canSeeModule } from "@/components/ops/registry";
+import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
 import {
-  can, canAny, clockIn, flagLabel, LEAVE_TYPES, leaveDays, localDateIn, monthBounds, monthSummary, WEEKDAYS, workedHours,
+  can,
+  canAny,
+  clockIn,
+  flagLabel,
+  LEAVE_TYPES,
+  leaveDays,
+  localDateIn,
+  monthBounds,
+  monthSummary,
+  WEEKDAYS,
+  workedHours,
   type PermissionSet,
 } from "@/lib/people-rules";
 import { cn } from "@/lib/utils";
 import { useModuleAccess } from "@/hooks/use-module-access";
 import { sectionHidden } from "@/lib/module-catalog";
 
-const VIEWS = ["me", "my_tasks", "payslips", "payroll", "my_documents", "hr_documents", "news", "team_tasks", "team_news", "performance", "team_performance", "appreciation", "staff", "attendance", "leave", "shifts", "crm", "leads", "customers", "quotes", "reports", "team_appreciation", "employee_qr", "awards"] as const;
+const VIEWS = [
+  "me",
+  "my_tasks",
+  "payslips",
+  "payroll",
+  "my_documents",
+  "hr_documents",
+  "news",
+  "team_tasks",
+  "team_news",
+  "performance",
+  "team_performance",
+  "appreciation",
+  "staff",
+  "attendance",
+  "leave",
+  "shifts",
+  "crm",
+  "leads",
+  "customers",
+  "quotes",
+  "reports",
+  "team_appreciation",
+  "employee_qr",
+  "awards",
+] as const;
 type View = (typeof VIEWS)[number] | (string & {});
 
 export const Route = createFileRoute("/_authenticated/work/$staffId")({
   staticData: { sitemap: false },
-  validateSearch: z.object({ view: z.string().max(40).refine((v) => (VIEWS as readonly string[]).includes(v) || MODULE_IDS.has(v)).optional().catch(undefined) }),
+  validateSearch: z.object({
+    view: z
+      .string()
+      .max(40)
+      .refine((v) => (VIEWS as readonly string[]).includes(v) || MODULE_IDS.has(v))
+      .optional()
+      .catch(undefined),
+  }),
   head: () => ({
     meta: [
       { title: "My workplace — ReviewGeniePro" },
-      { name: "description", content: "Check in and out, see your attendance and shift, and request leave." },
+      {
+        name: "description",
+        content: "Check in and out, see your attendance and shift, and request leave.",
+      },
       { property: "og:title", content: "My workplace — ReviewGeniePro" },
-      { property: "og:description", content: "Check in and out, see your attendance and shift, and request leave." },
+      {
+        property: "og:description",
+        content: "Check in and out, see your attendance and shift, and request leave.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -67,9 +124,23 @@ export const Route = createFileRoute("/_authenticated/work/$staffId")({
 
 /** Team views on this page → the dashboard section they belong to in Modules & Features. */
 const WORK_VIEW_KEY: Record<string, string> = {
-  attendance: "attendance", leave: "leave", staff: "staff", team_tasks: "tasks", team_news: "announcements", team_performance: "performance",
-  shifts: "shifts", payroll: "payroll", hr_documents: "hr_documents", crm: "crm", leads: "leads", customers: "customers", quotes: "quotes",
-  reports: "sales_reports", team_appreciation: "appreciation", employee_qr: "appreciation_qr", awards: "awards",
+  attendance: "attendance",
+  leave: "leave",
+  staff: "staff",
+  team_tasks: "tasks",
+  team_news: "announcements",
+  team_performance: "performance",
+  shifts: "shifts",
+  payroll: "payroll",
+  hr_documents: "hr_documents",
+  crm: "crm",
+  leads: "leads",
+  customers: "customers",
+  quotes: "quotes",
+  reports: "sales_reports",
+  team_appreciation: "appreciation",
+  employee_qr: "appreciation_qr",
+  awards: "awards",
 };
 
 function WorkPage() {
@@ -79,9 +150,34 @@ function WorkPage() {
   const { data: places = [], isLoading } = useWorkplaces();
   const w = places.find((p) => p.staff_id === staffId);
   const moduleAccess = useModuleAccess(w?.business_id);
+  const googleStatusFn = useServerFn(getGoogleStatus);
+  const canSeo = Boolean(
+    w && canAny({ all: false, perms: w.permissions ?? [] }, ["seo.view", "seo.manage"]),
+  );
+  const googleQ = useQuery({
+    queryKey: ["google-status", w?.business_id],
+    enabled: Boolean(w?.business_id) && canSeo,
+    retry: false,
+    queryFn: () => googleStatusFn({ data: { businessId: w!.business_id } }),
+  });
 
-  if (isLoading) return <Shell><div className="glass h-40 animate-pulse rounded-2xl" /></Shell>;
-  if (!w) return <Shell><div className="glass rounded-2xl p-8 text-center"><h1 className="text-xl font-semibold">You don't have access to this workplace</h1><p className="mt-2 text-sm text-muted-foreground">Your access may have been removed. Ask your manager.</p></div></Shell>;
+  if (isLoading)
+    return (
+      <Shell>
+        <div className="glass h-40 animate-pulse rounded-2xl" />
+      </Shell>
+    );
+  if (!w)
+    return (
+      <Shell>
+        <div className="glass rounded-2xl p-8 text-center">
+          <h1 className="text-xl font-semibold">You don't have access to this workplace</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your access may have been removed. Ask your manager.
+          </p>
+        </div>
+      </Shell>
+    );
 
   const perms: PermissionSet = { all: false, perms: w.permissions };
   const branchId = w.role_scope === "branch" ? w.branch_id : null;
@@ -94,12 +190,25 @@ function WorkPage() {
     { id: "appreciation", label: "My appreciation", show: true },
     { id: "payslips", label: "My payslips", show: true },
     { id: "my_documents", label: "My documents", show: true },
-    { id: "attendance", label: "Team attendance", show: canAny(perms, ["attendance.view", "attendance.approve", "attendance.terminals"]) },
+    {
+      id: "attendance",
+      label: "Team attendance",
+      show: canAny(perms, ["attendance.view", "attendance.approve", "attendance.terminals"]),
+    },
     { id: "leave", label: "Team leave", show: can(perms, "leave.approve") },
     { id: "staff", label: "Staff", show: canAny(perms, ["staff.view", "staff.manage"]) },
     { id: "team_tasks", label: "Team tasks", show: can(perms, "tasks.manage") },
     { id: "team_news", label: "Post announcements", show: can(perms, "announcements.manage") },
-    { id: "team_performance", label: "Team performance", show: canAny(perms, ["staff.view", "staff.manage", "appreciation.view", "appreciation.manage"]) },
+    {
+      id: "team_performance",
+      label: "Team performance",
+      show: canAny(perms, [
+        "staff.view",
+        "staff.manage",
+        "appreciation.view",
+        "appreciation.manage",
+      ]),
+    },
     { id: "shifts", label: "Shifts", show: can(perms, "shifts.manage") },
     { id: "payroll", label: "Payroll", show: can(perms, "payroll.manage") },
     { id: "hr_documents", label: "HR documents", show: can(perms, "documents.manage") },
@@ -108,55 +217,169 @@ function WorkPage() {
     { id: "customers", label: "Customers", show: crm.own || crm.seeAll },
     { id: "quotes", label: "Quotations", show: crm.own || crm.seeAll },
     { id: "reports", label: "Sales reports", show: crm.reports },
-    { id: "team_appreciation", label: "Team appreciation", show: canAny(perms, ["appreciation.view", "appreciation.manage"]) },
-    { id: "employee_qr", label: "Employee QR codes", show: canAny(perms, ["appreciation.manage", "staff.manage"]) },
-    { id: "awards", label: "Awards", show: canAny(perms, ["appreciation.view", "appreciation.manage"]) },
-    ...MODULES.map((m) => ({ id: m.id as View, label: m.everyone && !m.view.some((p) => can(perms, p as never)) ? `My ${m.label.toLowerCase()}` : m.label, show: canSeeModule(m, perms) })),
+    {
+      id: "team_appreciation",
+      label: "Team appreciation",
+      show: canAny(perms, ["appreciation.view", "appreciation.manage"]),
+    },
+    {
+      id: "employee_qr",
+      label: "Employee QR codes",
+      show: canAny(perms, ["appreciation.manage", "staff.manage"]),
+    },
+    {
+      id: "awards",
+      label: "Awards",
+      show: canAny(perms, ["appreciation.view", "appreciation.manage"]),
+    },
+    ...MODULES.map((m) => ({
+      id: m.id as View,
+      label:
+        m.everyone && !m.view.some((p) => can(perms, p as never))
+          ? `My ${m.label.toLowerCase()}`
+          : m.label,
+      show: canSeeModule(m, perms),
+    })),
   ];
   // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
-  const visible = tabs.filter((t, i) => t.show && !sectionHidden(i < tabs.length - MODULES.length ? (WORK_VIEW_KEY[t.id] ?? "") : t.id, moduleAccess));
+  const visible = tabs.filter((t, i) => {
+    if (t.id === "google_profile" && !googleQ.data?.configured) return false;
+    return (
+      t.show &&
+      !sectionHidden(
+        i < tabs.length - MODULES.length ? (WORK_VIEW_KEY[t.id] ?? "") : t.id,
+        moduleAccess,
+      )
+    );
+  });
   const current = visible.some((t) => t.id === view) ? view : "me";
 
   return (
     <Shell>
       <div className="mb-6">
-        <p className="text-sm text-muted-foreground">{w.business_name}{w.branch_name ? ` · ${w.branch_name}` : ""}</p>
+        <p className="text-sm text-muted-foreground">
+          {w.business_name}
+          {w.branch_name ? ` · ${w.branch_name}` : ""}
+        </p>
         <h1 className="text-3xl font-bold">Hi, {w.full_name.split(" ")[0]}</h1>
-        <p className="text-muted-foreground">{[w.job_title, w.role_name].filter(Boolean).join(" · ") || "Team member"}</p>
+        <p className="text-muted-foreground">
+          {[w.job_title, w.role_name].filter(Boolean).join(" · ") || "Team member"}
+        </p>
       </div>
       {visible.length > 1 && (
         <div className="mb-6 flex flex-wrap gap-1" role="tablist">
           {visible.map((t) => (
-            <Button key={t.id} role="tab" aria-selected={current === t.id} size="sm" variant={current === t.id ? "secondary" : "ghost"}
-              onClick={() => navigate({ search: { view: t.id }, replace: true })}>{t.label}</Button>
+            <Button
+              key={t.id}
+              role="tab"
+              aria-selected={current === t.id}
+              size="sm"
+              variant={current === t.id ? "secondary" : "ghost"}
+              onClick={() => navigate({ search: { view: t.id }, replace: true })}
+            >
+              {t.label}
+            </Button>
           ))}
         </div>
       )}
-      {current === "me" && <MyDay staffId={staffId} businessId={w.business_id} timezone={w.timezone} shift={w.shift_name ? { name: w.shift_name, start: w.shift_start, end: w.shift_end } : null} />}
-      {current === "attendance" && <AttendanceTab businessId={w.business_id} perms={perms} timezone={w.timezone} terminalBranchId={branchId} />}
+      {current === "me" && (
+        <MyDay
+          staffId={staffId}
+          businessId={w.business_id}
+          timezone={w.timezone}
+          shift={
+            w.shift_name ? { name: w.shift_name, start: w.shift_start, end: w.shift_end } : null
+          }
+        />
+      )}
+      {current === "attendance" && (
+        <AttendanceTab
+          businessId={w.business_id}
+          perms={perms}
+          timezone={w.timezone}
+          terminalBranchId={branchId}
+        />
+      )}
       {current === "leave" && <LeaveTab businessId={w.business_id} perms={perms} />}
-      {current === "staff" && <StaffTab businessId={w.business_id} perms={perms} myBranchId={branchId} />}
-      {current === "crm" && <CrmDashboardTab businessId={w.business_id} perms={perms} myStaffId={w.staff_id} onGo={(t) => navigate({ search: { view: t === "quotes" ? "quotes" : t }, replace: true })} />}
+      {current === "staff" && (
+        <StaffTab businessId={w.business_id} perms={perms} myBranchId={branchId} />
+      )}
+      {current === "crm" && (
+        <CrmDashboardTab
+          businessId={w.business_id}
+          perms={perms}
+          myStaffId={w.staff_id}
+          onGo={(t) => navigate({ search: { view: t === "quotes" ? "quotes" : t }, replace: true })}
+        />
+      )}
       {current === "leads" && <PipelineTab businessId={w.business_id} perms={perms} />}
       {current === "customers" && <CustomersTab businessId={w.business_id} perms={perms} />}
       {current === "quotes" && <QuotationsTab businessId={w.business_id} perms={perms} />}
       {current === "reports" && <SalesReportsTab businessId={w.business_id} perms={perms} />}
-      {current === "my_tasks" && <TasksTab businessId={w.business_id} perms={perms} timezone={w.timezone} myStaffId={staffId} myName={w.full_name} />}
-      {current === "team_tasks" && <TasksTab businessId={w.business_id} perms={perms} timezone={w.timezone} myName={w.full_name} />}
-      {current === "news" && <AnnouncementsTab businessId={w.business_id} perms={perms} myStaffId={staffId} />}
+      {current === "my_tasks" && (
+        <TasksTab
+          businessId={w.business_id}
+          perms={perms}
+          timezone={w.timezone}
+          myStaffId={staffId}
+          myName={w.full_name}
+        />
+      )}
+      {current === "team_tasks" && (
+        <TasksTab
+          businessId={w.business_id}
+          perms={perms}
+          timezone={w.timezone}
+          myName={w.full_name}
+        />
+      )}
+      {current === "news" && (
+        <AnnouncementsTab businessId={w.business_id} perms={perms} myStaffId={staffId} />
+      )}
       {current === "team_news" && <AnnouncementsTab businessId={w.business_id} perms={perms} />}
-      {current === "performance" && <StaffPerformanceTab businessId={w.business_id} timezone={w.timezone} onlyStaffId={staffId} />}
-      {current === "team_performance" && <StaffPerformanceTab businessId={w.business_id} timezone={w.timezone} />}
-      {current === "appreciation" && <MyAppreciation staffId={staffId} businessId={w.business_id} timezone={w.timezone} />}
-      {current === "team_appreciation" && <AppreciationTab businessId={w.business_id} perms={perms} timezone={w.timezone} />}
+      {current === "performance" && (
+        <StaffPerformanceTab
+          businessId={w.business_id}
+          timezone={w.timezone}
+          onlyStaffId={staffId}
+        />
+      )}
+      {current === "team_performance" && (
+        <StaffPerformanceTab businessId={w.business_id} timezone={w.timezone} />
+      )}
+      {current === "appreciation" && (
+        <MyAppreciation staffId={staffId} businessId={w.business_id} timezone={w.timezone} />
+      )}
+      {current === "team_appreciation" && (
+        <AppreciationTab businessId={w.business_id} perms={perms} timezone={w.timezone} />
+      )}
       {current === "employee_qr" && <AppreciationQrTab businessId={w.business_id} perms={perms} />}
-      {current === "awards" && <AwardsTab businessId={w.business_id} perms={perms} timezone={w.timezone} />}
+      {current === "awards" && (
+        <AwardsTab businessId={w.business_id} perms={perms} timezone={w.timezone} />
+      )}
       {current === "payslips" && <MyPayslipsTab staffId={staffId} businessName={w.business_name} />}
       {current === "payroll" && <PayrollTab businessId={w.business_id} />}
       {current === "my_documents" && <MyDocumentsTab staffId={staffId} />}
       {current === "hr_documents" && <HrDocumentsTab businessId={w.business_id} />}
-      {current === "shifts" && <ShiftsTab businessId={w.business_id} perms={perms} timezone={w.timezone} myBranchId={branchId} />}
-      {MODULE_IDS.has(current) && !sectionHidden(current, moduleAccess) && <ModuleView id={current} businessId={w.business_id} perms={perms} timezone={w.timezone} myStaffId={staffId} />}
+      {current === "shifts" && (
+        <ShiftsTab
+          businessId={w.business_id}
+          perms={perms}
+          timezone={w.timezone}
+          myBranchId={branchId}
+        />
+      )}
+      {MODULE_IDS.has(current) &&
+        (current !== "google_profile" || Boolean(googleQ.data?.configured)) &&
+        !sectionHidden(current, moduleAccess) && (
+          <ModuleView
+            id={current}
+            businessId={w.business_id}
+            perms={perms}
+            timezone={w.timezone}
+            myStaffId={staffId}
+          />
+        )}
     </Shell>
   );
 }
@@ -166,14 +389,28 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="min-h-screen">
       <AppHeader />
       <main className="mx-auto max-w-5xl px-4 py-6">
-        <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2"><Link to="/work"><ArrowLeft /> My work</Link></Button>
+        <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
+          <Link to="/work">
+            <ArrowLeft /> My work
+          </Link>
+        </Button>
         {children}
       </main>
     </div>
   );
 }
 
-function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; businessId: string; timezone: string; shift: { name: string; start: string; end: string } | null }) {
+function MyDay({
+  staffId,
+  businessId,
+  timezone,
+  shift,
+}: {
+  staffId: string;
+  businessId: string;
+  timezone: string;
+  shift: { name: string; start: string; end: string } | null;
+}) {
   const qc = useQueryClient();
   const today = localDateIn(timezone);
   const month = today.slice(0, 7);
@@ -183,32 +420,73 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
     queryKey: key,
     queryFn: async () => {
       const [records, leaves, corrections, me] = await Promise.all([
-        supabase.from("attendance_records").select("*").eq("staff_id", staffId).gte("work_date", first).lte("work_date", last).order("work_date", { ascending: false }),
-        supabase.from("leave_requests").select("*").eq("staff_id", staffId).order("start_date", { ascending: false }).limit(50),
-        supabase.from("attendance_corrections").select("*").eq("staff_id", staffId).order("created_at", { ascending: false }).limit(20),
+        supabase
+          .from("attendance_records")
+          .select("*")
+          .eq("staff_id", staffId)
+          .gte("work_date", first)
+          .lte("work_date", last)
+          .order("work_date", { ascending: false }),
+        supabase
+          .from("leave_requests")
+          .select("*")
+          .eq("staff_id", staffId)
+          .order("start_date", { ascending: false })
+          .limit(50),
+        supabase
+          .from("attendance_corrections")
+          .select("*")
+          .eq("staff_id", staffId)
+          .order("created_at", { ascending: false })
+          .limit(20),
         supabase.from("staff_members").select("shift_id").eq("id", staffId).maybeSingle(),
       ]);
-      const sh = me.data?.shift_id ? await supabase.from("shifts").select("weekdays, grace_minutes").eq("id", me.data.shift_id).maybeSingle() : null;
-      return { records: records.data ?? [], leaves: leaves.data ?? [], corrections: corrections.data ?? [], weekdays: sh?.data?.weekdays ?? [], grace: sh?.data?.grace_minutes ?? 0 };
+      const sh = me.data?.shift_id
+        ? await supabase
+            .from("shifts")
+            .select("weekdays, grace_minutes")
+            .eq("id", me.data.shift_id)
+            .maybeSingle()
+        : null;
+      return {
+        records: records.data ?? [],
+        leaves: leaves.data ?? [],
+        corrections: corrections.data ?? [],
+        weekdays: sh?.data?.weekdays ?? [],
+        grace: sh?.data?.grace_minutes ?? 0,
+      };
     },
   });
   const [busy, setBusy] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [fixDate, setFixDate] = useState<string | null>(null);
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["my-day", staffId] }); qc.invalidateQueries({ queryKey: ["attendance", businessId] }); };
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["my-day", staffId] });
+    qc.invalidateQueries({ queryKey: ["attendance", businessId] });
+  };
 
   async function punch(kind: "in" | "out") {
     setBusy(true);
     let loc: { _lat?: number; _lng?: number; _accuracy?: number } = {};
     try {
       const p = await getPosition();
-      loc = { _lat: p.coords.latitude, _lng: p.coords.longitude, _accuracy: Math.round(p.coords.accuracy) };
+      loc = {
+        _lat: p.coords.latitude,
+        _lng: p.coords.longitude,
+        _accuracy: Math.round(p.coords.accuracy),
+      };
     } catch {
       toast.warning("Location not shared — your entry will be marked for your manager to review.");
     }
-    const { data: rec, error } = await supabase.rpc(kind === "in" ? "staff_check_in" : "staff_check_out", { _staff_id: staffId, ...loc });
+    const { data: rec, error } = await supabase.rpc(
+      kind === "in" ? "staff_check_in" : "staff_check_out",
+      { _staff_id: staffId, ...loc },
+    );
     setBusy(false);
-    if (error) { toast.error(errorText(error)); return; }
+    if (error) {
+      toast.error(errorText(error));
+      return;
+    }
     const flags = (rec as { flags?: string[] } | null)?.flags ?? [];
     if (flags.length) toast.info(`Saved. Marked for review: ${flags.map(flagLabel).join(", ")}`);
     else toast.success(kind === "in" ? "Checked in" : "Checked out");
@@ -219,15 +497,32 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
   async function scanned(kind: "in" | "out", raw: string) {
     setScanFor(null);
     const code = attendanceCodeFrom(raw);
-    if (!code) { toast.error(scanMessage("invalid")); return; }
+    if (!code) {
+      toast.error(scanMessage("invalid"));
+      return;
+    }
     setBusy(true);
-    const { data: res, error } = await supabase.rpc("attendance_qr_scan", { _staff_id: staffId, _token: code, _action: kind });
+    const { data: res, error } = await supabase.rpc("attendance_qr_scan", {
+      _staff_id: staffId,
+      _token: code,
+      _action: kind,
+    });
     setBusy(false);
-    if (error) { toast.error(errorText(error)); return; }
+    if (error) {
+      toast.error(errorText(error));
+      return;
+    }
     const r = res as { ok: boolean; reason?: string; flags?: string[]; location?: string | null };
-    if (!r.ok) { toast.error(scanMessage(r.reason ?? "")); if (r.reason === "already_in" || r.reason === "already_out") refresh(); return; }
+    if (!r.ok) {
+      toast.error(scanMessage(r.reason ?? ""));
+      if (r.reason === "already_in" || r.reason === "already_out") refresh();
+      return;
+    }
     const where = r.location ? ` at ${r.location}` : "";
-    if (r.flags?.length) toast.info(`${kind === "in" ? "Checked in" : "Checked out"}${where}. Marked for review: ${r.flags.map(flagLabel).join(", ")}`);
+    if (r.flags?.length)
+      toast.info(
+        `${kind === "in" ? "Checked in" : "Checked out"}${where}. Marked for review: ${r.flags.map(flagLabel).join(", ")}`,
+      );
     else toast.success(`${kind === "in" ? "Checked in" : "Checked out"}${where}`);
     refresh();
   }
@@ -235,38 +530,89 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
   async function cancelLeave(id: string) {
     if (!confirm("Cancel this leave request?")) return;
     const { error } = await supabase.rpc("cancel_leave", { _id: id });
-    if (error) toast.error(errorText(error)); else { toast.success("Cancelled"); refresh(); }
+    if (error) toast.error(errorText(error));
+    else {
+      toast.success("Cancelled");
+      refresh();
+    }
   }
 
   if (isLoading || !data) return <div className="glass h-40 animate-pulse rounded-2xl" />;
   const todayRec = data.records.find((r) => r.work_date === today);
   const sum = monthSummary([staffId], data.records, data.leaves, month)[staffId]!;
-  const pendingFix = new Set(data.corrections.filter((c) => c.status === "pending").map((c) => c.work_date));
+  const pendingFix = new Set(
+    data.corrections.filter((c) => c.status === "pending").map((c) => c.work_date),
+  );
 
   return (
     <div className="space-y-6">
       <SectionCard title="Today" description={`${today} · ${timezone}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1 text-sm">
-            <p className="flex items-center gap-2"><Clock className="size-4 text-primary" />
-              {shift ? `${shift.name}: ${shift.start.slice(0, 5)}–${shift.end.slice(0, 5)}${data.weekdays.length ? ` (${data.weekdays.map((d) => WEEKDAYS[d]).join(", ")})` : ""}` : "No shift assigned"}
+            <p className="flex items-center gap-2">
+              <Clock className="size-4 text-primary" />
+              {shift
+                ? `${shift.name}: ${shift.start.slice(0, 5)}–${shift.end.slice(0, 5)}${data.weekdays.length ? ` (${data.weekdays.map((d) => WEEKDAYS[d]).join(", ")})` : ""}`
+                : "No shift assigned"}
             </p>
-            <p>{todayRec ? <>Checked in at <strong>{clockIn(timezone, todayRec.check_in_at)}</strong>{todayRec.check_out_at && <> · out at <strong>{clockIn(timezone, todayRec.check_out_at)}</strong></>}</> : "Not checked in yet"}</p>
-            {todayRec && todayRec.flags.length > 0 && <div className="flex flex-wrap gap-1">{todayRec.flags.map((f) => <Badge key={f} variant="outline">{flagLabel(f)}</Badge>)}</div>}
-            <p className="flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="size-3" /> Your location is checked once, only when you tap the button.</p>
+            <p>
+              {todayRec ? (
+                <>
+                  Checked in at <strong>{clockIn(timezone, todayRec.check_in_at)}</strong>
+                  {todayRec.check_out_at && (
+                    <>
+                      {" "}
+                      · out at <strong>{clockIn(timezone, todayRec.check_out_at)}</strong>
+                    </>
+                  )}
+                </>
+              ) : (
+                "Not checked in yet"
+              )}
+            </p>
+            {todayRec && todayRec.flags.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {todayRec.flags.map((f) => (
+                  <Badge key={f} variant="outline">
+                    {flagLabel(f)}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+              <MapPin className="size-3" /> Your location is checked once, only when you tap the
+              button.
+            </p>
           </div>
           {!todayRec ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}><QrCode /> Scan attendance QR</Button>
-              <Button variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>{busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in</Button>
+              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("in")}>
+                <QrCode /> Scan attendance QR
+              </Button>
+              <Button variant="outline" size="lg" disabled={busy} onClick={() => punch("in")}>
+                {busy ? <Loader2 className="animate-spin" /> : <LogIn />} Check in
+              </Button>
             </div>
           ) : !todayRec.check_out_at ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}><QrCode /> Scan QR to check out</Button>
-              <Button variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>{busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out</Button>
+              <Button variant="hero" size="lg" disabled={busy} onClick={() => setScanFor("out")}>
+                <QrCode /> Scan QR to check out
+              </Button>
+              <Button variant="glass" size="lg" disabled={busy} onClick={() => punch("out")}>
+                {busy ? <Loader2 className="animate-spin" /> : <LogOut />} Check out
+              </Button>
             </div>
-          ) : <Badge>Done for today</Badge>}
-          {scanFor && <ScanDialog title={scanFor === "in" ? "Scan to check in" : "Scan to check out"} description="Point the camera at the live QR on your workplace's attendance screen." onClose={() => setScanFor(null)} onCode={(text) => void scanned(scanFor, text)} />}
+          ) : (
+            <Badge>Done for today</Badge>
+          )}
+          {scanFor && (
+            <ScanDialog
+              title={scanFor === "in" ? "Scan to check in" : "Scan to check out"}
+              description="Point the camera at the live QR on your workplace's attendance screen."
+              onClose={() => setScanFor(null)}
+              onCode={(text) => void scanned(scanFor, text)}
+            />
+          )}
         </div>
       </SectionCard>
 
@@ -277,16 +623,41 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
         <Stat label="Leave taken" value={sum.leaveDays} hint="Approved days" />
       </div>
 
-      <SectionCard title="My attendance this month" actions={<Button size="sm" variant="ghost" onClick={() => setFixDate(today)}>Request a correction</Button>}>
-        {data.records.length === 0 ? <p className="text-sm text-muted-foreground">No entries yet this month.</p> : (
+      <SectionCard
+        title="My attendance this month"
+        actions={
+          <Button size="sm" variant="ghost" onClick={() => setFixDate(today)}>
+            Request a correction
+          </Button>
+        }
+      >
+        {data.records.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No entries yet this month.</p>
+        ) : (
           <ul className="divide-y divide-border rounded-xl border border-border text-sm">
             {data.records.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-                <span>{r.work_date} · {clockIn(timezone, r.check_in_at)} → {clockIn(timezone, r.check_out_at)} · {workedHours(r.check_in_at, r.check_out_at)} h</span>
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2"
+              >
+                <span>
+                  {r.work_date} · {clockIn(timezone, r.check_in_at)} →{" "}
+                  {clockIn(timezone, r.check_out_at)} · {workedHours(r.check_in_at, r.check_out_at)}{" "}
+                  h
+                </span>
                 <span className="flex items-center gap-2">
-                  {r.review_status !== "ok" && <Badge variant={r.review_status === "rejected" ? "destructive" : "secondary"}>{r.review_status === "flagged" ? "Under review" : r.review_status}</Badge>}
-                  {pendingFix.has(r.work_date) ? <span className="text-xs text-muted-foreground">Correction pending</span> :
-                    <Button size="sm" variant="ghost" onClick={() => setFixDate(r.work_date)}>Fix</Button>}
+                  {r.review_status !== "ok" && (
+                    <Badge variant={r.review_status === "rejected" ? "destructive" : "secondary"}>
+                      {r.review_status === "flagged" ? "Under review" : r.review_status}
+                    </Badge>
+                  )}
+                  {pendingFix.has(r.work_date) ? (
+                    <span className="text-xs text-muted-foreground">Correction pending</span>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => setFixDate(r.work_date)}>
+                      Fix
+                    </Button>
+                  )}
                 </span>
               </li>
             ))}
@@ -294,15 +665,39 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
         )}
       </SectionCard>
 
-      <SectionCard title="My leave" actions={<Button size="sm" variant="hero" onClick={() => setLeaveOpen(true)}>Request leave</Button>}>
-        {data.leaves.length === 0 ? <p className="text-sm text-muted-foreground">No leave requests yet.</p> : (
+      <SectionCard
+        title="My leave"
+        actions={
+          <Button size="sm" variant="hero" onClick={() => setLeaveOpen(true)}>
+            Request leave
+          </Button>
+        }
+      >
+        {data.leaves.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No leave requests yet.</p>
+        ) : (
           <ul className="divide-y divide-border rounded-xl border border-border text-sm">
             {data.leaves.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-                <span>{LEAVE_TYPES.find((t) => t.value === l.leave_type)?.label} · {l.start_date}{l.end_date !== l.start_date ? ` → ${l.end_date}` : ""} · {leaveDays(l.start_date, l.end_date, l.half_day)} day(s){l.decision_note ? ` — ${l.decision_note}` : ""}</span>
+              <li
+                key={l.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2"
+              >
+                <span>
+                  {LEAVE_TYPES.find((t) => t.value === l.leave_type)?.label} · {l.start_date}
+                  {l.end_date !== l.start_date ? ` → ${l.end_date}` : ""} ·{" "}
+                  {leaveDays(l.start_date, l.end_date, l.half_day)} day(s)
+                  {l.decision_note ? ` — ${l.decision_note}` : ""}
+                </span>
                 <span className="flex items-center gap-2">
-                  <Badge variant={l.status === "approved" ? "default" : "secondary"}>{l.status}</Badge>
-                  {(l.status === "pending" || (l.status === "approved" && l.start_date > today)) && <Button size="sm" variant="ghost" onClick={() => cancelLeave(l.id)}>Cancel</Button>}
+                  <Badge variant={l.status === "approved" ? "default" : "secondary"}>
+                    {l.status}
+                  </Badge>
+                  {(l.status === "pending" ||
+                    (l.status === "approved" && l.start_date > today)) && (
+                    <Button size="sm" variant="ghost" onClick={() => cancelLeave(l.id)}>
+                      Cancel
+                    </Button>
+                  )}
                 </span>
               </li>
             ))}
@@ -310,41 +705,138 @@ function MyDay({ staffId, businessId, timezone, shift }: { staffId: string; busi
         )}
       </SectionCard>
 
-      {leaveOpen && <LeaveDialog staffId={staffId} today={today} onClose={() => setLeaveOpen(false)} onDone={() => { setLeaveOpen(false); refresh(); }} />}
-      {fixDate && <CorrectionDialog staffId={staffId} date={fixDate} today={today} existing={data.records.find((r) => r.work_date === fixDate) ?? null} timezone={timezone}
-        onClose={() => setFixDate(null)} onDone={() => { setFixDate(null); refresh(); }} />}
+      {leaveOpen && (
+        <LeaveDialog
+          staffId={staffId}
+          today={today}
+          onClose={() => setLeaveOpen(false)}
+          onDone={() => {
+            setLeaveOpen(false);
+            refresh();
+          }}
+        />
+      )}
+      {fixDate && (
+        <CorrectionDialog
+          staffId={staffId}
+          date={fixDate}
+          today={today}
+          existing={data.records.find((r) => r.work_date === fixDate) ?? null}
+          timezone={timezone}
+          onClose={() => setFixDate(null)}
+          onDone={() => {
+            setFixDate(null);
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function LeaveDialog({ staffId, today, onClose, onDone }: { staffId: string; today: string; onClose: () => void; onDone: () => void }) {
+function LeaveDialog({
+  staffId,
+  today,
+  onClose,
+  onDone,
+}: {
+  staffId: string;
+  today: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [f, setF] = useState({ type: "casual", start: today, end: today, half: false, reason: "" });
   const [busy, setBusy] = useState(false);
   const days = leaveDays(f.start, f.end, f.half);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (days <= 0) { toast.error("The end date must be on or after the start date"); return; }
+    if (days <= 0) {
+      toast.error("The end date must be on or after the start date");
+      return;
+    }
     setBusy(true);
-    const { error } = await supabase.rpc("request_leave", { _staff_id: staffId, _type: f.type, _start: f.start, _end: f.end, _half_day: f.half && f.start === f.end, _reason: f.reason.trim() });
+    const { error } = await supabase.rpc("request_leave", {
+      _staff_id: staffId,
+      _type: f.type,
+      _start: f.start,
+      _end: f.end,
+      _half_day: f.half && f.start === f.end,
+      _reason: f.reason.trim(),
+    });
     setBusy(false);
-    if (error) toast.error(errorText(error)); else { toast.success("Leave requested"); onDone(); }
+    if (error) toast.error(errorText(error));
+    else {
+      toast.success("Leave requested");
+      onDone();
+    }
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Request leave</DialogTitle><DialogDescription>Your manager approves or rejects it.</DialogDescription></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Request leave</DialogTitle>
+          <DialogDescription>Your manager approves or rejects it.</DialogDescription>
+        </DialogHeader>
         <form id="leave-form" onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-          <SimpleSelect id="lv-type" label="Type" value={f.type} onChange={(v) => setF({ ...f, type: v })} options={LEAVE_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
+          <SimpleSelect
+            id="lv-type"
+            label="Type"
+            value={f.type}
+            onChange={(v) => setF({ ...f, type: v })}
+            options={LEAVE_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+          />
           <div />
-          <div className="grid gap-1.5"><Label htmlFor="lv-start">From</Label><Input id="lv-start" type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: e.target.value > f.end ? e.target.value : f.end })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="lv-end">To</Label><Input id="lv-end" type="date" min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></div>
-          {f.start === f.end && <label className="flex items-center gap-2 text-sm sm:col-span-2"><Checkbox checked={f.half} onCheckedChange={(c) => setF({ ...f, half: !!c })} /> Half day</label>}
-          <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="lv-reason">Reason</Label><Textarea id="lv-reason" maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
-          <p className="text-sm text-muted-foreground sm:col-span-2">{days > 0 ? `${days} day(s)` : "Check the dates"}</p>
+          <div className="grid gap-1.5">
+            <Label htmlFor="lv-start">From</Label>
+            <Input
+              id="lv-start"
+              type="date"
+              value={f.start}
+              onChange={(e) =>
+                setF({
+                  ...f,
+                  start: e.target.value,
+                  end: e.target.value > f.end ? e.target.value : f.end,
+                })
+              }
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="lv-end">To</Label>
+            <Input
+              id="lv-end"
+              type="date"
+              min={f.start}
+              value={f.end}
+              onChange={(e) => setF({ ...f, end: e.target.value })}
+            />
+          </div>
+          {f.start === f.end && (
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <Checkbox checked={f.half} onCheckedChange={(c) => setF({ ...f, half: !!c })} /> Half
+              day
+            </label>
+          )}
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="lv-reason">Reason</Label>
+            <Textarea
+              id="lv-reason"
+              maxLength={500}
+              value={f.reason}
+              onChange={(e) => setF({ ...f, reason: e.target.value })}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            {days > 0 ? `${days} day(s)` : "Check the dates"}
+          </p>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="leave-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Send request</Button>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="leave-form" variant="hero" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />} Send request
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -354,41 +846,124 @@ function LeaveDialog({ staffId, today, onClose, onDone }: { staffId: string; tod
 /** Times are typed in the business time zone; we convert using that zone's current offset. */
 function toIso(date: string, time: string, timeZone: string): string {
   const guess = new Date(`${date}T${time}:00Z`);
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(guess);
   const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
   const asLocal = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"));
   return new Date(guess.getTime() - (asLocal - guess.getTime())).toISOString();
 }
 
-function CorrectionDialog({ staffId, date, today, existing, timezone, onClose, onDone }: {
-  staffId: string; date: string; today: string; timezone: string; existing: { check_in_at: string; check_out_at: string | null } | null; onClose: () => void; onDone: () => void;
+function CorrectionDialog({
+  staffId,
+  date,
+  today,
+  existing,
+  timezone,
+  onClose,
+  onDone,
+}: {
+  staffId: string;
+  date: string;
+  today: string;
+  timezone: string;
+  existing: { check_in_at: string; check_out_at: string | null } | null;
+  onClose: () => void;
+  onDone: () => void;
 }) {
-  const [f, setF] = useState({ date, in: existing ? clockIn(timezone, existing.check_in_at) : "09:00", out: existing?.check_out_at ? clockIn(timezone, existing.check_out_at) : "18:00", reason: "" });
+  const [f, setF] = useState({
+    date,
+    in: existing ? clockIn(timezone, existing.check_in_at) : "09:00",
+    out: existing?.check_out_at ? clockIn(timezone, existing.check_out_at) : "18:00",
+    reason: "",
+  });
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (f.reason.trim().length < 3) { toast.error("Tell your manager why"); return; }
-    if (f.out <= f.in) { toast.error("Check-out must be after check-in"); return; }
+    if (f.reason.trim().length < 3) {
+      toast.error("Tell your manager why");
+      return;
+    }
+    if (f.out <= f.in) {
+      toast.error("Check-out must be after check-in");
+      return;
+    }
     setBusy(true);
     const { error } = await supabase.rpc("request_attendance_correction", {
-      _staff_id: staffId, _work_date: f.date, _check_in: toIso(f.date, f.in, timezone), _check_out: toIso(f.date, f.out, timezone), _reason: f.reason.trim(),
+      _staff_id: staffId,
+      _work_date: f.date,
+      _check_in: toIso(f.date, f.in, timezone),
+      _check_out: toIso(f.date, f.out, timezone),
+      _reason: f.reason.trim(),
     });
     setBusy(false);
-    if (error) toast.error(errorText(error)); else { toast.success("Correction sent to your manager"); onDone(); }
+    if (error) toast.error(errorText(error));
+    else {
+      toast.success("Correction sent to your manager");
+      onDone();
+    }
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Request a correction</DialogTitle><DialogDescription>Forgot to check in or out? Your manager will review this.</DialogDescription></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Request a correction</DialogTitle>
+          <DialogDescription>
+            Forgot to check in or out? Your manager will review this.
+          </DialogDescription>
+        </DialogHeader>
         <form id="fix-form" onSubmit={submit} className={cn("grid gap-3 sm:grid-cols-3")}>
-          <div className="grid gap-1.5"><Label htmlFor="fx-date">Date</Label><Input id="fx-date" type="date" max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="fx-in">Check in</Label><Input id="fx-in" type="time" value={f.in} onChange={(e) => setF({ ...f, in: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="fx-out">Check out</Label><Input id="fx-out" type="time" value={f.out} onChange={(e) => setF({ ...f, out: e.target.value })} /></div>
-          <div className="grid gap-1.5 sm:col-span-3"><Label htmlFor="fx-reason">Reason *</Label><Textarea id="fx-reason" maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="fx-date">Date</Label>
+            <Input
+              id="fx-date"
+              type="date"
+              max={today}
+              value={f.date}
+              onChange={(e) => setF({ ...f, date: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="fx-in">Check in</Label>
+            <Input
+              id="fx-in"
+              type="time"
+              value={f.in}
+              onChange={(e) => setF({ ...f, in: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="fx-out">Check out</Label>
+            <Input
+              id="fx-out"
+              type="time"
+              value={f.out}
+              onChange={(e) => setF({ ...f, out: e.target.value })}
+            />
+          </div>
+          <div className="grid gap-1.5 sm:col-span-3">
+            <Label htmlFor="fx-reason">Reason *</Label>
+            <Textarea
+              id="fx-reason"
+              maxLength={300}
+              value={f.reason}
+              onChange={(e) => setF({ ...f, reason: e.target.value })}
+            />
+          </div>
         </form>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="fix-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Send</Button>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="fix-form" variant="hero" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />} Send
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

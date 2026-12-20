@@ -33,54 +33,64 @@ export function ReviewOptions({
   settings?: ReviewSettings;
 }) {
   const langs = languagesFor(settings);
-  const cols = 1 + (settings.allowToneChoice ? 1 : 0) + (settings.allowLengthChoice ? 1 : 0);
+  const showLang = langs.length > 1;
+  const showLength = settings.allowLengthChoice;
+  const showTone = settings.allowToneChoice;
+  if (!showLang && !showLength && !showTone) return null;
+
+  const topCols = showLang && showLength ? "grid-cols-2" : "grid-cols-1";
+
   return (
-    <div className={`grid gap-3 ${cols === 3 ? "sm:grid-cols-3" : cols === 2 ? "sm:grid-cols-2" : ""}`}>
-      {langs.length > 1 && (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${idPrefix}-lang`}>Language</Label>
-          <Select value={value.language} onValueChange={(language) => onChange({ ...value, language })}>
-            <SelectTrigger id={`${idPrefix}-lang`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {langs.map((l) => (
-                <SelectItem key={l} value={l}>
-                  {languageLabel(l)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+    <div className="grid gap-3">
+      {(showLang || showLength) && (
+        <div className={`grid gap-3 ${topCols}`}>
+          {showLang && (
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor={`${idPrefix}-lang`}>Language</Label>
+              <Select value={value.language} onValueChange={(language) => onChange({ ...value, language })}>
+                <SelectTrigger id={`${idPrefix}-lang`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {langs.map((l) => (
+                    <SelectItem key={l} value={l}>
+                      {languageLabel(l)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {showLength && (
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor={`${idPrefix}-len`}>Length</Label>
+              <Select value={value.length} onValueChange={(l) => onChange({ ...value, length: l as ReviewLength })}>
+                <SelectTrigger id={`${idPrefix}-len`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REVIEW_LENGTHS_OPTIONS.map((l) => (
+                    <SelectItem key={l.id} value={l.id}>
+                      {l.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
       )}
-      {settings.allowToneChoice && (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${idPrefix}-tone`}>Style</Label>
+      {showTone && (
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${idPrefix}-tone`}>Tone &amp; Style</Label>
           <Select value={value.tone} onValueChange={(t) => onChange({ ...value, tone: t as ReviewTone })}>
-            <SelectTrigger id={`${idPrefix}-tone`}>
+            <SelectTrigger id={`${idPrefix}-tone`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {REVIEW_TONES.map((t) => (
                 <SelectItem key={t.id} value={t.id}>
                   {t.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {settings.allowLengthChoice && (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${idPrefix}-len`}>Length</Label>
-          <Select value={value.length} onValueChange={(l) => onChange({ ...value, length: l as ReviewLength })}>
-            <SelectTrigger id={`${idPrefix}-len`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {REVIEW_LENGTHS_OPTIONS.map((l) => (
-                <SelectItem key={l.id} value={l.id}>
-                  {l.label}
                 </SelectItem>
               ))}
             </SelectContent>

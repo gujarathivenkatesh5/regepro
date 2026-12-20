@@ -20,7 +20,7 @@ export function accountDeltaProblem(type: AccountType, balance: number, amount: 
   return after < 0 || after > 1_000_000 ? "The resulting balance must be between 0 and 1,000,000." : null;
 }
 export type PublicLoyaltyAccount = { code: string; first_name: string; type: AccountType; balance: number; tier: string; expires_at: string | null; status: string; program_active: boolean; program_name: string; description: string; benefits: string; color: string; business_name: string; logo_url: string | null; history: { kind: string; amount: number; at: string }[] };
-export type AccountProgram = { id: string; name: string; card_type: AccountType; description: string; reward: string; color: string; active: boolean; account_tiers: string[]; status?: string };
+export type AccountProgram = { source_rules?: import("./loyalty-source").SourceRules | null; id: string; name: string; card_type: AccountType; description: string; reward: string; color: string; active: boolean; account_tiers: string[]; status?: string };
 export type LoyaltyAccount = { id: string; code: string; program_id: string; customer_id: string | null; card_type: AccountType; balance: number; tier: string; expires_at: string | null; status: string; created_at: string; customer: { name: string; phone: string } | null };
 export function accountError(e: unknown) {
   const s = e instanceof Error ? e.message : String(e);

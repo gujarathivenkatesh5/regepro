@@ -1,0 +1,40 @@
+-- Run with Lovable Cloud's SQL tool. The exception sentinel rolls back every fixture.
+DO $$
+DECLARE actor uuid; customer uuid; pp uuid; tp uuid; pc text; tc text; rid uuid:=gen_random_uuid(); result jsonb; balance numeric; n integer;
+BEGIN
+ SELECT user_id INTO actor FROM public.user_roles WHERE role='admin' LIMIT 1;
+ IF actor IS NULL THEN RAISE EXCEPTION 'Needs existing administrator'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ INSERT INTO public.businesses(id,name,setup_completed,demo_end_date) VALUES('SRC20TEST1','Source loyalty regression',true,now()+interval '1 day');
+ INSERT INTO public.customers(business_id,name,phone) VALUES('SRC20TEST1','Source customer','9000000781') RETURNING id INTO customer;
+ INSERT INTO public.loyalty_programs(business_id,name,reward,card_type,cooldown_minutes,source_rules) VALUES('SRC20TEST1','Purchase points','Tea','points',0,'{"points_per_unit":3,"rewards":[{"title":"Tea","points":5}]}') RETURNING id INTO pp;
+ INSERT INTO public.loyalty_programs(business_id,name,reward,card_type,source_rules) VALUES('SRC20TEST1','Top-up balance','Shop credit','prepaid','{"min_top_up_minor":1000,"bonus_percent":10}') RETURNING id INTO tp;
+ result:=public.loyalty_account_issue(pp,customer,0,'',NULL,'Regression issue',gen_random_uuid()); pc:=result->>'code';
+ result:=public.loyalty_account_issue(tp,customer,0,'',NULL,'Regression issue',gen_random_uuid()); tc:=result->>'code';
+ result:=public.loyalty_source_action(pc,'purchase',450,NULL,'Recorded purchase',rid,'{"points_per_unit":3,"rewards":[{"title":"Tea","points":5}]}');
+ IF (result->>'calculated_amount')::numeric<>13 THEN RAISE EXCEPTION 'Points calculation wrong'; END IF;
+ UPDATE public.loyalty_programs SET source_rules='{"points_per_unit":4,"rewards":[{"title":"Tea","points":5}]}' WHERE id=pp;
+ result:=public.loyalty_source_action(pc,'purchase',450,NULL,'Recorded purchase',rid,'{"points_per_unit":3,"rewards":[{"title":"Tea","points":5}]}');
+ IF result->>'duplicate'<>'true' OR (result->>'calculated_amount')::numeric<>13 THEN RAISE EXCEPTION 'Repeat used new rules'; END IF;
+ SELECT cp.balance INTO balance FROM public.customer_points cp WHERE cp.customer_id=customer AND cp.business_id='SRC20TEST1';
+ IF balance<>13 THEN RAISE EXCEPTION 'Duplicate points award'; END IF;
+ BEGIN PERFORM public.loyalty_source_action(pc,'purchase',500,NULL,'Recorded purchase',rid,'{"points_per_unit":3,"rewards":[{"title":"Tea","points":5}]}'); RAISE EXCEPTION 'Changed request accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'request_conflict' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.loyalty_source_action(pc,'reward',NULL,0,'Stale reward',gen_random_uuid(),'{"points_per_unit":3,"rewards":[{"title":"Tea","points":5}]}'); RAISE EXCEPTION 'Stale catalogue accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'source_rules_changed' THEN RAISE; END IF; END;
+ result:=public.loyalty_source_action(pc,'reward',NULL,0,'Customer chose tea',gen_random_uuid(),'{"points_per_unit":4,"rewards":[{"title":"Tea","points":5}]}');
+ SELECT cp.balance INTO balance FROM public.customer_points cp WHERE cp.customer_id=customer AND cp.business_id='SRC20TEST1';
+ IF balance<>8 THEN RAISE EXCEPTION 'Reward points wrong'; END IF;
+ result:=public.loyalty_source_action(tc,'top_up',1009,NULL,'Paid top-up',gen_random_uuid(),'{"min_top_up_minor":1000,"bonus_percent":10}');
+ SELECT a.balance INTO balance FROM public.loyalty_accounts a WHERE a.code=tc;
+ IF balance<>11.09 THEN RAISE EXCEPTION 'Top-up rounding wrong'; END IF;
+ BEGIN PERFORM public.loyalty_source_action(tc,'top_up',999,NULL,'Too small',gen_random_uuid(),'{"min_top_up_minor":1000,"bonus_percent":10}'); RAISE EXCEPTION 'Minimum bypass'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'source_minimum_top_up' THEN RAISE; END IF; END;
+ BEGIN UPDATE public.loyalty_programs SET source_rules='{"points_per_unit":1,"rewards":[{"title":"Tea","points":5},{"title":"Coffee","points":5}]}' WHERE id=pp; RAISE EXCEPTION 'Duplicate costs accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'invalid_source_rules' THEN RAISE; END IF; END;
+ BEGIN UPDATE public.loyalty_source_requests SET action='tampered' WHERE request_id=rid; RAISE EXCEPTION 'History changed'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'source_receipt_immutable' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+ BEGIN PERFORM public.loyalty_source_action(tc,'top_up',1000,NULL,'Another business',gen_random_uuid(),'{"min_top_up_minor":1000,"bonus_percent":10}'); RAISE EXCEPTION 'Outsider awarded balance'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'not_allowed' THEN RAISE; END IF; END;
+ IF has_function_privilege('anon','public.loyalty_source_action(text,text,bigint,integer,text,uuid,jsonb)','execute') OR has_table_privilege('anon','public.loyalty_source_requests','select') THEN RAISE EXCEPTION 'Visitor has source access'; END IF;
+ SELECT count(*) INTO n FROM public.loyalty_source_requests WHERE business_id='SRC20TEST1';
+ IF n<>3 THEN RAISE EXCEPTION 'Expected three receipts, got %',n; END IF;
+ RAISE EXCEPTION 'LOYALTY_SOURCE_OK';
+EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'LOYALTY_SOURCE_OK' THEN RAISE; END IF; RAISE NOTICE 'source loyalty regression passed; fixtures rolled back';
+END $$;
+SELECT count(*) AS leftover_businesses FROM public.businesses WHERE id='SRC20TEST1';

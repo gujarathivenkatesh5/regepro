@@ -113,5 +113,164 @@
       "status": "pending",
       "next_action": "Re-do on the new Cloud backend after schema: Imported-user first sign-in pending until user/record exports arrive"
     }
-  ]
+  ],
+  "loyalty_migration": {
+    "source": "StampPass 1.4.2",
+    "source_archive_sha256": "a6367b46630b59af597c15fec8980200887e29690479606745f03175986a0050",
+    "state": "partial_native_integration",
+    "backup": {
+      "user_reported_available": true,
+      "timestamp_verified": true,
+      "recovery_verified": false,
+      "next_action": "Keep daily snapshot limitations and separate storage preservation explicit; do not restore production as a test.",
+      "user_reported_self_checked": true,
+      "user_reported_timestamp_utc": "2026-12-19T18:50:51Z",
+      "verification_basis": "Owner reports personally checking the Backups page; agent cannot read backup inventory."
+    },
+    "production_changed": true,
+    "capabilities": [
+      {
+        "capability": "Stamp cards",
+        "source": "app/Services/Loyalty/LoyaltyService.php",
+        "outcome": "Reuse loyalty_cards and loyalty_card_events; map treats, per-purchase earning and source cooldown overrides.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Points and tier levels",
+        "source": "app/Enums/CardType.php",
+        "outcome": "Reuse customer points ledger and loyalty_accounts; map source reward catalogue and lifetime-earned thresholds without duplicating balances.",
+        "status": "partial_verified",
+        "next_action": "Points purchase, catalogue redemption and prepaid top-up verified; tiers, full-source parity and remaining workflows still require implementation."
+      },
+      {
+        "capability": "Prepaid balances",
+        "source": "app/Services/Loyalty/LoyaltyService.php",
+        "outcome": "Reuse prepaid accounts; map integer minor-unit amounts and top-up bonus without changing settled payments.",
+        "status": "partial_verified",
+        "next_action": "Points purchase, catalogue redemption and prepaid top-up verified; tiers, full-source parity and remaining workflows still require implementation."
+      },
+      {
+        "capability": "Memberships",
+        "source": "app/Enums/CardType.php",
+        "outcome": "Reuse membership accounts; map sale/renewal expiry and check-in history.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Visit packs",
+        "source": "app/Services/Loyalty/LoyaltyService.php",
+        "outcome": "Reuse per-sale packs and event history; reconcile 200-visit source rules with platform limits.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Coupons",
+        "source": "app/Enums/CardType.php",
+        "outcome": "Reuse customer_vouchers and templates; preserve individual codes, remaining uses and expiry.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Spin to win",
+        "source": "app/Enums/CardType.php",
+        "outcome": "Map weighted prizes, blank outcomes, phone prize collection and reversal protections.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Challenges",
+        "source": "app/Services/Loyalty/Challenge.php",
+        "outcome": "Map delayed check-ins, rest-day budgets, closures, streak reset and reminder scheduling.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Referrals and gifts",
+        "source": "app/Services/Loyalty/LoyaltyService.php",
+        "outcome": "Reuse existing referrals; map eligibility beyond stamp cards and gifts without modifying prior awards.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Staff and counter station",
+        "source": "app/Services/Loyalty/StationService.php",
+        "outcome": "Keep existing identity and permissions; map station access and minimum cooldown; never import source demo accounts or PIN credentials.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Customer management/import",
+        "source": "app/Services/Loyalty/CustomerImporter.php",
+        "outcome": "Reuse customers; map custom join questions and safe preview/import; preserve default deletion retention.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Campaigns and automations",
+        "source": "app/Services/Messaging/AutomationRunner.php",
+        "outcome": "Reuse notification and job framework; map consent, quiet hours, birthdays and win-back; do not copy minute polling.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Wallets",
+        "source": "app/Services/Wallet/PassGeneratorService.php",
+        "outcome": "Reuse centralized Apple/Google configuration and queues; map all types and verify real device delivery separately.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "API and webhooks",
+        "source": "docs/API.md",
+        "outcome": "Map source API contracts onto authenticated native routes with tenant checks, signing and delivery history.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Reporting, customization and sharing",
+        "source": "app/Services/ShopReport.php",
+        "outcome": "Reuse reporting/export and design tools; map source report dimensions, card art and share formats.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Platform billing and administration",
+        "source": "app/Services/Billing/Billing.php",
+        "outcome": "Keep current platform accounts/plans/billing; map loyalty entitlements, avoid replacing unrelated modules.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Schema and production records",
+        "source": "database/migrations",
+        "outcome": "Additive schema mapping only after verified backup; no production record export found by archive inspection.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Auth identities and secrets",
+        "source": "app/Models/User.php",
+        "outcome": "Reuse platform authentication; do not import credential fields or replace existing identities.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      },
+      {
+        "capability": "Cutover and verification",
+        "source": "tests/Feature",
+        "outcome": "Preserve existing links and histories until parity and tenant/concurrency tests pass; publishing requires separate approval.",
+        "status": "pending",
+        "next_action": "Complete source-to-existing implementation comparison; verify backup before structural changes."
+      }
+    ],
+    "production_change_scope": "Additive optional source rules, private receipts and permission-checked actions; existing programmes remain disabled for source rules, real balances unchanged.",
+    "verification": {
+      "unit_ui_suite": "163 files / 1441 tests passed",
+      "sql": "Source transaction regression passed and rolled back all fixtures",
+      "browser": "Owner enabled/saved/reopened prepaid rules in disposable business; fixture removed",
+      "code_review": "One stale-catalogue finding fixed with expected-rules validation and regression checks",
+      "published": false
+    },
+    "remaining": "Spin-to-win, challenges, gifts, full card customization, source campaign/API parity, customer imports, granular roles, all-type Wallet/device verification and complete cutover remain incomplete."
+  }
 }

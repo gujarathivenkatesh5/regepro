@@ -1,0 +1,8 @@
+ALTER TABLE public.loyalty_source_requests DROP CONSTRAINT loyalty_source_requests_business_id_fkey;
+ALTER TABLE public.loyalty_source_requests DROP CONSTRAINT loyalty_source_requests_account_id_fkey;
+COMMENT ON COLUMN public.loyalty_source_requests.business_id IS 'Historical business identity retained after approved closeout; deliberately not a live-row foreign key.';
+COMMENT ON COLUMN public.loyalty_source_requests.account_id IS 'Historical account identity retained after approved closeout; deliberately not a live-row foreign key.';
+CREATE OR REPLACE FUNCTION public.loyalty_source_receipt_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN RAISE EXCEPTION 'source_receipt_immutable'; END $$;
+CREATE TRIGGER loyalty_source_receipt_keep BEFORE UPDATE OR DELETE ON public.loyalty_source_requests FOR EACH ROW EXECUTE FUNCTION public.loyalty_source_receipt_immutable();
+CREATE OR REPLACE FUNCTION public.loyalty_source_rules_preview_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN IF NEW.source_rules IS DISTINCT FROM OLD.source_rules AND auth.uid() IS NOT NULL AND public.view_as_active_for(NEW.business_id) THEN RAISE EXCEPTION 'not_allowed'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER loyalty_source_rules_no_preview BEFORE UPDATE OF source_rules ON public.loyalty_programs FOR EACH ROW EXECUTE FUNCTION public.loyalty_source_rules_preview_guard();

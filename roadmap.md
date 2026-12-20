@@ -1,5 +1,14 @@
 # Roadmap
 
+## Current request: StampPass native loyalty migration (file-153 / file-154)
+- [x] Rechecked reported use-mobile TS2686: full TypeScript check passed; no hook change needed.
+- [x] Inspected archive safety and indexed 555 first-party text files; recorded 19 migration capability groups. Indexing is not a complete semantic audit.
+- [x] Initial mapping to existing stamp cards, points/accounts, memberships, visit packs, vouchers, corrections, customer records and centralized Wallet infrastructure; source has nine card types, including spin-to-win and challenges.
+- [x] Owner reports personally checking the daily backup dated 2026-12-19 18:50:51 UTC and authorizes native integration. No production restore performed; storage preservation and isolated recovery are not agent-verified. Preserve all existing IDs, histories and balances.
+- [x] First native integration: optional points-per-currency purchase rules + reward catalogue and prepaid minimum/bonus rules on existing programmes, calculated actions through current ledger, immutable private receipts, repeat-safe/stale-rule protection. SQL regressions rolled back; owner settings saved/reopened in browser; disposable UI business removed. Full suite 163 files / 1,441 tests passed. No real programme enabled, 12 stamp cards retained, no source receipts left.
+- [ ] Complete remaining source rules/schema/API/role mapping and native functionality: spin-to-win, challenges, gifts, tiers, campaigns, imports, customization and granular staff roles. First integration is not a full replacement. Retain existing business IDs, card codes, balances, history and public links.
+- [ ] Verify tenant isolation, concurrent/repeated transactions, refunds/reversals, expiry, campaigns and all customer/owner/staff flows; Wallet delivery needs authorized provider/device checks. No publishing without explicit approval.
+
 ## Current request: complete platform brief (file-146, owner answered "everything")
 - [x] Future image uploads: shared bounded compression for Setup/QR activation logos, staff photos and Design Studio; preserved existing URLs/files/data. Real browser encoding verified byte/dimension limits and unreadable-file rejection.
 - [x] Queue Board: targeted query, hidden-tab pause, shared request deduplication, active/idle/error cadence, manual refresh and stale-data notice. Signed-out browser manual-refresh check passed. Owner Overview/Drafts now use 30-second visible refresh with manual retry and failed-export guards.

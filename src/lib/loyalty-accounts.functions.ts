@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { pointsSourceRules, prepaidSourceRules } from "./loyalty-source";
 import type { AccountProgram, LoyaltyAccount, PublicLoyaltyAccount } from "./loyalty-accounts";
 const common = { reason: z.string().trim().min(3).max(300), requestId: z.string().uuid() };
 export const listLoyaltyAccounts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -11,7 +12,7 @@ export const listLoyaltyAccounts = createServerFn({ method: "POST" }).middleware
     const q = context.supabase.from("loyalty_accounts").select("id,code,program_id,customer_id,card_type,balance,tier,expires_at,status,created_at,customer:customers(name,phone)", { count: "exact" }).eq("business_id", data.businessId).order("created_at", { ascending: false }).order("id").range(data.offset, data.offset + 49);
     if (data.unlinked) q.is("customer_id", null);
     if (data.query) q.ilike("code", `%${data.query.replace(/[%_]/g, "")}%`);
-    const [accounts, programs] = await Promise.all([q, context.supabase.from("loyalty_programs").select("id,name,card_type,description,reward,color,active,account_tiers,status").eq("business_id", data.businessId).in("card_type", ["points", "prepaid", "gift", "membership", "rewards", "cashback", "custom"]).order("created_at", { ascending: false })]);
+    const [accounts, programs] = await Promise.all([q, context.supabase.from("loyalty_programs").select("id,name,card_type,description,reward,color,active,account_tiers,status,source_rules").eq("business_id", data.businessId).in("card_type", ["points", "prepaid", "gift", "membership", "rewards", "cashback", "custom"]).order("created_at", { ascending: false })]);
     if (accounts.error) throw new Error(accounts.error.message); if (programs.error) throw new Error(programs.error.message);
     const rows = (accounts.data ?? []) as unknown as LoyaltyAccount[];
     const ids = rows.filter((a) => a.card_type === "points" && a.customer_id).map((a) => a.customer_id as string);
@@ -42,3 +43,20 @@ export const getLoyaltyAccount = createServerFn({ method: "GET" })
     const result = await createPublicClient().rpc("loyalty_account_public", { _code: data.code });
     if (result.error) throw new Error("This card couldn't be loaded."); return result.data as PublicLoyaltyAccount | null;
   });
+
+export const saveLoyaltySourceRules = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+ .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40), programId: z.string().uuid(), rules: z.union([pointsSourceRules, prepaidSourceRules]).nullable() }).parse(d))
+ .handler(async ({ data, context }) => {
+  const allowed = await context.supabase.rpc("has_business_permission", { _business_id: data.businessId, _permission: "loyalty.manage" });
+  if (allowed.error || allowed.data !== true) throw new Error("not_allowed");
+  const saved = await context.supabase.from("loyalty_programs").update({ source_rules: data.rules }).eq("business_id", data.businessId).eq("id", data.programId).select("id").single();
+  if (saved.error) throw new Error(saved.error.message);
+  return { saved: true };
+ });
+export const actLoyaltySource = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+ .inputValidator((d: unknown) => z.object({ code: z.string().regex(/^[A-Za-z0-9]{6,12}$/), expectedRules: z.union([pointsSourceRules, prepaidSourceRules]), action: z.enum(["purchase", "top_up", "reward"]), minor: z.number().int().min(1).max(100_000_000).nullable(), rewardIndex: z.number().int().min(0).max(11).nullable(), reason: z.string().trim().min(3).max(220), requestId: z.string().uuid() }).parse(d))
+ .handler(async ({ data, context }) => {
+  const result = await context.supabase.rpc("loyalty_source_action", { _code: data.code, _expected_rules: data.expectedRules, _action: data.action, _minor: data.minor as number, _reward_index: data.rewardIndex as number, _reason: data.reason, _request_id: data.requestId });
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
+ });

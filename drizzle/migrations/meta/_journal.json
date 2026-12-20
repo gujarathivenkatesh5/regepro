@@ -1660,6 +1660,34 @@
       "when": 1797661954944,
       "tag": "0236_order_status_token_only",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1797754456698,
+      "tag": "0237_loyalty_source_points_prepaid",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1797754603967,
+      "tag": "0238_loyalty_source_receipt_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1797754785219,
+      "tag": "0239_loyalty_source_confirmed_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1797754863231,
+      "tag": "0240_loyalty_source_receipt_grants",
+      "breakpoints": true
     }
   ]
 }

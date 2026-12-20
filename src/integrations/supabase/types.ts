@@ -9613,6 +9613,7 @@ export type Database = {
           referral_monthly_limit: number
           referrer_bonus_stamps: number
           reward: string
+          source_rules: Json | null
           stamps_required: number
           status: string
           status_before_archive: string | null
@@ -9642,6 +9643,7 @@ export type Database = {
           referral_monthly_limit?: number
           referrer_bonus_stamps?: number
           reward: string
+          source_rules?: Json | null
           stamps_required?: number
           status?: string
           status_before_archive?: string | null
@@ -9670,6 +9672,7 @@ export type Database = {
           referral_monthly_limit?: number
           referrer_bonus_stamps?: number
           reward?: string
+          source_rules?: Json | null
           stamps_required?: number
           status?: string
           status_before_archive?: string | null
@@ -9805,6 +9808,46 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      loyalty_source_requests: {
+        Row: {
+          account_id: string
+          action: string
+          business_id: string
+          created_at: string
+          created_by: string
+          id: string
+          input: NonNullable<Json>
+          request_id: string
+          result: NonNullable<Json>
+          rules_snapshot: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          action: string
+          business_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          input: NonNullable<Json>
+          request_id: string
+          result: NonNullable<Json>
+          rules_snapshot: NonNullable<Json>
+        }
+        Update: {
+          account_id?: string
+          action?: string
+          business_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          input?: NonNullable<Json>
+          request_id?: string
+          result?: NonNullable<Json>
+          rules_snapshot?: NonNullable<Json>
+        }
+        Relationships: []
       }
       loyalty_visit_pack_events: {
         Row: {
@@ -18999,6 +19042,34 @@ export type Database = {
         Returns: string
       }
       loyalty_redeem: { Args: { _code: string; _note?: string }; Returns: Json }
+      loyalty_source_action:
+        | {
+            Args: {
+              _action: string
+              _code: string
+              _minor: number
+              _reason: string
+              _request_id: string
+              _reward_index: number
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              _action: string
+              _code: string
+              _expected_rules: Json
+              _minor: number
+              _reason: string
+              _request_id: string
+              _reward_index: number
+            }
+            Returns: Json
+          }
+      loyalty_source_credit: {
+        Args: { _currency: string; _minor: number; _rules: Json; _type: string }
+        Returns: number
+      }
       loyalty_stamp: {
         Args: { _code: string; _count: number; _note?: string }
         Returns: Json

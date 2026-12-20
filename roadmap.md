@@ -6,13 +6,14 @@
 - [x] Compilation after the hook edit is build OK; full regression suite passed: 171 files / 1,488 tests, including mobile breakpoint, resize and listener-cleanup checks.
 - [ ] Remaining platform work below is still open, not completed by this hook repair. Structural changes wait on verified recovery evidence; external Wallet/provider delivery waits on real credentials/devices.
 - [ ] Multi-role action checks wait on an isolated authorized test business; asked owner for access, using read-only checks meanwhile.
-- [ ] Previously started deep security scan is still running; await completion notification.
-- Current security results contain no findings, but deep/dependency/database results are stale; they do not certify the latest platform changes.
+- [x] Previously started deep security scan completed and its full findings were read: 17 warnings, not a clean result.
+- [ ] Validate scan warnings before changes: self-awarded appreciation/referral/promo credits; three read-only Wallet sync paths; revoked organization/approval access; plan-gated customer reads; public AI guidance/appreciation; public replies; affiliate invitation URLs; owner website audit; metered place lookup; admin invitation emails. Some findings describe intentional manager powers or login-free public features; do not remove those without checking requirements. Database fixes remain recovery-gated.
+- Basic, database and dependency scan results contain no findings; this does not supersede the 17 deep warnings or certify all workflows.
 
 ## Current request: complete platform audit and verification (file-159)
 - [x] Read the new Parts 2–7 brief; preserve existing systems and live records. TypeScript passes; reported TS2686 does not reproduce.
 - [x] Basic security scan returned no findings; live baseline is 24 businesses and 12 customers.
-- [ ] Deep permission/security scan started; results and resulting fixes remain pending its completion notification.
+- [x] Deep permission/security scan completed: 17 warnings read; validation and any justified fixes remain open under file-160.
 - [x] Repaired shared product/staff pickers with complete-read pagination, stable ordering and surfaced read failures. Historical staff names remain available, retired staff stay out of current choices. Deletion-request pages fill through smaller API caps and staff choices no longer stop at 500. All 171 test files / 1,488 tests passed; latest platform compilation check is build OK.
 - [x] Browser: requester's authorized session opened My businesses; Admin correctly refused this non-admin account. Signed-out public review for A3NE7NSEJY opened at phone width without horizontal overflow or page errors. No data or review was submitted. Admin/owner/co-owner/manager/staff action workflows remain unverified; this session does not have admin access and no isolated multi-role environment was created.
 - [ ] Parts 2–7 remain incomplete: comprehensive six-role/two-business permission matrix; whole-schema/function/storage audit; all-module workflows; location/QR coverage; full loyalty/referral and real device Wallet verification; atomic quotas/payment/refund reconciliation; Design Studio, imports/exports and backups.

@@ -94,7 +94,7 @@ function WorkPage() {
     { id: "appreciation", label: "My appreciation", show: true },
     { id: "payslips", label: "My payslips", show: true },
     { id: "my_documents", label: "My documents", show: true },
-    { id: "attendance", label: "Team attendance", show: canAny(perms, ["attendance.view", "attendance.approve"]) },
+    { id: "attendance", label: "Team attendance", show: canAny(perms, ["attendance.view", "attendance.approve", "attendance.terminals"]) },
     { id: "leave", label: "Team leave", show: can(perms, "leave.approve") },
     { id: "staff", label: "Staff", show: canAny(perms, ["staff.view", "staff.manage"]) },
     { id: "team_tasks", label: "Team tasks", show: can(perms, "tasks.manage") },
@@ -133,7 +133,7 @@ function WorkPage() {
         </div>
       )}
       {current === "me" && <MyDay staffId={staffId} businessId={w.business_id} timezone={w.timezone} shift={w.shift_name ? { name: w.shift_name, start: w.shift_start, end: w.shift_end } : null} />}
-      {current === "attendance" && <AttendanceTab businessId={w.business_id} perms={perms} timezone={w.timezone} />}
+      {current === "attendance" && <AttendanceTab businessId={w.business_id} perms={perms} timezone={w.timezone} terminalBranchId={branchId} />}
       {current === "leave" && <LeaveTab businessId={w.business_id} perms={perms} />}
       {current === "staff" && <StaffTab businessId={w.business_id} perms={perms} myBranchId={branchId} />}
       {current === "crm" && <CrmDashboardTab businessId={w.business_id} perms={perms} myStaffId={w.staff_id} onGo={(t) => navigate({ search: { view: t === "quotes" ? "quotes" : t }, replace: true })} />}

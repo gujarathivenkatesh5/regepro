@@ -12,7 +12,14 @@ import { can, clockIn, flagLabel, localDateIn, monthBounds, monthSummary, worked
 import { errorText } from "./usePeopleRefs";
 import { AttendanceTerminals } from "./AttendanceTerminals";
 
-export function AttendanceTab({ businessId, perms, timezone }: { businessId: string; perms: PermissionSet; timezone: string }) {
+export function AttendanceTab({ businessId, perms, timezone, terminalBranchId = null }: { businessId: string; perms: PermissionSet; timezone: string; terminalBranchId?: string | null }) {
+  if (!can(perms, "attendance.view") && !can(perms, "attendance.approve")) {
+    return can(perms, "attendance.terminals") ? <AttendanceTerminals businessId={businessId} canManage branchId={terminalBranchId} /> : null;
+  }
+  return <AttendanceRecords businessId={businessId} perms={perms} timezone={timezone} terminalBranchId={terminalBranchId} />;
+}
+
+function AttendanceRecords({ businessId, perms, timezone, terminalBranchId }: { businessId: string; perms: PermissionSet; timezone: string; terminalBranchId: string | null }) {
   const qc = useQueryClient();
   const today = localDateIn(timezone);
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -61,7 +68,7 @@ export function AttendanceTab({ businessId, perms, timezone }: { businessId: str
         <Stat label="Correction requests" value={data.corrections.length} />
       </div>
 
-      <AttendanceTerminals businessId={businessId} canManage={can(perms, "attendance.terminals")} />
+      <AttendanceTerminals businessId={businessId} canManage={can(perms, "attendance.terminals")} branchId={terminalBranchId} />
 
       {(flagged.length > 0 || data.corrections.length > 0) && (
         <SectionCard title="Needs review" description="Unusual entries are only flagged — you decide. Nobody is penalised automatically.">

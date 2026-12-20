@@ -17,9 +17,9 @@ type Form = { id: string | null; name: string; branchId: string };
 const NONE = "none";
 
 /** Attendance QR terminals. Reads follow the table's access rules; every change goes through permission-checked database functions. */
-export function AttendanceTerminals({ businessId, canManage }: { businessId: string; canManage: boolean }) {
+export function AttendanceTerminals({ businessId, canManage, branchId = null }: { businessId: string; canManage: boolean; branchId?: string | null }) {
   const qc = useQueryClient();
-  const key = ["attendance-terminals", businessId];
+  const key = ["attendance-terminals", businessId, branchId, canManage];
   const { data, error } = useQuery({
     queryKey: key,
     queryFn: async () => {
@@ -31,7 +31,7 @@ export function AttendanceTerminals({ businessId, canManage }: { businessId: str
       if (terminals.error) throw terminals.error;
       if (branches.error) throw branches.error;
       if (failed.error) throw failed.error;
-      return { terminals: (terminals.data ?? []) as Terminal[], branches: branches.data ?? [], failed: failed.count ?? 0 };
+      return { terminals: ((terminals.data ?? []) as Terminal[]).filter(t => !branchId || t.branch_id === branchId), branches: (branches.data ?? []).filter(b => !branchId || b.id === branchId), failed: failed.count ?? 0 };
     },
   });
   const [form, setForm] = useState<Form | null>(null);
@@ -90,7 +90,7 @@ export function AttendanceTerminals({ businessId, canManage }: { businessId: str
 
   return (
     <SectionCard title="Attendance QR terminals" description="Show a live QR on a tablet, computer or TV. The code changes every 15 seconds; staff scan it from My work to check in and out."
-      actions={canManage ? <Button size="sm" variant="hero" onClick={() => setForm({ id: null, name: "", branchId: NONE })}><Plus /> Add terminal</Button> : undefined}>
+      actions={canManage ? <Button size="sm" variant="hero" onClick={() => setForm({ id: null, name: "", branchId: branchId ?? NONE })}><Plus /> Add terminal</Button> : undefined}>
       {list.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">{canManage ? "No terminals yet. Add one, then open its display on the screen at your entrance." : "No attendance terminals have been set up."}</p> : (
         <ul className="divide-y divide-border rounded-xl border border-border">
           {list.map((t) => {
@@ -133,7 +133,7 @@ export function AttendanceTerminals({ businessId, canManage }: { businessId: str
               <DialogHeader><DialogTitle>{form.id ? "Edit terminal" : "Add attendance terminal"}</DialogTitle><DialogDescription>Name it after where the screen stands, for example "Front desk tablet".</DialogDescription></DialogHeader>
               <div className="grid gap-1.5"><Label htmlFor="at-name">Terminal name</Label><Input id="at-name" required maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="grid gap-1.5"><Label htmlFor="at-location">Location</Label>
-                <SimpleSelect id="at-location" value={form.branchId} onChange={(v) => setForm({ ...form, branchId: v })} options={[{ value: NONE, label: "All locations" }, ...data.branches.map((b) => ({ value: b.id, label: b.display_name?.trim() || b.name }))]} />
+                <SimpleSelect id="at-location" value={form.branchId} onChange={(v) => setForm({ ...form, branchId: v })} options={[...(!branchId ? [{ value: NONE, label: "All locations" }] : []), ...data.branches.map((b) => ({ value: b.id, label: b.display_name?.trim() || b.name })), ...(form.id && form.branchId !== NONE && !data.branches.some(b => b.id === form.branchId) ? [{ value: form.branchId, label: "Existing archived location" }] : [])]} />
                 <p className="text-xs text-muted-foreground">Attendance scanned here is recorded at this location.</p>
               </div>
               <DialogFooter><Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button><Button type="submit" variant="hero" disabled={busy === "save"}>{busy === "save" && <Loader2 className="animate-spin" />} Save</Button></DialogFooter>

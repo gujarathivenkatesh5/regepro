@@ -91,6 +91,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   // Website & marketing
   m("growth", "Growth dashboard", "Website & Marketing", "marketing"),
   m("landing", "Landing pages", "Website & Marketing", null),
+  m("redirects", "URL Redirects", "Website & Marketing", null),
   m("seo_audit", "Website check (SEO)", "Website & Marketing", "marketing"),
   m("repairs", "Repair Centre", "Website & Marketing", "marketing"),
   m("listings", "Listings manager", "Website & Marketing", "marketing"),

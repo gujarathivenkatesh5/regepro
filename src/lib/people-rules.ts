@@ -63,6 +63,8 @@ export const PERMISSIONS = [
   { key: "promotions.reports", module: "Promotions", label: "View and export promotion reports" },
   { key: "seo.view", module: "Growth & SEO", label: "See SEO audits, listings and keywords" },
   { key: "seo.manage", module: "Growth & SEO", label: "Run audits, manage listings, keywords and the repair centre" },
+  { key: "redirects.view", module: "Growth & SEO", label: "See URL redirects and redirect analytics" },
+  { key: "redirects.manage", module: "Growth & SEO", label: "Create, edit, test, import, export and delete URL redirects" },
   { key: "marketing.manage", module: "Growth & SEO", label: "Plan campaigns and the content calendar" },
   { key: "automation.manage", module: "AI & automation", label: "Create and switch automations" },
   { key: "reports.view", module: "AI & automation", label: "See and export business reports" },

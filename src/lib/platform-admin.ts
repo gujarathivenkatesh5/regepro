@@ -11,6 +11,8 @@ export const PLATFORM_PERMISSIONS = [
   { group: "Security & audit", key: "support.view", label: "See support history", hint: "View-As sessions and support activity", read: true },
   { group: "Platform configuration", key: "security.manage", label: "Security & jobs", hint: "Platform health, scheduled jobs and security settings", read: false },
   { group: "Platform configuration", key: "templates.manage", label: "Manage checklist templates", hint: "Setup checklist items for each business type", read: false },
+  { group: "Platform configuration", key: "redirects.view", label: "View URL redirects", hint: "See platform URL redirects, authorized domains and analytics (read-only)", read: true },
+  { group: "Platform configuration", key: "redirects.manage", label: "Manage URL redirects", hint: "Create, edit, import, export, delete redirects, authorized domains and global limits", read: false },
   { group: "AI management", key: "ai.manage", label: "Manage AI providers", hint: "AI providers, keys, models, routing and usage", read: false },
   { group: "Smart Connect", key: "smart_connect.manage", label: "Smart Connect — full access", hint: "Every Smart Connect action, including NFC chips, products, stock and orders (legacy all-in-one permission)", read: false },
   { group: "Support & View-As", key: "viewas.start", label: "Open View-As (read-only)", hint: "See a business's real dashboard with a reason and time limit; nothing can be changed", read: false },
@@ -79,7 +81,7 @@ export type PlatformAccess = { master: boolean; role: string | null; roleKey: st
 
 export type AdminTab =
   | "overview" | "businesses" | "directory" | "finance" | "viewas" | "activity" | "templates"
-  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates" | "modules" | "loyalty" | "loyalty_limits" | "referral_settings" | "wallets" | "digital_wallets";
+  | "team" | "deleted" | "brand" | "marketplace" | "billing" | "ai" | "smart" | "bulk" | "health" | "plans" | "access" | "growth" | "commercial" | "promotions" | "orgs" | "svg" | "accounts" | "requests" | "categories" | "qr_templates" | "modules" | "loyalty" | "loyalty_limits" | "referral_settings" | "wallets" | "digital_wallets" | "redirects";
 
 /** "master" = only the main admin; a list = any one of these permissions. */
 const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
@@ -107,6 +109,7 @@ const TAB_NEEDS: Record<AdminTab, PlatformPermission[] | "master"> = {
   referral_settings: ["businesses.view", "growth.manage"],
   wallets: ["wallets.view", "wallets.manage"],
   digital_wallets: ["wallets.view", "wallets.manage"],
+  redirects: ["redirects.view", "redirects.manage"],
   requests: ["access.manage"],
   growth: ["growth.manage", "payments.manage", "promotions.view", "promotions.manage", "promotions.approve", "promotions.export"],
   commercial: ["growth.manage", "payments.manage"],
@@ -134,6 +137,7 @@ export const ADMIN_TABS: { id: AdminTab; label: string; section: string }[] = [
   { id: "wallets", label: "Customer Wallet Management", section: "Finance & Commercial" },
   { id: "digital_wallets", label: "Apple & Google Wallet", section: "Finance & Commercial" },
   { id: "modules", label: "Modules & Features", section: "Platform & AI" },
+  { id: "redirects", label: "URL Redirects", section: "Platform & AI" },
   { id: "access", label: "Access Control", section: "Security & Audit" },
   { id: "requests", label: "Access Requests", section: "Security & Audit" },
   { id: "team", label: "Admin Team & Roles", section: "Security & Audit" },

@@ -1,6 +1,7 @@
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
+import { resolveHttpRedirect } from "./lib/url-redirects.server";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 
 const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
@@ -20,6 +21,14 @@ const errorMiddleware = createMiddleware().server(async ({ next, request }) => {
   }
 });
 
+// Server-side URL Redirect Manager: returns genuine HTTP 301/302/307/308 before SSR/404.
+// Fails open and never intercepts /api, /lovable, /auth, /admin, /manage, /dashboard, or assets.
+const redirectMiddleware = createMiddleware().server(async ({ next, request }) => {
+  const redirectResponse = await resolveHttpRedirect(request);
+  if (redirectResponse) return redirectResponse;
+  return next();
+});
+
 // Start installs this automatically when src/start.ts is absent; defining the
 // file opts out, so re-add it explicitly to keep server functions protected
 // from cross-site requests.
@@ -33,5 +42,5 @@ const csrfMiddleware = createCsrfMiddleware({
 // requireSupabaseAuth server functions.
 export const startInstance = createStart(() => ({
   functionMiddleware: [attachSupabaseAuth],
-  requestMiddleware: [errorMiddleware, csrfMiddleware],
+  requestMiddleware: [errorMiddleware, redirectMiddleware, csrfMiddleware],
 }));

@@ -18,7 +18,8 @@
 # =============================================================================
 set -euo pipefail
 
-DOMAIN="reviewgeniepro.app"
+DOMAIN="reviewgeniepro.in"
+SECONDARY_DOMAIN="reviewgeniepro.app"
 EMAIL=""
 BRANCH="main"
 REPO_URL="https://github.com/gujarathivenkatesh5/regepro.git"
@@ -30,6 +31,7 @@ ADMIN_PASSWORD=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
+    --secondary-domain) SECONDARY_DOMAIN="$2"; shift 2 ;;
     --email) EMAIL="$2"; shift 2 ;;
     --branch) BRANCH="$2"; shift 2 ;;
     --repo) REPO_URL="$2"; shift 2 ;;
@@ -85,13 +87,14 @@ chmod 600 "${GENERATED_TMP}"
 trap 'rm -f "${GENERATED_TMP}"' EXIT
 bash "${SCRIPT_DIR}/generate-keys.sh" > "${GENERATED_TMP}"
 
-python3 - "${ENV_FILE}" "${GENERATED_TMP}" "${DOMAIN}" "${EXISTING_AI_KEYS_SECRET}" <<'PY'
+python3 - "${ENV_FILE}" "${GENERATED_TMP}" "${DOMAIN}" "${SECONDARY_DOMAIN}" "${EXISTING_AI_KEYS_SECRET}" <<'PY'
 import sys, pathlib
 
 env_path = pathlib.Path(sys.argv[1])
 gen_path = pathlib.Path(sys.argv[2])
 domain = sys.argv[3]
-override_ai_secret = sys.argv[4]
+secondary_domain = sys.argv[4]
+override_ai_secret = sys.argv[5]
 
 def parse_kv(text):
     out = {}
@@ -105,8 +108,13 @@ def parse_kv(text):
 
 gen = parse_kv(gen_path.read_text())
 gen["APP_ORIGIN"] = f"https://{domain}"
+gen["PUBLIC_ORIGIN"] = f"https://{secondary_domain}" if secondary_domain else f"https://{domain}"
 gen["VITE_SUPABASE_URL"] = f"https://{domain}"
 gen["SUPABASE_URL"] = "http://127.0.0.1:8080"
+hosts = [domain, f"www.{domain}"]
+if secondary_domain and secondary_domain != domain:
+    hosts.extend([secondary_domain, f"www.{secondary_domain}"])
+gen["GOTRUE_URI_ALLOW_LIST"] = ",".join(f"https://{h}/*" for h in hosts)
 if override_ai_secret:
     gen["AI_KEYS_SECRET"] = override_ai_secret
 

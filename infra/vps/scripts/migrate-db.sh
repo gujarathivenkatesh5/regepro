@@ -193,3 +193,30 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/20-atomic-a
   echo "[migrate] Applying atomic automation_queue claim RPC patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/20-atomic-automation-queue.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/21-url-redirect-manager.sql" ]]; then
+  echo "[migrate] Applying Universal URL Redirect Manager schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/21-url-redirect-manager.sql" >/dev/null
+
+  # Dynamically register the deployed APP_ORIGIN / PUBLIC_ORIGIN / SITE_URL / DOMAIN hostnames
+  # into public.redirect_domains so same-domain redirects work automatically on any host.
+  for raw_origin in "${APP_ORIGIN:-}" "${PUBLIC_ORIGIN:-}" "${SITE_URL:-}" "${DOMAIN:-}"; do
+    [[ -z "${raw_origin}" ]] && continue
+    host="$(printf '%s' "${raw_origin}" | sed -E 's#^https?://##I; s#/.*$##; s#:[0-9]+$##; s#\.$##' | tr '[:upper:]' '[:lower:]')"
+    [[ -z "${host}" ]] && continue
+    echo "[migrate] Registering deployed redirect domain: ${host}"
+    psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -v deploy_host="${host}" <<'SQL' >/dev/null
+INSERT INTO public.redirect_domains (domain, scope, business_id, path_prefix, allow_external_destinations, verified, max_redirects, notes)
+VALUES (:'deploy_host', 'platform', NULL, '/', true, true, 50000, 'Auto-registered from deploy origin')
+ON CONFLICT ((lower(domain)), (lower(path_prefix))) DO UPDATE
+SET verified = true, scope = 'platform';
+SQL
+    if [[ "${host}" != www.* && "${host}" != "localhost" && ! "${host}" =~ ^[0-9.]+$ ]]; then
+      psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -v deploy_host="www.${host}" <<'SQL' >/dev/null
+INSERT INTO public.redirect_domains (domain, scope, business_id, path_prefix, allow_external_destinations, verified, max_redirects, notes)
+VALUES (:'deploy_host', 'platform', NULL, '/', true, true, 50000, 'Auto-registered www alias from deploy origin')
+ON CONFLICT ((lower(domain)), (lower(path_prefix))) DO UPDATE
+SET verified = true, scope = 'platform';
+SQL
+    fi
+  done
+fi

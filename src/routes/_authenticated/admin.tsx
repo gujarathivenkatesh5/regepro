@@ -39,6 +39,7 @@ import { LoyaltyLimitsPanel } from "@/components/admin/LoyaltyLimitsPanel";
 import { ReferralSettingsPanel } from "@/components/admin/ReferralSettingsPanel";
 import { WalletManagementPanel } from "@/components/admin/WalletManagementPanel";
 import { DigitalWalletsPanel } from "@/components/admin/DigitalWalletsPanel";
+import { RedirectManagerPanel } from "@/components/redirects/RedirectManagerPanel";
 import { PermissionRequestsPanel } from "@/components/access/PermissionRequestsPanel";
 import { AccountsPanel } from "@/components/admin/AccountsPanel";
 import { BulkAccessCard } from "@/components/admin/BulkAccessCard";
@@ -764,6 +765,12 @@ function AdminPage() {
             </TabsContent>
             <TabsContent value="digital_wallets">
               <DigitalWalletsPanel />
+            </TabsContent>
+            <TabsContent value="redirects">
+              <RedirectManagerPanel
+                mode="platform"
+                canManage={access.master || access.permissions.includes("redirects.manage")}
+              />
             </TabsContent>
             <TabsContent value="health">
               <div className="grid gap-4">

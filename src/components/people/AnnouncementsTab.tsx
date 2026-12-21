@@ -25,12 +25,17 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
   const { data, isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [a, r, s] = await Promise.all([
+      const [a, s] = await Promise.all([
         supabase.from("staff_announcements").select("*").eq("business_id", businessId).order("publish_at", { ascending: false }).limit(200),
-        supabase.from("staff_announcement_reads").select("announcement_id, staff_id, read_at, acknowledged_at"),
-        poster ? supabase.from("staff_members").select("id, branch_id, status").eq("business_id", businessId).eq("status", "active") : Promise.resolve({ data: [] as { id: string; branch_id: string | null; status: string }[] }),
+        poster ? supabase.from("staff_members").select("id, branch_id, status").eq("business_id", businessId).eq("status", "active") : Promise.resolve({ data: [] as { id: string; branch_id: string | null; status: string }[], error: null }),
       ]);
       if (a.error) throw a.error;
+      if (s.error) throw s.error;
+      const ids = a.data.map((x) => x.id);
+      const r = ids.length
+        ? await supabase.from("staff_announcement_reads").select("announcement_id, staff_id, read_at, acknowledged_at").in("announcement_id", ids)
+        : { data: [] as { announcement_id: string; staff_id: string; read_at: string; acknowledged_at: string | null }[], error: null };
+      if (r.error) throw r.error;
       return { items: a.data, reads: r.data ?? [], staff: s.data ?? [] };
     },
   });

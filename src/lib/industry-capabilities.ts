@@ -136,8 +136,8 @@ export const FOOD_CAPABLE_TYPES = new Set([
 export const MODULE_REQUIRED_CAPABILITY: Record<string, CapabilityKey> = {
   kds_kot: "food_kot",
   kds_bot: "food_bot",
+  runner_pass: "food_tables",
   pos_floor: "food_tables",
-  orders: "food_tables",
   reservations: "food_reservations",
   recipes_reports: "food_recipes",
   pos_billing: "pos_billing",

@@ -8,6 +8,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MEDIA_CATEGORIES } from "./media-rules";
 import { asUntypedDb } from "./untyped-db";
+import { readAllPages } from "./complete-read";
 
 export interface VpsMediaAssetRow {
   id: string;
@@ -51,14 +52,14 @@ async function requireBizOrAdmin(supabase: SupabaseClient<Database>, businessId:
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
   const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
   if (isAdmin === true) return { userId, isAdmin: true };
-  if (businessId) {
-    const { data: canBiz } = await supabase.rpc("can_manage_business", {
-      _business_id: businessId,
-    });
-    if (canBiz === true) return { userId, isAdmin: false };
-    throw new Error("You don't have permission to manage media for this business.");
+  if (!businessId) {
+    throw new Error("Only Master Admin can manage platform-level media.");
   }
-  return { userId, isAdmin: false };
+  const { data: canBiz } = await supabase.rpc("can_manage_business", {
+    _business_id: businessId,
+  });
+  if (canBiz === true) return { userId, isAdmin: false };
+  throw new Error("You don't have permission to manage media for this business.");
 }
 
 async function dbAdmin() {
@@ -93,12 +94,16 @@ export const uploadMediaAsset = createServerFn({ method: "POST" })
 
     // Enforce per-business quota if configured
     if (data.businessId && settings?.business_quota_mb) {
-      const { data: usedRows } = await db
-        .from<{ file_size: number }>("vps_media_assets")
-        .select("file_size")
-        .eq("business_id", data.businessId)
-        .eq("status", "active");
-      const usedBytes = (usedRows ?? []).reduce((s, r) => s + Number(r.file_size ?? 0), 0);
+      const usedRows = await readAllPages<{ file_size: number }>((from, to) =>
+        db
+          .from<{ file_size: number }>("vps_media_assets")
+          .select("file_size")
+          .eq("business_id", data.businessId)
+          .eq("status", "active")
+          .order("id")
+          .range(from, to),
+      );
+      const usedBytes = usedRows.reduce((s, r) => s + Number(r.file_size ?? 0), 0);
       if (usedBytes + buffer.length > Number(settings.business_quota_mb) * 1024 * 1024) {
         throw new Error(`Business storage quota (${settings.business_quota_mb} MB) reached.`);
       }
@@ -199,7 +204,7 @@ export const deleteMediaAsset = createServerFn({ method: "POST" })
     z.object({ businessId: bizId.nullable(), assetId: uuid }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizOrAdmin(context.supabase, data.businessId);
+    const { userId, isAdmin } = await requireBizOrAdmin(context.supabase, data.businessId);
     const db = await dbAdmin();
     const { data: asset } = await db
       .from<VpsMediaAssetRow>("vps_media_assets")
@@ -207,7 +212,10 @@ export const deleteMediaAsset = createServerFn({ method: "POST" })
       .eq("id", data.assetId)
       .maybeSingle();
     if (!asset) throw new Error("Media asset not found.");
-    if (data.businessId && asset.business_id !== data.businessId) throw new Error("Forbidden");
+    const allowed =
+      isAdmin ||
+      (asset.business_id ? asset.business_id === data.businessId : asset.owner_user_id === userId);
+    if (!allowed) throw new Error("Forbidden");
     const { deleteMediaFiles } = await import("./media.server");
     const variants = Object.values((asset.variant_paths ?? {}) as Record<string, string>);
     await deleteMediaFiles(
@@ -218,7 +226,14 @@ export const deleteMediaAsset = createServerFn({ method: "POST" })
         ...variants,
       ].filter(Boolean),
     );
-    await db.from("vps_media_assets").delete().eq("id", asset.id);
+    const delQuery = db.from("vps_media_assets").delete().eq("id", asset.id);
+    const { error: delErr } = await (asset.business_id
+      ? delQuery.eq("business_id", asset.business_id)
+      : delQuery.is("business_id", null));
+    if (delErr) {
+      console.error("[deleteMediaAsset] delete failed", delErr);
+      throw new Error("Could not delete media record.");
+    }
     return { ok: true };
   });
 
@@ -233,39 +248,56 @@ export const getAdminStorageControl = createServerFn({ method: "POST" })
     if (isAdmin !== true) throw new Error("Only Master Admin can view Storage Control Center.");
     const db = await dbAdmin();
     const { activeMediaProvider, diskCapacityStats } = await import("./media.server");
-    const [disk, settingsRes, assetsRes, legacyLogoRes] = await Promise.all([
+    const [disk, settingsRes, assets, legacyLogos] = await Promise.all([
       diskCapacityStats(),
       db
         .from<MediaStorageSettingsRow>("media_storage_settings")
         .select("*")
         .eq("id", true)
         .maybeSingle(),
-      db
-        .from<
-          Pick<
-            VpsMediaAssetRow,
-            | "id"
-            | "business_id"
-            | "original_filename"
-            | "media_category"
-            | "file_size"
-            | "optimized_size"
-            | "status"
-            | "created_at"
-          >
-        >("vps_media_assets")
-        .select(
-          "id, business_id, original_filename, media_category, file_size, optimized_size, status, created_at",
-        )
-        .order("file_size", { ascending: false })
-        .limit(500),
-      db
-        .from<{ id: string; logo_url: string | null }>("businesses")
-        .select("id, logo_url")
-        .not("logo_url", "is", null)
-        .limit(500),
+      readAllPages<
+        Pick<
+          VpsMediaAssetRow,
+          | "id"
+          | "business_id"
+          | "original_filename"
+          | "media_category"
+          | "file_size"
+          | "optimized_size"
+          | "status"
+          | "created_at"
+        >
+      >((from, to) =>
+        db
+          .from<
+            Pick<
+              VpsMediaAssetRow,
+              | "id"
+              | "business_id"
+              | "original_filename"
+              | "media_category"
+              | "file_size"
+              | "optimized_size"
+              | "status"
+              | "created_at"
+            >
+          >("vps_media_assets")
+          .select(
+            "id, business_id, original_filename, media_category, file_size, optimized_size, status, created_at",
+          )
+          .order("file_size", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<{ id: string; logo_url: string | null }>((from, to) =>
+        db
+          .from<{ id: string; logo_url: string | null }>("businesses")
+          .select("id, logo_url")
+          .not("logo_url", "is", null)
+          .order("id")
+          .range(from, to),
+      ),
     ]);
-    const assets = assetsRes.data ?? [];
     const active = assets.filter((a) => a.status === "active");
     const totalUsedBytes = active.reduce((s, a) => s + Number(a.file_size ?? 0), 0);
     const totalOptBytes = active.reduce(
@@ -278,7 +310,7 @@ export const getAdminStorageControl = createServerFn({ method: "POST" })
       const cur = byBiz.get(k) ?? { files: 0, bytes: 0 };
       byBiz.set(k, { files: cur.files + 1, bytes: cur.bytes + Number(a.file_size ?? 0) });
     }
-    const externalLogos = (legacyLogoRes.data ?? []).filter(
+    const externalLogos = legacyLogos.filter(
       (b) => typeof b.logo_url === "string" && /supabase\.co|lovable/i.test(b.logo_url),
     ).length;
 

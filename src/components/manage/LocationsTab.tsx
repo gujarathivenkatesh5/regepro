@@ -18,6 +18,7 @@ import { limitState } from "@/lib/plan-limits";
 import { PRESET_PLATFORMS, platformLabel, validateReviewDestinationUrl } from "@/lib/review-platforms";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { reviewDestination } from "@/lib/review-rules";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import {
   COVERAGE_KINDS, EMPTY_LOCATION, INHERIT_LABEL, LOCATION_TYPES, SOCIAL_KEYS, SOCIAL_LABEL, addressMode, countsTowardBranchLimit, customerVisible,
   locationFormProblem, locationFormValues, locationGroup, locationTypeLabel, parseCoverage, parseSocialOverrides, resolveInherited,
@@ -62,14 +63,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     },
   });
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: key });
-    void qc.invalidateQueries({ queryKey: ["organisation", businessId] });
-    void qc.invalidateQueries({ queryKey: ["review-destination-branches", businessId] });
-    // A new or re-opened location gets its QR in the database straight away; show it without a reload.
-    void qc.invalidateQueries({ queryKey: ["review-qr-panel", businessId] });
-    // Deleting a location removes its own QR codes in the same step, so every QR list, count and report is re-read.
-    for (const k of ["qr-codes", "review-qr-report", "main-review-qr", "review-locations-report"]) void qc.invalidateQueries({ queryKey: [k, businessId] });
-    void qc.invalidateQueries({ queryKey: ["deleted-review-qr"] });
+    void invalidateBusinessConfig(qc, businessId, ["locations"]);
   };
 
   const [form, setForm] = useState<LocationForm | null>(null);
@@ -139,7 +133,10 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     const changed = order.map((x, position) => ({ x, position })).filter(({ x, position }) => x.position !== position);
     const results = await Promise.all(changed.map(({ x, position }) => supabase.from("branches").update({ position }).eq("id", x.id)));
     const failed = results.find((r) => r.error);
-    if (failed?.error) toast.error(saveError(failed.error));
+    if (failed?.error) {
+      toast.error(saveError(failed.error));
+      return;
+    }
     refresh();
   }
   async function remove(b: Branch) {
@@ -154,7 +151,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
 
   async function setDefaultSocial(key: string) {
     const { error: err } = await supabase.from("businesses").update({ default_social: key }).eq("id", businessId);
-    if (err) toast.error(saveError(err)); else { toast.success(key ? "Default social link set" : "Default social link cleared"); refresh(); void qc.invalidateQueries({ queryKey: ["manage", businessId] }); }
+    if (err) toast.error(saveError(err)); else { toast.success(key ? "Default social link set" : "Default social link cleared"); refresh(); }
   }
   const businessSocial = (k: SocialKey) => data.business?.[k] ?? "";
   const mode = form ? addressMode(form.location_type) : "optional";
@@ -486,7 +483,7 @@ function LocationLinks({ businessId, location, parent, platforms: allRows, setup
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{label}</p>{badge(state.status, state.from)}</div>
             {state.status === "inherited" && <p className="truncate text-xs text-muted-foreground">Currently uses: {state.value}</p>}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
-              <div className="grid gap-1.5"><Label htmlFor={`loc-social-${key}`}>{key === "whatsapp" ? "WhatsApp number for this location" : `${label} link for this location`}</Label><Input id={`loc-social-${key}`} type={key === "whatsapp" ? "tel" : "url"} maxLength={key === "whatsapp" ? 20 : 500} placeholder={key === "whatsapp" ? "+91 98765 43210" : "https://…"} value={value} onChange={(e) => setSocialDrafts({ ...socialDrafts, [key]: e.target.value })} /></div>
+              <div className="grid gap-1.5"><Label htmlFor={`loc-social-${key}`}>{key === "whatsapp" ? "WhatsApp number for this location" : `${label} link for this location`}</Label><Input id={`loc-social-${key}`} type={key === "whatsapp" ? "tel" : "url"} maxLength={key === "whatsapp" ? 20 : 500} placeholder={key === "whatsapp" ? "+1 555 010 1234" : "https://…"} value={value} onChange={(e) => setSocialDrafts({ ...socialDrafts, [key]: e.target.value })} /></div>
               <Button variant="tile" disabled={busyHere || !value.trim() || value === saved} onClick={() => saveSocialValue(key)}>Save</Button>
               {own?.mode === "own" && <Button variant="ghost" disabled={busyHere} onClick={() => void saveSocial(key, null, `${label} now uses the inherited setting`)}>Use inherited</Button>}
             </div>

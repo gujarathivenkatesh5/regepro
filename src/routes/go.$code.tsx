@@ -54,7 +54,8 @@ function GoPage() {
       if (r.kind === "external") window.location.replace(r.href);
       else if (r.kind === "vcard") { setVcard(settings); downloadVcard(settings); }
       else if (r.href.startsWith("/contact")) navigate({ to: "/contact", search: campaign ? { src: campaign } : {}, replace: true });
-      else navigate({ to: "/auth", replace: true });
+      else if (r.href.startsWith("/register")) navigate({ to: "/register", search: campaign ? { src: campaign } : {}, replace: true });
+      else navigate({ to: "/register", search: campaign ? { src: campaign } : {}, replace: true });
     })();
     return () => { cancelled = true; };
   }, [raw, navigate]);

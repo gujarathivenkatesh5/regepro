@@ -1,3 +1,4 @@
+import { languageMode } from "./language-script";
 // Business rules for the customer review flow and dashboards. Pure functions so they can be tested.
 
 export type Gender = "Male" | "Female" | "";
@@ -117,6 +118,26 @@ export function filterServicesForDepartment<T extends { department_id?: string |
 }
 
 /**
+ * Builds the selectable staff list for a business. If the primary person (`ownerName`) already appears
+ * in `team` (case-insensitive), their team row and custom role are used without prepending a duplicate
+ * hardcoded "Owner" entry.
+ */
+export function buildStaffList(
+  ownerName: string | null | undefined,
+  ownerGender: string | null | undefined,
+  team: StaffMember[],
+): StaffMember[] {
+  const cleanTeam = team.filter((m) => m.name.trim());
+  const owner = (ownerName ?? "").trim();
+  if (!owner) return cleanTeam;
+  const ownerKey = owner.toLowerCase();
+  if (cleanTeam.some((m) => m.name.trim().toLowerCase() === ownerKey)) {
+    return cleanTeam;
+  }
+  return [{ name: owner, gender: ownerGender ?? "", role: "Owner" }, ...cleanTeam];
+}
+
+/**
  * Staff is only mentioned when the customer confirms who helped them. Returns that person from the
  * business's own team list (so the name and configured gender are real), or null.
  */
@@ -125,12 +146,150 @@ export function confirmedStaff(staff: StaffMember[], confirmedName: string | nul
   return staff.find((m) => m.name.trim() && m.name === confirmedName) ?? null;
 }
 
+/** Maximum staff members a customer may credit in one review draft. */
+export const MAX_SELECTED_STAFF = 6;
+
+/** Validates multiple confirmed staff names against the business's real team list (deduplicated). */
+export function confirmedStaffList(
+  staff: StaffMember[],
+  confirmedNames: ReadonlyArray<string | null | undefined>,
+  max = MAX_SELECTED_STAFF,
+): StaffMember[] {
+  const out: StaffMember[] = [];
+  const seen = new Set<string>();
+  for (const raw of confirmedNames) {
+    const clean = (raw ?? "").trim();
+    if (!clean) continue;
+    const hit = staff.find((m) => m.name.trim() && m.name === clean);
+    if (!hit) continue;
+    const key = hit.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(hit);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Formats confirmed staff names for the existing single `staff_name` database text column. */
+export function formatStaffNames(members: ReadonlyArray<Pick<StaffMember, "name">>, maxChars = 100): string {
+  const joined = [...new Set(members.map((m) => m.name.trim()).filter(Boolean))].join(", ");
+  return joined.length <= maxChars ? joined : joined.slice(0, maxChars).replace(/,\s*[^,]*$/, "").trim();
+}
+
+const DOCTOR_ROLE_RE =
+  /\b(dr\.?|doctor|dentist|orthodontist|endodontist|periodontist|prosthodontist|pedodontist|implantologist|oral\s+surgeon|bds|mds|mbbs|md|ms|dnb|surgeon|physician|pediatrician|gynecologist|dermatologist|cardiologist|neurologist|orthopedic|ophthalmologist|psychiatrist|radiologist|pathologist|ent\s+specialist|ayurvedic|homeopathy|veterinarian)\b/i;
+
 export function respectfulTitle(m: StaffMember): string {
   const role = m.role.toLowerCase();
-  if (role.includes("dr.") || role.includes("doctor") || role.includes("dentist")) return "Dr.";
+  if (DOCTOR_ROLE_RE.test(role)) return "Dr.";
   if (m.gender.toLowerCase() === "male") return "Mr.";
   if (m.gender.toLowerCase() === "female") return "Ms.";
   return "";
+}
+
+// Universal cross-industry specialty root matching (works for dental/medical, salons, automotive,
+// hospitality, photography, legal, fitness, tech, food, retail — zero single-business hardcoding).
+const SPECIALTY_RULES: ReadonlyArray<{ serviceRe: RegExp; roleRe: RegExp; label: string }> = [
+  { serviceRe: /\b(ortho\w*|braces|aligner\w*|invisalign|retainer\w*|bite\s+correction)\b/i, roleRe: /\b(ortho\w*|braces|aligner\w*)\b/i, label: "Orthodontics" },
+  { serviceRe: /\b(root\s*canal|endo\w*|rct|pulp)\b/i, roleRe: /\b(endo\w*|root\s*canal)\b/i, label: "Endodontics" },
+  { serviceRe: /\b(gum\w*|perio\w*|scaling|flapping|gingiv\w*)\b/i, roleRe: /\b(perio\w*|gum\w*)\b/i, label: "Periodontics" },
+  { serviceRe: /\b(crown\w*|bridge\w*|denture\w*|prostho\w*|veneer\w*)\b/i, roleRe: /\b(prostho\w*|crown\w*|denture\w*)\b/i, label: "Prosthodontics" },
+  { serviceRe: /\b(implant\w*)\b/i, roleRe: /\b(implant\w*)\b/i, label: "Implantology" },
+  { serviceRe: /\b(oral\s+surg\w*|wisdom\s+tooth|extraction|maxillo\w*)\b/i, roleRe: /\b(oral\s+surg\w*|maxillo\w*|surgeon)\b/i, label: "Oral Surgery" },
+  { serviceRe: /\b(pediatric|paediatric|kids?\s+dent\w*|child\w*|pedo\w*)\b/i, roleRe: /\b(pediatric\w*|paediatric\w*|pedo\w*|child\w*)\b/i, label: "Pediatric" },
+  { serviceRe: /\b(derma\w*|skin\s+care|acne|eczema|laser\s+skin)\b/i, roleRe: /\b(derma\w*|skin\s+specialist)\b/i, label: "Dermatology" },
+  { serviceRe: /\b(cardio\w*|heart|ecg|echo)\b/i, roleRe: /\b(cardio\w*|heart)\b/i, label: "Cardiology" },
+  { serviceRe: /\b(gyne\w*|gynae\w*|maternity|pregnancy|obstet\w*)\b/i, roleRe: /\b(gyne\w*|gynae\w*|obstet\w*)\b/i, label: "Gynecology" },
+  { serviceRe: /\b(eye|ophthalm\w*|cataract|lasik|vision|optometr\w*)\b/i, roleRe: /\b(ophthalm\w*|eye\s+specialist|optometr\w*)\b/i, label: "Eye Care" },
+  { serviceRe: /\b(physio\w*|rehab\w*|sports\s+injury)\b/i, roleRe: /\b(physio\w*|rehab\w*)\b/i, label: "Physiotherapy" },
+  { serviceRe: /\b(ent|ear|nose|throat|sinus)\b/i, roleRe: /\b(ent\b|ear|nose|throat)\b/i, label: "ENT" },
+  { serviceRe: /\b(bridal|wedding\s+makeup|mehendi|henna)\b/i, roleRe: /\b(bridal|makeup|mehendi|henna)\b/i, label: "Bridal" },
+  { serviceRe: /\b(drone|aerial)\b/i, roleRe: /\b(drone|aerial)\b/i, label: "Drone" },
+  { serviceRe: /\b(album|print\s+design)\b/i, roleRe: /\b(album|designer)\b/i, label: "Album Design" },
+  { serviceRe: /\b(tandoor|kebabs?|tikka|naan)\b/i, roleRe: /\b(tandoor|chef|cook)\b/i, label: "Tandoor" },
+  { serviceRe: /\b(valet|parking)\b/i, roleRe: /\b(valet|parking)\b/i, label: "Valet Parking" },
+  { serviceRe: /\b(ac\s+repair|air\s+condition\w*|cooling|gas\s+refill)\b/i, roleRe: /\b(ac\b|hvac|cooling|technician)\b/i, label: "AC / HVAC" },
+  { serviceRe: /\b(plumb\w*|pipe|leak|drain)\b/i, roleRe: /\b(plumb\w*)\b/i, label: "Plumbing" },
+  { serviceRe: /\b(electr\w*|wiring|breaker)\b/i, roleRe: /\b(electr\w*)\b/i, label: "Electrical" },
+  { serviceRe: /\b(nail|manicure|pedicure)\b/i, roleRe: /\b(nail)\b/i, label: "Nail Care" },
+  { serviceRe: /\b(massage|spa|therapy)\b/i, roleRe: /\b(spa|therapist|massage)\b/i, label: "Spa" },
+  { serviceRe: /\b(tax|gst|audit|filing)\b/i, roleRe: /\b(tax|ca\b|chartered|auditor|accountant)\b/i, label: "Tax & Audit" },
+  { serviceRe: /\b(vet|veterinar\w*|pet\s+check|vaccin\w*)\b/i, roleRe: /\b(vet|veterinar\w*)\b/i, label: "Veterinary" },
+];
+
+export type StaffMatchResult = {
+  /** Staff matching the selected service(s) / sub-service(s) — shown first (or exclusively for specialists). */
+  recommended: StaffMember[];
+  /** Other team members not specifically matched (hidden by default only when `hasSpecialistMatch` is true). */
+  others: StaffMember[];
+  /** True when the selected service triggered a specialist role filter (e.g. Orthodontics → Ortho Dr. only). */
+  hasSpecialistMatch: boolean;
+  /** Human labels of the matched specialty filter(s) for clear UI copy. */
+  matchedLabels: string[];
+};
+
+const SUPPORT_ROLE_RE = /\b(reception\w*|valet|parking|coordinator|front\s*desk|helper|assistant|billing|cashier|sales\w*|manager|host\w*|waiter|server|captain|steward|driver|security|concierge)\b/i;
+
+/**
+ * Matches staff members to the customer's selected services/sub-services using universal specialty
+ * rules plus generic shared-stem matching (works for any future custom role or service name).
+ * When a patient selects e.g. "Orthodontics" and matching Ortho doctors exist, ONLY matching
+ * specialist doctors appear under `recommended` (unrelated doctors move to `others`, accessible
+ * via "Show all staff").
+ */
+export function filterStaffForServices(
+  staff: StaffMember[],
+  selectedServices: ReadonlyArray<{ name: string }>,
+  selectedSubServices: ReadonlyArray<string> = [],
+): StaffMatchResult {
+  const cleanStaff = staff.filter((m) => m.name.trim());
+  const text = [...selectedServices.map((s) => s.name), ...selectedSubServices].join(" ").trim();
+  if (!text || cleanStaff.length <= 1) {
+    return { recommended: cleanStaff, others: [], hasSpecialistMatch: false, matchedLabels: [] };
+  }
+
+  const activeRules = SPECIALTY_RULES.filter((r) => r.serviceRe.test(text));
+  const matchedLabels: string[] = [];
+  const matchedSet = new Set<StaffMember>();
+
+  if (activeRules.length > 0) {
+    for (const rule of activeRules) {
+      const hits = cleanStaff.filter((m) => rule.roleRe.test(m.role));
+      if (hits.length > 0) {
+        matchedLabels.push(rule.label);
+        for (const h of hits) matchedSet.add(h);
+      }
+    }
+  }
+
+  // Generic token-stem fallback: catches any custom role/service pair not in SPECIALTY_RULES
+  // (e.g. service "Hair Coloring" ↔ role "Colorist", service "Laser" ↔ role "Laser Specialist").
+  if (matchedSet.size === 0) {
+    const STOP = new Set(["service", "services", "general", "package", "packages", "work", "works", "care", "shop", "store", "home", "full", "basic", "premium", "standard", "other", "with", "from", "and", "the", "for"]);
+    const svcTokens = [...new Set(text.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 5 && !STOP.has(w)))];
+    for (const m of cleanStaff) {
+      if (SUPPORT_ROLE_RE.test(m.role) && !DOCTOR_ROLE_RE.test(m.role)) continue;
+      const roleTokens = m.role.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 5 && !STOP.has(w));
+      if (roleTokens.some((rt) => svcTokens.some((st) => st.slice(0, 5) === rt.slice(0, 5)))) {
+        matchedSet.add(m);
+      }
+    }
+  }
+
+  if (matchedSet.size === 0) {
+    return { recommended: cleanStaff, others: [], hasSpecialistMatch: false, matchedLabels: [] };
+  }
+
+  const recommended = cleanStaff.filter((m) => matchedSet.has(m));
+  const others = cleanStaff.filter((m) => !matchedSet.has(m));
+  // Treat as specialist-restricted whenever unrelated staff exist (especially doctors/specialists).
+  return {
+    recommended,
+    others,
+    hasSpecialistMatch: others.length > 0,
+    matchedLabels: [...new Set(matchedLabels)],
+  };
 }
 
 export function joinList(items: string[]): string {
@@ -224,11 +383,16 @@ export const REVIEW_LANGUAGES = [
   "Kannada", "Kannada (Roman script)", "Kannada + English",
   "Malayalam", "Malayalam (Roman script)", "Malayalam + English",
   "Bengali", "Marathi", "Gujarati", "Punjabi", "Odia", "Assamese", "Urdu", "Konkani", "Sanskrit", "Nepali",
+  // Worldwide languages — follow the exact same spoken-register, diversity & clusivity standards as India.
+  "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
+  "Russian", "Arabic", "Turkish", "Indonesian", "Malay", "Vietnamese",
+  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili",
 ] as const;
 
 /** Mixed-language and Romanized styles can be switched off by the owner as one group. */
 export function isMixedLanguage(language: string): boolean {
-  return language.includes("+") || language.includes("Roman") || language.startsWith("Hinglish");
+  const mode = languageMode(language);
+  return mode === "mixed" || mode === "roman";
 }
 
 export type ReviewSettings = {
@@ -314,9 +478,11 @@ export const REVIEW_TONES = [
 ] as const;
 
 export const REVIEW_LENGTHS_OPTIONS = [
+  { id: "very_short", label: "Very short" },
   { id: "short", label: "Short" },
   { id: "medium", label: "Medium" },
   { id: "long", label: "Long" },
+  { id: "very_long", label: "Very long" },
 ] as const;
 
 export type ReviewLength = (typeof REVIEW_LENGTHS_OPTIONS)[number]["id"];

@@ -9,7 +9,7 @@ describe("business directory", () => {
     for (const c of INDUSTRY_CATEGORIES) expect(c.subcategories.length).toBeGreaterThan(0);
   });
   it("maps every category to an existing business type", () => {
-    const ids = new Set(BUSINESS_TYPES.map((t) => t.id));
+    const ids = new Set<string>(BUSINESS_TYPES.map((t) => t.id));
     for (const c of INDUSTRY_CATEGORIES) expect(ids.has(c.baseType)).toBe(true);
   });
   it("lists 40 business models and 24 operating structures", () => {

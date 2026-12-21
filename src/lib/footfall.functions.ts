@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
+import { readAllPages } from "./complete-read";
 
 export interface FootfallBranchRow {
   id: string;
@@ -349,14 +350,14 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       branchesRes,
       zonesRes,
       campaignsRes,
-      visitsRes,
+      visits,
       segmentsRes,
       occasionsRes,
       geoRes,
       notifRes,
       rulesRes,
-      customersRes,
-      consentsRes,
+      customers,
+      consents,
       giftsRes,
       autoRes,
     ] = await Promise.all([
@@ -378,12 +379,15 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("created_at", { ascending: false })
         .limit(100),
-      db
-        .from<CustomerVisitRow>("customer_visits")
-        .select("*")
-        .eq("business_id", data.businessId)
-        .order("visited_at", { ascending: false })
-        .limit(250),
+      readAllPages<CustomerVisitRow>((from, to) =>
+        db
+          .from<CustomerVisitRow>("customer_visits")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("visited_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       db
         .from<CustomerSegmentRow>("customer_segments")
         .select("*")
@@ -415,17 +419,23 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("created_at", { ascending: false })
         .limit(80),
-      db
-        .from<FootfallCustomerRow>("customers")
-        .select("id, name, phone, email")
-        .eq("business_id", data.businessId)
-        .order("name")
-        .limit(300),
-      db
-        .from<CustomerConsentRow>("customer_consents")
-        .select("*")
-        .eq("business_id", data.businessId)
-        .limit(300),
+      readAllPages<FootfallCustomerRow>((from, to) =>
+        db
+          .from<FootfallCustomerRow>("customers")
+          .select("id, name, phone, email")
+          .eq("business_id", data.businessId)
+          .order("name")
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<CustomerConsentRow>((from, to) =>
+        db
+          .from<CustomerConsentRow>("customer_consents")
+          .select("*")
+          .eq("business_id", data.businessId)
+          .order("customer_id")
+          .range(from, to),
+      ),
       db
         .from<{ id: string; redeemed_at: string | null }>("loyalty_gifts")
         .select("id, redeemed_at")
@@ -440,10 +450,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .maybeSingle(),
     ]);
 
-    const visits = visitsRes.data ?? [];
     const campaigns = campaignsRes.data ?? [];
-    const customers = customersRes.data ?? [];
-    const consents = consentsRes.data ?? [];
     const gifts = giftsRes.data ?? [];
     const branches = branchesRes.data ?? [];
 
@@ -1034,6 +1041,7 @@ export const getVapidPublicKey = createServerFn({ method: "POST" }).handler(asyn
 });
 
 export const savePushSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -1054,7 +1062,8 @@ export const savePushSubscription = createServerFn({ method: "POST" })
       })
       .parse(d),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const bizRes = await db
       .from<{ id: string }>("businesses")
@@ -1073,24 +1082,54 @@ export const savePushSubscription = createServerFn({ method: "POST" })
       if (!custRes.data) throw new Error("Customer not found for this business.");
     }
 
-    const { error } = await db.from("push_subscriptions").upsert(
-      {
-        business_id: data.businessId,
-        customer_id: data.customerId ?? null,
-        endpoint: data.endpoint,
-        p256dh: data.p256dh,
-        auth: data.auth,
-        user_agent: (data.userAgent ?? "").slice(0, 400),
-        active: true,
-        last_used_at: null,
-      },
-      { onConflict: "endpoint" },
-    );
+    const existingRes = await db
+      .from<{ id: string; business_id: string; customer_id: string | null }>("push_subscriptions")
+      .select("id, business_id, customer_id")
+      .eq("endpoint", data.endpoint)
+      .maybeSingle();
+    if (existingRes.error) throw new Error(existingRes.error.message);
+
+    if (existingRes.data) {
+      if (
+        existingRes.data.business_id !== data.businessId ||
+        (existingRes.data.customer_id !== null &&
+          data.customerId !== undefined &&
+          existingRes.data.customer_id !== data.customerId)
+      ) {
+        throw new Error("This push subscription endpoint is already registered to another account.");
+      }
+      const { error } = await db
+        .from("push_subscriptions")
+        .update({
+          customer_id: data.customerId ?? existingRes.data.customer_id,
+          p256dh: data.p256dh,
+          auth: data.auth,
+          user_agent: (data.userAgent ?? "").slice(0, 400),
+          active: true,
+          last_used_at: null,
+        })
+        .eq("id", existingRes.data.id)
+        .eq("business_id", data.businessId);
+      if (error) throw new Error(error.message);
+      return { ok: true };
+    }
+
+    const { error } = await db.from("push_subscriptions").insert({
+      business_id: data.businessId,
+      customer_id: data.customerId ?? null,
+      endpoint: data.endpoint,
+      p256dh: data.p256dh,
+      auth: data.auth,
+      user_agent: (data.userAgent ?? "").slice(0, 400),
+      active: true,
+      last_used_at: null,
+    });
     if (error) throw new Error(error.message);
     return { ok: true };
   });
 
 export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
       .object({
@@ -1105,7 +1144,8 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
       })
       .parse(d),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.view");
     const db = await dbAdmin();
     const [branchRes, zoneRes, campRes, consentRes, autoRes] = await Promise.all([
       db
@@ -1413,7 +1453,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const userId = await requireBusinessManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const [campRes, bizRes, custRes, consentRes] = await Promise.all([
+    const [campRes, bizRes, allCustomers, allConsents] = await Promise.all([
       db
         .from<FootfallCampaignRow>("footfall_campaigns")
         .select("*")
@@ -1425,42 +1465,53 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .select("name")
         .eq("id", data.businessId)
         .maybeSingle(),
-      db
-        .from<FootfallCustomerRow>("customers")
-        .select("id, name, phone, email")
-        .eq("business_id", data.businessId)
-        .limit(300),
-      db
-        .from<CustomerConsentRow>("customer_consents")
-        .select(
-          "customer_id, promo_email, promo_sms, promo_whatsapp, promo_push, opted_out_at",
-        )
-        .eq("business_id", data.businessId),
+      readAllPages<FootfallCustomerRow>((from, to) =>
+        db
+          .from<FootfallCustomerRow>("customers")
+          .select("id, name, phone, email")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<CustomerConsentRow>((from, to) =>
+        db
+          .from<CustomerConsentRow>("customer_consents")
+          .select(
+            "customer_id, promo_email, promo_sms, promo_whatsapp, promo_push, opted_out_at",
+          )
+          .eq("business_id", data.businessId)
+          .order("customer_id")
+          .range(from, to),
+      ),
     ]);
     const camp = campRes.data;
     if (!camp) throw new Error("Campaign not found.");
 
     const consentByCust = new Map<string, CustomerConsentRow>(
-      (consentRes.data ?? []).map((c) => [c.customer_id, c]),
+      allConsents.map((c) => [c.customer_id, c]),
     );
 
     // Optional segment filtering using matchesSegment
-    let targetCustomers = custRes.data ?? [];
+    let targetCustomers = allCustomers;
     if (camp.segment_id) {
-      const [segRes, visitsRes] = await Promise.all([
+      const [segRes, allVisits] = await Promise.all([
         db
           .from<CustomerSegmentRow>("customer_segments")
           .select("rules")
           .eq("id", camp.segment_id)
           .eq("business_id", data.businessId)
           .maybeSingle(),
-        db
-          .from<{ customer_id: string | null; branch_id: string | null; visited_at: string }>(
-            "customer_visits",
-          )
-          .select("customer_id, branch_id, visited_at")
-          .eq("business_id", data.businessId)
-          .limit(2000),
+        readAllPages<{ customer_id: string | null; branch_id: string | null; visited_at: string }>(
+          (from, to) =>
+            db
+              .from<{ customer_id: string | null; branch_id: string | null; visited_at: string }>(
+                "customer_visits",
+              )
+              .select("customer_id, branch_id, visited_at")
+              .eq("business_id", data.businessId)
+              .order("id")
+              .range(from, to),
+        ),
       ]);
       const rules = (segRes.data?.rules ?? {}) as SegmentRules;
       const nowMs = Date.now();
@@ -1468,7 +1519,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         string,
         { visits: number; lastVisitMs: number | null; branchIds: Set<string> }
       >();
-      for (const v of visitsRes.data ?? []) {
+      for (const v of allVisits) {
         if (!v.customer_id) continue;
         const entry = visitAgg.get(v.customer_id) ?? {
           visits: 0,

@@ -98,7 +98,7 @@ export function isCustomerPage(pathname: string): boolean {
   return CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
 }
 /** Our own marketing pages get floating call/WhatsApp buttons and the sticky mobile bar. */
-const MARKETING_PAGES = ["/", "/about", "/contact", "/auth", "/features", "/pricing", "/faq", "/industries", "/privacy", "/terms", "/refund-policy", "/affiliate-program"];
+const MARKETING_PAGES = ["/", "/about", "/contact", "/auth", "/register", "/features", "/pricing", "/faq", "/industries", "/privacy", "/terms", "/refund-policy", "/affiliate-program", "/partners", "/audit"];
 const MARKETING_PREFIXES = ["/industries/"];
 export function isMarketingPage(pathname: string): boolean {
   const p = pathname.replace(/\/+$/, "") || "/";
@@ -133,7 +133,7 @@ export function resolveBrandDestination(dest: string, s: BrandSettings, campaign
   if (dest === "whatsapp" && n.whatsapp) return { kind: "external", href: waHref(n.whatsapp, s.whatsapp_message) };
   if (dest === "call" && n.call) return { kind: "external", href: telHref(n.call) };
   if (dest === "vcard") return { kind: "vcard", href: "" };
-  if (dest === "register") return { kind: "internal", href: "/auth" };
+  if (dest === "register") return { kind: "internal", href: `/register${q}` };
   return { kind: "internal", href: `/contact${q}` };
 }
 export function cleanCampaignCode(v: string): string {

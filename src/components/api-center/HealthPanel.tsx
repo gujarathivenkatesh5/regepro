@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -39,7 +39,6 @@ import {
 } from "@/lib/api-diagnostics";
 import {
   loadApiControlTower,
-  recordHealthProbeResult,
   resolveApiErrorLog,
   saveApiRateLimit,
   updateRetryQueueItem,
@@ -60,7 +59,6 @@ export function HealthPanel({
   const qc = useQueryClient();
   const loadFn = useServerFn(loadApiControlTower);
   const testFn = useServerFn(testCredential);
-  const recordProbeFn = useServerFn(recordHealthProbeResult);
   const resolveErrFn = useServerFn(resolveApiErrorLog);
   const saveLimitFn = useServerFn(saveApiRateLimit);
   const retryFn = useServerFn(updateRetryQueueItem);
@@ -95,25 +93,18 @@ export function HealthPanel({
     cost_per_1k_usd: "",
   });
 
+  useEffect(() => {
+    setLimitForm((prev) => {
+      if (!businessId && prev.scope === "business") return { ...prev, scope: "global" };
+      if (businessId && prev.scope === "global") return { ...prev, scope: "business" };
+      return prev;
+    });
+  }, [businessId]);
+
   async function runTest(c: CredentialSummary) {
     setTestingId(c.id);
-    const start = performance.now();
     try {
       const r = await testFn({ data: { id: c.id } });
-      const latencyMs = Math.max(0, Math.round(performance.now() - start));
-      await recordProbeFn({
-        data: {
-          credentialId: c.id,
-          ...(c.business_id ? { businessId: c.business_id } : {}),
-          scope: (c.scope as "platform" | "agency" | "business") ?? "business",
-          provider: c.provider,
-          integrationName: c.label || c.provider,
-          ok: r.ok,
-          tested: r.tested,
-          latencyMs,
-          message: r.message,
-        },
-      });
       (r.ok ? toast.success : r.tested ? toast.error : toast.info)(r.message);
       await Promise.all([
         qc.invalidateQueries({ queryKey: qKey }),

@@ -513,7 +513,7 @@ export async function verifyCardQrs(card: PrintCard): Promise<ScanResult[]> {
 // ---------- files ----------
 
 export function safeFileName(v: string) {
-  return (v || "card").replace(/[^\w\-]+/g, "_").replace(/_+/g, "_").slice(0, 60);
+  return (v || "card").replace(/[^\w-]+/g, "_").replace(/_+/g, "_").slice(0, 60);
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

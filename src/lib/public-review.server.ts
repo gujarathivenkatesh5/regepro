@@ -1,23 +1,27 @@
 import { createPublicClient } from "./public-client.server";
-import { enforceScript } from "./language-script";
 import { assertPublicQrAvailable } from "./qr-lifecycle.server";
 import { visitorHash } from "./visitor.server";
 import { AiRequestRejected, generateText, type AiStreamHooks } from "./ai.server";
 import { cleanSource } from "./growth-rules";
 import { parseQrContext, qrPlace } from "./review-qr";
-import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
+import { buildReviewPrompt, type PromptInput } from "./review-prompt";
+import { assessReviewQuality, repairReviewText } from "./review-quality";
+import { classificationLabel } from "./industry-directory";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
 import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
 import { cleanStaffCode, teamQrStaff, verifyQrStaff, type StaffLookup } from "./staff-review-link";
-import { pickDiversity } from "./review-diversity";
+import { evaluateDraftUniqueness, extractClosingPhrases, extractOpeningPhrases, extractRecurringPhrases, pickDiversity } from "./review-diversity";
 import {
   aiGatePassed,
+  buildStaffList,
   businessAvailability,
   confirmedStaff,
+  confirmedStaffList,
   describeSelection,
   filterServicesForDepartment,
   filterServicesForGender,
+  formatStaffNames,
   hasEnoughToWrite,
   pickedChecklistLabels,
   resolveWriterChoice,
@@ -30,6 +34,12 @@ import {
   type SubscriptionStatus,
 } from "./review-rules";
 import { claimReviewJob } from "./review-job.server";
+import {
+  buildReviewPageConfig,
+  mergeStaffServiceAttribution,
+  resolveDynamicAspects,
+  verifiedDynamicAspects,
+} from "./review-page-config";
 import { readPublicLocations } from "./review-locations.server";
 import { NO_LOCATIONS, type ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
@@ -66,26 +76,160 @@ async function loadReviewContext(id: string) {
 
 export async function loadPublicBusiness(id: string) {
   const { customInstructions: _private, ...publicData } = await loadReviewContext(id);
-  return publicData;
+  const publicConfig = publicData.business
+    ? buildReviewPageConfig({
+        businessId: publicData.business.id,
+        businessType: publicData.business.business_type,
+        industryCategory: publicData.business.industry_category,
+        industrySubcategory: publicData.business.industry_subcategory,
+        isGenderSpecific: publicData.business.is_gender_specific,
+        services: publicData.services,
+        staff: publicData.team,
+        checklist: publicData.checklist,
+        settingsHash: JSON.stringify(publicData.settings),
+      })
+    : null;
+  return { ...publicData, publicConfig };
+}
+
+export type PublicCardOffer = {
+  code: string;
+  title: string;
+  discountType: string;
+  discountValue: number;
+};
+
+export type PublicCardLoyalty = {
+  id: string;
+  name: string;
+  reward: string;
+  stampsRequired: number;
+};
+
+export type PublicCardReview = {
+  reviewerName: string;
+  rating: number;
+  text: string;
+  date: string;
+};
+
+function safeReviewerDisplay(raw: string | null | undefined): string {
+  const cleaned = (raw ?? "")
+    .replace(/\S+@\S+\.\S+/g, "")
+    .replace(/\+?\d[\d\s\-()]{6,}\d/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Customer";
+  const parts = cleaned.split(" ");
+  if (parts.length === 1) return parts[0]!.slice(0, 24);
+  return `${parts[0]!.slice(0, 20)} ${parts[1]!.charAt(0).toUpperCase()}.`;
 }
 
 export async function loadPublicCardBusiness(id: string) {
   const sb = createPublicClient();
-  const [business, services, customLinks, booking] = await Promise.all([
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const dayAfter = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const [business, services, customLinks, booking, shop, catalog, queue, stay] = await Promise.all([
     sb.from("businesses").select(PUBLIC_BUSINESS_COLUMNS).eq("id", id).maybeSingle(),
     sb.from("business_services").select("id, emoji, name, description, service_type, service_category, sub_services, department_id").eq("business_id", id).order("position"),
     sb.from("business_custom_links").select("id, title, url, link_type, custom_type, icon, display_order, is_public, is_active, open_in_new_tab").eq("business_id", id).eq("is_public", true).eq("is_active", true).order("display_order").order("created_at"),
     sb.rpc("booking_page", { _business_id: id }),
+    sb.rpc("shop_page", { _business_id: id }),
+    sb.rpc("public_catalog", { _business_id: id }),
+    sb.rpc("queue_board", { _business_id: id }),
+    sb.rpc("public_room_availability", { _business_id: id, _from: tomorrow, _to: dayAfter }),
   ]);
   if (business.error) {
     console.error("Public business card read failed", business.error.message);
     throw new Error("Couldn't load this business");
   }
+
+  let activeOffer: PublicCardOffer | null = null;
+  let activeLoyalty: PublicCardLoyalty | null = null;
+  let publicReviews: PublicCardReview[] = [];
+
+  if (business.data) {
+    const nowMs = Date.now();
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [offersRes, loyaltyRes, reviewsRes] = await Promise.all([
+      supabaseAdmin
+        .from("promotion_offers")
+        .select("code, title, discount_type, discount_value, expires_at, max_uses, used_count")
+        .eq("business_id", business.data.id)
+        .eq("status", "active")
+        .eq("visibility", "public")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(10),
+      supabaseAdmin
+        .from("loyalty_programs")
+        .select("id, name, reward, stamps_required")
+        .eq("business_id", business.data.id)
+        .eq("active", true)
+        .eq("card_type", "stamp")
+        .is("archived_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1),
+      supabaseAdmin
+        .from("review_inbox")
+        .select("reviewer_name, rating, review_text, review_date")
+        .eq("business_id", business.data.id)
+        .eq("source", "google")
+        .gte("rating", 4)
+        .order("review_date", { ascending: false })
+        .limit(8),
+    ]);
+
+    const firstOffer = (offersRes.data ?? []).find((o) => {
+      if (o.expires_at && Date.parse(o.expires_at) <= nowMs) return false;
+      if (o.max_uses != null && (o.used_count ?? 0) >= o.max_uses) return false;
+      return Boolean(o.code);
+    });
+    if (firstOffer) {
+      activeOffer = {
+        code: firstOffer.code,
+        title: firstOffer.title,
+        discountType: firstOffer.discount_type,
+        discountValue: Number(firstOffer.discount_value ?? 0),
+      };
+    }
+
+    const firstProgram = (loyaltyRes.data ?? [])[0];
+    if (firstProgram) {
+      activeLoyalty = {
+        id: firstProgram.id,
+        name: firstProgram.name,
+        reward: firstProgram.reward,
+        stampsRequired: Number(firstProgram.stamps_required ?? 0),
+      };
+    }
+
+    publicReviews = (reviewsRes.data ?? [])
+      .map((r) => ({
+        reviewerName: safeReviewerDisplay(r.reviewer_name),
+        rating: Math.min(5, Math.max(1, Number(r.rating ?? 5))),
+        text: (r.review_text ?? "").replace(/\s+/g, " ").trim().slice(0, 220),
+        date: r.review_date ? String(r.review_date).slice(0, 10) : "",
+      }))
+      .filter((r) => r.text.length >= 12)
+      .slice(0, 5);
+  }
+
   return {
     business: business.data,
     services: (services.data ?? []) as ServiceItem[],
     customLinks: customLinks.data ?? [],
-    bookingEnabled: booking.data !== null,
+    bookingEnabled: !booking.error && booking.data !== null,
+    shopEnabled: !shop.error && shop.data !== null,
+    orderEnabled: !catalog.error && Array.isArray(catalog.data) && catalog.data.length > 0,
+    queueEnabled:
+      !queue.error &&
+      Array.isArray(queue.data) &&
+      queue.data.some((c: unknown) => Boolean((c as { id?: string } | null)?.id)),
+    stayEnabled: !stay.error && Array.isArray(stay.data) && stay.data.length > 0,
+    activeOffer,
+    activeLoyalty,
+    publicReviews,
   };
 }
 
@@ -137,10 +281,18 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
   let similarityMs = 0;
   let persistenceMs = 0;
   let outcome: "ok" | "failed" | "unknown" = "failed";
+  let configVersion = "";
+  let qualityTelemetry: { score: number; humanScore: number; uniquenessScore: number; burstiness: number; wordCount: number; paragraphCount: number; warnings: string[]; repairs: string[] } | null = null;
 
   try {
     const preparationStarted = Date.now();
-    if (!hasEnoughToWrite(data.serviceIds.length, data.experience, data.checklistIds.length)) {
+    if (
+      !hasEnoughToWrite(
+        data.serviceIds.length,
+        data.experience,
+        data.checklistIds.length + (data.experienceAspects?.length ?? 0),
+      )
+    ) {
       throw new Error("Pick a service or tell us a little about your visit first.");
     }
     const { business, team, services, checklist, settings, journey, customInstructions } = await loadReviewContext(data.businessId);
@@ -190,7 +342,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const otherPlace = !place && !lockedId && data.locationOther && places.allowOther;
     const experienceLocation: ExperienceLocation | null = place
       ? { name: place.name, area: place.area, type: place.type, typeLabel: place.typeLabel, coverage: place.coverage }
-      : otherPlace ? { other: true } : null;
+      : otherPlace
+        ? { other: true, ...(data.locationNote.trim() ? { note: data.locationNote.trim() } : {}) }
+        : null;
     const { data: quotaOk, error: quotaError } = quotaResult;
     if (!aiGatePassed(quotaOk, quotaError)) {
       if (quotaError) { console.error("AI quota check failed", quotaError.message); throw new Error("The review writer is temporarily unavailable. You can still write your review yourself on Google."); }
@@ -211,29 +365,73 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     );
     const picked = eligibleServices.filter((service) => data.serviceIds.includes(service.id));
     const { combined, subServices, primary } = describeSelection(picked, data.subServices);
+    const subSet = new Set(subServices);
+    const selectedGroups = picked.map((service) => ({
+      service: service.name,
+      items: service.sub_services.filter((item) => subSet.has(item)),
+      serviceType: service.service_type,
+    }));
     const main = picked[0];
-    const staffList: StaffMember[] = [
-      ...(business.owner_name ? [{ name: business.owner_name, gender: business.owner_gender, role: "Owner" }] : []),
-      ...team,
-    ];
-    const staff = qr.state === "ok" && data.staffName === qr.staff.name
+    const effectiveServiceType = picked.length > 0 && picked.every((s) => s.service_type === "one-time")
+      ? "one-time"
+      : main?.service_type ?? "";
+    const staffList = buildStaffList(business.owner_name, business.owner_gender, team);
+    const requestedStaffNames =
+      data.staffNames && data.staffNames.length > 0
+        ? data.staffNames
+        : data.staffName
+          ? [data.staffName]
+          : [];
+    const verifiedStaffMembers = confirmedStaffList(staffList, requestedStaffNames);
+    // Include QR-scanned staff if selected and not already in business_team.
+    if (
+      qr.state === "ok" &&
+      requestedStaffNames.includes(qr.staff.name) &&
+      !verifiedStaffMembers.some((m) => m.name.toLowerCase() === qr.staff.name.toLowerCase())
+    ) {
+      verifiedStaffMembers.unshift({ name: qr.staff.name, gender: "", role: qr.staff.designation });
+    }
+    const staff = verifiedStaffMembers[0] ?? (qr.state === "ok" && data.staffName === qr.staff.name
       ? { name: qr.staff.name, gender: "", role: qr.staff.designation }
-      : confirmedStaff(staffList, data.staffName);
-    const ticked = pickedChecklistLabels(checklist, data.checklistIds, picked.map((service) => service.id));
+      : confirmedStaff(staffList, data.staffName));
+    const verifiedStaffNotes = mergeStaffServiceAttribution({
+      verifiedStaff: verifiedStaffMembers,
+      pickedServices: picked,
+      staffServiceMap: data.staffServiceMap,
+      existingNotes: data.staffNotes,
+    });
+    const dbTicked = pickedChecklistLabels(checklist, data.checklistIds, picked.map((service) => service.id));
+    const allowedDynamic = resolveDynamicAspects({
+      businessType: business.business_type,
+      industryCategory: business.industry_category,
+      selectedServices: picked,
+      selectedSubServices: subServices,
+      ownerChecklist: checklist.filter(
+        (c) => !c.service_id || picked.some((s) => s.id === c.service_id),
+      ),
+      maxItems: 9,
+    });
+    const dynamicTicked = verifiedDynamicAspects(data.experienceAspects, allowedDynamic);
+    const ticked = [...new Set([...dbTicked, ...dynamicTicked])];
     const choice = resolveWriterChoice(settings, data);
     const input: PromptInput = {
       businessName: business.name,
       location: business.location,
       businessType: business.business_type,
+      customBusinessType: business.custom_business_type_name,
+      industryLabel: classificationLabel(business),
       isGenderSpecific: business.is_gender_specific,
       reviewerGender: gender,
       rating: data.rating,
       serviceName: main?.name ?? "",
       mainItem: primary,
       combinedServices: combined,
-      serviceType: main?.service_type ?? "",
+      selectedGroups,
+      serviceType: effectiveServiceType,
       serviceCategory: main?.service_category ?? "",
       staff,
+      ...(verifiedStaffMembers.length > 0 ? { staffMembers: verifiedStaffMembers } : {}),
+      ...(Object.keys(verifiedStaffNotes).length > 0 ? { staffNotes: verifiedStaffNotes } : {}),
       experience: data.experience,
       language: choice.language,
       tone: choice.tone,
@@ -256,14 +454,42 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ...(stream?.signal ? { signal: stream.signal } : {}),
       onRoute: (info) => { provider = info.provider; model = info.model; stream?.onRoute?.(info); },
     };
-    const plan = pickDiversity();
-    const prompt = buildReviewPrompt({ ...input, diversity: plan });
+    const [recentDiversity, bizMeta] = await Promise.all([
+      loadRecentDraftDiversity(business.id, choice.language),
+      loadBusinessSkillMeta(business.id),
+    ]);
+    configVersion = buildReviewPageConfig({
+      businessId: business.id,
+      businessType: business.business_type,
+      industryCategory: bizMeta.industryCategory || business.industry_category,
+      industrySubcategory: business.industry_subcategory,
+      isGenderSpecific: business.is_gender_specific,
+      services,
+      staff: staffList,
+      checklist,
+    }).configVersion;
+    const isMultiService = selectedGroups.reduce((n, g) => n + (g.items.length || 1), 0) > 1;
+    const hasIssue = data.rating <= 3 || /\b(late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|fix|resolved|concern|unhappy)\b/i.test(`${data.experience} ${ticked.join(" ")}`);
+    const plan = pickDiversity(Math.random, undefined, {
+      hasStaff: verifiedStaffMembers.length > 0 || Boolean(staff),
+      isMultiService,
+      hasIssue,
+    });
+    const prompt = buildReviewPrompt({
+      ...input,
+      ...(bizMeta.industryCategory ? { industryCategory: bizMeta.industryCategory } : {}),
+      ...(bizMeta.operatingStructures.length ? { operatingStructures: bizMeta.operatingStructures } : {}),
+      diversity: plan,
+      avoidOpenings: recentDiversity.openings,
+      avoidClosings: recentDiversity.closings,
+      avoidPhrases: recentDiversity.phrases,
+    });
     const draftId = crypto.randomUUID();
     const token = crypto.randomUUID();
     const payload = {
       id: draftId, client_token: token, business_id: business.id, rating: data.rating,
       services: picked.map(service => service.name), sub_services: subServices,
-      staff_name: staff?.name ?? "", language: choice.language, tone: choice.tone,
+      staff_name: formatStaffNames(verifiedStaffMembers.length > 0 ? verifiedStaffMembers : staff ? [staff] : []), language: choice.language, tone: choice.tone,
       length: choice.length, experience: data.experience, checklist: ticked,
       similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
       // Snapshot kept with the draft so reports survive a renamed or removed location; the note is unverified customer text.
@@ -273,21 +499,39 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const prepared = await claim.db.from("review_generation_jobs").update({ draft_payload: payload }).eq("request_id", claim.requestId).eq("status", "running");
     if (prepared.error) throw new Error("Couldn't safely prepare this review. No AI request was started.");
     const generationStarted = Date.now();
-    const written = cleanReviewText(await generateText(prompt, "low", "review", {
+    const rawWritten = await generateText(prompt, "low", "review", {
       businessId: business.id, feature: "review", requestKey: data.requestKey,
       onRequestClaim: async key => {
         const linked = await claim.db.from("review_generation_jobs").update({ ai_request_key: key }).eq("request_id", claim.requestId).eq("status", "running").select("request_id").maybeSingle();
         if (linked.error || !linked.data) throw new Error("Couldn't safely link this review for recovery. No AI request was started.");
       },
       singleAttempt: true, onProviderStart: () => { inferenceStarted = true; }, stream: streamHooks,
-    }));
+    });
     generationMs = Date.now() - generationStarted;
-    // Script check without another AI call: stray native letters in English-letter styles are
-    // spelled out, letters from the wrong Indian script are moved into the right one.
-    const scriptCheck = enforceScript(written, choice.language);
-    const review = scriptCheck.text;
-    if (scriptCheck.changed || scriptCheck.problem) {
-      console.warn("review_script_check", JSON.stringify({ language: choice.language, changed: scriptCheck.changed, problem: scriptCheck.problem }));
+    // Deterministic repair + script enforcement + quality telemetry (zero extra AI calls).
+    const repaired = repairReviewText(rawWritten, choice.language);
+    const review = repaired.text;
+    const expectedItems = subServices.length > 0 ? subServices : picked.map((s) => s.name);
+    const report = assessReviewQuality({
+      text: review,
+      language: choice.language,
+      length: choice.length,
+      expectedItems,
+      scriptProblem: repaired.scriptProblem,
+    });
+    const uniqueness = evaluateDraftUniqueness(review, recentDiversity.recentTexts);
+    qualityTelemetry = {
+      score: report.score,
+      humanScore: report.humanScore,
+      uniquenessScore: uniqueness.uniquenessScore,
+      burstiness: report.burstiness,
+      wordCount: report.wordCount,
+      paragraphCount: report.paragraphCount,
+      warnings: [...report.warnings, ...uniqueness.reasons],
+      repairs: repaired.repairs,
+    };
+    if (repaired.repairs.length || repaired.scriptProblem || report.warnings.length) {
+      console.warn("review_quality_check", JSON.stringify({ language: choice.language, length: choice.length, ...qualityTelemetry }));
     }
     if (!review || !reviewDraftTextFits(review)) throw new Error("The original review could not be saved. Check its status before trying again.");
     const { unsafeContentReason, UNSAFE_CONTENT_MESSAGE, revealsPrivateGuidance } = await import("./review-safety");
@@ -320,6 +564,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     console.info("review_generation_performance", JSON.stringify({
       requestId: claim.requestId,
       businessId: data.businessId,
+      ...(configVersion ? { configVersion } : {}),
       provider, model,
       startedAt: new Date(startedAt).toISOString(),
       completedAt: new Date().toISOString(),
@@ -330,6 +575,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       generationMs,
       similarityMs,
       persistenceMs,
+      ...(qualityTelemetry ? { quality: qualityTelemetry } : {}),
     }));
   }
 }
@@ -383,6 +629,49 @@ export async function submitPrivateFeedbackDraft(data: PrivateFeedbackInput) {
   });
   if (error) throw new Error("Couldn't send your feedback. Please try again.");
   return { ok: true, submittedAt: new Date().toISOString() };
+}
+
+async function loadBusinessSkillMeta(businessId: string): Promise<{ operatingStructures: string[]; industryCategory: string }> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin
+      .from("businesses")
+      .select("operating_structures, industry_category")
+      .eq("id", businessId)
+      .maybeSingle();
+    if (error || !data) return { operatingStructures: [], industryCategory: "" };
+    const operatingStructures = Array.isArray(data.operating_structures)
+      ? data.operating_structures.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+      : [];
+    const industryCategory = typeof data.industry_category === "string" ? data.industry_category.trim() : "";
+    return { operatingStructures, industryCategory };
+  } catch {
+    return { operatingStructures: [], industryCategory: "" };
+  }
+}
+
+async function loadRecentDraftDiversity(businessId: string, language: string): Promise<{ openings: string[]; closings: string[]; phrases: string[]; recentTexts: string[] }> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin
+      .from("review_drafts")
+      .select("draft")
+      .eq("business_id", businessId)
+      .eq("language", language)
+      .neq("draft", "")
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error || !data?.length) return { openings: [], closings: [], phrases: [], recentTexts: [] };
+    const texts = data.map((r) => r.draft ?? "");
+    return {
+      openings: extractOpeningPhrases(texts, 15),
+      closings: extractClosingPhrases(texts, 10),
+      phrases: extractRecurringPhrases(texts, 14),
+      recentTexts: texts,
+    };
+  } catch {
+    return { openings: [], closings: [], phrases: [], recentTexts: [] };
+  }
 }
 
 async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessId: string, text: string) {

@@ -8,10 +8,11 @@ export function googleReviewUrl(value: string): boolean {
   try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && ((u.hostname === "search.google.com" && u.pathname === "/local/writereview" && !!u.searchParams.get("placeid")) || (u.hostname === "g.page" && /^\/r\/[^/]+\/review\/?$/.test(u.pathname))); } catch { return false; }
 }
 const optionalUrl = z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an HTTPS link");
+const isPhoneNumber = (v: string) => /^\+?\d[\d\s\-()]{6,18}\d$/.test(v.trim()) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15;
 export const registrationSchema = z.object({
   product: z.enum(PRIMARY_PRODUCTS), destination: z.enum(["webpage", "google"]),
   name: z.string().trim().min(2).max(200), category: z.string().regex(/^[a-z0-9_-]{1,60}$/), owner: z.string().trim().min(2).max(100),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), state: z.string().trim().max(100), district: z.string().trim().max(100), city: z.string().trim().min(2).max(100), locality: z.string().trim().max(100), address: z.string().trim().max(300),
+  mobile: z.string().trim().refine(isPhoneNumber, "Enter a valid mobile number (8–15 digits, country code allowed)"), state: z.string().trim().max(100), district: z.string().trim().max(100), city: z.string().trim().min(2).max(100), locality: z.string().trim().max(100), address: z.string().trim().max(300),
   country: z.string().trim().min(2).max(100).default("India"), postalCode: z.string().trim().max(30).default(""), latitude: z.number().min(-90).max(90).nullable().default(null), longitude: z.number().min(-180).max(180).nullable().default(null),
   whatsapp: whatsappNumberField.default(""), email: z.string().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
   description: z.string().max(1000).default(""), website: optionalUrl.default(""), maps: optionalUrl.default(""), googleReview: z.string().max(500).default(""),

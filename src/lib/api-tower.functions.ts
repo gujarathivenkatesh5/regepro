@@ -113,7 +113,7 @@ export const loadApiControlTower = createServerFn({ method: "POST" })
       const scopeEq = <T extends { eq: (col: string, val: string) => T }>(q: T): T =>
         data.businessId ? q.eq("business_id", data.businessId) : q;
 
-      const [errs, limits, checks, retries, hooks] = await Promise.all([
+      const [errs, limits, checks, retries, hooksTotal, hooksOk, hooksFailed] = await Promise.all([
         scopeEq(db.from("api_error_logs").select("*"))
           .order("created_at", { ascending: false })
           .limit(100),
@@ -126,19 +126,18 @@ export const loadApiControlTower = createServerFn({ method: "POST" })
         scopeEq(db.from("api_retry_queue").select("*"))
           .order("created_at", { ascending: false })
           .limit(60),
-        scopeEq(db.from("webhook_deliveries").select("ok"))
-          .order("created_at", { ascending: false })
-          .limit(500),
+        scopeEq(db.from("webhook_deliveries").select("id", { count: "exact", head: true })),
+        scopeEq(db.from("webhook_deliveries").select("id", { count: "exact", head: true })).eq("ok", true),
+        scopeEq(db.from("webhook_deliveries").select("id", { count: "exact", head: true })).eq("ok", false),
       ]);
 
       if (errs.error) throw new Error(`Could not load API error logs: ${errs.error.message}`);
       if (limits.error) throw new Error(`Could not load API rate limits: ${limits.error.message}`);
       if (checks.error) throw new Error(`Could not load API health checks: ${checks.error.message}`);
       if (retries.error) throw new Error(`Could not load API retry queue: ${retries.error.message}`);
-      if (hooks.error) throw new Error(`Could not load webhook deliveries: ${hooks.error.message}`);
-
-      const hookRows = (hooks.data ?? []) as { ok?: boolean }[];
-      const okCount = hookRows.filter((h) => h.ok === true).length;
+      if (hooksTotal.error) throw new Error(`Could not load webhook deliveries: ${hooksTotal.error.message}`);
+      if (hooksOk.error) throw new Error(`Could not load webhook deliveries: ${hooksOk.error.message}`);
+      if (hooksFailed.error) throw new Error(`Could not load webhook deliveries: ${hooksFailed.error.message}`);
 
       return {
         isAdmin,
@@ -150,13 +149,18 @@ export const loadApiControlTower = createServerFn({ method: "POST" })
         healthChecks: (checks.data ?? []) as ApiHealthCheckRow[],
         retryQueue: (retries.data ?? []) as ApiRetryQueueRow[],
         webhookStats: {
-          total: hookRows.length,
-          ok: okCount,
-          failed: hookRows.length - okCount,
+          total: hooksTotal.count ?? 0,
+          ok: hooksOk.count ?? 0,
+          failed: hooksFailed.count ?? 0,
         },
       };
     },
   );
+
+async function adminDb() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return asUntypedDb(supabaseAdmin);
+}
 
 export const resolveApiErrorLog = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -170,8 +174,9 @@ export const resolveApiErrorLog = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { isAdmin, db } = await checkAccess(context.supabase, context.userId, data.businessId);
-    let q = db
+    const { isAdmin } = await checkAccess(context.supabase, context.userId, data.businessId);
+    const admin = await adminDb();
+    let q = admin
       .from("api_error_logs")
       .update({
         resolution_status: data.status,
@@ -189,6 +194,7 @@ export const saveApiRateLimit = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
+        id: z.string().uuid().optional(),
         scope: z.enum(["global", "provider", "business"]),
         provider: z.string().trim().min(1).max(60).default("*"),
         businessId: bidOpt,
@@ -203,17 +209,19 @@ export const saveApiRateLimit = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { isAdmin, db } = await checkAccess(context.supabase, context.userId, data.businessId);
+    const { isAdmin } = await checkAccess(context.supabase, context.userId, data.businessId);
     if (!isAdmin) {
       throw new Error("Only Master Admin can configure global, provider, or business API quotas.");
     }
     if (data.scope === "business" && !data.businessId) {
       throw new Error("Select a business before saving a business-scoped rate limit.");
     }
-    const { error } = await db.from("api_rate_limits").insert({
+    const admin = await adminDb();
+    const targetBizId = data.scope === "business" ? (data.businessId ?? null) : null;
+    const payload = {
       scope: data.scope,
       provider: data.provider,
-      business_id: data.scope === "business" ? (data.businessId ?? null) : null,
+      business_id: targetBizId,
       daily_limit: data.daily_limit,
       monthly_limit: data.monthly_limit,
       warning_threshold_pct: data.warning_threshold_pct,
@@ -221,9 +229,33 @@ export const saveApiRateLimit = createServerFn({ method: "POST" })
       max_retries: data.max_retries,
       auto_disable_on_failure: data.auto_disable_on_failure,
       cost_per_1k_usd: data.cost_per_1k_usd,
-    });
+      updated_at: new Date().toISOString(),
+    };
+    if (data.id) {
+      const { error } = await admin.from("api_rate_limits").update(payload).eq("id", data.id);
+      if (error) throw new Error(error.message);
+      return { ok: true, id: data.id };
+    }
+    let findQ = admin
+      .from<{ id: string }>("api_rate_limits")
+      .select("id")
+      .eq("scope", data.scope)
+      .eq("provider", data.provider);
+    findQ = targetBizId ? findQ.eq("business_id", targetBizId) : findQ.is("business_id", null);
+    const { data: existing, error: findErr } = await findQ.maybeSingle();
+    if (findErr) throw new Error(findErr.message);
+    if (existing?.id) {
+      const { error } = await admin.from("api_rate_limits").update(payload).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+      return { ok: true, id: existing.id };
+    }
+    const { data: inserted, error } = await admin
+      .from<{ id: string }>("api_rate_limits")
+      .insert(payload)
+      .select("id")
+      .single();
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, id: inserted?.id };
   });
 
 export const updateRetryQueueItem = createServerFn({ method: "POST" })
@@ -257,6 +289,7 @@ export const updateRetryQueueItem = createServerFn({ method: "POST" })
     if (data.action === "replay" && !item.is_idempotent) {
       throw new Error("Non-idempotent requests cannot be automatically replayed.");
     }
+    const admin = await adminDb();
     const patch =
       data.action === "cancel"
         ? { status: "cancelled", updated_at: new Date().toISOString() }
@@ -266,7 +299,7 @@ export const updateRetryQueueItem = createServerFn({ method: "POST" })
             next_retry_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
-    const { error } = await db.from("api_retry_queue").update(patch).eq("id", data.id);
+    const { error } = await admin.from("api_retry_queue").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -304,13 +337,14 @@ export const recordHealthProbeResult = createServerFn({ method: "POST" })
         throw new Error("You cannot log health checks for another business's credential.");
       }
     }
+    const admin = await adminDb();
     const safeMsg = redactSecrets(data.message);
     const resultLabel = data.ok
       ? "Connected successfully"
       : data.tested
         ? classifyApiError(null, safeMsg).category.replace(/_/g, " ")
         : "Configuration incomplete";
-    const { error: hcErr } = await db.from("api_health_checks").insert({
+    const { error: hcErr } = await admin.from("api_health_checks").insert({
       credential_id: data.credentialId,
       business_id: data.businessId ?? null,
       provider: data.provider,
@@ -323,7 +357,7 @@ export const recordHealthProbeResult = createServerFn({ method: "POST" })
     if (hcErr) throw new Error(hcErr.message);
     if (!data.ok && data.tested) {
       const classified = classifyApiError(null, safeMsg);
-      const { error: logErr } = await db.from("api_error_logs").insert({
+      const { error: logErr } = await admin.from("api_error_logs").insert({
         credential_id: data.credentialId,
         business_id: data.businessId ?? null,
         scope: data.scope,

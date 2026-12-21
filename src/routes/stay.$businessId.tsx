@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getRoomAvailability, getStayPage, requestStay } from "@/lib/operations-public.functions";
 import { nights, stayTotal } from "@/lib/operations";
-import { NotAvailable, PublicShell, inr } from "@/components/operations/PublicShell";
+import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
 
 // Public room availability + stay enquiry. Enquiries don't hold rooms until the business confirms them.
 export const Route = createFileRoute("/stay/$businessId")({
@@ -44,6 +44,7 @@ const iso = (offset: number) => new Date(Date.now() + offset * 86400000).toISOSt
 function StayPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const money = (n: number) => formatMoney(n, data?.business?.currency || "INR");
   useBusinessPageTheme(businessId);
   const availFn = useServerFn(getRoomAvailability);
   const send = useServerFn(requestStay);
@@ -191,7 +192,7 @@ function StayPage() {
                       <BedDouble className="size-4" /> {a.name}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      Up to {a.capacity} guests · {inr(a.base_rate)} / night
+                      Up to {a.capacity} guests · {money(a.base_rate)} / night
                     </p>
                     <p className="text-sm">
                       {a.free > 0 ? `${a.free} free for these dates` : "Fully booked"}
@@ -201,7 +202,7 @@ function StayPage() {
                     )}
                     {fits && (
                       <p className="mt-1 text-sm font-semibold">
-                        {inr(stayTotal(a.base_rate, rooms, checkIn, checkOut))} for {n} night
+                        {money(stayTotal(a.base_rate, rooms, checkIn, checkOut))} for {n} night
                         {n > 1 ? "s" : ""}
                       </p>
                     )}

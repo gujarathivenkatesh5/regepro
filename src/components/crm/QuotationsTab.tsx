@@ -43,8 +43,11 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
         supabase.from("leads").select("id, name, status").eq("business_id", businessId).not("status", "in", "(won,lost)").order("created_at", { ascending: false }).limit(2000),
       ]);
       if (quotes.error) throw quotes.error;
+      if (customers.error) throw customers.error;
+      if (leads.error) throw leads.error;
       const invIds = quotes.data.map((x) => x.invoice_id).filter((x): x is string => !!x);
-      const inv = invIds.length ? await supabase.from("invoices").select("id, total, amount_paid, balance, status").in("id", invIds.slice(0, 500)) : { data: [] };
+      const inv = invIds.length ? await supabase.from("invoices").select("id, total, amount_paid, balance, status").in("id", invIds.slice(0, 500)) : { data: [], error: null };
+      if (inv.error) throw inv.error;
       return { quotes: quotes.data, customers: customers.data ?? [], leads: leads.data ?? [], invoices: (inv.data ?? []) as { id: string; total: number; amount_paid: number; balance: number; status: string }[] };
     },
   });

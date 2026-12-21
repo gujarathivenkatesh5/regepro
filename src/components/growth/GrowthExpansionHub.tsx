@@ -213,7 +213,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
               <div>
                 <Label className="text-xs">WhatsApp CTA number</Label>
                 <Input
-                  placeholder="+91 98765 43210"
+                  placeholder="+1 555 010 1234"
                   value={form.whatsappNumber || p?.whatsapp_number || ""}
                   onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })}
                 />

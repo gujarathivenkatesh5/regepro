@@ -45,9 +45,13 @@ pg_dumpall "${DATABASE_URL}" --globals-only > "${DEST}/globals.sql" 2>/dev/null 
 echo "[backup] 2/5 Verifying dump readability..."
 pg_restore --list "${DEST}/database.dump" >/dev/null
 
-echo "[backup] 3/5 Archiving persistent storage..."
+echo "[backup] 3/5 Archiving persistent storage & uploaded media..."
 if [[ -d "${STORAGE_ROOT}" ]]; then
   tar -czf "${DEST}/storage.tar.gz" -C "$(dirname "${STORAGE_ROOT}")" "$(basename "${STORAGE_ROOT}")"
+fi
+MEDIA_STORAGE_PATH="${MEDIA_STORAGE_PATH:-/var/www/reviewgeniepro-data/uploads}"
+if [[ -d "${MEDIA_STORAGE_PATH}" && "${MEDIA_STORAGE_PATH}" != "${STORAGE_ROOT}" ]]; then
+  tar -czf "${DEST}/media-uploads.tar.gz" -C "$(dirname "${MEDIA_STORAGE_PATH}")" "$(basename "${MEDIA_STORAGE_PATH}")"
 fi
 
 echo "[backup] 4/5 Archiving Nginx config (env backup included ONLY when encrypted via BACKUP_PASSPHRASE)..."

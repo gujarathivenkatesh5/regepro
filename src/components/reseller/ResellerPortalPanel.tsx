@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   CheckCircle2,
   Copy,
+  ExternalLink,
   Globe,
   Loader2,
   Mail,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { invitationOrigin } from "@/lib/public-origin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard, Stat } from "@/components/manage/shared";
+import { errorMessage } from "@/lib/db";
 import {
   buildResellerPitch,
   calculateResellerEconomics,
@@ -148,6 +151,9 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
     ? domainVerificationRecords(settings.custom_domain, settings.domain_verify_token)
     : [];
   const agencyDisplay = brand.whiteLabelName || org.name;
+  const storefrontPath = `/agency/${org.public_id}`;
+  const storefrontUrl =
+    typeof window !== "undefined" ? `${invitationOrigin()}${storefrontPath}` : storefrontPath;
 
   async function saveBrand() {
     setBusy(true);
@@ -302,6 +308,26 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
         <SectionCard
           title="White-Label Branding & Custom Domain"
           description="Sell ReviewGeniePro under your own agency brand, sender identity, and verified custom domain."
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(storefrontUrl)
+                    .then(() => toast.success("Storefront link copied"))
+                }
+              >
+                <Copy className="size-3.5" /> Copy storefront link
+              </Button>
+              <Button size="sm" variant="ghost" asChild>
+                <a href={storefrontUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink className="size-3.5" /> Preview
+                </a>
+              </Button>
+            </div>
+          }
         >
           <div className="grid gap-4 md:grid-cols-2">
             <div className="grid gap-1.5">
@@ -347,7 +373,7 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
               <Input
                 value={brand.supportWhatsapp}
                 onChange={(e) => setBrand({ ...brand, supportWhatsapp: e.target.value })}
-                placeholder="+91 98765 43210"
+                placeholder="+1 555 010 1234"
                 disabled={!isAdmin}
               />
             </div>
@@ -379,6 +405,26 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                 disabled={!isAdmin}
               />
             </div>
+            <div className="grid gap-1.5">
+              <Label>Terms of service URL (https://)</Label>
+              <Input
+                type="url"
+                value={brand.termsUrl}
+                onChange={(e) => setBrand({ ...brand, termsUrl: e.target.value })}
+                placeholder="https://youragency.com/terms"
+                disabled={!isAdmin}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Privacy policy URL (https://)</Label>
+              <Input
+                type="url"
+                value={brand.privacyUrl}
+                onChange={(e) => setBrand({ ...brand, privacyUrl: e.target.value })}
+                placeholder="https://youragency.com/privacy"
+                disabled={!isAdmin}
+              />
+            </div>
             <div className="grid gap-1.5 md:col-span-2">
               <Label>Client welcome message</Label>
               <Textarea
@@ -386,6 +432,16 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                 value={brand.welcomeMessage}
                 onChange={(e) => setBrand({ ...brand, welcomeMessage: e.target.value })}
                 placeholder="Welcome to your growth dashboard!"
+                disabled={!isAdmin}
+              />
+            </div>
+            <div className="grid gap-1.5 md:col-span-2">
+              <Label>Brand voice &amp; guidelines</Label>
+              <Textarea
+                rows={3}
+                value={brand.brandRules}
+                onChange={(e) => setBrand({ ...brand, brandRules: e.target.value })}
+                placeholder="Tone, banned words, visual rules, and client messaging notes…"
                 disabled={!isAdmin}
               />
             </div>
@@ -491,10 +547,21 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                   onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })}
                 />
                 <Input
+                  placeholder="Badge (e.g. Popular)"
+                  value={newPlan.badge}
+                  onChange={(e) => setNewPlan({ ...newPlan, badge: e.target.value })}
+                />
+                <Input
                   placeholder="Monthly price"
                   type="number"
                   value={newPlan.monthlyRupees}
                   onChange={(e) => setNewPlan({ ...newPlan, monthlyRupees: e.target.value })}
+                />
+                <Input
+                  placeholder="Annual price"
+                  type="number"
+                  value={newPlan.annualRupees}
+                  onChange={(e) => setNewPlan({ ...newPlan, annualRupees: e.target.value })}
                 />
                 <Input
                   placeholder="Wholesale cost"
@@ -507,6 +574,18 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                   type="number"
                   value={newPlan.aiCredits}
                   onChange={(e) => setNewPlan({ ...newPlan, aiCredits: e.target.value })}
+                />
+                <Input
+                  placeholder="Included locations"
+                  type="number"
+                  min={1}
+                  value={newPlan.locations}
+                  onChange={(e) => setNewPlan({ ...newPlan, locations: e.target.value })}
+                />
+                <Input
+                  placeholder="Short plan description"
+                  value={newPlan.description}
+                  onChange={(e) => setNewPlan({ ...newPlan, description: e.target.value })}
                 />
               </div>
               <Textarea
@@ -567,6 +646,14 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                         {formatPaise(p.monthly_price_paise, currency)}
                         <span className="text-xs font-normal text-muted-foreground">/mo</span>
                       </p>
+                      {p.annual_price_paise > 0 && (
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Annual: {formatPaise(p.annual_price_paise, currency)}/yr · {p.included_locations} location{p.included_locations === 1 ? "" : "s"}
+                        </p>
+                      )}
+                      {p.description && (
+                        <p className="text-xs text-muted-foreground">{p.description}</p>
+                      )}
                       <p className="text-xs text-success tabular-nums">
                         Net profit:{" "}
                         {formatPaise(p.monthly_price_paise - p.wholesale_cost_paise, currency)}/mo (
@@ -584,7 +671,9 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                         variant="ghost"
                         className="justify-self-end text-destructive"
                         onClick={() =>
-                          void delPlanFn({ data: { groupId, id: p.id } }).then(() => q.refetch())
+                          void delPlanFn({ data: { groupId, id: p.id } })
+                            .then(() => q.refetch())
+                            .catch((e) => toast.error(errorMessage(e)))
                         }
                       >
                         <Trash2 className="size-3.5" /> Delete
@@ -653,6 +742,12 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                   <Plus /> Add lead
                 </Button>
               </div>
+              <Textarea
+                rows={2}
+                placeholder="Notes (e.g. follow-up date, current rating, pain points)…"
+                value={newLead.notes}
+                onChange={(e) => setNewLead({ ...newLead, notes: e.target.value })}
+              />
             </div>
           )}
 
@@ -695,6 +790,9 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                           .filter(Boolean)
                           .join(" · ") || "No contact details yet"}
                       </p>
+                      {lead.notes && (
+                        <p className="mt-1 text-xs text-muted-foreground/90">{lead.notes}</p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select
@@ -753,9 +851,9 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                           variant="ghost"
                           aria-label={`Delete ${lead.business_name}`}
                           onClick={() =>
-                            void delLeadFn({ data: { groupId, id: lead.id } }).then(() =>
-                              q.refetch(),
-                            )
+                            void delLeadFn({ data: { groupId, id: lead.id } })
+                              .then(() => q.refetch())
+                              .catch((e) => toast.error(errorMessage(e)))
                           }
                         >
                           <Trash2 className="size-3.5 text-destructive" />

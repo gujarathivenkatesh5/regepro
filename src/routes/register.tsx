@@ -19,11 +19,23 @@ import { PUBLIC_PLANS } from "@/lib/pricing";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { isValidMobile } from "@/lib/account-rules";
 import { attachReferral } from "@/lib/growth-owner.functions";
+import { cleanCampaignCode } from "@/lib/brand-contact";
 import { createBusiness, referralFor, type NewBusiness } from "@/lib/register-business";
 
 export const Route = createFileRoute("/register")({
   staticData: { sitemap: true },
-  validateSearch: (s: Record<string, unknown>): { plan?: string } => (typeof s["plan"] === "string" ? { plan: String(s["plan"]).slice(0, 30) } : {}),
+  validateSearch: (s: Record<string, unknown>): { plan?: string; months?: 1 | 12; src?: string } => {
+    const out: { plan?: string; months?: 1 | 12; src?: string } = {};
+    if (typeof s["plan"] === "string" && s["plan"]) out.plan = String(s["plan"]).slice(0, 30);
+    const m = Number(s["months"]);
+    if (m === 12 || s["months"] === "12") out.months = 12;
+    else if (m === 1 || s["months"] === "1") out.months = 1;
+    if (typeof s["src"] === "string" && s["src"]) {
+      const cleaned = cleanCampaignCode(s["src"]);
+      if (cleaned) out.src = cleaned;
+    }
+    return out;
+  },
   head: () => ({
     meta: [
       { title: "Register your business — ReviewGeniePro" },
@@ -52,7 +64,8 @@ const schema = z.object({
 });
 
 function RegisterPage() {
-  const { plan: planParam } = Route.useSearch();
+  const { plan: planParam, months: monthsParam } = Route.useSearch();
+  const billingMonths: 1 | 12 = monthsParam === 12 ? 12 : 1;
   const navigate = useNavigate();
   const { user, loading } = useSession();
   const attach = useServerFn(attachReferral);
@@ -86,7 +99,7 @@ function RegisterPage() {
       if (f.password !== f.confirm) { toast.error("Passwords don't match"); return; }
     }
     if (!terms || !privacy) { toast.error("Please accept the Terms and Conditions and the Privacy Policy"); return; }
-    const business: NewBusiness = { ...parsed.data, whatsapp, plan, ...(geo ? { latitude: geo.latitude, longitude: geo.longitude, postalCode: geo.postalCode, timezone: geo.timezone } : {}) };
+    const business: NewBusiness = { ...parsed.data, whatsapp, plan, months: billingMonths, ...(geo ? { latitude: geo.latitude, longitude: geo.longitude, postalCode: geo.postalCode, timezone: geo.timezone } : {}) };
     setBusy(true);
     try {
       if (user) { await finish(business); return; }
@@ -111,7 +124,7 @@ function RegisterPage() {
     await supabase.auth.updateUser({ data: { pending_business: null } }).catch(() => undefined);
     if (referral === "attached") toast.success("Partner referral applied");
     toast.success("Business registered — waiting for admin approval before going live");
-    navigate({ to: "/manage/$businessId", params: { businessId: id }, search: plan !== "free" ? { tab: "plan", plan, months: 1 } : { tab: "setup" } });
+    navigate({ to: "/manage/$businessId", params: { businessId: id }, search: plan !== "free" ? { tab: "plan", plan, months: billingMonths } : { tab: "setup" } });
   }
 
   if (sentTo) return (

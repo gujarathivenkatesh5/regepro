@@ -50,6 +50,7 @@ export function SiteHeader() {
   const mobileLinks = [
     { to: "/products", label: "Products" }, { to: "/features", label: "Features" },
     { to: "/industries", label: "Industries" }, { to: "/pricing", label: "Pricing" },
+    { to: "/audit", label: "Free Audit" }, { to: "/partners", label: "Partners" },
     { to: "/blog", label: "Blog" }, { to: "/about", label: "About" }, { to: "/contact", label: "Contact" },
   ] as const;
   return (
@@ -62,6 +63,7 @@ export function SiteHeader() {
           <Button asChild variant="ghost" size="sm" className="hidden xl:inline-flex"><Link to="/features" activeProps={{ className: "bg-accent" }}>Features</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex"><Link to="/industries" activeProps={{ className: "bg-accent" }}>Industries</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden md:inline-flex"><Link to="/pricing" activeProps={{ className: "bg-accent" }}>Pricing</Link></Button>
+          <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex"><Link to="/partners" activeProps={{ className: "bg-accent" }}>Partners</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex"><Link to="/blog" activeProps={{ className: "bg-accent" }}>Blog</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/about" activeProps={{ className: "bg-accent" }}>About</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/contact" activeProps={{ className: "bg-accent" }}>Contact</Link></Button>
@@ -75,6 +77,11 @@ export function SiteHeader() {
           <Button type="button" variant="ghost" size="icon" className="xl:hidden" aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen} aria-controls="site-mobile-navigation" onClick={() => setMobileOpen(!mobileOpen)}>
             {mobileOpen ? <X /> : <Menu />}
           </Button>
+          {!user && (
+            <Button asChild variant="hero" size="sm" className="hidden sm:inline-flex">
+              <Link to="/register" onClick={() => setMobileOpen(false)}>Start Free</Link>
+            </Button>
+          )}
           <Button asChild variant="glass" size="sm">
             <Link to={user ? "/dashboard" : "/auth"} onClick={() => setMobileOpen(false)}>{user ? "Open dashboard" : "Sign in"}</Link>
           </Button>
@@ -116,10 +123,13 @@ export function SiteFooter() {
           <Link to="/blog" className="block text-muted-foreground hover:text-foreground">Blog & guides</Link>
           <Link to="/industries" className="block text-muted-foreground hover:text-foreground">Industries</Link>
           <Link to="/pricing" className="block text-muted-foreground hover:text-foreground">Pricing</Link>
+          <Link to="/audit" className="block text-muted-foreground hover:text-foreground">Free Review &amp; Presence Audit</Link>
+          <Link to="/partners" className="block text-muted-foreground hover:text-foreground">Agency &amp; White-Label Partners</Link>
+          <Link to="/affiliate-program" className="block text-muted-foreground hover:text-foreground">Affiliate Programme</Link>
           <Link to="/faq" className="block text-muted-foreground hover:text-foreground">FAQ</Link>
           <Link to="/about" className="block text-muted-foreground hover:text-foreground">About us</Link>
           <Link to="/contact" className="block text-muted-foreground hover:text-foreground">Request a Free Consultation</Link>
-          <Link to="/register" className="block text-muted-foreground hover:text-foreground">Get Started Today</Link>
+          <Link to="/register" className="block text-muted-foreground hover:text-foreground">Start Free</Link>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-border py-4 text-center text-xs text-muted-foreground">

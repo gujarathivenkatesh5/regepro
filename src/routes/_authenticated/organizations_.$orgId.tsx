@@ -24,6 +24,7 @@ import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { ResellerPortalPanel } from "@/components/reseller/ResellerPortalPanel";
 import { supabase } from "@/integrations/supabase/client";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { errorMessage } from "@/lib/db";
 import { canInviteRole, type OrgRole } from "@/lib/access-control";
 import { invitationOrigin } from "@/lib/public-origin";
@@ -56,6 +57,9 @@ const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 function OrgPage() {
   const { orgId } = Route.useParams();
   const qc = useQueryClient();
+  const { user } = useSession();
+  const { data: platformAccess } = usePlatformAccess(user?.id);
+  const canManageResellerPlatform = !!(platformAccess?.master || platformAccess?.permissions.includes("businesses.manage"));
   const q = useQuery({
     queryKey: ["org", orgId],
     queryFn: async () => {
@@ -133,6 +137,7 @@ function OrgPage() {
     );
   const { org, role, portfolio, members, depts, policies, catalogue } = q.data;
   const admin = role === "owner" || role === "admin";
+  const resellerAdmin = admin || canManageResellerPlatform;
   const run = async (
     p: PromiseLike<{ error: { message: string } | null }>,
     ok: string,
@@ -227,7 +232,7 @@ function OrgPage() {
             </TabsList>
           </div>
           <TabsContent value="reseller">
-            <ResellerPortalPanel groupId={orgId} isAdmin={admin} />
+            <ResellerPortalPanel groupId={orgId} isAdmin={resellerAdmin} />
           </TabsContent>
           <TabsContent value="ai">
             <SectionCard title="AI providers">

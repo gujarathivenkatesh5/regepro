@@ -16,6 +16,8 @@ dist-worker
 .tanstack/**
 .nitro
 *.local
+.local-storage/
+.env.production
 
 # Wrangler / Cloudflare
 .wrangler/

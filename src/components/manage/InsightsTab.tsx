@@ -2,12 +2,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, Loader2, Sparkles } from "lucide-react";
+import { Copy, Lightbulb, Loader2, Printer, Sparkles } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { readAllPages } from "@/lib/complete-read";
 import { analyzeReviews, type ReviewInsights } from "@/lib/growth.functions";
 import { SectionCard, Stat } from "./shared";
+import { copyText } from "@/components/review/copy-text";
 
 function top(values: string[], n = 6) {
   const m = new Map<string, number>();
@@ -23,14 +25,37 @@ export function InsightsTab({ businessId }: { businessId: string }) {
     queryKey: ["insights-data", businessId],
     queryFn: async () => {
       const [inbox, feedback, drafts, saved] = await Promise.all([
-        supabase.from("review_inbox").select("rating, review_date, staff_mentioned, service_mentioned, reply_status").eq("business_id", businessId).limit(3000),
-        supabase.from("feedback").select("rating, created_at, service").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).limit(3000),
-        supabase.from("review_drafts").select("rating, created_at, services, staff_name, approved").eq("business_id", businessId).limit(3000),
+        readAllPages((from, to) =>
+          supabase
+            .from("review_inbox")
+            .select("rating, review_date, staff_mentioned, service_mentioned, reply_status")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("feedback")
+            .select("rating, created_at, service")
+            .eq("business_id", businessId)
+            .is("deleted_at", null)
+            .is("archived_at", null)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("review_drafts")
+            .select("rating, created_at, services, staff_name, approved")
+            .eq("business_id", businessId)
+            .order("id")
+            .range(from, to),
+        ),
         supabase.from("content_generations").select("output, created_at").eq("business_id", businessId).eq("tool", "review_insights").order("created_at", { ascending: false }).limit(1),
       ]);
       let insights: ReviewInsights | null = null;
       try { insights = saved.data?.[0] ? (JSON.parse(saved.data[0].output) as ReviewInsights) : null; } catch { insights = null; }
-      return { inbox: inbox.data ?? [], feedback: feedback.data ?? [], drafts: drafts.data ?? [], insights };
+      return { inbox, feedback, drafts, insights };
     },
   });
 
@@ -48,6 +73,27 @@ export function InsightsTab({ businessId }: { businessId: string }) {
   const staff = top([...inbox.map((r) => r.staff_mentioned), ...drafts.map((r) => r.staff_name)]);
   const complaints = top(feedback.filter((f) => f.rating <= 2).map((f) => f.service));
   const insights = data?.insights ?? null;
+  const repliedCount = inbox.filter((r) => r.reply_status !== "unanswered").length;
+  const replyRate = inbox.length > 0 ? Math.round((repliedCount / inbox.length) * 100) : 0;
+  const avgRating =
+    inbox.length > 0
+      ? Math.round((inbox.reduce((sum, r) => sum + Number(r.rating || 0), 0) / inbox.length) * 10) / 10
+      : null;
+
+  async function copyRoiReport() {
+    const lines = [
+      `Reputation & Review Summary (${new Date().toISOString().slice(0, 10)})`,
+      `- Reviews in inbox: ${inbox.length}${avgRating !== null ? ` (avg ${avgRating}★)` : ""}`,
+      `- Replies handled: ${repliedCount}/${inbox.length} (${replyRate}%)`,
+      `- Unanswered reviews: ${inbox.length - repliedCount}`,
+      `- Customer-approved drafts: ${drafts.filter((d) => d.approved).length}`,
+      `- Private feedback received: ${feedback.length}`,
+      ...(services.length ? [`- Top services: ${services.slice(0, 5).map(([k, v]) => `${k} (${v})`).join(", ")}`] : []),
+      ...(staff.length ? [`- Top staff mentions: ${staff.slice(0, 5).map(([k, v]) => `${k} (${v})`).join(", ")}`] : []),
+    ];
+    if (await copyText(lines.join("\n"))) toast.success("Reputation report copied");
+    else toast.error("Couldn't copy report");
+  }
 
   async function run() {
     setBusy(true);
@@ -69,6 +115,23 @@ export function InsightsTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/60 px-4 py-3 print:hidden">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">Shareable reputation report</p>
+          <p className="text-xs text-muted-foreground">
+            Reply rate: <span className="font-semibold text-foreground">{replyRate}%</span>
+            {avgRating !== null ? ` · Average rating: ${avgRating}★` : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => void copyRoiReport()}>
+            <Copy className="size-4" /> Copy summary
+          </Button>
+          <Button size="sm" variant="glass" onClick={() => window.print()}>
+            <Printer className="size-4" /> Print / PDF
+          </Button>
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Reviews in inbox" value={isLoading ? "…" : inbox.length} />
         <Stat label="Unanswered" value={inbox.filter((r) => r.reply_status === "unanswered").length} />

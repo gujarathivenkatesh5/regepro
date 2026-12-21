@@ -1,6 +1,9 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { parseAccess, type PlatformAccess, type PlatformPermission } from "./platform-admin";
 
-type Ctx = { supabase: { rpc: Function }; userId: string };
+export type RpcClient = Pick<SupabaseClient<Database>, "rpc">;
+type Ctx = { supabase: RpcClient; userId: string };
 export type PermResult = { db: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"]; access: PlatformAccess; perms: string[] };
 
 /**

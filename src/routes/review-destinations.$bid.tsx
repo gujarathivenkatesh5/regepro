@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { toast } from "sonner";
 import { createFileRoute, notFound } from "@tanstack/react-router";
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       business.account_status as AccountStatus,
     );
     if (!availability.available) {
-      return { business, available: false, destinations: [] as SharePlatform[], selectedDestinationId: null as string | null, source: cleanSource(deps.src) };
+      return { business, available: false, destinations: [] as SharePlatform[], selectedDestinationId: null as string | null, source: cleanSource(deps.src), isValidQr: false };
     }
     const source = cleanSource(deps.src);
     const [destinations, qr, defaultPlatform] = await Promise.all([
@@ -40,11 +41,6 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       source ? getPublicReviewQrDestination({ data: { businessId: resolved.id, code: source } }) : Promise.resolve(null),
       getDefaultReviewPlatform().catch(() => BUILT_IN_DEFAULT_PLATFORM),
     ]);
-    if (source) {
-      await trackEvent({ data: { businessId: resolved.id, event: qr?.valid ? "qr_scan" : "review_page_view", source } });
-    } else {
-      await trackEvent({ data: { businessId: resolved.id, event: "review_page_view", source: "" } });
-    }
     // Same list as the review page: the owner's own links, else the platform default, else none.
     const withGoogle = resolveSharePlatforms(
       reviewDestination(business.google_place_id ?? "", business.manual_review_url ?? "", business.name ?? "", business.location ?? ""),
@@ -58,6 +54,7 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       destinations: withGoogle,
       selectedDestinationId: withGoogle.some((destination) => destination.id === selected) ? selected : null,
       source,
+      isValidQr: qr?.valid === true,
     };
   },
   head: ({ loaderData }) => {
@@ -86,6 +83,20 @@ function ReviewDestinationsPage() {
   const data = Route.useLoaderData();
   const openClick = useReviewLinkTracking();
   const business = data.business;
+  const trackedRef = useRef("");
+  useEffect(() => {
+    if (!data.available) return;
+    const key = `${business.id}:${data.source}:${data.isValidQr ? 1 : 0}`;
+    if (trackedRef.current === key) return;
+    trackedRef.current = key;
+    void trackEvent({
+      data: {
+        businessId: business.id,
+        event: data.source && data.isValidQr ? "qr_scan" : "review_page_view",
+        source: data.source,
+      },
+    }).catch(() => undefined);
+  }, [business.id, data.available, data.source, data.isValidQr]);
   const logoUrl = business.logo_url && (/^https:\/\//i.test(business.logo_url) || /^data:image\//i.test(business.logo_url)) ? business.logo_url : "";
 
   async function openDestination(destination: SharePlatform) {

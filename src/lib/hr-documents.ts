@@ -47,7 +47,10 @@ export function hrFilePath(businessId: string, staffId: string, mime: string, ra
 
 /** Download name: original name without path characters, falls back to the title. */
 export function downloadName(fileName: string, title: string, mime: string): string {
-  const clean = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").trim();
+  const clean = [...fileName]
+    .filter((ch) => ch.charCodeAt(0) > 0x1f && !'\\/:*?"<>|'.includes(ch))
+    .join("")
+    .trim();
   if (clean) return clean.slice(0, 150);
   const base = title.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 100) || "document";
   return `${base}.${ALLOWED_HR_TYPES[mime] ?? "bin"}`;

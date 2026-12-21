@@ -105,7 +105,7 @@ export function KeywordPlanner({ businessId }: { businessId: string }) {
           </div>
           <div className="grid content-start gap-2">
             <Label htmlFor="kp-places">Places (one per line, optionally “name, type”)</Label>
-            <Textarea id="kp-places" rows={5} value={placesText} onChange={(e) => setPlacesText(e.target.value)} placeholder={"Kurnool\nNandyal, district\nAdoni, town\n518001"} />
+            <Textarea id="kp-places" rows={5} value={placesText} onChange={(e) => setPlacesText(e.target.value)} placeholder={"Austin\nRound Rock, city\nDowntown, area\n78701"} />
             <SimpleSelect id="kp-type" label="Type for lines without one" value={placeType} onChange={(v) => setPlaceType(v as LocationType)} options={LOCATION_TYPES.map(([value, label]) => ({ value, label }))} />
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={nearMe} onCheckedChange={(v) => setNearMe(v === true)} /> Also add “service near me”</label>
           </div>

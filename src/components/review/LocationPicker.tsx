@@ -12,7 +12,17 @@ const SHOWN = 30;
 const iconFor = (type: string) => (type === "online" ? Globe : type === "service_area" ? MapPinned : type === "home_service" || type === "customer_visit" ? Home : MapPin);
 
 /** "Where did you purchase, visit, or receive our service?" Options come only from the business's own visible list. */
-export function LocationPicker({ data, value, onChange }: { data: PublicLocations; value: LocationChoice; onChange: (c: LocationChoice) => void }) {
+export function LocationPicker({
+  data,
+  value,
+  onChange,
+  error = false,
+}: {
+  data: PublicLocations;
+  value: LocationChoice;
+  onChange: (c: LocationChoice) => void;
+  error?: boolean;
+}) {
   const [query, setQuery] = useState("");
   const searchable = data.locations.length >= LOCATION_SEARCH_FROM;
   const found = useMemo(() => searchLocations(data.locations, query), [data.locations, query]);
@@ -52,9 +62,29 @@ export function LocationPicker({ data, value, onChange }: { data: PublicLocation
   };
 
   return (
-    <section className="glass mt-4 animate-rise rounded-2xl p-5" aria-labelledby="review-location-title">
-      <h2 id="review-location-title" className="text-center text-lg font-semibold">Where did you purchase, visit, or receive our service?</h2>
-      <p className="mt-1 text-center text-sm text-muted-foreground">Select the location that best matches your actual experience.</p>
+    <section
+      className={cn(
+        "glass mt-4 animate-rise rounded-2xl p-5",
+        error && value.kind === "none" && "ring-2 ring-destructive/70",
+      )}
+      aria-labelledby="review-location-title"
+      aria-invalid={error && value.kind === "none" ? true : undefined}
+    >
+      <h2 id="review-location-title" className="text-center text-lg font-semibold">
+        Where did you purchase, visit, or receive our service?
+      </h2>
+      <p
+        className={cn(
+          "mt-1 text-center text-sm",
+          error && value.kind === "none"
+            ? "font-medium text-destructive"
+            : "text-muted-foreground",
+        )}
+      >
+        {error && value.kind === "none"
+          ? "Please select one option below before continuing."
+          : "Select the location that best matches your actual experience."}
+      </p>
       {searchable && (
         <div className="relative mt-4">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />

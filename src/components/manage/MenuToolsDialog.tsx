@@ -17,40 +17,55 @@ import type { Json } from "@/integrations/supabase/types";
 import { getBusinessType } from "@/lib/business-types";
 import {
   CATEGORY_MODULE_TOOLS,
-  defaultHiddenTools,
   OPTIONAL_TOOLS,
   overridesFor,
-  toolVisible,
 } from "@/lib/category-features";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { evaluateFeatureApplicability } from "@/lib/feature-registry";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 /** Lets the owner show or hide optional dashboard tools on top of the defaults for their business type. */
 export function MenuToolsDialog({
   businessId,
   businessType,
+  industryCategory,
+  operatingStructures,
+  services,
   overrides,
   open,
   onOpenChange,
 }: {
   businessId: string;
   businessType: string;
+  industryCategory?: string | null | undefined;
+  operatingStructures?: readonly string[] | null | undefined;
+  services?: readonly { name?: string | null; service_category?: string | null }[] | null | undefined;
   overrides: unknown;
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const hidden = defaultHiddenTools(businessType);
-  const tools = [
-    ...OPTIONAL_TOOLS.map((tool) => ({ ...tool, suggested: !hidden.includes(tool.id) })),
-    ...CATEGORY_MODULE_TOOLS.map((tool) => ({
+  const baseCtx = {
+    businessType,
+    industryCategory,
+    operatingStructures,
+    services,
+  };
+  const tools = [...OPTIONAL_TOOLS, ...CATEGORY_MODULE_TOOLS].map((tool) => {
+    const suggestedEval = evaluateFeatureApplicability(tool.id, { ...baseCtx, toolOverrides: {} });
+    const currentEval = evaluateFeatureApplicability(tool.id, {
+      ...baseCtx,
+      toolOverrides: overrides,
+    });
+    return {
       ...tool,
-      suggested: toolVisible(businessType, tool.id, {}),
-    })),
-  ];
+      suggested: suggestedEval.defaultEnabled,
+      current: currentEval.applicable && (currentEval.ownerOverride ?? currentEval.defaultEnabled),
+      reason: suggestedEval.reason,
+    };
+  });
   const [shown, setShown] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
-      tools.map((tool) => [tool.id, toolVisible(businessType, tool.id, overrides)]),
-    ),
+    Object.fromEntries(tools.map((tool) => [tool.id, tool.current])),
   );
   const [busy, setBusy] = useState(false);
   const type = getBusinessType(businessType);
@@ -67,7 +82,7 @@ export function MenuToolsDialog({
       return;
     }
     toast.success("Menu updated");
-    await qc.invalidateQueries({ queryKey: ["manage", businessId] });
+    await invalidateBusinessConfig(qc, businessId, ["tools"]);
     onOpenChange(false);
   }
 

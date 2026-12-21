@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
-import { PERMISSIONS } from "@/lib/people-rules";
+import { PERMISSIONS, ROLE_PRESETS, type RolePreset } from "@/lib/people-rules";
 import { usePeopleRefs } from "./usePeopleRefs";
 
 type Role = Tables<"business_roles">;
@@ -22,8 +22,28 @@ export function RolesTab({ businessId }: { businessId: string }) {
   const { data, isLoading } = usePeopleRefs(businessId);
   const [form, setForm] = useState<{ name: string; description: string; scope: string; permissions: string[] } | null>(null);
   const [editing, setEditing] = useState<Role | null>(null);
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+
+  async function addPreset(p: RolePreset) {
+    setBusy(true);
+    const { error } = await supabase.from("business_roles").insert({
+      business_id: businessId,
+      name: p.name,
+      description: p.description,
+      scope: p.scope,
+      permissions: p.permissions,
+      preset_key: p.key,
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(error.message.includes("duplicate") ? `${p.name} already exists` : error.message);
+      return;
+    }
+    toast.success(`Added ${p.name}`);
+    refresh();
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -60,7 +80,23 @@ export function RolesTab({ businessId }: { businessId: string }) {
       <SectionCard
         title="Roles & permissions"
         description="Ready-made roles you can edit, plus your own. Every person can always see their own attendance, leave and shift. Owners and managers can do everything."
-        actions={<Button variant="hero" size="sm" onClick={() => { setEditing(null); setForm({ name: "", description: "", scope: "business", permissions: [] }); }}><Plus /> New role</Button>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPresetsOpen(true)}>
+              <Plus /> Add role preset
+            </Button>
+            <Button
+              variant="hero"
+              size="sm"
+              onClick={() => {
+                setEditing(null);
+                setForm({ name: "", description: "", scope: "business", permissions: [] });
+              }}
+            >
+              <Plus /> New role
+            </Button>
+          </div>
+        }
       >
         <ul className="grid gap-3 md:grid-cols-2">
           {data.roles.map((r) => (
@@ -120,6 +156,48 @@ export function RolesTab({ businessId }: { businessId: string }) {
           <DialogFooter>
             <Button variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
             <Button type="submit" form="role-form" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save role</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={presetsOpen} onOpenChange={setPresetsOpen}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Ready-made operational role presets</DialogTitle>
+            <DialogDescription>
+              Add industry-ready staff dashboards (Kitchen KOT, Bar BOT, Waiter, Cashier, Delivery, Front Desk, Housekeeping, Technician, Warehouse, Shoot Coordinator) in one click.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {ROLE_PRESETS.map((p) => {
+              const exists = data.roles.some(
+                (r) => r.preset_key === p.key || r.name.toLowerCase() === p.name.toLowerCase(),
+              );
+              return (
+                <li key={p.key} className="flex flex-col justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold">{p.name}</p>
+                      <Badge variant="outline" className="text-[10px]">
+                        {p.scope === "branch" ? "Branch" : "All"}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{p.description}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={exists ? "ghost" : "hero"}
+                    disabled={exists || busy}
+                    onClick={() => void addPreset(p)}
+                  >
+                    {exists ? "Already added" : "Add role"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPresetsOpen(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

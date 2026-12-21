@@ -110,8 +110,8 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
       const estimatedCostUsd = estimateCost(r.inputTokens, r.outputTokens, modelRow?.price_in_per_m ?? null, modelRow?.price_out_per_m ?? null);
       await db.from("ai_call_logs").insert({
         task: "playground", feature: "playground", provider: p.name, provider_id: p.id, key_id: keyRow.id, model: data.modelId,
-        business_id: businessId, scope: data.scope, ok: true, ms, is_test: true,
-        input_tokens: r.inputTokens, output_tokens: r.outputTokens, cost_usd: estimatedCostUsd, source: data.scope === "business" ? "byok" : "platform",
+        business_id: businessId, scope: data.scope, ok: true, ms, is_test: true, error: "", error_kind: "",
+        input_tokens: r.inputTokens, output_tokens: r.outputTokens, est_cost: estimatedCostUsd, source: data.scope === "business" ? "byok" : "platform",
       });
       return {
         ok: true, provider: String(p.name), requestedModel: data.modelId, actualModel: r.actualModel ?? data.modelId,

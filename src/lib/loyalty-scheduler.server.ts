@@ -7,6 +7,7 @@ import { isQuietHour, streakEndsTonight, type ChallengeProgress } from "./stampp
 import { nextBillingDate, type BillingCadence } from "./worldwide-os-rules";
 import { emailConfigured, enqueueEmail } from "./email.server";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
+import { readAllPages } from "./complete-read";
 
 type AutomationRuleRow = {
   id: string;
@@ -301,18 +302,56 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
     return summary;
   }
 
-  const businessNameCache = new Map<string, string>();
-  const getBusinessName = async (businessId: string): Promise<string> => {
-    const cached = businessNameCache.get(businessId);
+  const businessMetaCache = new Map<string, { name: string; timezone: string }>();
+  const getBusinessMeta = async (businessId: string): Promise<{ name: string; timezone: string }> => {
+    const cached = businessMetaCache.get(businessId);
     if (cached) return cached;
     const res = await db
-      .from<{ name: string }>("businesses")
-      .select("name")
+      .from<{ name: string; timezone?: string | null }>("businesses")
+      .select("name, timezone")
       .eq("id", businessId)
       .maybeSingle();
-    const name = res.data?.name?.trim() || "Our Store";
-    businessNameCache.set(businessId, name);
-    return name;
+    const meta = {
+      name: res.data?.name?.trim() || "Our Store",
+      timezone: res.data?.timezone?.trim() || "Asia/Kolkata",
+    };
+    businessMetaCache.set(businessId, meta);
+    return meta;
+  };
+  const getBusinessName = async (businessId: string): Promise<string> =>
+    (await getBusinessMeta(businessId)).name;
+
+  const weeklyLimitCache = new Map<string, number>();
+  const isWithinWeeklyLimit = async (
+    businessId: string,
+    recipient: string,
+    customerId: string | null | undefined,
+    limit: number,
+  ): Promise<boolean> => {
+    const maxPerWeek = Math.max(0, Math.floor(limit));
+    if (maxPerWeek <= 0) return false;
+    const cacheKey = `${businessId}:${customerId ?? recipient.toLowerCase()}`;
+    let sent = weeklyLimitCache.get(cacheKey);
+    if (sent === undefined) {
+      const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+      let q = db
+        .from("loyalty_notification_log")
+        .select("id", { count: "exact", head: true })
+        .eq("business_id", businessId)
+        .eq("status", "queued")
+        .gte("created_at", weekAgo);
+      q = customerId ? q.eq("customer_id", customerId) : q.eq("recipient", recipient.slice(0, 255));
+      const res = await q;
+      if (res.error) {
+        console.error("Weekly notification limit check failed", res.error.message);
+        return false;
+      }
+      sent = res.count ?? 0;
+      weeklyLimitCache.set(cacheKey, sent);
+    }
+    if (sent >= maxPerWeek) return false;
+    weeklyLimitCache.set(cacheKey, sent + 1);
+    return true;
   };
 
   const settingsCache = new Map<string, { quietStart: number; quietEnd: number }>();
@@ -334,14 +373,23 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
 
   const getCustomerLastVisits = async (businessId: string): Promise<Map<string, number>> => {
     const map = new Map<string, number>();
-    const visitsRes = await db
-      .from<VisitRow>("customer_visits")
-      .select("customer_id, visited_at")
-      .eq("business_id", businessId)
-      .order("visited_at", { ascending: false })
-      .limit(1000);
-    if (visitsRes.error && !isMissingTableError(visitsRes.error)) return map;
-    for (const v of visitsRes.data ?? []) {
+    let missingTable = false;
+    const visits = await readAllPages<VisitRow>(async (from, to) => {
+      const res = await db
+        .from<VisitRow>("customer_visits")
+        .select("customer_id, visited_at")
+        .eq("business_id", businessId)
+        .order("visited_at", { ascending: false })
+        .order("id")
+        .range(from, to);
+      if (res.error && isMissingTableError(res.error)) {
+        missingTable = true;
+        return { data: [], error: null };
+      }
+      return res;
+    });
+    if (missingTable) return map;
+    for (const v of visits) {
       if (!v.customer_id) continue;
       const ts = Date.parse(v.visited_at);
       if (!Number.isFinite(ts)) continue;
@@ -387,7 +435,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
     providerError?: string | null;
   }) => {
     try {
-      await db.from("loyalty_notification_log").insert({
+      const res = await db.from("loyalty_notification_log").insert({
         business_id: row.businessId,
         customer_id: row.customerId ?? null,
         channel: row.channel ?? "email",
@@ -398,8 +446,11 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
         status: row.status,
         provider_error: row.providerError ? row.providerError.slice(0, 300) : null,
       });
-    } catch {
-      // Optional log table.
+      if (res.error) {
+        console.error("Failed to insert loyalty_notification_log", res.error.message);
+      }
+    } catch (err) {
+      console.error("Failed to insert loyalty_notification_log", err instanceof Error ? err.message : err);
     }
   };
 
@@ -429,21 +480,28 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
         }
         summary.rules.evaluated++;
         try {
-          const [bizName, quiet, custRes, consentRes] = await Promise.all([
+          const [bizName, quiet, customers, consentRows] = await Promise.all([
             getBusinessName(rule.business_id),
             getQuietHours(rule.business_id),
-            db
-              .from<CustomerRow>("customers")
-              .select("id, business_id, name, email, phone, updated_at")
-              .eq("business_id", rule.business_id)
-              .limit(300),
-            db
-              .from<ConsentRow>("customer_consents")
-              .select("*")
-              .eq("business_id", rule.business_id),
+            readAllPages<CustomerRow>((from, to) =>
+              db
+                .from<CustomerRow>("customers")
+                .select("id, business_id, name, email, phone, updated_at")
+                .eq("business_id", rule.business_id)
+                .order("id")
+                .range(from, to),
+            ),
+            readAllPages<ConsentRow>((from, to) =>
+              db
+                .from<ConsentRow>("customer_consents")
+                .select("*")
+                .eq("business_id", rule.business_id)
+                .order("customer_id")
+                .range(from, to),
+            ),
           ]);
           const consents = new Map<string, ConsentRow>(
-            (consentRes.data ?? []).map((c) => [c.customer_id, c]),
+            consentRows.map((c) => [c.customer_id, c]),
           );
           const lastVisits =
             rule.trigger_key === "inactive"
@@ -463,7 +521,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
 
           let ruleExecuted = 0;
 
-          for (const cust of custRes.data ?? []) {
+          for (const cust of customers) {
             const consent = consents.get(cust.id);
             const parts = localDateParts(now, consent?.timezone);
 
@@ -630,26 +688,33 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
       for (const occ of occRes.data ?? []) {
         summary.occasions.matched++;
         try {
-          const [bizName, quiet, custRes, consentRes] = await Promise.all([
+          const [bizName, quiet, occCustomers, consentRows] = await Promise.all([
             getBusinessName(occ.business_id),
             getQuietHours(occ.business_id),
-            db
-              .from<CustomerRow>("customers")
-              .select("id, business_id, name, email, phone")
-              .eq("business_id", occ.business_id)
-              .limit(300),
-            db
-              .from<ConsentRow>("customer_consents")
-              .select("*")
-              .eq("business_id", occ.business_id),
+            readAllPages<CustomerRow>((from, to) =>
+              db
+                .from<CustomerRow>("customers")
+                .select("id, business_id, name, email, phone")
+                .eq("business_id", occ.business_id)
+                .order("id")
+                .range(from, to),
+            ),
+            readAllPages<ConsentRow>((from, to) =>
+              db
+                .from<ConsentRow>("customer_consents")
+                .select("*")
+                .eq("business_id", occ.business_id)
+                .order("customer_id")
+                .range(from, to),
+            ),
           ]);
           const consents = new Map<string, ConsentRow>(
-            (consentRes.data ?? []).map((c) => [c.customer_id, c]),
+            consentRows.map((c) => [c.customer_id, c]),
           );
           const channels = occ.channels ?? ["email"];
           if (!channels.includes("email")) continue;
 
-          for (const cust of custRes.data ?? []) {
+          for (const cust of occCustomers) {
             const consent = consents.get(cust.id);
             const parts = localDateParts(now, consent?.timezone);
             if (isQuietHour(parts.hour, quiet.quietStart, quiet.quietEnd)) {
@@ -767,31 +832,40 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
         if (!s.birthday_enabled && !s.win_back_enabled && !s.challenge_reminder_enabled) continue;
         summary.stamppass.businessesChecked++;
         try {
-          const bizName = await getBusinessName(s.business_id);
+          const bizMeta = await getBusinessMeta(s.business_id);
+          const bizName = bizMeta.name;
           const quietStart = Number(s.quiet_start_hour ?? 21);
           const quietEnd = Number(s.quiet_end_hour ?? 8);
+          const weeklyLimit = Math.max(1, Number(s.weekly_message_limit ?? 2));
           settingsCache.set(s.business_id, { quietStart, quietEnd });
 
           if (s.birthday_enabled || s.win_back_enabled) {
-            const [custRes, consentRes] = await Promise.all([
-              db
-                .from<CustomerRow>("customers")
-                .select("id, business_id, name, email, phone, updated_at")
-                .eq("business_id", s.business_id)
-                .limit(300),
-              db
-                .from<ConsentRow>("customer_consents")
-                .select("*")
-                .eq("business_id", s.business_id),
+            const [spCustomers, consentRows] = await Promise.all([
+              readAllPages<CustomerRow>((from, to) =>
+                db
+                  .from<CustomerRow>("customers")
+                  .select("id, business_id, name, email, phone, updated_at")
+                  .eq("business_id", s.business_id)
+                  .order("id")
+                  .range(from, to),
+              ),
+              readAllPages<ConsentRow>((from, to) =>
+                db
+                  .from<ConsentRow>("customer_consents")
+                  .select("*")
+                  .eq("business_id", s.business_id)
+                  .order("customer_id")
+                  .range(from, to),
+              ),
             ]);
             const consents = new Map<string, ConsentRow>(
-              (consentRes.data ?? []).map((c) => [c.customer_id, c]),
+              consentRows.map((c) => [c.customer_id, c]),
             );
             const lastVisits = s.win_back_enabled
               ? await getCustomerLastVisits(s.business_id)
               : new Map<string, number>();
 
-            for (const cust of custRes.data ?? []) {
+            for (const cust of spCustomers) {
               const consent = consents.get(cust.id);
               const parts = localDateParts(now, consent?.timezone);
 
@@ -834,6 +908,8 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                         status: "suppressed",
                         providerError: "skipped_not_configured",
                       });
+                    } else if (!(await isWithinWeeklyLimit(s.business_id, cust.email, cust.id, weeklyLimit))) {
+                      summary.stamppass.skipped_duplicate++;
                     } else {
                       const body = renderTemplate(
                         s.birthday_message || "Happy Birthday {{customer_name}}!",
@@ -890,6 +966,8 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                         status: "suppressed",
                         providerError: "skipped_not_configured",
                       });
+                    } else if (!(await isWithinWeeklyLimit(s.business_id, cust.email, cust.id, weeklyLimit))) {
+                      summary.stamppass.skipped_duplicate++;
                     } else {
                       const body = renderTemplate(
                         s.win_back_message || "We miss you at {{business_name}}!",
@@ -919,8 +997,8 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
           }
 
           if (s.challenge_reminder_enabled) {
-            const hourUtc = now.getUTCHours();
-            if (isQuietHour(hourUtc, quietStart, quietEnd)) {
+            const bizParts = localDateParts(now, bizMeta.timezone);
+            if (isQuietHour(bizParts.hour, quietStart, quietEnd)) {
               summary.stamppass.skipped_quiet_hours++;
             } else {
               const progsRes = await db
@@ -929,7 +1007,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                 .eq("business_id", s.business_id)
                 .eq("active", true);
               const dueProgs = (progsRes.data ?? []).filter(
-                (p) => p.reminder_hour !== null && hourUtc >= Number(p.reminder_hour),
+                (p) => p.reminder_hour !== null && bizParts.hour >= Number(p.reminder_hour),
               );
               for (const prog of dueProgs) {
                 const cardsRes = await db
@@ -940,7 +1018,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                   .limit(200);
                 for (const card of cardsRes.data ?? []) {
                   const progress: ChallengeProgress = card.progress ?? {};
-                  if (progress.reminded === dateUtc) {
+                  if (progress.reminded === bizParts.dateStr) {
                     summary.stamppass.skipped_duplicate++;
                     continue;
                   }
@@ -953,11 +1031,17 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                     },
                     progress,
                     balance: Number(card.balance),
-                    todayStr: dateUtc,
+                    todayStr: bizParts.dateStr,
                   });
                   if (!atRisk) continue;
 
-                  const key = `sp-chal-rem:${card.id}:${dateUtc}`;
+                  const recipient = card.customer_name || card.code;
+                  if (!(await isWithinWeeklyLimit(s.business_id, recipient, null, weeklyLimit))) {
+                    summary.stamppass.skipped_duplicate++;
+                    continue;
+                  }
+
+                  const key = `sp-chal-rem:${card.id}:${bizParts.dateStr}`;
                   const reserved = await reserveTxKey(
                     s.business_id,
                     key,
@@ -973,7 +1057,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                   await db
                     .from("loyalty_challenge_cards")
                     .update({
-                      progress: { ...progress, reminded: dateUtc },
+                      progress: { ...progress, reminded: bizParts.dateStr },
                       updated_at: now.toISOString(),
                     })
                     .eq("id", card.id);
@@ -981,7 +1065,7 @@ export async function runLoyaltyAutomationsTick(): Promise<LoyaltySchedulerTickR
                     businessId: s.business_id,
                     channel: "in_app",
                     category: "transactional",
-                    recipient: card.customer_name || card.code,
+                    recipient,
                     subject: `Keep your ${prog.name} streak alive`,
                     body: `Day ${Number(card.balance) + 1} of ${prog.days}: check in tonight to keep your streak towards "${prog.reward}".`,
                     status: "queued",

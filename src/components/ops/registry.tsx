@@ -36,6 +36,12 @@ const sv = () => import("./ServiceScreens");
 const dr = () => import("./DataRequestScreens");
 const posFloor = () => import("./RestaurantFloorPosPanel");
 const kds = () => import("./KitchenBarDisplayPanel");
+const runner = () => import("./RunnerDispatchPanel");
+const hk = () => import("./HotelHousekeepingPanel");
+const svcJobs = () => import("./ServiceDispatchPanel");
+const ordersMod = () => import("../operations/OrdersTab");
+const roomsMod = () => import("../operations/RoomsTab");
+const shootsMod = () => import("../operations/ShootsTab");
 const recipes = () => import("./RecipeTaxHardwarePanel");
 const indHub = () => import("./IndustryToolsHub");
 const brandHub = () => import("../growth/GrowthExpansionHub");
@@ -69,35 +75,102 @@ export const MODULES: ModuleDef[] = [
     id: "pos_floor",
     label: "Floor & tables",
     group: "Operations",
-    view: ["bookings.view", "bookings.manage", "finance.manage"],
+    view: ["tables.manage", "bookings.view", "bookings.manage", "finance.manage"],
     screen: load(posFloor, "PosFloorScreen"),
   },
   {
     id: "pos_billing",
     label: "POS billing",
     group: "Operations",
-    view: ["finance.view", "finance.manage", "bookings.manage"],
+    view: ["pos.operate", "finance.view", "finance.manage", "bookings.manage"],
     screen: load(posFloor, "PosBillingScreen"),
   },
   {
     id: "kds_kot",
     label: "Kitchen display (KOT)",
     group: "Operations",
-    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    view: ["kitchen.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage"],
     screen: load(kds, "KotScreen"),
   },
   {
     id: "kds_bot",
     label: "Bar display (BOT)",
     group: "Operations",
-    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    view: ["bar.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage"],
     screen: load(kds, "BotScreen"),
+  },
+  {
+    id: "runner_pass",
+    label: "Waiter pass & calls",
+    group: "Operations",
+    view: ["tables.manage", "kitchen.manage", "bar.manage", "orders.manage", "bookings.manage"],
+    screen: load(runner, "RunnerPassScreen"),
+  },
+  {
+    id: "dispatch_board",
+    label: "Delivery & pickup dispatch",
+    group: "Operations",
+    view: ["delivery.manage", "orders.manage", "tables.manage", "pos.operate", "shop.manage"],
+    screen: load(runner, "DispatchBoardScreen"),
+  },
+  {
+    id: "orders",
+    label: "Table & online orders",
+    group: "Operations",
+    view: ["orders.manage", "delivery.manage", "tables.manage", "kitchen.manage", "bar.manage", "pos.operate", "shop.manage"],
+    screen: lazy(() =>
+      ordersMod().then((m) => ({
+        default: function OrdersScreenWrapper(props: ModuleScreenProps) {
+          return <m.OrdersTab businessId={props.businessId} />;
+        },
+      })),
+    ),
+  },
+  {
+    id: "rooms",
+    label: "Rooms & stays",
+    group: "Operations",
+    view: ["rooms.manage", "bookings.view", "bookings.manage"],
+    screen: lazy(() =>
+      roomsMod().then((m) => ({
+        default: function RoomsScreenWrapper(props: ModuleScreenProps) {
+          return <m.RoomsTab businessId={props.businessId} />;
+        },
+      })),
+    ),
+  },
+  {
+    id: "housekeeping",
+    label: "Housekeeping & turnovers",
+    group: "Operations",
+    view: ["housekeeping.manage", "rooms.manage", "bookings.manage"],
+    screen: load(hk, "HousekeepingScreen"),
+  },
+  {
+    id: "shoots",
+    label: "Photo shoots & galleries",
+    group: "Operations",
+    view: ["shoots.manage", "projects.view", "projects.manage"],
+    screen: lazy(() =>
+      shootsMod().then((m) => ({
+        default: function ShootsScreenWrapper(props: ModuleScreenProps) {
+          return <m.ShootsTab businessId={props.businessId} />;
+        },
+      })),
+    ),
+  },
+  {
+    id: "service_jobs",
+    label: "Service jobs & work orders",
+    group: "Operations",
+    view: ["service_jobs.manage", "bookings.manage", "projects.manage"],
+    screen: load(svcJobs, "ServiceJobsScreen"),
   },
   {
     id: "reservations",
     label: "Reservations & waitlist",
     group: "Operations",
-    view: ["bookings.view", "bookings.manage", "queue.manage"],
+    view: ["tables.manage", "bookings.view", "bookings.manage", "queue.manage"],
     screen: load(posFloor, "ReservationsScreen"),
   },
   {
@@ -155,8 +228,8 @@ export const MODULES: ModuleDef[] = [
   },
   {
     id: "worldwide_hub",
-    label: "Worldwide Business OS",
-    group: "Operations",
+    label: "Inbox, portal & billing",
+    group: "Customers",
     view: [],
     screen: load(worldwideHub, "WorldwideOsHub"),
     everyone: true,

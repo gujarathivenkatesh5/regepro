@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { languageLabel } from "@/lib/language-script";
+import { isRtlLanguage, languageLabel } from "@/lib/language-script";
+import { countWords } from "@/lib/review-quality";
 import { Check, Copy, Eraser, ExternalLink, Loader2, RefreshCw, RotateCcw, Sparkles, Star, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -217,7 +218,8 @@ export function ReviewDialog({
   }, [data]);
 
   const edited = !!data && text !== data.review;
-  const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const wordCount = countWords(text);
+  const textDir = isRtlLanguage(options.language) ? "rtl" : "auto";
   const platform = platforms.find((p) => p.id === platformId) ?? platforms[0] ?? null;
 
   function record(event: ReviewTrackingEvent, target?: SharePlatform, finalText?: string) {
@@ -305,7 +307,7 @@ export function ReviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent ref={contentRef} className="glass max-h-[92vh] max-w-lg overflow-y-auto">
+      <DialogContent ref={contentRef} className="glass max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-x-hidden overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{loading ? "Writing your draft…" : "Your review draft"}</DialogTitle>
           <DialogDescription>
@@ -373,6 +375,7 @@ export function ReviewDialog({
             {isTyping ? (
               <div
                 ref={previewRef}
+                dir={textDir}
                 onScroll={(e) => {
                   const el = e.currentTarget;
                   userScrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
@@ -386,6 +389,7 @@ export function ReviewDialog({
             ) : (
               <Textarea
                 id="review-draft"
+                dir={textDir}
                 rows={8}
                 maxLength={MAX_REVIEW_CHARS}
                 value={text}

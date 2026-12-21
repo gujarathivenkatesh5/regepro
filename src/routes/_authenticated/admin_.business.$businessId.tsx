@@ -324,7 +324,8 @@ function BusinessControlPage() {
             </Button>
           </div>
           {data.overrides.length > 0 && (
-            <table className="mt-3 w-full text-sm">
+            <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
               <tbody>
                 {data.overrides.map((o) => {
                   const expired = o.expires_at && Date.parse(o.expires_at) <= Date.now();
@@ -378,6 +379,7 @@ function BusinessControlPage() {
                 })}
               </tbody>
             </table>
+            </div>
           )}
           </SectionCard>
           </TabsContent>

@@ -184,6 +184,23 @@ export function OverviewTab({
     <div className="grid gap-5">
       <InstallApp />
 
+      {!business.google_place_id?.trim() && !business.manual_review_url?.trim() && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm"
+        >
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">Add your Google review link to start collecting reviews</p>
+            <p className="text-xs text-muted-foreground">
+              Set a Google Place ID or paste your “Ask for reviews” link in Business Setup so QR codes and review pages send customers straight to Google.
+            </p>
+          </div>
+          <Button size="sm" variant="hero" onClick={() => onGo("setup")}>
+            Add Google link <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      )}
+
       {/* Command Center Status & Quick Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-4">

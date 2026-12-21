@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { languageLabel } from "@/lib/language-script";
+import { isRtlLanguage, languageLabel } from "@/lib/language-script";
 import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { generateReviewReply } from "@/lib/growth.functions";
-import { publishGoogleReply } from "@/lib/google-reviews.functions";
+import { getGoogleStatus, publishGoogleReply } from "@/lib/google-reviews.functions";
 import { canPublishToGoogle } from "@/lib/google-reviews";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import {
@@ -115,7 +115,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
 
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <Stat label="Total reviews" value={isLoading ? "…" : rows.length} />
         <Stat label="Unanswered" value={rows.filter((r) => r.reply_status === "unanswered" || r.reply_status === "draft").length} />
         <Stat label="Answered" value={answered} />
@@ -140,7 +140,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
           </>
         }
       >
-        <div className="mb-4 grid gap-2 md:grid-cols-4">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative md:col-span-2">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input className="pl-9" placeholder="Search reviews, replies, notes" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search reviews" />
@@ -186,6 +186,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
 
 const EMPTY_REPLY_SETTINGS = { brand_voice: "", response_instructions: "", response_signature: "" };
 function ReplySettings({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
   const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["reply-settings", businessId],
     queryFn: async () => {
@@ -200,7 +201,7 @@ function ReplySettings({ businessId }: { businessId: string }) {
       const { error } = await supabase.from("business_review_settings").upsert({ business_id: businessId, ...f }, { onConflict: "business_id" });
       if (error) throw error;
     },
-    onSuccess: () => { markSaved(f); toast.success("Reply settings saved"); },
+    onSuccess: () => { markSaved(f); void qc.invalidateQueries({ queryKey: ["reply-settings", businessId] }); void qc.invalidateQueries({ queryKey: ["ai-settings", businessId] }); toast.success("Reply settings saved"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save"),
   });
   if (error) return <div role="alert"><p className="text-destructive">Reply settings could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
@@ -357,15 +358,22 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
     const { error } = await supabase.from("review_inbox").update(patch).eq("id", review.id);
     if (error) { toast.error(error.message); return; }
     const kind = status === "draft" ? "edited" : status;
-    await supabase.from("review_response_history").insert({ review_id: review.id, business_id: review.business_id, kind, response_text: text.trim(), tone, length, language, created_by: u.user?.id ?? null });
-    toast.success(status === "draft" ? "Draft saved" : status === "approved" ? "Reply approved" : "Marked as posted");
+    const { error: historyError } = await supabase.from("review_response_history").insert({ review_id: review.id, business_id: review.business_id, kind, response_text: text.trim(), tone, length, language, created_by: u.user?.id ?? null });
+    if (historyError) toast.error(`Reply saved, but history could not be recorded: ${historyError.message}`);
+    else toast.success(status === "draft" ? "Draft saved" : status === "approved" ? "Reply approved" : "Marked as posted");
     onChanged();
     void history.refetch();
   }
 
   const publish = useServerFn(publishGoogleReply);
+  const googleStatusFn = useServerFn(getGoogleStatus);
+  const googleStatusQ = useQuery({
+    queryKey: ["google-status", review.business_id],
+    queryFn: () => googleStatusFn({ data: { businessId: review.business_id } }),
+  });
   const [publishing, setPublishing] = useState(false);
   const fromGoogle = review.source === "google" && !!review.external_id;
+  const canPublishOnGoogle = fromGoogle && Boolean(googleStatusQ.data?.configured);
   async function publishNow() {
     if (!text.trim()) { toast.error("Write or generate a reply first."); return; }
     if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) await update("approved");
@@ -448,14 +456,14 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           <div className="grid gap-2">
             <p className="text-sm font-medium">Pick one</p>
             {alts.map((a, i) => (
-              <button key={i} type="button" onClick={() => { setText(a); setAlts([]); }} className="rounded-xl border border-border p-3 text-left text-sm hover:border-primary/60">{a}</button>
+              <button key={i} type="button" dir={isRtlLanguage(language) ? "rtl" : "auto"} onClick={() => { setText(a); setAlts([]); }} className="rounded-xl border border-border p-3 text-left text-sm hover:border-primary/60">{a}</button>
             ))}
           </div>
         )}
 
         <div className="grid gap-1.5">
           <Label htmlFor="rp-text">Reply</Label>
-          <Textarea id="rp-text" rows={6} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
+          <Textarea id="rp-text" dir={isRtlLanguage(language) ? "rtl" : "auto"} rows={6} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           <p className="text-xs text-muted-foreground">{text.length}/4000</p>
         </div>
 
@@ -472,12 +480,12 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           <Button variant="glass" onClick={() => update("approved")}><Check /> Approve</Button>
           <Button variant="glass" disabled={!text.trim()} onClick={async () => (await copyText(text.trim())) ? toast.success("Copied") : toast.error("Couldn't copy")}><Copy /> Copy</Button>
           <Button asChild variant="glass"><a href="https://business.google.com/reviews" target="_blank" rel="noreferrer"><ExternalLink /> Open Google reviews</a></Button>
-          {fromGoogle && <Button variant="hero" disabled={publishing} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} Publish on Google</Button>}
-          <Button variant={fromGoogle ? "glass" : "hero"} onClick={() => update("posted")}><Check /> I posted it</Button>
+          {canPublishOnGoogle && <Button variant="hero" disabled={publishing} onClick={publishNow}>{publishing ? <Loader2 className="animate-spin" /> : <ExternalLink />} Publish on Google</Button>}
+          <Button variant={canPublishOnGoogle ? "glass" : "hero"} onClick={() => update("posted")}><Check /> I posted it</Button>
           <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
         </div>
         {review.publish_error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">Last publish attempt failed: {review.publish_error}</p>}
-        <p className="text-xs text-muted-foreground">{fromGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — this review wasn't synced from Google, so ReviewGeniePro can't post or confirm it."}</p>
+        <p className="text-xs text-muted-foreground">{canPublishOnGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — automatic Google publishing isn't connected right now, so ReviewGeniePro can't post or confirm it."}</p>
 
         <details className="rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Reply history ({history.data?.length ?? 0})</summary>
@@ -485,7 +493,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
             {(history.data ?? []).map((h) => (
               <li key={h.id} className="rounded-lg bg-secondary/30 p-2">
                 <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language === "match" ? "Same as the review" : languageLabel(h.language)}</p>
-                <p className="mt-1 whitespace-pre-wrap">{h.response_text}</p>
+                <p className="mt-1 whitespace-pre-wrap" dir="auto">{h.response_text}</p>
               </li>
             ))}
           </ul>

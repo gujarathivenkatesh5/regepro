@@ -91,6 +91,7 @@ export function PromotionSuitePanel({
         [
           "overview",
           "coupons",
+          "vouchers",
           "wallet",
           "campaigns",
           "referrals",

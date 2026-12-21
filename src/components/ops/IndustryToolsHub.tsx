@@ -14,6 +14,7 @@ import {
   updateIndustryRecordStatus,
 } from "@/lib/ops-suite.functions";
 import { INDUSTRY_MODULES, type IndustryKey } from "@/lib/ops-suite-rules";
+import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 export function IndustryToolsHub({
@@ -24,6 +25,7 @@ export function IndustryToolsHub({
   onNavigate?: (tab: string) => void;
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const [selected, setSelected] = useState<IndustryKey>("retail");
   const [busy, setBusy] = useState(false);
 
@@ -149,7 +151,7 @@ export function IndustryToolsHub({
           />
           <Input
             type="number"
-            placeholder="Amount (₹)"
+            placeholder={`Amount (${bizLocale.symbol})`}
             value={form.amount}
             onChange={(e) => setForm({ ...form, amount: e.target.value })}
           />
@@ -200,7 +202,7 @@ export function IndustryToolsHub({
                     </Badge>
                   </div>
                   <p className="text-muted-foreground tabular-nums">
-                    ₹{Number(r.amount).toFixed(2)} · {r.created_at.slice(0, 10)}
+                    {bizLocale.format(Number(r.amount))} · {r.created_at.slice(0, 10)}
                   </p>
                 </div>
                 <select

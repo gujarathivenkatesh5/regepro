@@ -32,7 +32,7 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
-export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "wallet" | "referrals" | "affiliates" | "fraud" | "disputes" | "attribution" | "commission-rules" | "affiliate-leads" | "coupon-report" } = {}) {
+export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "vouchers" | "wallet" | "referrals" | "affiliates" | "fraud" | "disputes" | "attribution" | "commission-rules" | "affiliate-leads" | "coupon-report" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
   const [range, setRange] = useState({ from: "", to: "" });
@@ -107,7 +107,7 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
   return (
     <SectionCard title="Campaigns" description="Group coupons under a launch, festival, seasonal, partner or win-back campaign to see what each one brings in.">
       <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
-        <Input aria-label="Campaign name" placeholder="Name, e.g. Diwali 2026" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <Input aria-label="Campaign name" placeholder="Name, e.g. Seasonal Promo 2026" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <select aria-label="Purpose" className={sel} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })}>{["launch", "festival", "seasonal", "acquisition", "retention", "agency", "enterprise", "partner", "event", "winback", "other"].map((p) => <option key={p}>{p}</option>)}</select>
         <select aria-label="Audience" className={sel} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value })}><option value="all">Everyone</option><option value="new">New customers</option><option value="existing">Existing customers</option></select>
         <select aria-label="Status" className={sel} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{["draft", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select>
@@ -115,10 +115,10 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
         <Input aria-label="Usage limit" placeholder="Usage limit (optional)" inputMode="numeric" value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value.replace(/\D/g, "") })} />
         <Button variant="hero" disabled={f.name.trim().length < 2} onClick={() => void submit()}><Plus /> {edit ? "Update" : "Add"} campaign</Button>
       </div>
-      <table className="mt-4 w-full text-sm"><tbody>{rows.map((c) => (
+      <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map((c) => (
         <tr key={c.id} className="border-t border-border"><td className="py-1.5 font-medium">{c.name}</td><td className="font-mono text-xs">{c.code}</td><td className="capitalize">{c.purpose}</td><td><StatusBadge value={c.status === "active" ? "active" : "inactive"} label={c.status} /></td>
           <td className="text-xs text-muted-foreground">{c.starts_at ? new Date(c.starts_at).toLocaleDateString("en-IN") : "—"} → {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN") : "—"}</td>
-          <td className="text-right"><Button size="sm" variant="ghost" onClick={() => { setEdit(c.id); setF({ name: c.name, description: c.description, purpose: c.purpose, audience: c.audience, start: c.starts_at?.slice(0, 10) ?? "", end: c.ends_at?.slice(0, 10) ?? "", status: c.status, limit: c.usage_limit ? String(c.usage_limit) : "" }); }}>Edit</Button></td></tr>))}</tbody></table>
+          <td className="text-right"><Button size="sm" variant="ghost" onClick={() => { setEdit(c.id); setF({ name: c.name, description: c.description, purpose: c.purpose, audience: c.audience, start: c.starts_at?.slice(0, 10) ?? "", end: c.ends_at?.slice(0, 10) ?? "", status: c.status, limit: c.usage_limit ? String(c.usage_limit) : "" }); }}>Edit</Button></td></tr>))}</tbody></table></div>
     </SectionCard>
   );
 }
@@ -188,9 +188,9 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
 
       <SectionCard title={`${mode === "voucher" ? "All vouchers" : "All coupons"} (${rows.length})`} actions={<div className="flex flex-wrap gap-2">
         <Input aria-label="Filter" placeholder="Filter" className="h-8 w-36" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); })}>Suspend</Button>
-        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); })}>Activate</Button>
-        <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }); }}>Revoke</Button>
+        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Suspend</Button>
+        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Activate</Button>
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>
         <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
         <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[640px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th></tr></thead>
           <tbody>{shown.slice(0, 500).map((r) => (
@@ -236,14 +236,14 @@ function Referrals({ settings, rows, onDone }: { settings: Settings; rows: Refer
         <Button className="mt-3" variant="hero" onClick={() => void submit()}>Save settings</Button>
       </SectionCard>
       <SectionCard title={`Referrals (${rows.length})`}>
-        <table className="w-full text-sm"><tbody>{rows.map((r) => {
+        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map((r) => {
           const code = (r.referral_codes as { code?: string } | null)?.code ?? "";
           return (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5 font-mono text-xs">{code}</td><td>Business #{r.referred_business_id}</td><td><StatusBadge value={r.status === "rewarded" ? "active" : r.status === "rejected" || r.status === "reversed" ? "inactive" : "pending"} label={r.status} /></td>
               <td>{r.reward_paise ? inr(r.reward_paise) : ""}</td><td className="text-xs text-muted-foreground">{r.reason}</td>
               <td className="text-right">{r.status === "qualified" && <Button size="sm" variant="glass" onClick={() => void decide({ data: { id: r.id, approve: true, reason: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve reward</Button>}
                 {(r.status === "registered" || r.status === "qualified") && <Button size="sm" variant="ghost" onClick={() => { const why = prompt("Reason for rejecting?") ?? ""; if (why) void decide({ data: { id: r.id, approve: false, reason: why } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button>}</td></tr>);
-        })}</tbody></table>
+        })}</tbody></table></div>
         {!rows.length && <p className="text-sm text-muted-foreground">No referrals yet.</p>}
       </SectionCard>
     </div>
@@ -273,7 +273,7 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
           <Input aria-label="Reason" placeholder="Reason" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </div>
         <Button variant="hero" className="w-fit" disabled={!f.amount || f.note.trim().length < 3} onClick={() => void submit()}>Save</Button>
-        <table className="w-full text-sm"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table></div>
       </div>}
     </SectionCard>
   );
@@ -347,10 +347,10 @@ function Affiliates(props: AffProps) {
                   {a.status === "pending" && <Button size="sm" variant="ghost" onClick={() => act(a, "rejected")}>Reject</Button>}
                   {a.status === "approved" && <Button size="sm" variant="ghost" onClick={() => act(a, "suspended")}>Suspend</Button>}
                   {a.status !== "blocked" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => act(a, "blocked")}>Block (fraud)</Button>}
-                  <Button size="sm" variant="ghost" onClick={() => { const v = prompt("Commission (number). Add % for percent, e.g. 15% or 500", a.commission_type === "percent" ? `${a.commission_value}%` : String(a.commission_value)); if (!v) return; const pct = v.trim().endsWith("%"); void decide({ data: { id: a.id, status: a.status as "approved", commissionType: pct ? "percent" : "fixed", commissionValue: Number(v.replace("%", "")), recurring: confirm("Pay commission on every renewal too? (Cancel = first payment only)"), reason: a.rejection_reason || "Commission updated" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Change commission</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { const v = prompt("Commission (number). Add % for percent, e.g. 15% or 500", a.commission_type === "percent" ? `${a.commission_value}%` : String(a.commission_value)); if (!v) return; const isPct = v.trim().endsWith("%"); const val = Number(v.replace("%", "").trim()); if (!Number.isFinite(val) || val < 0 || (isPct && val > 100) || (!isPct && val > 100000)) { toast.error("Enter a valid commission (0–100% or ₹0–₹1,00,000)"); return; } if (isPct && val > 90) { toast.error("Commission can't be more than 90%"); return; } void decide({ data: { id: a.id, status: a.status as "approved", commissionType: isPct ? "percent" : "fixed", commissionValue: val, recurring: confirm("Pay commission on every renewal too? (Cancel = first payment only)"), reason: a.rejection_reason || "Commission updated" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Change commission</Button>
                   <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Private admin note:", a.admin_note); if (n === null) return; void decide({ data: { id: a.id, status: a.status as "approved", commissionType: a.commission_type as "percent", commissionValue: Number(a.commission_value), recurring: a.recurring, reason: a.rejection_reason || "Note updated", adminNote: n } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Note</Button>
-                  {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone)}>Approve {pending.length} commission(s)</Button>}
-                  {pending.length > 0 && <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason for rejecting these commissions:"); if (n) void decideC({ data: { ids: pending.map((c) => c.id), approve: false, note: n } }).then(onDone); }}>Reject commission(s)</Button>}
+                  {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve {pending.length} commission(s)</Button>}
+                  {pending.length > 0 && <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason for rejecting these commissions:"); if (n) void decideC({ data: { ids: pending.map((c) => c.id), approve: false, note: n } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject commission(s)</Button>}
                   {approved.length > 0 && <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Bank/UPI transfer reference for this payout (the money is sent outside the app):"); if (ref) void pay({ data: { affiliateId: a.id, commissionIds: approved.map((c) => c.id), method: "bank_transfer", reference: ref } }).then(() => { toast.success("Payout recorded"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Record payout of {inr(approved.reduce((s, c) => s + c.amount_paise, 0))}</Button>}
                 </div>
                 {a.admin_note && <p className="mt-1 text-xs text-muted-foreground">Admin note: {a.admin_note}</p>}
@@ -415,7 +415,7 @@ function AffiliateCoupons({ coupons, affiliates, minPayout, onDone }: { coupons:
       <Button variant="glass" disabled={!c || !a} onClick={() => void assign({ data: { couponId: c, affiliateId: a } }).then(() => { toast.success("Coupon linked"); setC(""); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Link</Button>
     </div>
     {linked.length > 0 && <ul className="mt-3 grid gap-1 text-sm">{linked.map((x) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1"><span><span className="font-mono">{x.code}</span> → {name.get(x.affiliate_id!) ?? "affiliate"} · {x.used_count} uses</span>
-      <Button size="sm" variant="ghost" onClick={() => void assign({ data: { couponId: x.id, affiliateId: null } }).then(onDone)}>Unlink</Button></li>)}</ul>}
+      <Button size="sm" variant="ghost" onClick={() => void assign({ data: { couponId: x.id, affiliateId: null } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Unlink</Button></li>)}</ul>}
     <div className="mt-4 flex flex-wrap items-end gap-2"><div className="grid gap-1"><Label htmlFor="ac-min">Minimum payout (₹)</Label><Input id="ac-min" inputMode="decimal" className="w-32" value={min} onChange={(e) => setMin(e.target.value)} /></div>
       <Button variant="ghost" disabled={!(Number(min) >= 0)} onClick={() => void saveMin({ data: { paise: Math.round(Number(min) * 100) } }).then(() => { toast.success("Saved"); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Save</Button></div>
   </SectionCard>;
@@ -430,7 +430,7 @@ function Fraud({ rows, onDone }: { rows: FraudRow[]; onDone: () => void }) {
       {rows.length ? <ul className="grid gap-1 text-sm">{rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-2 border-t border-border py-1.5"><AlertTriangle className={`size-4 ${r.severity === "high" ? "text-destructive" : "text-warning"}`} /><span className="font-medium">{LABELS[r.kind] ?? r.kind}</span>
           {r.business_id && <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span>}<span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</span>
-          {r.resolved ? <StatusBadge value="active" label="Reviewed" /> : <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void resolve({ data: { id: r.id } }).then(onDone)}>Mark reviewed</Button>}</li>))}</ul>
+          {r.resolved ? <StatusBadge value="active" label="Reviewed" /> : <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void resolve({ data: { id: r.id } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Mark reviewed</Button>}</li>))}</ul>
         : <p className="text-sm text-muted-foreground">Nothing flagged.</p>}
     </SectionCard>
   );

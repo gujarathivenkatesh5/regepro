@@ -16,7 +16,7 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: "how-to-get-more-google-reviews-without-fake-reviews",
     title: "How to get more Google reviews — without fake reviews",
-    description: "A practical, rule-friendly way for local businesses in India to collect more genuine Google reviews.",
+    description: "A practical, rule-friendly way for local and growing businesses to collect more genuine Google reviews.",
     category: "Reviews", published: "2026-11-23", readMinutes: 5,
     related: ["ai-review-writer", "qr-review-marketing"],
     sections: [

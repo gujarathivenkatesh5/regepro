@@ -13,6 +13,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { can, COMMON_TIMEZONES, WEEKDAYS, type PermissionSet } from "@/lib/people-rules";
 import { cn } from "@/lib/utils";
 import { nameOf, usePeopleRefs } from "./usePeopleRefs";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 
 type Shift = Tables<"shifts">;
 const WHOLE = "__whole__";
@@ -55,7 +56,7 @@ export function ShiftsTab({ businessId, perms, timezone, myBranchId = null }: { 
   }
   async function changeTz(tz: string) {
     const { error } = await supabase.from("businesses").update({ timezone: tz }).eq("id", businessId);
-    if (error) toast.error(error.message); else { toast.success("Time zone saved"); qc.invalidateQueries({ queryKey: ["manage", businessId] }); }
+    if (error) toast.error(error.message); else { toast.success("Time zone saved"); void invalidateBusinessConfig(qc, businessId, ["settings"]); }
   }
 
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;

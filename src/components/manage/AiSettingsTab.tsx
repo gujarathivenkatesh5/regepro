@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { ReviewOptions } from "@/components/review/ReviewOptions";
 import { supabase } from "@/integrations/supabase/client";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { REVIEW_ANGLES } from "@/lib/review-prompt";
 import {
   DEFAULT_REVIEW_SETTINGS,
@@ -105,7 +106,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
     }
     toast.success("AI settings saved");
     markSaved(next);
-    qc.invalidateQueries({ queryKey: ["ai-settings", businessId] });
+    void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
   }
 
   if (error)

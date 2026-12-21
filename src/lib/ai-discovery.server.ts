@@ -17,7 +17,7 @@ export async function saveDiscoveredModels(db: Db, providerId: string, ids: read
   return rows.length;
 }
 
-/** Marks previously discovered/pending models that disappeared from a full sync as deprecated while preserving enabled/disabled overrides. */
+/** Marks previously discovered/pending models that disappeared from a full sync as disabled while preserving enabled/rejected overrides. */
 export async function reconcileMissingDiscoveredModels(db: Db, providerId: string, ids: readonly string[]): Promise<number> {
   const live = new Set(ids.map((id) => id.trim()).filter(Boolean));
   if (!live.size) return 0;
@@ -27,8 +27,8 @@ export async function reconcileMissingDiscoveredModels(db: Db, providerId: strin
   const missing = existing.filter((m) => (m.status === "discovered" || m.status === "pending") && !live.has(m.model_id));
   for (let offset = 0; offset < missing.length; offset += 100) {
     const batch = missing.slice(offset, offset + 100).map((m) => m.id);
-    const r = await db.from("ai_models").update({ status: "deprecated" }).in("id", batch);
-    if (r.error) throw new Error("Missing models could not be marked deprecated.");
+    const r = await db.from("ai_models").update({ status: "disabled" }).in("id", batch);
+    if (r.error) throw new Error("Missing models could not be disabled.");
   }
   return missing.length;
 }

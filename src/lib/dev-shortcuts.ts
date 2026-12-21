@@ -44,7 +44,7 @@ export const CREDENTIAL_PROVIDERS: { id: string; label: string; testable: boolea
   { id: "smtp", label: "Email / SMTP", testable: false },
   { id: "sms", label: "SMS provider", testable: false },
   { id: "crm", label: "CRM", testable: false },
-  { id: "custom", label: "Custom HTTPS API", testable: true },
+  { id: "custom", label: "Custom HTTPS API", testable: false },
 ];
 
 export const SECRET_FIELDS = ["api_key", "client_secret", "access_token", "refresh_token"] as const;
@@ -291,6 +291,8 @@ export function providerFormSpec(provider: string): ProviderFormSpec {
 const OFFICIAL_HOSTS = [
   "google.com", "googleapis.com", "cloud.google.com", "facebook.com", "linkedin.com", "stripe.com", "razorpay.com",
   "microsoft.com", "twilio.com", "resend.com", "openai.com", "zapier.com", "mozilla.org", "wikipedia.org",
+  "anthropic.com", "groq.com", "deepseek.com", "mistral.ai", "openrouter.ai", "cohere.com", "together.ai",
+  "perplexity.ai", "sendgrid.com", "brevo.com", "cloudflare.com",
 ];
 
 /** Shortcut links must be https on an official provider domain (blocks javascript: and look-alike hosts). */

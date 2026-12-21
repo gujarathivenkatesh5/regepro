@@ -1,12 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { countryLocale, formatMoneyIntl, formatInZone, isE164, localeForCurrency } from "@/lib/world-locale";
+import {
+  ALL_COUNTRY_OPTIONS,
+  countryLocale,
+  currencySymbol,
+  dialCodeForCountry,
+  formatInZone,
+  formatMoneyIntl,
+  formatPhoneForWhatsApp,
+  isE164,
+  localeForCurrency,
+} from "@/lib/world-locale";
 
 describe("world locale", () => {
-  it("maps country names and ISO codes to currency", () => {
+  it("maps country names and ISO codes to currency, dial code and timezone", () => {
     expect(countryLocale("India").currency).toBe("INR");
     expect(countryLocale("AE").currency).toBe("AED");
     expect(countryLocale("united kingdom").currency).toBe("GBP");
     expect(countryLocale("Atlantis").currency).toBe("INR");
+    expect(ALL_COUNTRY_OPTIONS.length).toBeGreaterThanOrEqual(45);
+    expect(dialCodeForCountry("United States")).toBe("1");
+    expect(dialCodeForCountry("United Arab Emirates")).toBe("971");
+    expect(dialCodeForCountry("GB")).toBe("44");
+    expect(formatPhoneForWhatsApp("415-555-0100", "United States")).toBe("14155550100");
+    expect(formatPhoneForWhatsApp("+44 7700 900123", "United States")).toBe("447700900123");
+    expect(currencySymbol("USD")).toBe("$");
+    expect(currencySymbol("GBP")).toBe("£");
+    expect(currencySymbol("EUR")).toBe("€");
   });
   it("formats amounts natively per currency", () => {
     expect(formatMoneyIntl(1234.5, "USD")).toBe("$1,234.50");

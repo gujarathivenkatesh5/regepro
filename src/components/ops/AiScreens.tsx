@@ -269,7 +269,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const listHooks = useServerFn(listBusinessWebhooks);
   const googleStatus = useServerFn(getGoogleStatus);
   const hooks = useQuery({ queryKey: ["secure-webhooks", businessId], queryFn: () => listHooks({ data: { businessId } }), enabled: write });
-  const google = useQuery({ queryKey: ["integration-google", businessId], queryFn: () => googleStatus({ data: { businessId } }), enabled: write });
+  const google = useQuery({ queryKey: ["google-status", businessId], queryFn: () => googleStatus({ data: { businessId } }), enabled: write });
   const keys = useQuery({ queryKey: ["api-keys", businessId], queryFn: async () => ((await db.from("business_api_keys").select("id, label, prefix, scopes, last_used_at, revoked_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false })).data ?? []) as Row[], enabled: write });
   const deliveries = useQuery({ queryKey: ["webhook-deliveries", businessId], queryFn: async () => ((await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30)).data ?? []) as Row[], enabled: write });
   const [label, setLabel] = useState(""); const [leadsWrite, setLeadsWrite] = useState(false); const [shown, setShown] = useState<string | null>(null);
@@ -281,7 +281,7 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const liveState = {
     canManageIntegrations: write,
     googleAvailable: google.data?.connected ?? false,
-    googleConfigured: google.data ? google.data.configured : true,
+    googleConfigured: Boolean(google.data?.configured),
     googleLinked: !!google.data?.connected && !!google.data?.linked,
     googleCheckFailed: !write || !!google.error,
     webhookCount: hooks.data?.length ?? 0,

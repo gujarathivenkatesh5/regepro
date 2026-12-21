@@ -50,10 +50,10 @@ export function breadcrumbLd(trail: { name: string; path: string }[]) {
 /** URL slug for an industry: "food_beverage" → "food-beverage". */
 export function industrySlug(id: string) { return id.replace(/_/g, "-"); }
 export function industryBySlug(slug: string): BusinessTypeInfo | undefined {
-  return BUSINESS_TYPES.find((t) => industrySlug(t.id) === slug && t.id !== "other" && t.id !== "custom");
+  return BUSINESS_TYPES.find((t) => industrySlug(t.id) === slug && t.id !== "custom");
 }
 export function industryList(): BusinessTypeInfo[] {
-  return BUSINESS_TYPES.filter((t) => t.id !== "other" && t.id !== "custom");
+  return BUSINESS_TYPES.filter((t) => t.id !== "custom");
 }
 export function industryFaq(t: BusinessTypeInfo): { q: string; a: string }[] {
   const services = t.services.slice(0, 4).map((s) => s.name.toLowerCase()).join(", ");

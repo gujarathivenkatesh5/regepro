@@ -22,6 +22,7 @@ import {
   Search,
   Smartphone,
   Sparkles,
+  Star,
   Tablet,
   Trash2,
   Wand2,
@@ -624,7 +625,7 @@ export function LandingEditor({
                       <Label htmlFor="hb-badge">Eyebrow badge</Label>
                       <Input
                         id="hb-badge"
-                        placeholder="e.g. ⭐ Trusted by 2,500+ families"
+                        placeholder="e.g. Trusted by 2,500+ families"
                         value={hero.settings["badge"] ?? ""}
                         onChange={(e) => setH("badge", e.target.value)}
                       />
@@ -1159,6 +1160,14 @@ function SectionFields({
       ))}
       {items && (
         <div className="grid gap-2">
+          {s.type === "testimonials" && (
+            <ImportReviewsButton
+              businessId={businessId}
+              existing={s.items}
+              max={items.max ?? 40}
+              onImport={(added) => onChange({ items: [...s.items, ...added].slice(0, items.max ?? 40) })}
+            />
+          )}
           {s.items.map((it, i) => (
             <div key={i} className="grid gap-2 rounded-lg bg-secondary/30 p-2">
               <div className="flex gap-2">
@@ -1349,7 +1358,7 @@ function AiAssistant({
             maxLength={200}
             value={f.audience}
             onChange={(e) => setF({ ...f, audience: e.target.value })}
-            placeholder="e.g. couples in Kurnool"
+            placeholder="e.g. local customers, families, or teams"
           />
         </div>
         <div className="grid gap-1.5">
@@ -1398,5 +1407,67 @@ function AiAssistant({
         </p>
       </div>
     </details>
+  );
+}
+
+function ImportReviewsButton({
+  businessId,
+  existing,
+  max,
+  onImport,
+}: {
+  businessId: string;
+  existing: Section["items"];
+  max: number;
+  onImport: (added: Section["items"]) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function loadRecent() {
+    if (existing.length >= max) {
+      toast.error(`This section already has ${max} items.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from("review_inbox")
+        .select("reviewer_name, review_text, rating")
+        .eq("business_id", businessId)
+        .gte("rating", 4)
+        .order("review_date", { ascending: false })
+        .limit(12);
+      if (error) throw error;
+      const seen = new Set(existing.map((it) => it.text.trim().toLowerCase()).filter(Boolean));
+      const added = (data ?? [])
+        .map((r) => ({
+          title: (r.reviewer_name || "Happy Customer").trim().slice(0, 200),
+          text: (r.review_text || "").trim().slice(0, 1500),
+          extra: "",
+        }))
+        .filter((it) => it.text.length > 0 && !seen.has(it.text.toLowerCase()));
+      if (!added.length) {
+        toast.info("No new 4–5 star reviews with text found in your inbox.");
+        return;
+      }
+      const allowed = added.slice(0, Math.max(0, max - existing.length));
+      onImport(allowed);
+      toast.success(`Imported ${allowed.length} review${allowed.length === 1 ? "" : "s"} into testimonials`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load recent reviews");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="justify-self-start"
+      disabled={busy || existing.length >= max}
+      onClick={() => void loadRecent()}
+    >
+      {busy ? <Loader2 className="animate-spin" /> : <Star className="size-3.5" />} Import recent reviews
+    </Button>
   );
 }

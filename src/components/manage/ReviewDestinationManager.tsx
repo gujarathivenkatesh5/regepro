@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Copy, ExternalLink, QrCode, Save } from "lucide-react";
@@ -21,6 +21,7 @@ type BranchOption = { id: string; name: string };
 type ClickEvent = { event: string; source: string; destination_id: string };
 
 export function ReviewDestinationManager({ businessId, rows, onChanged }: { businessId: string; rows: PlatformRow[]; onChanged: () => void }) {
+  const qc = useQueryClient();
   const { data: business } = useQuery({
     queryKey: ["review-destination-business", businessId],
     queryFn: async () => {
@@ -111,6 +112,10 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
       destination_id: destination?.id ?? null,
     });
     if (error) { toast.error(errorMessage(error)); return; }
+    void Promise.all([
+      qc.invalidateQueries({ queryKey: ["qr-codes", businessId] }),
+      qc.invalidateQueries({ queryKey: ["review-qr-panel", businessId] }),
+    ]);
     toast.success("QR created. Download it from Staff QR & invitations.");
   }
 

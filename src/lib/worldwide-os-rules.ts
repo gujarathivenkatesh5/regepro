@@ -169,6 +169,7 @@ export type JournalInvoice = {
   issue_date: string;
   customer_name: string;
   subtotal: number;
+  discount?: number;
   tax_total: number;
   total: number;
   currency: string;
@@ -212,39 +213,55 @@ export function buildAccountingCsv(
       "Name",
     ];
     const rows = [
-      ...invoices.flatMap((inv) => [
-        [
-          inv.number,
-          inv.issue_date,
-          "Accounts Receivable",
-          inv.total,
-          0,
-          `Invoice ${inv.number}`,
-          inv.customer_name,
-        ],
-        [
-          inv.number,
-          inv.issue_date,
-          "Sales Revenue",
-          0,
-          inv.subtotal,
-          `Invoice ${inv.number}`,
-          inv.customer_name,
-        ],
-        ...(inv.tax_total > 0
-          ? [
-              [
-                inv.number,
-                inv.issue_date,
-                "Tax Payable",
-                0,
-                inv.tax_total,
-                `Tax ${inv.number}`,
-                inv.customer_name,
-              ],
-            ]
-          : []),
-      ]),
+      ...invoices.flatMap((inv) => {
+        const discount = Math.max(0, Number(inv.discount ?? 0));
+        return [
+          [
+            inv.number,
+            inv.issue_date,
+            "Accounts Receivable",
+            inv.total,
+            0,
+            `Invoice ${inv.number}`,
+            inv.customer_name,
+          ],
+          ...(discount > 0
+            ? [
+                [
+                  inv.number,
+                  inv.issue_date,
+                  "Discounts Allowed",
+                  discount,
+                  0,
+                  `Discount ${inv.number}`,
+                  inv.customer_name,
+                ],
+              ]
+            : []),
+          [
+            inv.number,
+            inv.issue_date,
+            "Sales Revenue",
+            0,
+            inv.subtotal,
+            `Invoice ${inv.number}`,
+            inv.customer_name,
+          ],
+          ...(inv.tax_total > 0
+            ? [
+                [
+                  inv.number,
+                  inv.issue_date,
+                  "Tax Payable",
+                  0,
+                  inv.tax_total,
+                  `Tax ${inv.number}`,
+                  inv.customer_name,
+                ],
+              ]
+            : []),
+        ];
+      }),
       ...expenses.flatMap((exp, i) => {
         const d = exp.expense_date ?? (exp.created_at ?? "").slice(0, 10);
         return [
@@ -275,31 +292,37 @@ export function buildAccountingCsv(
       "*Credit",
     ];
     const rows = [
-      ...invoices.flatMap((inv) => [
-        [`Invoice ${inv.number}`, inv.issue_date, inv.customer_name, "610", "NONE", inv.total, 0],
-        [
-          `Invoice ${inv.number}`,
-          inv.issue_date,
-          inv.customer_name,
-          "200",
-          "OUTPUT",
-          0,
-          inv.subtotal,
-        ],
-        ...(inv.tax_total > 0
-          ? [
-              [
-                `Tax ${inv.number}`,
-                inv.issue_date,
-                inv.customer_name,
-                "820",
-                "NONE",
-                0,
-                inv.tax_total,
-              ],
-            ]
-          : []),
-      ]),
+      ...invoices.flatMap((inv) => {
+        const discount = Math.max(0, Number(inv.discount ?? 0));
+        return [
+          [`Invoice ${inv.number}`, inv.issue_date, inv.customer_name, "610", "NONE", inv.total, 0],
+          ...(discount > 0
+            ? [[`Discount ${inv.number}`, inv.issue_date, inv.customer_name, "200", "NONE", discount, 0]]
+            : []),
+          [
+            `Invoice ${inv.number}`,
+            inv.issue_date,
+            inv.customer_name,
+            "200",
+            "OUTPUT",
+            0,
+            inv.subtotal,
+          ],
+          ...(inv.tax_total > 0
+            ? [
+                [
+                  `Tax ${inv.number}`,
+                  inv.issue_date,
+                  inv.customer_name,
+                  "820",
+                  "NONE",
+                  0,
+                  inv.tax_total,
+                ],
+              ]
+            : []),
+        ];
+      }),
       ...expenses.flatMap((exp) => {
         const d = exp.expense_date ?? (exp.created_at ?? "").slice(0, 10);
         return [
@@ -329,42 +352,59 @@ export function buildAccountingCsv(
 
   const header = ["Date", "Ref", "Type", "Party", "Account", "Debit", "Credit", "Currency"];
   const rows = [
-    ...invoices.flatMap((inv) => [
-      [
-        inv.issue_date,
-        inv.number,
-        "Invoice",
-        inv.customer_name,
-        "Accounts Receivable",
-        inv.total,
-        0,
-        inv.currency,
-      ],
-      [
-        inv.issue_date,
-        inv.number,
-        "Invoice",
-        inv.customer_name,
-        "Revenue",
-        0,
-        inv.subtotal,
-        inv.currency,
-      ],
-      ...(inv.tax_total > 0
-        ? [
-            [
-              inv.issue_date,
-              inv.number,
-              "Invoice",
-              inv.customer_name,
-              "Tax Payable",
-              0,
-              inv.tax_total,
-              inv.currency,
-            ],
-          ]
-        : []),
-    ]),
+    ...invoices.flatMap((inv) => {
+      const discount = Math.max(0, Number(inv.discount ?? 0));
+      return [
+        [
+          inv.issue_date,
+          inv.number,
+          "Invoice",
+          inv.customer_name,
+          "Accounts Receivable",
+          inv.total,
+          0,
+          inv.currency,
+        ],
+        ...(discount > 0
+          ? [
+              [
+                inv.issue_date,
+                inv.number,
+                "Invoice",
+                inv.customer_name,
+                "Discounts Allowed",
+                discount,
+                0,
+                inv.currency,
+              ],
+            ]
+          : []),
+        [
+          inv.issue_date,
+          inv.number,
+          "Invoice",
+          inv.customer_name,
+          "Revenue",
+          0,
+          inv.subtotal,
+          inv.currency,
+        ],
+        ...(inv.tax_total > 0
+          ? [
+              [
+                inv.issue_date,
+                inv.number,
+                "Invoice",
+                inv.customer_name,
+                "Tax Payable",
+                0,
+                inv.tax_total,
+                inv.currency,
+              ],
+            ]
+          : []),
+      ];
+    }),
     ...expenses.flatMap((exp, i) => {
       const d = exp.expense_date ?? (exp.created_at ?? "").slice(0, 10);
       return [
@@ -396,8 +436,9 @@ export function buildAccountingCsv(
 
 export function buildTallyXml(businessName: string, invoices: JournalInvoice[]): string {
   const vouchers = invoices
-    .map(
-      (inv) => `
+    .map((inv) => {
+      const discount = Math.max(0, Number(inv.discount ?? 0));
+      return `
     <TALLYMESSAGE>
       <VOUCHER VCHTYPE="Sales" ACTION="Create">
         <DATE>${xmlEsc(inv.issue_date.replace(/-/g, ""))}</DATE>
@@ -408,7 +449,16 @@ export function buildTallyXml(businessName: string, invoices: JournalInvoice[]):
           <LEDGERNAME>${xmlEsc(inv.customer_name || "Cash Customer")}</LEDGERNAME>
           <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
           <AMOUNT>-${Number(inv.total || 0).toFixed(2)}</AMOUNT>
-        </ALLLEDGERENTRIES.LIST>
+        </ALLLEDGERENTRIES.LIST>${
+          discount > 0
+            ? `
+        <ALLLEDGERENTRIES.LIST>
+          <LEDGERNAME>Discounts Allowed</LEDGERNAME>
+          <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+          <AMOUNT>-${discount.toFixed(2)}</AMOUNT>
+        </ALLLEDGERENTRIES.LIST>`
+            : ""
+        }
         <ALLLEDGERENTRIES.LIST>
           <LEDGERNAME>Sales Account</LEDGERNAME>
           <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
@@ -424,8 +474,8 @@ export function buildTallyXml(businessName: string, invoices: JournalInvoice[]):
             : ""
         }
       </VOUCHER>
-    </TALLYMESSAGE>`,
-    )
+    </TALLYMESSAGE>`;
+    })
     .join("");
 
   return `<?xml version="1.0" encoding="UTF-8"?>

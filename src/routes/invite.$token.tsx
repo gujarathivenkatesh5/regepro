@@ -27,10 +27,24 @@ function InvitePage() {
   const { token } = Route.useParams();
   const navigate = useNavigate();
   const [info, setInfo] = useState<Info | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void supabase.rpc("invitation_info", { _token: token }).then(({ data }) => setInfo(((data as Info[] | null) ?? [])[0] ?? null));
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc("invitation_info", { _token: token });
+        if (error) {
+          setLoadError(error.message);
+          setInfo(null);
+          return;
+        }
+        setInfo(((data as Info[] | null) ?? [])[0] ?? null);
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : "Could not load invitation");
+        setInfo(null);
+      }
+    })();
     void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
   }, [token]);
   async function accept() {
@@ -45,7 +59,7 @@ function InvitePage() {
   return (
     <main className="mx-auto grid min-h-screen max-w-md place-items-center p-6">
       <div className="glass w-full rounded-2xl p-6">
-        {info === undefined ? <Loader2 className="mx-auto animate-spin" /> : !info ? <p>This invitation link isn't valid.</p> : (
+        {info === undefined ? <Loader2 className="mx-auto animate-spin" /> : loadError ? <p className="text-destructive">Couldn't load this invitation: {loadError}</p> : !info ? <p>This invitation link isn't valid.</p> : (
           <div className="grid gap-3">
             <h1 className="font-display text-2xl">Join {info.business_name}</h1>
             <p className="text-sm text-muted-foreground">{info.full_name}, you've been invited as <b>{info.role_name}</b> using {info.email}.</p>

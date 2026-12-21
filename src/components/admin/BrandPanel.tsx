@@ -186,8 +186,8 @@ export function BrandPanel() {
 
       <Card title="Campaign QR codes" desc="One QR per poster, ad or event — scans and enquiries are counted per campaign.">
         <div className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto] md:items-end">
-          <div className="grid gap-1.5"><Label htmlFor="c-label">Campaign name</Label><Input id="c-label" placeholder="Diwali newspaper ad" value={nc.label} maxLength={80} onChange={(e) => setNc({ ...nc, label: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="c-code">Short code</Label><Input id="c-code" placeholder={cleanCampaignCode(nc.label) || "diwali-ad"} value={nc.code} maxLength={40} onChange={(e) => setNc({ ...nc, code: cleanCampaignCode(e.target.value) })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="c-label">Campaign name</Label><Input id="c-label" placeholder="Seasonal launch campaign" value={nc.label} maxLength={80} onChange={(e) => setNc({ ...nc, label: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="c-code">Short code</Label><Input id="c-code" placeholder={cleanCampaignCode(nc.label) || "seasonal-launch"} value={nc.code} maxLength={40} onChange={(e) => setNc({ ...nc, code: cleanCampaignCode(e.target.value) })} /></div>
           <div className="grid gap-1.5"><Label>Opens</Label><Select value={nc.destination} onValueChange={(v) => setNc({ ...nc, destination: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{DESTS.map((d) => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid gap-1.5"><Label>Call to action</Label><Select value={nc.cta} onValueChange={(v) => setNc({ ...nc, cta: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{BRAND_CTAS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
           <Button variant="hero" disabled={addCampaign.isPending} onClick={() => addCampaign.mutate()}><Plus /> Create</Button>
@@ -197,8 +197,8 @@ export function BrandPanel() {
             <div key={c.id} className="grid gap-2">
               <BrandQrCard title={`${c.label} · /go/${c.code}`} fileName={`campaign-${c.code}`} design={brandQrDesign(`${origin}/go/${c.code}`, c.cta, s, n.call)} />
               <div className="flex items-center justify-between gap-2 px-1 text-sm">
-                <span className="flex items-center gap-2"><Switch aria-label={`${c.label} active`} checked={c.active} onCheckedChange={async (v) => { await supabase.from("brand_campaigns").update({ active: v }).eq("id", c.id); void qc.invalidateQueries({ queryKey: ["brand-campaigns"] }); }} /> {c.active ? "Active" : "Paused"}</span>
-                <Button size="sm" variant="ghost" aria-label={`Delete ${c.label}`} onClick={async () => { if (!confirm(`Delete campaign "${c.label}"? Printed QR codes will stop working.`)) return; await supabase.from("brand_campaigns").delete().eq("id", c.id); void qc.invalidateQueries({ queryKey: ["brand-campaigns"] }); }}><Trash2 /></Button>
+                <span className="flex items-center gap-2"><Switch aria-label={`${c.label} active`} checked={c.active} onCheckedChange={async (v) => { const { error } = await supabase.from("brand_campaigns").update({ active: v }).eq("id", c.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: ["brand-campaigns"] }); }} /> {c.active ? "Active" : "Paused"}</span>
+                <Button size="sm" variant="ghost" aria-label={`Delete ${c.label}`} onClick={async () => { if (!confirm(`Delete campaign "${c.label}"? Printed QR codes will stop working.`)) return; const { error } = await supabase.from("brand_campaigns").delete().eq("id", c.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: ["brand-campaigns"] }); }}><Trash2 /></Button>
               </div>
             </div>
           ))}
@@ -226,7 +226,7 @@ export function BrandPanel() {
                   {e.message && <p className="mt-1 whitespace-pre-wrap">{e.message}</p>}
                   <p className="mt-1 text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString()}</p>
                 </div>
-                <Select value={e.status} onValueChange={async (v) => { await supabase.from("brand_enquiries").update({ status: v }).eq("id", e.id); void qc.invalidateQueries({ queryKey: ["brand-enquiries"] }); }}>
+                <Select value={e.status} onValueChange={async (v) => { const { error } = await supabase.from("brand_enquiries").update({ status: v }).eq("id", e.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: ["brand-enquiries"] }); }}>
                   <SelectTrigger className="w-36" aria-label={`Status for ${e.name}`}><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="new">New</SelectItem><SelectItem value="contacted">Contacted</SelectItem><SelectItem value="closed">Closed</SelectItem></SelectContent>
                 </Select>

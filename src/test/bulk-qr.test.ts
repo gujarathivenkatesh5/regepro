@@ -21,4 +21,11 @@ describe("independent bulk QR rules", () => {
     expect(registrationSchema.safeParse({ ...registration, latitude: 91 }).success).toBe(false);
     expect(registrationSchema.safeParse({ ...registration, longitude: -181 }).success).toBe(false);
   });
+  it("accepts international mobile numbers and rejects invalid short strings", () => {
+    const base = { product: "basic", destination: "webpage", name: "Global Biz", category: "other", owner: "Alex", state: "", district: "", city: "London", locality: "", address: "", consent: true };
+    expect(registrationSchema.safeParse({ ...base, mobile: "+44 7700 900123" }).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...base, mobile: "+1 512 555 0100" }).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...base, mobile: "+65 9123 4567" }).success).toBe(true);
+    expect(registrationSchema.safeParse({ ...base, mobile: "12345" }).success).toBe(false);
+  });
 });

@@ -408,29 +408,43 @@ export const spinWheelDraw = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (!card) throw new Error("Spin card not found.");
+    if (card.frozen === true) throw new Error("This card is on hold right now.");
     const { data: prog } = await db
       .from<SpinProgramRow>("loyalty_spin_programs")
       .select("*")
       .eq("id", card.program_id)
       .maybeSingle();
     if (!prog) throw new Error("Spin programme not found.");
-    const cost = Number(prog.visits_per_spin ?? 3);
-    if (Number(card.visits_balance) < cost)
-      throw new Error(`Need ${cost - Number(card.visits_balance)} more visit(s) to spin.`);
+    const cost = Math.max(1, Number(prog.visits_per_spin ?? 3));
+    const currentBalance = Number(card.visits_balance);
+    if (currentBalance < cost)
+      throw new Error(`Need ${cost - currentBalance} more visit(s) to spin.`);
     const prizes = (prog.prizes ?? []) as SpinPrize[];
     const totalWeight = prizes.reduce((s, p) => s + Math.max(0, Number(p.weight || 0)), 0);
+    if (totalWeight <= 0) throw new Error("This wheel has no prizes configured yet.");
     const picked = selectWeightedPrize(prizes, csprngInt(totalWeight));
     const blank = isBlankPrize(picked.prize);
-    const nextBalance = Number(card.visits_balance) - cost;
+    const nextBalance = currentBalance - cost;
 
-    await db
+    const { data: updated, error: updErr } = await db
       .from<SpinCardRow>("loyalty_spin_cards")
       .update({
         visits_balance: nextBalance,
         total_spins: Number(card.total_spins ?? 0) + 1,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", card.id);
+      .eq("id", card.id)
+      .eq("business_id", data.businessId)
+      .eq("visits_balance", currentBalance)
+      .gte("visits_balance", cost)
+      .neq("frozen", true)
+      .select("id")
+      .maybeSingle();
+    if (updErr) {
+      console.error("[spinWheelDraw] update failed", updErr);
+      throw new Error("Could not complete spin. Please try again.");
+    }
+    if (!updated) throw new Error("Card balance or status changed. Please refresh and try again.");
 
     let giftId: string | null = null;
     if (!blank) {

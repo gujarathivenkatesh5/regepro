@@ -10,6 +10,8 @@ import { SectionCard } from "@/components/manage/shared";
 import { MediaUploader } from "@/components/media/MediaUploader";
 import { formatBytes, MEDIA_CATEGORIES, type MediaCategory } from "@/lib/media-rules";
 import { deleteMediaAsset, listBusinessMedia } from "@/lib/media.functions";
+import { publicOrigin } from "@/lib/public-origin";
+import { errorMessage } from "@/lib/db";
 
 export function MediaLibraryPanel({ businessId }: { businessId: string }) {
   const listFn = useServerFn(listBusinessMedia);
@@ -117,7 +119,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     aria-label="Copy media URL"
                     onClick={() =>
                       void navigator.clipboard
-                        .writeText(`${window.location.origin}${item.url}`)
+                        .writeText(`${publicOrigin()}${item.url}`)
                         .then(() => toast.success("Copied URL"))
                     }
                   >
@@ -128,10 +130,12 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     variant="ghost"
                     aria-label="Delete media"
                     onClick={() =>
-                      void delFn({ data: { businessId, assetId: item.id } }).then(() => {
-                        toast.success("Deleted");
-                        void q.refetch();
-                      })
+                      void delFn({ data: { businessId, assetId: item.id } })
+                        .then(() => {
+                          toast.success("Deleted");
+                          void q.refetch();
+                        })
+                        .catch((e) => toast.error(errorMessage(e)))
                     }
                   >
                     <Trash2 className="size-3.5 text-destructive" />

@@ -31,6 +31,7 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { LineItemsEditor, toItemRows, toLineItems, type ItemRow } from "./LineItems";
 import { has, StatusBadge, useCurrency, useProducts, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
+import { readAllPages } from "@/lib/complete-read";
 import { formatMoney } from "@/lib/crm-rules";
 import { daysOverdue, invoiceTotals, profitAndLoss } from "@/lib/ops-rules";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
@@ -228,30 +229,27 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
   const { data, isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [inv, cust] = await Promise.all([
-        db
-          .from("invoices")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(3000),
-        db
-          .from("customers")
-          .select("id, name, code, address")
-          .eq("business_id", businessId)
-          .order("name")
-          .limit(5000),
+      const [invoices, customers] = await Promise.all([
+        readAllPages<Invoice>((from, to) =>
+          db
+            .from("invoices")
+            .select("*")
+            .eq("business_id", businessId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<{ id: string; name: string; code: string; address: string }>((from, to) =>
+          db
+            .from("customers")
+            .select("id, name, code, address")
+            .eq("business_id", businessId)
+            .order("name")
+            .order("id")
+            .range(from, to),
+        ),
       ]);
-      if (inv.error) throw inv.error;
-      return {
-        invoices: (inv.data ?? []) as Invoice[],
-        customers: (cust.data ?? []) as {
-          id: string;
-          name: string;
-          code: string;
-          address: string;
-        }[],
-      };
+      return { invoices, customers };
     },
   });
   const [q, setQ] = useState("");

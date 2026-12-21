@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
 import { InstallApp } from "@/components/system/InstallApp";
+import { publicOrigin } from "@/lib/public-origin";
 
 type WalletCard = {
   code: string; ref_code: string; name: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number;
@@ -132,7 +133,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!open || qr) return;
-    void QRCode.toDataURL(`${window.location.origin}/stamp-card/${card.code}`, { width: 420, margin: 1, errorCorrectionLevel: "M" }).then(setQr);
+    void QRCode.toDataURL(`${publicOrigin()}/stamp-card/${card.code}`, { width: 420, margin: 1, errorCorrectionLevel: "M" }).then(setQr);
   }, [open, qr, card.code]);
   async function remove() {
     if (!window.confirm("Remove this card from your wallet? The card and its stamps are kept.")) return;

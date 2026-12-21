@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { BUSINESS_TYPES, getDefaultServices } from "@/lib/business-types";
 import {
+  buildStaffList,
   businessAvailability,
   classifySetup,
   demoEndDateFrom,
   confirmedStaff,
+  confirmedStaffList,
   contactDetailsOk,
   describeSelection,
   feedbackStats,
   filterServicesForDepartment,
   filterServicesForGender,
+  filterStaffForServices,
+  formatStaffNames,
   hasEnoughToWrite,
   aiGatePassed,
   isPrivateFeedbackRating,
@@ -17,7 +21,7 @@ import {
   reviewDestination,
   reviewDraftTextFits,
 } from "@/lib/review-rules";
-import { buildReviewPrompt } from "@/lib/review-prompt";
+import { buildReviewPrompt, serviceDirectionRule } from "@/lib/review-prompt";
 
 const today = new Date("2026-11-22T10:00:00Z");
 
@@ -214,9 +218,12 @@ describe("review prompt", () => {
     expect(buildReviewPrompt({ ...base, staff: null })).toContain("Do not assume or reveal the reviewer's gender");
   });
   it("states the chosen length as a firm word range", () => {
+    expect(buildReviewPrompt({ ...base, staff: null, length: "very_short" })).toContain("12-22 words");
     expect(buildReviewPrompt({ ...base, staff: null, length: "short" })).toContain("25-45 words");
     expect(buildReviewPrompt({ ...base, staff: null, length: "medium" })).toContain("55-85 words");
     expect(buildReviewPrompt({ ...base, staff: null, length: "long" })).toContain("110-160 words");
+    expect(buildReviewPrompt({ ...base, staff: null, length: "very_long" })).toContain("175-240 words");
+    expect(buildReviewPrompt({ ...base, staff: null, length: "very_long" })).toContain("THREE separate paragraphs");
   });
   it("repeats the customer's language, tone and length as required choices", () => {
     expect(buildReviewPrompt({ ...base, staff: null, tone: "professional", length: "long" }))
@@ -224,6 +231,32 @@ describe("review prompt", () => {
   });
   it("does not shrink a chosen long review just because facts are few", () => {
     expect(buildReviewPrompt({ ...base, staff: null, length: "long" })).not.toContain("write a shorter, neutral review");
+  });
+  it("combines multiple selected services without splitting out the first as a separate main service", () => {
+    const prompt = buildReviewPrompt({
+      ...base,
+      staff: null,
+      serviceName: "Traditional Photography",
+      mainItem: "Traditional Photography",
+      combinedServices: "Traditional Photography, Cinematic Wedding Film and Pre-Wedding Shoot",
+    });
+    expect(prompt).toContain("ONE combined order/booking");
+    expect(prompt).not.toContain("**Main Service Received:**");
+    expect(prompt).toContain("NEVER say you chose them for just the first service");
+  });
+  it("sets logical who-went-to-whom rules across business categories and location types", () => {
+    expect(serviceDirectionRule({ businessType: "photography_videography", serviceName: "Wedding Photography", combinedServices: "Traditional Photography", experienceLocation: null }))
+      .toContain("NEVER say the customer went to the business's shop/studio");
+    expect(serviceDirectionRule({ businessType: "photography_videography", serviceName: "Studio Portrait", combinedServices: "Passport Photo", experienceLocation: null }))
+      .toContain("physical location");
+    expect(serviceDirectionRule({ businessType: "home_services_repairs", serviceName: "AC Repair", combinedServices: "Gas Refill", experienceLocation: null }))
+      .toContain("home, venue, or project site");
+    expect(serviceDirectionRule({ businessType: "technology_communication", serviceName: "Web Design", combinedServices: "SEO", experienceLocation: { name: "Online", area: "", type: "online", typeLabel: "", coverage: [] } }))
+      .toContain("online/remote");
+    expect(serviceDirectionRule({ businessType: "food_beverage", serviceName: "Biryani", combinedServices: "Home Delivery", experienceLocation: null }))
+      .toContain("delivered to the customer");
+    expect(serviceDirectionRule({ businessType: "legal_notary_compliance", serviceName: "Agreement Review", combinedServices: "Contract Drafting", experienceLocation: null }))
+      .toContain("neutral action verbs");
   });
 });
 
@@ -263,5 +296,95 @@ describe("google review link", () => {
       url: "https://www.google.com/maps/search/?api=1&query=Annapurna%20Wanaparthy",
       kind: "maps_search",
     });
+  });
+});
+
+describe("owner role & multi-staff selection & specialty auto-matching", () => {
+  it("keeps the owner's custom role from team without duplicating a hardcoded Owner row", () => {
+    const team = [
+      { name: "Dr. Rao", gender: "Male", role: "Chief Dentist" },
+      { name: "Anita", gender: "Female", role: "Receptionist" },
+    ];
+    expect(buildStaffList("dr. rao", "Male", team)).toEqual(team);
+    expect(buildStaffList("Ravi", "Male", team)).toEqual([
+      { name: "Ravi", gender: "Male", role: "Owner" },
+      ...team,
+    ]);
+  });
+
+  const clinicTeam = [
+    { name: "Dr. Kiran", gender: "Male", role: "Orthodontist" },
+    { name: "Dr. Meena", gender: "Female", role: "Ortho Specialist" },
+    { name: "Dr. Suresh", gender: "Male", role: "Endodontist" },
+    { name: "Dr. Priya", gender: "Female", role: "Pediatric Dentist" },
+    { name: "Kavya", gender: "Female", role: "Receptionist" },
+  ];
+
+  it("recognizes specialist doctor titles accurately", () => {
+    expect(respectfulTitle(clinicTeam[0]!)).toBe("Dr.");
+    expect(respectfulTitle(clinicTeam[2]!)).toBe("Dr.");
+    expect(respectfulTitle({ name: "Dr. Anu", gender: "Female", role: "Cardiologist" })).toBe("Dr.");
+    expect(respectfulTitle(clinicTeam[4]!)).toBe("Ms.");
+  });
+
+  it("filters Orthodontics to ONLY matching Ortho doctors (moving others out of default view)", () => {
+    const match = filterStaffForServices(clinicTeam, [{ name: "Orthodontics" }], ["Aligners"]);
+    expect(match.hasSpecialistMatch).toBe(true);
+    expect(match.matchedLabels).toEqual(["Orthodontics"]);
+    expect(match.recommended.map((m) => m.name)).toEqual(["Dr. Kiran", "Dr. Meena"]);
+    expect(match.others.map((m) => m.name)).toEqual(["Dr. Suresh", "Dr. Priya", "Kavya"]);
+  });
+
+  it("keeps all staff visible when no specialist role matches the chosen service", () => {
+    const match = filterStaffForServices(clinicTeam, [{ name: "General Checkup" }], []);
+    expect(match.hasSpecialistMatch).toBe(false);
+    expect(match.recommended.length).toBe(clinicTeam.length);
+  });
+
+  it("validates multiple confirmed staff members, deduplicates, and formats for DB storage", () => {
+    const salesTeam = [
+      { name: "Ravi", gender: "Male", role: "Salesman" },
+      { name: "Kumar", gender: "Male", role: "Valet Parking" },
+      { name: "Sneha", gender: "Female", role: "Cashier" },
+    ];
+    const picked = confirmedStaffList(salesTeam, ["Ravi", "Kumar", "Ravi", "Fake Person"]);
+    expect(picked.map((m) => m.name)).toEqual(["Ravi", "Kumar"]);
+    expect(formatStaffNames(picked)).toBe("Ravi, Kumar");
+  });
+
+  it("writes distinct role-specific experiences and pronouns when multiple staff are selected", () => {
+    const staffMembers = [
+      { name: "Ravi", gender: "Male", role: "Salesman" },
+      { name: "Kumar", gender: "Male", role: "Valet Parking" },
+    ];
+    const prompt = buildReviewPrompt({
+      businessName: "Metro Motors",
+      location: "Hyderabad",
+      businessType: "automotive",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Car Showroom",
+      combinedServices: "SUV Test Drive",
+      serviceType: "one-time",
+      serviceCategory: "General",
+      staff: staffMembers[0]!,
+      staffMembers,
+      staffNotes: {
+        Ravi: "Explained variants patiently",
+        Kumar: "Parked safely and brought the car quickly",
+      },
+      experience: "",
+      language: "English",
+      tone: "natural",
+      length: "medium",
+      random: () => 0,
+    });
+    expect(prompt).toContain("ALL 2 people below");
+    expect(prompt).toContain('Role: "Salesman"');
+    expect(prompt).toContain('Role: "Valet Parking"');
+    expect(prompt).toContain("Explained variants patiently");
+    expect(prompt).toContain("Parked safely and brought the car quickly");
+    expect(prompt).toContain("never swap or blend two people's duties");
   });
 });

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { readAllPages } from "./complete-read";
 const schema = z.object({ code:z.string().regex(/^[A-Za-z0-9]{6,12}$/),kind:z.enum(["card","pack","voucher","account"]) });
 const source = {card:["loyalty_cards","wallet_passes","wallet_sync_queue","card_id"],pack:["loyalty_visit_packs","visit_pack_wallet_passes","visit_pack_wallet_queue","pack_id"],voucher:["customer_vouchers","customer_voucher_wallet_passes","customer_voucher_wallet_queue","voucher_id"],account:["loyalty_accounts","loyalty_account_wallet_passes","loyalty_account_wallet_queue","account_id"]} as const;
 // Dynamic names come only from the fixed source map. Caller-scoped reads and SQL permissions precede every privileged write.
@@ -97,34 +98,47 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
       ]);
       const sa = supabaseAdmin as unknown as Client;
 
-      const [cardsRes, packsRes, vouchersRes, accountsRes] = await Promise.all([
-        sa
-          .from("loyalty_cards")
-          .select("id, code, name")
-          .eq("business_id", data.businessId)
-          .limit(300),
-        sa
-          .from("loyalty_visit_packs")
-          .select("id, code, name")
-          .eq("business_id", data.businessId)
-          .limit(300),
-        sa
-          .from("customer_vouchers")
-          .select("id, code, name")
-          .eq("business_id", data.businessId)
-          .limit(300),
-        sa
-          .from("loyalty_accounts")
-          .select("id, code, customer_name")
-          .eq("business_id", data.businessId)
-          .limit(300),
+      type HolderRow = { id: string; code: string; name?: string; customer_name?: string };
+      const [cards, packs, vouchers, accounts] = await Promise.all([
+        readAllPages<HolderRow>((from, to) =>
+          sa
+            .from("loyalty_cards")
+            .select("id, code, name")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<HolderRow>((from, to) =>
+          sa
+            .from("loyalty_visit_packs")
+            .select("id, code, name")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<HolderRow>((from, to) =>
+          sa
+            .from("customer_vouchers")
+            .select("id, code, name")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages<HolderRow>((from, to) =>
+          sa
+            .from("loyalty_accounts")
+            .select("id, code, customer_name")
+            .eq("business_id", data.businessId)
+            .order("id")
+            .range(from, to),
+        ),
       ]);
 
       const out: BusinessWalletPassRow[] = [];
 
       const loadGroup = async (
         kind: BusinessWalletPassRow["kind"],
-        holders: { id: string; code: string; name?: string; customer_name?: string }[],
+        holders: HolderRow[],
         passTable: string,
         queueTable: string,
         fk: string,
@@ -134,25 +148,42 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         if (holders.length === 0) return;
         const ids = holders.map((h) => h.id);
         const byId = new Map(holders.map((h) => [h.id, h]));
-        const [pRes, qRes] = await Promise.all([
-          sa
-            .from(passTable)
-            .select(
-              hasPlatform
-                ? `${fk}, platform, status, last_synced_at`
-                : `${fk}, status, last_synced_at`,
-            )
-            .in(fk, ids),
-          sa.from(queueTable).select(`${fk}, attempts, last_error`).in(fk, ids),
-        ]);
         const qByFk = new Map<string, { attempts: number; last_error: string | null }>();
-        for (const qr of (qRes.data ?? []) as Record<string, unknown>[]) {
-          qByFk.set(String(qr[fk]), {
-            attempts: Number(qr["attempts"] ?? 0),
-            last_error: qr["last_error"] ? String(qr["last_error"]) : null,
-          });
+        const passRows: Record<string, unknown>[] = [];
+        for (let i = 0; i < ids.length; i += 200) {
+          const chunk = ids.slice(i, i + 200);
+          const [chunkPasses, chunkQueue] = await Promise.all([
+            readAllPages<Record<string, unknown>>((from, to) => {
+              let q = sa
+                .from(passTable)
+                .select(
+                  hasPlatform
+                    ? `${fk}, platform, status, last_synced_at`
+                    : `${fk}, status, last_synced_at`,
+                )
+                .in(fk, chunk)
+                .order(fk);
+              if (hasPlatform) q = q.order("platform");
+              return q.range(from, to);
+            }),
+            readAllPages<Record<string, unknown>>((from, to) =>
+              sa
+                .from(queueTable)
+                .select(`${fk}, attempts, last_error`)
+                .in(fk, chunk)
+                .order(fk)
+                .range(from, to),
+            ),
+          ]);
+          passRows.push(...chunkPasses);
+          for (const qr of chunkQueue) {
+            qByFk.set(String(qr[fk]), {
+              attempts: Number(qr["attempts"] ?? 0),
+              last_error: qr["last_error"] ? String(qr["last_error"]) : null,
+            });
+          }
         }
-        for (const pr of (pRes.data ?? []) as Record<string, unknown>[]) {
+        for (const pr of passRows) {
           const id = String(pr[fk]);
           const h = byId.get(id);
           if (!h) continue;
@@ -177,7 +208,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
       await Promise.all([
         loadGroup(
           "card",
-          (cardsRes.data ?? []) as { id: string; code: string; name?: string }[],
+          cards,
           "wallet_passes",
           "wallet_sync_queue",
           "card_id",
@@ -186,7 +217,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         loadGroup(
           "pack",
-          (packsRes.data ?? []) as { id: string; code: string; name?: string }[],
+          packs,
           "visit_pack_wallet_passes",
           "visit_pack_wallet_queue",
           "pack_id",
@@ -195,7 +226,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         loadGroup(
           "voucher",
-          (vouchersRes.data ?? []) as { id: string; code: string; name?: string }[],
+          vouchers,
           "customer_voucher_wallet_passes",
           "customer_voucher_wallet_queue",
           "voucher_id",
@@ -204,7 +235,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         loadGroup(
           "account",
-          (accountsRes.data ?? []) as { id: string; code: string; customer_name?: string }[],
+          accounts,
           "loyalty_account_wallet_passes",
           "loyalty_account_wallet_queue",
           "account_id",

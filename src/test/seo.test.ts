@@ -10,7 +10,7 @@ describe("seo helpers", () => {
     expect(industrySlug("food_beverage")).toBe("food-beverage");
     expect(industryBySlug("food-beverage")?.id).toBe("food_beverage");
     expect(industryBySlug("other")).toBeUndefined();
-    expect(industryList().every((t) => t.id !== "other")).toBe(true);
+    expect(industryList().every((t) => (t.id as string) !== "other")).toBe(true);
   });
   it("organisation schema carries the official company number", () => {
     expect(organizationLd().telephone).toBe("+918885288817");

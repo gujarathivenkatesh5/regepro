@@ -1,27 +1,30 @@
-// Builds the AI review prompt. Angles, industry instructions and tone rules come from the original app,
-// with the master-prompt corrections: only facts the customer chose or wrote, staff only when confirmed,
-// neutral perspective unless the customer picked one, customer-chosen language/tone/length.
+// Unified AI review writer prompt engine.
+// Built on src/lib/review-skills.ts (all 28 business types + 50-industry specialization),
+// src/lib/language-script.ts (all scripts, pronunciations, exclusive first-person pronouns),
+// src/lib/review-diversity.ts (natural variation), src/lib/review-locations.ts (location rules),
+// and src/lib/review-safety.ts (conduct & privacy protections).
 import { getBusinessType } from "./business-types";
-import { languageInstruction } from "./language-script";
+import { clusivityPromptNote, honorificFor, indicNaturalnessBlock, isIndianLanguage, languageInstruction } from "./language-script";
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
 import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
-import { OVERUSED_PHRASES, pickDiversity, type DiversityPlan } from "./review-diversity";
+import { OVERUSED_PHRASES, pickDiversity, pickDynamicAspects, shuffleItems, type DiversityPlan } from "./review-diversity";
 import { LOCATION_PROMPT_RULE, locationPromptLines, type ExperienceLocation } from "./review-locations";
 import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
+import { resolveReviewSkill } from "./review-skills";
 
 export type ReviewAngle = { id: string; title: string; instruction: string; needsStaff?: boolean; needs?: RegExp };
 
 export const REVIEW_ANGLES: ReviewAngle[] = [
-  { id: "problem_solved", title: "The 'Problem Solved' Angle", instruction: "Focus on the problem or stress the customer had (only if their words suggest one; otherwise focus on how well the need was met). Describe the feeling of relief after the service was completed. The review should convey a sense of 'they saved the day'." },
-  { id: "hidden_gem", title: "The 'Hidden Gem' Angle", instruction: "Write as if you've discovered a secret, amazing place. The tone should be one of excitement and sharing a special tip with others. Emphasize what makes this business unique compared to others." },
-  { id: "quality", title: "The 'Quality and Craftsmanship' Angle", instruction: "Focus on the high quality of the product or service. Use descriptive words to talk about the materials, the taste, the final look, or the skill involved. The review should sound like it's from someone who appreciates fine details." },
-  { id: "above_beyond", title: "The 'Above and Beyond' Angle", needsStaff: true, instruction: "Describe how the staff did more than was expected within their professional role. Mention the extra effort from the staff only as the customer described it; do not invent specific acts. The tone is one of being pleasantly surprised and impressed." },
-  { id: "effortless", title: "The 'Effortless Experience' Angle", instruction: "Focus on how smooth and easy the entire process was, from booking to payment to service completion. The review should sound like it's from a busy person who values efficiency and a hassle-free experience." },
-  { id: "professional", title: "The 'Professional Service' Angle", instruction: "Focus on how professionally the service was handled — clarity, competence and respect — using only what the customer chose or said." },
-  { id: "value", title: "The 'Value for Money' Angle", needs: /price|pricing|value|worth|afford|reasonable|fair|charge|cost|rate|money|deal|payment/i, instruction: "Focus on the fair value the customer felt they got, without quoting any price or amount the customer did not give." },
-  { id: "satisfaction", title: "The 'Customer Satisfaction' Angle", instruction: "Focus on how satisfied the customer felt with the result, in a calm and believable way." },
-  { id: "personalized", title: "The 'Personalized Experience' Angle", needs: /personal|custom|tailor|suggest|recommend|explain|listen|understood|attention|preference|design/i, instruction: "Focus on how the service fit the customer's own needs, only as far as their selections or words show it." },
-  { id: "convenient", title: "The 'Convenient Experience' Angle", needs: /near|parking|location|delivery|home|online|timing|time|open|quick|fast|convenient|booking|appointment|wait/i, instruction: "Focus on how convenient the visit was (timing, ease, access), only as far as the customer's selections or words show it." },
+  { id: "problem_solved", title: "Need Met", instruction: "Focus on how clearly the customer's need was met (mention stress or a problem only if their own words describe one). Convey calm relief without exaggeration." },
+  { id: "hidden_gem", title: "Standout Find", instruction: "Write with genuine appreciation for what stood out compared to an ordinary experience, without hype or cliché labels." },
+  { id: "quality", title: "Quality & Craft", instruction: "Focus on the quality, finish, taste, precision, or care reflected in the chosen services and customer's words." },
+  { id: "above_beyond", title: "Attentive Care", needsStaff: true, instruction: "Highlight how attentive and helpful the staff was within their professional role, based ONLY on what the customer chose or wrote. Never invent specific unmentioned acts like staying extra time without being asked, working overtime, or giving free extras." },
+  { id: "effortless", title: "Smooth Process", instruction: "Focus on how clear, timely, and hassle-free the experience felt from start to finish, grounded only in what was selected or written." },
+  { id: "professional", title: "Professional Execution", instruction: "Focus on clarity, competence, respect, and reliable follow-through using only what the customer chose or wrote." },
+  { id: "value", title: "Fair Value", needs: /price|pricing|value|worth|afford|reasonable|fair|charge|cost|rate|money|deal|payment/i, instruction: "Focus on the fair value the customer felt they received, without quoting any price or amount the customer did not provide." },
+  { id: "satisfaction", title: "Genuine Satisfaction", instruction: "Focus on how satisfied the customer felt with the outcome, in a calm and believable voice." },
+  { id: "personalized", title: "Tailored Experience", needs: /personal|custom|tailor|suggest|recommend|explain|listen|understood|attention|preference|design/i, instruction: "Focus on how well the experience matched the customer's needs, strictly within what their selections or words show." },
+  { id: "convenient", title: "Easy & Convenient", needs: /near|parking|location|delivery|home|online|timing|time|open|quick|fast|convenient|booking|appointment|wait/i, instruction: "Focus on convenience (timing, ease, access) strictly within what the customer's selections or words show." },
 ];
 
 /** Angles that fit what the customer actually gave us (and the owner's allowed list, if any). */
@@ -33,46 +36,88 @@ export function eligibleAngles(opts: { hasStaff: boolean; facts: string; allowed
   return REVIEW_ANGLES.filter((a) => !a.needsStaff && !a.needs);
 }
 
-/** Word ranges for each length the customer can pick; the prompt states them as a firm requirement. */
+/** Word ranges for each of the 5 customer-selectable review lengths. */
 export const LENGTH_WORD_RANGE: Record<ReviewLength, readonly [number, number]> = {
+  very_short: [12, 22],
   short: [25, 45],
   medium: [55, 85],
   long: [110, 160],
+  very_long: [175, 240],
+};
+
+export const LENGTH_PARAGRAPH_HINT: Record<ReviewLength, string> = {
+  very_short: "ONE sentence only",
+  short: "ONE single paragraph",
+  medium: "ONE single paragraph",
+  long: "TWO separate paragraphs with a blank line between them",
+  very_long: "THREE separate paragraphs separated by blank lines",
 };
 
 export const LENGTH_INSTRUCTIONS: Record<ReviewLength, string> = {
-  short: `Short: 2-3 sentences, ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words, one paragraph.`,
-  medium: `Medium: 4-6 sentences, ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words, one well-structured paragraph.`,
-  long: `Long: two paragraphs, 7-10 sentences in total, ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words.`,
+  very_short: `Very short: strictly 1 crisp, natural sentence, ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick verdict with the key detail — do not write a second sentence.`,
+  short: `Short: strictly 2-3 sentences, ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total, ONE tight paragraph. Stop once the main point is made — do not pad or repeat.`,
+  medium: `Medium: strictly 4-5 sentences, ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total, ONE well-paced paragraph. Aim around 65-75 words.`,
+  long: `Long: strictly TWO separate paragraphs separated by a blank line, 7-10 sentences total, ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total (about 55-80 words per paragraph). Do NOT stop under 110 words or collapse into one paragraph.`,
+  very_long: `Very long: strictly THREE separate paragraphs separated by blank lines, 11-14 sentences total, ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total (about 60-80 words per paragraph). Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words.`,
 };
 
 export const TONE_INSTRUCTIONS: Record<ReviewTone, string> = {
-  natural: "Natural and conversational, like a real person talking.",
-  friendly: "Warm and friendly.",
-  professional: "Professional and clear.",
-  simple: "Very simple words and short sentences.",
-  detailed: "Detailed, describing specific moments and qualities the customer mentioned.",
-  short_impactful: "Short, punchy and impactful.",
-  emotional: "Emotional but authentic — honest feelings, no exaggeration.",
-  formal: "Formal and polite.",
+  natural: "Everyday spoken voice — write like a real customer posting on Google Maps. Use plain contractions where natural ('I'm', 'it's', 'didn't'), direct observations, and zero stiff corporate phrasing.",
+  friendly: "Warm, genuine, and upbeat — like telling a friend about an experience you liked. Relaxed and approachable, never loud or salesy.",
+  professional: "Clear, composed, and matter-of-fact. Emphasize reliability, clarity, communication, and execution in crisp sentences with zero fluff or slang.",
+  simple: "Very easy, plain everyday words and short sentences (8-14 words each). Effortless to read in seconds; avoid formal or complex vocabulary.",
+  detailed: "Specific and thorough — walk clearly through what happened using ONLY the selected items, ticked points, and customer's words. Every sentence carries a concrete observation.",
+  short_impactful: "Punchy, crisp, and memorable. Sharp sentences with strong verbs and zero filler words — while still obeying the requested length range.",
+  emotional: "Heartfelt, sincere, and grounded — honest appreciation or feeling tied directly to the experience, never theatrical or exaggerated.",
+  formal: "Courteous, polished, and respectful. Complete formal sentences without contractions or slang — suited for clinics, legal, finance, or corporate clients.",
+};
+
+const BANNED_FILLER = [
+  "great transparency",
+  "without any unnecessary delays",
+  "remarkably smooth",
+  "saved the day",
+  "reliable option for anyone looking for",
+  "seamless experience",
+  "this special occasion",
+  "five stars",
+  "a++ service",
+];
+
+export type SelectedServiceGroup = {
+  /** Parent service / menu section name (background context for grouping). */
+  service: string;
+  /** Specific sub-services / sub-menu items the customer selected under this service (empty if none picked). */
+  items: string[];
+  serviceType?: string;
 };
 
 export type PromptInput = {
   businessName: string;
   location: string;
   businessType: string;
+  customBusinessType?: string;
+  industryCategory?: string;
+  industryLabel?: string;
+  operatingStructures?: string[];
   isGenderSpecific: boolean;
   /** Only set when the customer chose it; never inferred. */
   reviewerGender: Gender;
   rating: number;
   serviceName: string;
-  /** The specific item to name in the review; the chosen item when one was picked under the main service. */
+  /** The specific item to name when a single item was picked. */
   mainItem?: string;
   combinedServices: string;
+  /** Structured parent service → picked sub-services/items so the writer explains each experience separately. */
+  selectedGroups?: SelectedServiceGroup[];
   serviceType: string;
   serviceCategory: string;
-  /** Only the staff member the customer confirmed helped them. */
+  /** Only the staff member the customer confirmed helped them (primary / legacy single-staff field). */
   staff: StaffMember | null;
+  /** All confirmed staff members when the customer selects 1–6 people (e.g. Salesman + Valet Parking). */
+  staffMembers?: StaffMember[];
+  /** Optional customer-typed note per staff member (key = exact staff name). Quoted as facts only. */
+  staffNotes?: Record<string, string>;
   experience: string;
   language: string;
   tone: ReviewTone;
@@ -86,132 +131,309 @@ export type PromptInput = {
   /** Where the customer says the experience happened, from the business's own locations; context only. */
   experienceLocation?: ExperienceLocation | null;
   diversity?: DiversityPlan;
+  /** Short opening phrases (2–4 words) from recent drafts for this business to avoid repeating. */
+  avoidOpenings?: string[];
+  /** Short closing phrases (3–4 words) from recent drafts for this business to avoid repeating. */
+  avoidClosings?: string[];
+  /** Recurring 3-word phrases across recent drafts for this business to avoid repeating. */
+  avoidPhrases?: string[];
   /** A previous draft for the same customer that the new one must not resemble. */
   avoidDraft?: string;
   random?: () => number;
 };
 
-export function buildReviewPrompt(p: PromptInput): string {
-  const random = p.random ?? Math.random;
-  const checklist = p.checklist ?? [];
-  // Angles must be grounded: "Above and Beyond" needs a confirmed staff member, others need matching facts.
-  const facts = [p.combinedServices, p.experience, ...checklist].join(" ");
-  const angles = eligibleAngles({ hasStaff: !!p.staff, facts, allowed: p.allowedAngles ?? [] });
-  const angle = angles[Math.floor(random() * angles.length) % angles.length]!;
-  const plan = p.diversity ?? pickDiversity(random);
-  const length = LENGTH_INSTRUCTIONS[p.length];
+/** Backwards-compatible helper exposing the computed delivery direction rule. */
+export function serviceDirectionRule(
+  p: Pick<PromptInput, "businessType" | "serviceName" | "combinedServices" | "experienceLocation">,
+): string {
+  return resolveReviewSkill(p).directionRule;
+}
 
-  let praise = "Do NOT mention any staff member by name. You may speak about the service in general.";
-  let pronouns = "";
-  let ownerInstruction = "";
-  const m = p.staff;
-  if (m) {
-    const title = respectfulTitle(m);
-    const display = `${title} ${m.name}`.trim();
-    praise = `The customer confirmed that '${m.name}' served them. Praise ${m.name}. Refer to them as "${display}" or "${m.name} Sir/Madam" if appropriate for the Indian context. Do not invent other names.`;
-    const g = m.gender.toLowerCase();
-    const pr = g === "male" ? "he/him" : g === "female" ? "she/her" : "";
-    if (pr) pronouns = `The staff member '${m.name}' is ${m.gender}. You MUST use the correct pronouns (${pr}).`;
-    if (m.role.toLowerCase() === "owner") {
-      if (p.reviewerGender === "Male" && g === "male") {
-        ownerInstruction = `Mention that the owner, ${m.name}, personally helped with the service.`;
-      } else if (p.reviewerGender === "Female" && g === "female") {
-        ownerInstruction = `Mention that the owner, ${m.name}, personally helped with the service. Focus on her helpfulness.`;
-      } else {
-        ownerInstruction = `Mention that the owner, ${m.name}, personally helped. Do not invent offers or advice the customer did not mention.`;
-      }
-    }
-  }
+function isIndianLanguageStyle(language: string): boolean {
+  return isIndianLanguage(language, { includeIndianEnglish: false });
+}
 
-  const context = [
-    `**Business Name:** "${p.businessName || "Our Business"}"`,
-    `**Location:** ${p.location ? `"${p.location}" (the business's saved location; protected proper noun, mention only if natural)` : "not on record (do not invent one)"}`,
-    `**Staff to Praise:** ${praise}`,
-    `**Star Rating Given:** ${p.rating} out of 5`,
-    `**Main Service Received:** "${p.mainItem || p.serviceName || "not specified"}"`,
-    `**Services Experienced (Combined):** "${p.combinedServices || "not specified"}"`,
-    `**Service Type:** "${p.serviceType || "repeat"}"`,
-    `**Business Category (background only, never write this label in the review):** "${getBusinessType(p.businessType).label}"`,
-    `**Review Angle:** "${angle.title}" (Instruction: ${angle.instruction})`,
-    `**Service Category (background only, never write this label in the review):** "${p.serviceCategory || "General"}"`,
-    `**Is Business Gender Specific:** "${p.isGenderSpecific ? "Yes" : "No"}"`,
-  ];
-  context.push(...locationPromptLines(p.experienceLocation));
-  if (p.reviewerGender) context.push(`**Reviewer's Gender (chosen by the customer):** "${p.reviewerGender}"`);
-  if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
-  const experience = p.experience.trim();
-  if (experience) context.push(`**Customer's Own Words (most important source):** "${experience.replace(/"/g, "'")}"`);
-
-  let industry = INDUSTRY_INSTRUCTIONS[p.businessType] ?? DEFAULT_INDUSTRY_INSTRUCTION;
-  if (p.businessType === "beauty_personal_care" && p.isGenderSpecific) {
-    if (p.reviewerGender === "Male") industry += " Keep the focus on the men's grooming service the customer chose.";
-    else if (p.reviewerGender === "Female") industry += " Keep the focus on the women's beauty service the customer chose.";
-  }
-
+function buildPerspectiveRule(p: PromptInput): string {
   const svc = p.serviceName.toLowerCase();
   const observational =
     p.isGenderSpecific &&
     ((p.reviewerGender === "Male" && /\b(women|female|lady|ladies)\b/.test(svc)) ||
       (p.reviewerGender === "Female" && /\b(men|male|gent|gents)\b/.test(svc)));
 
-  let perspective = "Use neutral first-person language. Do not assume or reveal the reviewer's gender and do not mention a spouse or family members unless the customer did.";
   if (observational && p.reviewerGender === "Male") {
-    perspective = "The review MUST be written from a male's point of view, observing a service typically for females. For example, 'My wife got a great haircut' (only if the customer's words support that). Focus on her satisfaction and the quality of the service she received. Do not use 'my husband'.";
-  } else if (observational && p.reviewerGender === "Female") {
-    perspective = "The review MUST be written from a female's point of view, observing a service typically for males. For example, 'My husband got a great haircut' (only if the customer's words support that). Focus on his satisfaction and the quality of the service he received. Do not use 'my wife'.";
-  } else if (p.reviewerGender === "Male") {
-    perspective = "The review MUST be written from a male's point of view. It should sound like a man is writing. If the customer mentioned a spouse, use 'my wife'. Do not use 'my husband'. Do not invent family members.";
-  } else if (p.reviewerGender === "Female") {
-    perspective = "The review MUST be written from a female's point of view. It should sound like a woman is writing. If the customer mentioned a spouse, use 'my husband'. Do not use 'my wife'. Do not invent family members.";
+    return "Write from a male's point of view observing a service typically for women (e.g. 'my wife' only if supported by the customer's words). Do not use 'my husband'.";
+  }
+  if (observational && p.reviewerGender === "Female") {
+    return "Write from a female's point of view observing a service typically for men (e.g. 'my husband' only if supported by the customer's words). Do not use 'my wife'.";
+  }
+  if (p.reviewerGender === "Male") {
+    return "Write from a male's point of view. Use 'my wife' only if the customer mentioned a spouse; do not invent family members or use 'my husband'.";
+  }
+  if (p.reviewerGender === "Female") {
+    return "Write from a female's point of view. Use 'my husband' only if the customer mentioned a spouse; do not invent family members or use 'my wife'.";
+  }
+  return "Keep gender neutral. Do not assume or reveal the reviewer's gender and do not mention a spouse or family members unless the customer did. You do NOT need to open with 'I', 'My', 'We', or 'Our'.";
+}
+
+export function buildReviewPrompt(p: PromptInput): string {
+  const random = p.random ?? Math.random;
+  const checklist = p.checklist ?? [];
+  const skill = resolveReviewSkill({
+    businessType: p.businessType,
+    serviceName: p.serviceName,
+    combinedServices: p.combinedServices,
+    experience: p.experience,
+    checklistCount: checklist.length,
+    ...(p.customBusinessType ? { customBusinessType: p.customBusinessType } : {}),
+    ...(p.industryCategory ? { industryCategory: p.industryCategory } : {}),
+    ...(p.industryLabel ? { industryLabel: p.industryLabel } : {}),
+    ...(p.operatingStructures?.length ? { operatingStructures: p.operatingStructures } : {}),
+    ...(p.experienceLocation !== undefined ? { experienceLocation: p.experienceLocation } : {}),
+  });
+  const confirmedList: StaffMember[] =
+    p.staffMembers && p.staffMembers.length > 0
+      ? p.staffMembers
+      : p.staff
+        ? [p.staff]
+        : [];
+  const facts = [
+    p.combinedServices,
+    p.experience,
+    ...checklist,
+    ...Object.values(p.staffNotes ?? {}),
+  ].join(" ");
+  const angles = eligibleAngles({ hasStaff: confirmedList.length > 0, facts, allowed: p.allowedAngles ?? [] });
+  const angle = angles[Math.floor(random() * angles.length) % angles.length]!;
+  const isMultiService =
+    (p.selectedGroups?.reduce((n, g) => n + (g.items.length || 1), 0) ?? 0) > 1 ||
+    (/\band\b|,/i.test(p.combinedServices) &&
+      p.combinedServices.trim() !== "" &&
+      p.combinedServices.trim() !== p.serviceName.trim());
+  const hasIssue =
+    p.rating <= 3 ||
+    /\b(late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|fix|resolved|concern|unhappy)\b/i.test(
+      `${p.experience} ${checklist.join(" ")}`,
+    );
+  const plan =
+    p.diversity ??
+    pickDiversity(random, undefined, {
+      hasStaff: confirmedList.length > 0,
+      isMultiService,
+      hasIssue,
+    });
+  const spotlightAspects = checklist.length > 1 ? pickDynamicAspects(checklist, random) : [];
+  const length = LENGTH_INSTRUCTIONS[p.length];
+  const isIndianStyle = isIndianLanguageStyle(p.language);
+  const langHonorific = honorificFor(p.language);
+  const clusiveExample = clusivityPromptNote(p.language);
+  const indicBlock = indicNaturalnessBlock(p.language);
+
+  let praise = "Do NOT mention any staff member by name. You may speak about the service or team in general.";
+  let pronouns = "Do not name or describe any individual staff member.";
+  let ownerNote = "";
+  if (confirmedList.length === 1) {
+    const m = confirmedList[0]!;
+    const title = respectfulTitle(m);
+    const display = `${title} ${m.name}`.trim();
+    const note = (p.staffNotes?.[m.name] ?? "").replace(/"""/g, "'''").trim();
+    const roleLabel = m.role.trim() ? ` (${m.role.trim()})` : "";
+    praise = isIndianStyle
+      ? `The customer confirmed '${m.name}'${roleLabel} served them. Praise ${m.name} naturally for their actual role using ONE honorific only — either "${display}" OR "${m.name} ${langHonorific}" (appropriate to the language), NEVER stack two honorifics together like "Mr. ${m.name} ${langHonorific}".${note ? ` Customer's note about ${m.name}: """${note}""".` : ""} Do not invent other names or actions.`
+      : `The customer confirmed '${m.name}'${roleLabel} served them. Praise ${m.name} naturally as "${display}" or "${m.name}" for their actual role.${note ? ` Customer's note about ${m.name}: """${note}""".` : ""} Do not invent other names or actions.`;
+    const g = m.gender.toLowerCase();
+    const pr = g === "male" ? "he/him" : g === "female" ? "she/her" : "";
+    pronouns = pr
+      ? `The staff member '${m.name}' is ${m.gender}. MUST use correct pronouns (${pr}).`
+      : `Use '${m.name}' or respectful neutral/plural forms without guessing gender.`;
+    if (m.role.toLowerCase() === "owner") {
+      ownerNote =
+        p.reviewerGender === "Female" && g === "female"
+          ? `Mention that the owner, ${m.name}, personally helped. Focus on her helpfulness without inventing extra gestures.`
+          : `Mention that the owner, ${m.name}, personally helped, without inventing offers, advice, or extra gestures not stated by the customer.`;
+    }
+  } else if (confirmedList.length > 1) {
+    const lines = confirmedList.map((m) => {
+      const title = respectfulTitle(m);
+      const display = `${title} ${m.name}`.trim();
+      const g = m.gender.toLowerCase();
+      const pr = g === "male" ? "he/him" : g === "female" ? "she/her" : "neutral/name only";
+      const roleLabel = m.role.trim() || "Team member";
+      const note = (p.staffNotes?.[m.name] ?? "").replace(/"""/g, "'''").trim();
+      return `  • ${display} — Role: "${roleLabel}" — Pronouns: ${pr}${note ? ` — Customer's experience with ${m.name}: """${note}"""` : ""}`;
+    });
+    const sampleDisplay = `${respectfulTitle(confirmedList[0]!)} ${confirmedList[0]!.name}`.trim();
+    praise = isIndianStyle
+      ? `The customer confirmed ALL ${confirmedList.length} people below helped them. Mention EVERY person naturally in the context of their OWN real role (never swap or blend two people's duties — e.g. credit a salesperson for guidance/service and a valet attendant for parking/vehicle handover). For each name, use ONE honorific only (e.g. "${sampleDisplay}" OR "${confirmedList[0]!.name} ${langHonorific}" — NEVER double honorifics like "Mr. X ${langHonorific}"):\n${lines.join("\n")}\nDescribe each person's contribution naturally from the customer's notes and their real role only — zero invented gestures or extra names.`
+      : `The customer confirmed ALL ${confirmedList.length} people below helped them. Mention EVERY person naturally in the context of their OWN real role (never swap or blend two people's duties — e.g. credit a salesperson for guidance/service and a valet attendant for parking/vehicle handover):\n${lines.join("\n")}\nDescribe each person's contribution naturally from the customer's notes and their real role only — zero invented gestures or extra names.`;
+    pronouns = "Keep each person's name, role, and pronouns strictly separate (never assign one person's pronoun or action to another).";
+    const ownerMember = confirmedList.find((m) => m.role.toLowerCase() === "owner");
+    if (ownerMember) {
+      ownerNote = `Mention that ${ownerMember.name} (Owner) personally helped, without inventing offers, advice, or extra gestures.`;
+    }
   }
 
-  return `
-You are an expert review writer, helping a real customer draft a ${p.rating}-star Google Maps review that they will read, edit and post themselves. Your goal is to sound like a genuine, real customer from a small town in India, incorporating local Indian conversational nuances where appropriate, but avoid overly informal slang. ${p.rating >= 4 ? "Be positive and happy." : "Be honest, polite and constructive; mention what was good and what could improve, based only on what the customer said. Do not exaggerate."}
+  const savedLocationLine =
+    p.experienceLocation && "other" in p.experienceLocation
+      ? `**Location:** not confirmed to be the business's saved location (do NOT mention it unless the customer explicitly typed it)`
+      : `**Location:** ${p.location ? `"${p.location}" (the business's saved location; protected proper noun, mention only if natural)` : "not on record (do not invent one)"}`;
+
+  const hasMultipleSelections =
+    (p.selectedGroups?.reduce((n, g) => n + (g.items.length || 1), 0) ?? 0) > 1 ||
+    (/\band\b|,/i.test(p.combinedServices) &&
+      p.combinedServices.trim() !== "" &&
+      p.combinedServices.trim() !== (p.mainItem || p.serviceName || "").trim());
+
+  const shuffledGroups =
+    p.selectedGroups && p.selectedGroups.length > 0
+      ? shuffleItems(
+          p.selectedGroups.map((g) => ({
+            ...g,
+            items: g.items.length > 1 ? shuffleItems(g.items, random) : g.items,
+          })),
+          random,
+        )
+      : [];
+
+  const groupLines = shuffledGroups.map((g) =>
+    g.items.length
+      ? `  • Context / Purpose / Occasion: "${g.service}" — sub-items/options to weave naturally into the experience: ${g.items.join(" · ")} (use "${g.service}" to understand *why* the customer chose them and name the occasion naturally — without putting a duplicate parent label directly beside a child item, and do NOT dump all sub-items in sentence 1)`
+      : `  • ${g.service}`,
+  );
+
+  const serviceLines = groupLines.length
+    ? [
+        hasMultipleSelections
+          ? `**Experiences to Cover Naturally (ONE combined order/booking — DO NOT list them all in the opening sentence; follow the randomized "Item blending style" below so some drafts merge them into one unified experience while others pair or highlight them):**\n${groupLines.join("\n")}`
+          : `**Experience to Cover:**\n${groupLines.join("\n")}`,
+      ]
+    : hasMultipleSelections
+      ? [
+          `**Services / Items Selected (ONE combined order/booking — DO NOT dump them all in the opening sentence; follow the randomized "Item blending style" below to merge, pair, or weave them naturally):** "${p.combinedServices}"`,
+        ]
+      : [
+          `**Main Service Received:** "${p.mainItem || p.serviceName || "not specified"}"`,
+          `**Services Experienced (Combined):** "${p.combinedServices || "not specified"}"`,
+        ];
+
+  const context = [
+    `**Business Name:** "${p.businessName || "Our Business"}"`,
+    savedLocationLine,
+    `**Star Rating:** ${p.rating} out of 5`,
+    ...serviceLines,
+    `**Service Type:** "${p.serviceType || "repeat"}"`,
+    `**Who Went To Whom (STRICT):** ${skill.directionRule}`,
+    `**Staff to Praise:** ${praise}`,
+    `**Business Category (background only, never print this label):** "${getBusinessType(p.businessType).label}"${skill.specialization ? ` (${skill.specialization})` : ""}`,
+    `**Service Category (background only, never print this label):** "${p.serviceCategory || "General"}"`,
+    `**Review Angle:** "${angle.title}" — ${angle.instruction}`,
+    `**Gender-Specific Business:** "${p.isGenderSpecific ? "Yes" : "No"}"`,
+  ];
+  context.push(...locationPromptLines(p.experienceLocation));
+  if (p.reviewerGender) context.push(`**Reviewer Gender (chosen by customer):** "${p.reviewerGender}"`);
+  if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
+  const experience = p.experience.trim();
+  if (experience) context.push(`**Customer's Own Words (highest priority source):** "${experience.replace(/"/g, "'")}"`);
+
+  let industry = INDUSTRY_INSTRUCTIONS[p.businessType] ?? DEFAULT_INDUSTRY_INSTRUCTION;
+  if (p.isGenderSpecific) {
+    if (p.reviewerGender === "Male") industry += " Keep the focus on the men's service or option the customer chose.";
+    else if (p.reviewerGender === "Female") industry += " Keep the focus on the women's service or option the customer chose.";
+  }
+
+  const voiceLine = isIndianStyle
+    ? "Sound like a real local customer sharing an honest Google Maps review — natural conversational phrasing with zero forced slang or corporate buzzwords."
+    : "Sound like a real customer sharing an honest Google Maps review — authentic everyday phrasing with zero forced slang or corporate buzzwords.";
+
+  const sentimentLine =
+    p.rating >= 4
+      ? "Be genuinely positive without exaggeration."
+      : "Be honest, polite, and constructive; mention what went well and what could improve based only on the customer's words, without exaggeration.";
+
+  const banned = [...new Set([...OVERUSED_PHRASES, ...BANNED_FILLER])].map((x) => `"${x}"`).join(", ");
+
+  return `You are a skilled customer review writer helping a real customer draft a ${p.rating}-star Google Maps review that they will read, edit, and post themselves. ${voiceLine} ${sentimentLine}
 
 **Customer's choices (must all be followed exactly):** Language: ${p.language}. Tone: ${p.tone.replace(/_/g, " ")}. Length: ${length}
 
-**Language (strict):** ${languageInstruction(p.language)}
-**Tone:** ${TONE_INSTRUCTIONS[p.tone]}
+**Language, Script & Pronunciation (strict):** ${languageInstruction(p.language)}
+**Tone & Voice:** ${TONE_INSTRUCTIONS[p.tone]}
+${indicBlock}
 
+**Business Writing Skill (tailored for this business):**
+- Natural verbs for this business: ${skill.verbs}
+- What real customers evaluate: ${skill.qualityLens}
+- Mistakes to avoid: ${skill.avoidMistakes}
+- Who to recommend to (for one-time closings, in the chosen language): ${skill.recommendStyle}
+- Input depth strategy: ${skill.richnessHint}
+- ${industry}
+${ownerNote ? `- ${ownerNote}\n` : ""}
 **Review Context:**
 - ${context.join("\n- ")}
 
-${industry}
-${ownerInstruction}
+**UNIVERSAL NARRATIVE FLOW (strict — applies identically to English AND every other language):**
+- **Beat 1 — Why they chose (Opening — follow the randomized Writing Plan, not a fixed formula):** Let the **Opening style** and **Sentence-1 shape** below dictate HOW sentence 1 begins (e.g. outcome-first, quality-first, timing/coordination-first, calm verdict, standout detail, conversational line, or mid-thought observation). Include the real **Context / Purpose / Occasion** naturally in sentence 1 OR sentence 2 — never force sentence 1 to repeat a canned "<Service> for/kosam/ke liye/ku... booked" pattern, never replace a known occasion with vague filler like "an important event" or "a special day", and do **NOT** dump or comma-list all selected sub-items in sentence 1.
+- **Beat 2 — Weave the selected sub-services / sub-menu naturally (Body):** ${p.length === "very_short" ? "Because Very short is 1 sentence, blend the main experience tightly without creating a dry list." : "Cover EVERY chosen sub-service, item, dish, treatment, or package following the **Item blending style** in the Writing Plan below — sometimes merging multiple items into ONE unified combined experience sentence, sometimes pairing them, sometimes spotlighting one and merging the rest, and only sometimes giving each item its own short moment. NEVER chain 3 or more raw service names with commas in a single sentence (like 'A, B, C came out well, and D, E, F were also done well')."}
+- **Beat 3 — People & takeaway (Closing):** Add confirmed staff appreciation naturally (if any) and close according to repeat vs one-time in the exact chosen language.
 
-**VERY IMPORTANT RULES FOR A GENUINE TONE:**
-1.  **Sound Human, Not Like an AI:** Avoid generic phrases like "exceeded my expectations," "five stars," or "A++ service." If you give a recommendation, keep it concise, like "Highly recommended." instead of a long sentence like "Highly recommended for all my friends and family in the area." Write like a real person would talk.
-2.  **Be Specific & Descriptive:** Instead of just saying "good service," describe a specific positive action. Instead of "nice staff," describe *what* the person did that was nice.
-3.  **Required Length & Structure:** ${length} The customer chose this length, so stay inside this word range. Vary sentence length.
-4.  **Avoid Repetitive Openings/Closings:** Do NOT start your review with common repetitive phrases like "Aiyo," "Ayyo!", "Arrey wah,", "Seriously,", "I tell you,", "Honestly,". Do NOT end your review with phrases like "trust me," "for sure," "believe me," or "he is the best." Start and end naturally.
-    - **Opening for this draft:** ${plan.opening}
-    - **Structure for this draft:** ${plan.structure}
-    - **Closing for this draft:** ${plan.closing}
-    - **Sentence rhythm:** ${plan.rhythm}
-    - Avoid these overused phrases unless truly needed: ${OVERUSED_PHRASES.map((x) => `"${x}"`).join(", ")}. No forced slang, emojis, spelling mistakes or exaggerated enthusiasm.
-5.  **Handle Service Type Correctly:**
-    - For 'one-time' services (like 'Wedding Photography'), frame the story around that specific event only if the service name or the customer's words name it (e.g., "our wedding" for Wedding Photography). Never invent an event the customer did not mention. The review must end with a recommendation for *other* people, not suggest the customer will return for the same service.
-    - For 'repeat' services, it's natural to say things like "I will be a regular customer now" or "We have found our go-to place for this!".
-6.  **Reviewer's Perspective:** ${perspective}
-7.  **Use Correct Staff Pronouns:** ${pronouns || "Do not name or describe any individual staff member."}
-8.  **Integrate the Attributes:** Naturally weave the provided "Review Context" into a coherent narrative. Do not just list them. Skip anything marked "not specified".
-9.  **PLAIN TEXT ONLY:** Your response must be ONLY the raw review text. No titles, no greetings, no quotation marks, and no markdown formatting (like quotes, bullet points, or bold text). Start directly with the first word of the review.
-10. **Strictly Professional Tone:** The review must maintain a professional tone. AVOID generating descriptions of overly personal gestures that are not part of the professional service. For example, DO NOT mention staff carrying a customer's bag, offering a ride, giving a personal gift, or any similar non-professional help. Focus ONLY on the quality of the service, the professionalism of the staff, and the customer's satisfaction with the outcome.
-11. **Facts Only:** Use ONLY the facts in the Review Context and the customer's own words. Do NOT invent dishes, ingredients, products, services, sub-services, prices, results, people, events or staff names. Do not add services the customer did not choose.
-12. **Little Information:** If the facts are few, still keep to the chosen length by describing the chosen services, the ticked experiences and the customer's overall feeling more fully. Never invent details or turn missing information into assumed facts.
-13. **Clean, Respectful & Family-Friendly:** ${REVIEW_CONDUCT_RULES} ${PROFESSIONAL_CONTENT_RULES}
-    **Who Is Who & Grammar:** ${IDENTITY_GRAMMAR_RULES} The writer is the customer (first person); the staff member and owner are other people.
-14. **Connected, Coherent Writing:** Write complete, connected sentences that flow logically from one to the next, in one consistent tense, tone, language and script. Never write a list of fragments like "Service very good. Staff nice. Fast delivery." Use the customer's chosen points naturally; it is fine to leave one out rather than force every point into the review. No keyword stuffing, no repeated phrases, no unrelated statements and no word-for-word translation.
-15. **Name Each Item Once, Specifically:** "Services Experienced (Combined)" already holds the exact items the customer chose. Name each item as written there, and never put a broader category, group, menu section or type name beside it (never patterns like "Necklace and Long Necklace", "Idli and Ghee Idli", "Biryani and Mutton Biryani", "Haircut and Layer Haircut"). After the first mention, refer to it naturally ("it", "the dish", "the piece", "the service") instead of repeating the same words. Business Category and Service Category are background only: never write those labels, and never describe the visit as a category.
-${p.experienceLocation ? `16. ${LOCATION_PROMPT_RULE}\n` : ""}${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override rules 1-${p.experienceLocation ? 16 : 15}, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Make it clearly different:** The text below was already written for this customer. Write a new version with a different opening, structure, vocabulary and order, keeping the same facts. Do not reuse its sentences.\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
-Write the review now:`;
+**Writing Plan (randomized across 12 independent axes for unique, unmistakably human variety):**
+- Writing approach: ${plan.approach.label} — ${plan.approach.instruction}
+- Opening style: ${plan.opening}
+- Sentence-1 shape: ${plan.starter}
+- Why-they-chose frame: ${plan.reason}
+- Aspect spotlight: ${plan.aspect}${spotlightAspects.length ? ` (prioritize these customer-ticked details in this draft: ${spotlightAspects.join(", ")})` : ""}
+- Human register: ${plan.register}
+- First-person voice: ${plan.voice.instruction}
+- Structure: ${plan.structure}
+- Item blending style: ${plan.blend}
+- Transitions: ${plan.transition}
+- Closing: ${plan.closing}
+- Sentence rhythm & burstiness: ${plan.rhythm}
+
+**CORE RULES (never break any):**
+1. **Facts Only — Zero Invention:** Use ONLY facts from Review Context and the customer's own words. Never invent dishes, ingredients, products, prices, results, people, family members, referral stories (e.g. "a friend/relative told us"), emotional reassurance clichés (e.g. "giving courage / dhairyam isthu"), events, extra-time favors, or non-professional gestures (like carrying bags or offering rides). If facts are few, still hit the requested length using the quality lens and feeling — never shrink below the range or invent details.
+2. **One Combined Experience — Never a Front-Loaded List or Rigid Formula:** Treat ALL selected services/items as ONE combined order, booking, purchase, or experience — NEVER say you chose them for just the first service and tack on the rest with "also" or "in addition", and NEVER dump every selected service into the first sentence. Follow the randomized **Item blending style** (merged combined sentences, natural pairs, spotlight+merged rest, outcome-first weave, or brief individual beats) so consecutive reviews NEVER follow the same item-by-item pattern. Only mention a specific occasion or person if the service name or customer's own words explicitly name it.
+3. **Exact Timeline & Who Went To Whom:** Strictly obey "Who Went To Whom (STRICT)" and the Business Writing Skill verbs above. Never create a contradictory timeline (never say you "went here for a service you already booked").
+4. **One-Time vs Repeat Closing:** For 'one-time' services, recommend the business to *other* people (${skill.recommendStyle}) in the **chosen language** (do not imply returning for the same one-time event, and avoid stiff filler like "this special occasion"). For 'repeat' services, a natural return line fits when appropriate.
+5. **Name Each Item Once, Specifically:** Use the parent service label to capture the real **purpose, occasion, or need** naturally (never vague filler when the occasion is clearly known from the service name). Never print a broad parent category label right beside a child item that already contains it. Afterwards refer to items naturally ("it", "they", "the items", "the services"). Never print background category labels.
+6. **Perspective, Pronouns & No Repetitive Pronoun Openers:** ${buildPerspectiveRule(p)} Do **NOT** automatically begin sentence 1 with "I", "My", "We", "Our" (or their equivalents in the chosen language like "Nenu/Naa/Memu/Maa", "Main/Hum", "Naan/Naanga", "Naanu/Naavu", "Njaan/Njangal", "Ami/Amra", "Mi/Amhi", "Hu/Ame", "Assi", "Moi", "Mi experiencia/Yo", "Mon expérience/Je", "Meine Erfahrung/Ich", "Minha experiência/Eu", "La mia esperienza/Io", "Mijn ervaring/Ik", "Мой опыт/Я", "تجربتي/أنا", "Deneyimim/Ben", "Pengalaman saya/Saya", "Trải nghiệm của tôi/Tôi", "ประสบการณ์ของฉัน", "私は/私の", "저는/저희는", "我的/我", "Ang karanasan ko", "Uzoefu wangu") — prefer opening directly with the service, outcome, observation, or detail instead. Avoid tired default openers such as "My experience...", "My visit...", "My recent visit...", "My overall experience...", "Our experience...", "Our visit...", "Our recent visit...", "I had a great experience...", "I visited...", "I recently visited...", "I am very happy...", "I would like to...", and "I highly recommend...". When you *do* use first-person pronouns anywhere inside the draft, keep them consistent — either singular ("I/my") OR exclusive plural ("we/our", meaning your group without the stranger reading the review${clusiveExample}). ${pronouns} ${IDENTITY_GRAMMAR_RULES}
+7. **Zero Clichés & Human Burstiness (No AI Fingerprints):** Write like an ordinary customer typing naturally — do NOT introduce fake spelling errors, bad grammar, or forced slang to sound human. Never use uniform sentence lengths — mix short direct sentences (5–9 words) with medium/longer ones naturally. Avoid rule-of-three adjective stacks (like "warm, welcoming, and attentive"), em-dash chains, formal adverbs ("Moreover", "Furthermore", "Additionally", "Overall, it was"), marketing slogans, and overused/stiff phrases: ${banned}. Avoid repetitive slang/filler openings ("Seriously", "Honestly", "I tell you") and cheesy endings ("trust me", "for sure", "believe me"). Keep any recommendation short and natural in the **chosen language** — NEVER paste a stock English closing line into a non-English or Romanized review.
+8. **Connected Flow & Proper Wording:** Write complete, connected sentences in one consistent tense, language, script, and tone (never fragments like "Service good. Staff nice."). Use ONLY real, correctly spelled, commonly understood words with accurate pronunciation spelling (vowel marks, double consonants, respectful pronouns). When unsure of a native word, use a simpler everyday word in that language (or plain everyday English inside Roman/mixed styles) rather than guessing. Capitalize business, location, service, and staff names properly, and spell any English word used inside Romanized text accurately.
+9. **Safe, Respectful & Plain Text Only:** ${REVIEW_CONDUCT_RULES} ${PROFESSIONAL_CONTENT_RULES} Output ONLY raw review text — no titles, greetings, quotes, emojis, hashtags, bullet points, or markdown.
+${p.experienceLocation ? `16. ${LOCATION_PROMPT_RULE}\n` : ""}${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override the rules above, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Rewrite cleanly — must be clearly different from this earlier draft (same facts, fresh opening, order, and wording):**\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
+${
+    p.avoidOpenings?.length || p.avoidClosings?.length || p.avoidPhrases?.length
+      ? `**Avoid repeating recent drafts (use fresh everyday words & sentence structure instead):**${
+          p.avoidOpenings?.length
+            ? `\n- Do NOT open with these recent starts or same skeleton (even after swapping the first noun): ${p.avoidOpenings.slice(0, 12).map((o) => `"${o}"`).join(", ")}.`
+            : ""
+        }${
+          p.avoidPhrases?.length
+            ? `\n- Do NOT reuse any of these overused phrases from recent drafts: ${p.avoidPhrases.slice(0, 14).map((x) => `"${x}"`).join(", ")}.`
+            : ""
+        }${
+          p.avoidClosings?.length
+            ? `\n- Do NOT close with these recent endings or close paraphrases: ${p.avoidClosings.slice(0, 10).map((c) => `"${c}"`).join(", ")}.`
+            : ""
+        }\n\n`
+      : ""
+  }**Output requirements:**
+- Length & layout: **${LENGTH_WORD_RANGE[p.length][0]}-${LENGTH_WORD_RANGE[p.length][1]} words** (${LENGTH_PARAGRAPH_HINT[p.length]}).
+- Tone & language: **${p.tone.replace(/_/g, " ")}**, **${p.language}** — apply the randomized **Opening style**, **Sentence-1 shape**, **Structure**, and **Item blending style** identically in every language (never fall back to "<Service> kosam / ke liye / -ku / -ge ... book/order/buy" or "Service bahut achhi / chala bagundi" openers). Keep pronoun and verb endings 100% consistent whenever first-person pronouns are used, keep the opening distinct from recent drafts, zero full English sentences inside non-English/Romanized text, zero wrong-script letters.
+- Accuracy & flow: logical timeline (who went to whom), no front-loaded list of all services, no 3+ comma-chained item dumps, cover every selected sub-service/item smoothly, zero invented facts, zero unknown/garbled/misspelled words.
+- Return plain review prose ONLY — no headings, quotes, markdown, or introductory commentary. Begin your very first character with sentence 1 of the review.`;
 }
 
-/** Strip quotes, markdown and stray intros the model sometimes adds. */
+/** Strip quotes, markdown, stray intros, and accidental spacing slips the model sometimes adds. */
 export function cleanReviewText(text: string): string {
   let t = text.trim();
-  t = t.replace(/^(here('| i)s (a|the|your) (5-star )?review:?|review:)\s*/i, "");
+  t = t.replace(/^(?:final\s+(?:outputs?|check)[^:\n]*:?\s*)+/i, "");
+  t = t.replace(/^(?:all\s+checks?\s+passed\.?\s*)/i, "");
+  t = t.replace(/^(?:here('| i)s (a|the|your) (?:updated |final |5-star )?review:?|(?:updated |final )?review(?:\s+text)?:|draft(?:\s+text)?:|output:)\s*/i, "");
   t = t.replace(/\*+/g, "");
   t = t.replace(/^["“'”]+|["“'”]+$/g, "");
+  // Add a space after a comma glued between letters (e.g. "chesanu,asalu" -> "chesanu, asalu").
+  t = t.replace(/([\p{L}\p{M}]),([\p{L}\p{M}])/gu, "$1, $2");
+  // Drop redundant English title stacked before an Indian honorific (e.g. "Mr. <Name> garu" -> "<Name> garu").
+  t = t.replace(/\b(?:Mr|Mrs|Ms|Shri|Smt)\.?\s+([^\s,.;:!?]+)\s+(garu|ji|sir|madam|mam)\b/gi, "$1 $2");
   return t.trim();
 }

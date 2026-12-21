@@ -45,6 +45,12 @@ function PublicOfferPage() {
     queryFn: () => getPublicOffer({ data: { code } }),
   });
   useBusinessPageTheme(offer?.business_id ?? null);
+  const nowMs = Date.now();
+  const isInactive = offer ? offer.status !== "active" : false;
+  const startsAtMs = offer?.starts_at ? Date.parse(offer.starts_at) : NaN;
+  const notStarted = offer ? Number.isFinite(startsAtMs) && startsAtMs > nowMs : false;
+  const expiresAtMs = offer?.expires_at ? Date.parse(offer.expires_at) : NaN;
+  const expired = offer ? Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs : false;
   const exhausted = offer ? promotionIsExhausted(offer) : false;
 
   const claimMut = useMutation({
@@ -93,7 +99,17 @@ function PublicOfferPage() {
                 {offer.expires_at && <div>Valid until: {new Date(offer.expires_at).toLocaleDateString("en-IN")}</div>}
                 {offer.terms && <div>Terms: {offer.terms}</div>}
               </div>
-              {exhausted ? <p role="status" className="text-sm text-muted-foreground">This offer has reached its redemption limit.</p> : claimedCode ? (
+              {isInactive ? (
+                <p role="status" className="text-sm text-muted-foreground">This offer is currently inactive or unavailable.</p>
+              ) : notStarted ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  This offer hasn&apos;t started yet. Available from {new Date(offer.starts_at!).toLocaleDateString("en-IN")}.
+                </p>
+              ) : expired ? (
+                <p role="status" className="text-sm text-muted-foreground">This offer has expired.</p>
+              ) : exhausted ? (
+                <p role="status" className="text-sm text-muted-foreground">This offer has reached its redemption limit.</p>
+              ) : claimedCode ? (
                 <div className="rounded-lg border border-primary/40 bg-primary/10 p-4 text-center space-y-2">
                   <p className="text-sm font-medium">Your voucher is ready to use!</p>
                   <Button size="sm" className="max-w-full h-auto whitespace-normal break-all" onClick={async () => { try { await navigator.clipboard.writeText(claimedCode); toast.success("Code copied"); } catch { toast.error("Could not copy. Your code is shown above."); } }}>Copy Code: {claimedCode}</Button>

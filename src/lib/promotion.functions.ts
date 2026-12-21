@@ -228,7 +228,7 @@ export const getPublicOffer = createServerFn({ method: "GET" })
     const pub = createPublicClient();
     const { data: offer, error } = await pub
       .from("promotion_offers")
-      .select("id,code,kind,scope,business_id,title,description,campaign_name,discount_type,discount_value,max_discount_paise,min_purchase_paise,applicable_modules,terms,status,expires_at,used_count,max_uses")
+      .select("id,code,kind,scope,business_id,title,description,campaign_name,discount_type,discount_value,max_discount_paise,min_purchase_paise,applicable_modules,terms,status,starts_at,expires_at,used_count,max_uses")
       .eq("code", data.code.trim().toUpperCase())
       .maybeSingle();
     if (error) throw new Error("The offer could not be loaded. Please try again.");
@@ -242,6 +242,14 @@ export const getPublicOffer = createServerFn({ method: "GET" })
     return { ...offer, businessName };
   });
 
+function normalizeClaimantIdentifier(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.includes("@")) return trimmed.toLowerCase();
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return trimmed.toLowerCase();
+}
+
 export const claimPublicOffer = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     code: z.string().trim().min(1).max(60),
@@ -251,11 +259,13 @@ export const claimPublicOffer = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data }) => {
     const pub = createPublicClient();
+    const normalizedContact = normalizeClaimantIdentifier(data.claimantContact || data.claimantKey);
+    const normalizedKey = normalizeClaimantIdentifier(data.claimantKey || data.claimantContact);
     const { data: res, error } = await pub.rpc("claim_promotion_offer", {
       _code: data.code,
-      _claimant_key: data.claimantKey,
+      _claimant_key: normalizedKey,
       _claimant_name: data.claimantName,
-      _claimant_contact: data.claimantContact,
+      _claimant_contact: normalizedContact,
     });
     if (error) throw new Error(error.message);
     return res as { ok: boolean; error?: string; already_claimed?: boolean; claim_id?: string; code?: string };

@@ -217,10 +217,10 @@ export function repairPlaceSpellings(text: string, p: ProtectedPlaces): string {
   let out = text;
   for (const name of [...p.names].sort((a, b) => b.length - a.length)) {
     if (!/[A-Za-z]/.test(name)) continue;
-    out = out.replace(wordRe(name, "gi"), (m) => { masks.push(m); return `\u0000${masks.length - 1}\u0000`; });
+    out = out.replace(wordRe(name, "gi"), (m) => { masks.push(m); return `\uE000${masks.length - 1}\uE000`; });
   }
   // Judge the language without the (usually English) business names.
-  const script = dominantPlaceScript(out.replace(/\u0000\d+\u0000/g, ""));
+  const script = dominantPlaceScript(out.replace(/\uE000\d+\uE000/g, ""));
   if (!script) return text;
   const canonicals = new Set<string>();
   for (const place of p.places) { const hit = verifiedPlace(place); if (hit) canonicals.add(hit.canonical); }
@@ -229,5 +229,5 @@ export function repairPlaceSpellings(text: string, p: ProtectedPlaces): string {
     if (!local) continue;
     for (const form of latinForms(canonical)) out = out.replace(wordRe(form, "gi"), local);
   }
-  return out.replace(/\u0000(\d+)\u0000/g, (_, i: string) => masks[Number(i)] ?? "");
+  return out.replace(/\uE000(\d+)\uE000/g, (_, i: string) => masks[Number(i)] ?? "");
 }

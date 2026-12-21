@@ -8,11 +8,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
+import { readAllPages } from "./complete-read";
 import { assertBusinessCapability } from "./industry-capabilities.functions";
 import {
   calculateGstBill,
   computeDrawerVariance,
   computeRecipeConsumption,
+  deriveOrderStatusFromTickets,
   estimateWaitMinutes,
   reconcilePayments,
   splitItemsIntoStationTickets,
@@ -32,6 +34,60 @@ async function requireBizManager(supabase: SupabaseClient<Database>, businessId:
   ]);
   if (canBiz.data === true || isAdmin.data === true) return userId;
   throw new Error("You don't have permission to manage operations for this business.");
+}
+
+async function requireOpsPermission(
+  supabase: SupabaseClient<Database>,
+  businessId: string,
+  perms: string[],
+) {
+  const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
+  const [canBiz, isAdmin, permOk] = await Promise.all([
+    supabase.rpc("can_manage_business", { _business_id: businessId }),
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    perms.length
+      ? supabase.rpc("has_any_business_permission", {
+          _business_id: businessId,
+          _permissions: perms,
+        })
+      : Promise.resolve({ data: false }),
+  ]);
+  if (canBiz.data === true || isAdmin.data === true || permOk.data === true) {
+    return {
+      userId,
+      isManager: canBiz.data === true || isAdmin.data === true,
+    };
+  }
+  throw new Error("You don't have permission to access this operations view.");
+}
+
+const OPS_WORKSPACE_PERMS = [
+  "kitchen.manage",
+  "bar.manage",
+  "tables.manage",
+  "orders.manage",
+  "delivery.manage",
+  "pos.operate",
+  "bookings.view",
+  "bookings.manage",
+  "queue.manage",
+  "finance.view",
+  "finance.manage",
+  "inventory.view",
+  "inventory.manage",
+  "housekeeping.manage",
+  "service_jobs.manage",
+  "rooms.manage",
+];
+
+export interface WaiterCallRow {
+  id: string;
+  order_id: string | null;
+  table_id: string | null;
+  table_label: string;
+  kind: "waiter_assistance" | "bill_requested";
+  detail: string;
+  created_at: string;
 }
 
 async function dbAdmin() {
@@ -303,7 +359,7 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, OPS_WORKSPACE_PERMS);
     const db = await dbAdmin();
 
     const [
@@ -329,6 +385,8 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       indRes,
       flagRes,
       globalModRes,
+      callEventsRes,
+      ackEventsRes,
     ] = await Promise.all([
       db
         .from<FloorRow>("restaurant_floors")
@@ -457,7 +515,68 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
           "platform_ops_modules",
         )
         .select("module_key, label, enabled_globally, min_plan"),
+      db
+        .from<{
+          id: string;
+          order_id: string;
+          event_type: string;
+          detail: string;
+          created_at: string;
+        }>("order_status_events")
+        .select("id, order_id, event_type, detail, created_at")
+        .eq("business_id", data.businessId)
+        .eq("event_type", "waiter_assistance")
+        .gte("created_at", new Date(Date.now() - 6 * 3_600_000).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(50),
+      db
+        .from<{ order_id: string; created_at: string }>("order_status_events")
+        .select("order_id, created_at")
+        .eq("business_id", data.businessId)
+        .eq("event_type", "waiter_call_ack")
+        .gte("created_at", new Date(Date.now() - 6 * 3_600_000).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(100),
     ]);
+
+    const ackedByOrder = new Map<string, number>();
+    for (const ack of ackEventsRes.data ?? []) {
+      const ts = new Date(ack.created_at).getTime();
+      const prev = ackedByOrder.get(ack.order_id) ?? 0;
+      if (ts > prev) ackedByOrder.set(ack.order_id, ts);
+    }
+    const orderById = new Map((ordersRes.data ?? []).map((o) => [o.id, o]));
+    const waiterCalls: WaiterCallRow[] = [];
+    const seenBillTables = new Set<string>();
+    for (const tbl of tablesRes.data ?? []) {
+      if (tbl.status === "bill_requested") {
+        seenBillTables.add(tbl.id);
+        waiterCalls.push({
+          id: `bill:${tbl.id}`,
+          order_id: null,
+          table_id: tbl.id,
+          table_label: tbl.label,
+          kind: "bill_requested",
+          detail: `Table ${tbl.label} requested the bill`,
+          created_at: (tbl as { updated_at?: string }).updated_at ?? new Date().toISOString(),
+        });
+      }
+    }
+    for (const ev of callEventsRes.data ?? []) {
+      const evTs = new Date(ev.created_at).getTime();
+      if ((ackedByOrder.get(ev.order_id) ?? 0) >= evTs) continue;
+      const ord = orderById.get(ev.order_id);
+      if (ord?.table_id && seenBillTables.has(ord.table_id)) continue;
+      waiterCalls.push({
+        id: ev.id,
+        order_id: ev.order_id,
+        table_id: ord?.table_id ?? null,
+        table_label: ord?.table_label ?? "",
+        kind: "waiter_assistance",
+        detail: ev.detail || "Waiter assistance requested",
+        created_at: ev.created_at,
+      });
+    }
 
     const itemsByTicket = new Map<string, KotTicketItemRow[]>();
     for (const item of ticketItemsRes.data ?? []) {
@@ -568,6 +687,7 @@ export const getOpsWorkspace = createServerFn({ method: "POST" })
       industryRecords: indRes.data ?? [],
       moduleFlags: flagRes.data ?? [],
       globalModules: globalModRes.data ?? [],
+      waiterCalls,
       analytics: {
         totalSales: Math.round(totalSales * 100) / 100,
         orderCount: completed.length,
@@ -710,7 +830,10 @@ export const updateTableStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+    ]);
     const db = await dbAdmin();
     const patch: Record<string, unknown> = {
       status: data.status,
@@ -746,7 +869,11 @@ export const openTableSession = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "pos.operate",
+      "bookings.manage",
+    ]);
     const db = await dbAdmin();
     const { data: session, error } = await db
       .from<{ id: string }>("table_sessions")
@@ -781,7 +908,10 @@ export const transferTableOrder = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, orderId: uuid, toTableId: uuid }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+    ]);
     const db = await dbAdmin();
     const [tblRes, ordRes] = await Promise.all([
       db
@@ -801,14 +931,24 @@ export const transferTableOrder = createServerFn({ method: "POST" })
     await db
       .from("customer_orders")
       .update({ table_id: tblRes.data.id, table_label: tblRes.data.label })
-      .eq("id", ordRes.data.id);
+      .eq("id", ordRes.data.id)
+      .eq("business_id", data.businessId);
     await db
       .from("kot_tickets")
       .update({ table_label: tblRes.data.label })
-      .eq("order_id", ordRes.data.id);
-    await db.from("dining_tables").update({ status: "order_placed" }).eq("id", tblRes.data.id);
+      .eq("order_id", ordRes.data.id)
+      .eq("business_id", data.businessId);
+    await db
+      .from("dining_tables")
+      .update({ status: "order_placed" })
+      .eq("id", tblRes.data.id)
+      .eq("business_id", data.businessId);
     if (ordRes.data.table_id && ordRes.data.table_id !== tblRes.data.id) {
-      await db.from("dining_tables").update({ status: "available" }).eq("id", ordRes.data.table_id);
+      await db
+        .from("dining_tables")
+        .update({ status: "available" })
+        .eq("id", ordRes.data.table_id)
+        .eq("business_id", data.businessId);
     }
     await db.from("order_status_events").insert({
       business_id: data.businessId,
@@ -937,7 +1077,13 @@ export const createPosOrder = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "pos.operate",
+      "tables.manage",
+      "orders.manage",
+      "finance.manage",
+      "bookings.manage",
+    ]);
     await assertBusinessCapability(data.businessId, "pos_billing");
     const db = await dbAdmin();
 
@@ -1158,8 +1304,14 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
-    await assertBusinessCapability(data.businessId, "food_kot");
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "kitchen.manage",
+      "bar.manage",
+      "tables.manage",
+      "orders.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     const db = await dbAdmin();
     const { data: ticket } = await db
       .from<Omit<KotTicketRow, "items">>("kot_tickets")
@@ -1168,6 +1320,10 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (!ticket) throw new Error("Ticket not found.");
+    await assertBusinessCapability(
+      data.businessId,
+      ticket.ticket_kind === "bot" ? "food_bot" : "food_kot",
+    );
 
     const nowIso = new Date().toISOString();
     const patch: Record<string, unknown> = {
@@ -1179,7 +1335,11 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
     if (data.status === "ready" && !ticket.ready_at) patch["ready_at"] = nowIso;
     if (data.status === "served" && !ticket.served_at) patch["served_at"] = nowIso;
 
-    await db.from("kot_tickets").update(patch).eq("id", ticket.id);
+    await db
+      .from("kot_tickets")
+      .update(patch)
+      .eq("id", ticket.id)
+      .eq("business_id", data.businessId);
     await db
       .from("kot_ticket_items")
       .update({
@@ -1191,28 +1351,42 @@ export const advanceKotTicketStatus = createServerFn({ method: "POST" })
               : data.status,
         ...(data.status === "ready" || data.status === "served" ? { completed_at: nowIso } : {}),
       })
-      .eq("ticket_id", ticket.id);
+      .eq("ticket_id", ticket.id)
+      .eq("business_id", data.businessId)
+      .neq("status", "rejected");
 
-    // Sync parent order and table status
-    const { data: ord } = await db
-      .from<{ id: string; table_id: string | null }>("customer_orders")
-      .select("id, table_id")
-      .eq("id", ticket.order_id)
-      .maybeSingle();
+    // Sync parent order and table status safely across ALL station tickets for this order
+    const [ordRes, siblingRes] = await Promise.all([
+      db
+        .from<{ id: string; table_id: string | null }>("customer_orders")
+        .select("id, table_id")
+        .eq("id", ticket.order_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{ id: string; status: TicketStatus }>("kot_tickets")
+        .select("id, status")
+        .eq("order_id", ticket.order_id)
+        .eq("business_id", data.businessId),
+    ]);
+    const ord = ordRes.data;
     if (ord) {
-      const tableMap: Partial<Record<TicketStatus, TableStatus>> = {
-        preparing: "preparing",
-        ready: "ready_to_serve",
-        served: "occupied",
-      };
-      if (data.status === "ready" || data.status === "preparing" || data.status === "served") {
-        await db.from("customer_orders").update({ status: data.status }).eq("id", ord.id);
+      const derived = deriveOrderStatusFromTickets(
+        (siblingRes.data ?? []).map((s) => (s.id === ticket.id ? { status: data.status } : s)),
+      );
+      if (derived.orderStatus) {
+        await db
+          .from("customer_orders")
+          .update({ status: derived.orderStatus })
+          .eq("id", ord.id)
+          .eq("business_id", data.businessId);
       }
-      if (ord.table_id && tableMap[data.status]) {
+      if (ord.table_id && derived.tableStatus) {
         await db
           .from("dining_tables")
-          .update({ status: tableMap[data.status], updated_at: nowIso })
-          .eq("id", ord.table_id);
+          .update({ status: derived.tableStatus, updated_at: nowIso })
+          .eq("id", ord.table_id)
+          .eq("business_id", data.businessId);
       }
       await db.from("order_status_events").insert({
         business_id: data.businessId,
@@ -1235,25 +1409,119 @@ export const rejectKotItem = createServerFn({ method: "POST" })
       .object({
         businessId: bizId,
         itemId: uuid,
-        status: z.enum(["preparing", "ready", "served", "rejected", "cancelled"]),
+        status: z.enum(["new", "preparing", "ready", "served", "rejected", "cancelled"]),
         reason: z.string().max(240).default(""),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "kitchen.manage",
+      "bar.manage",
+      "tables.manage",
+      "orders.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     const db = await dbAdmin();
+    const { data: item } = await db
+      .from<{ id: string; ticket_id: string; item_name: string; status: string }>("kot_ticket_items")
+      .select("id, ticket_id, item_name, status")
+      .eq("id", data.itemId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!item) throw new Error("Ticket item not found.");
+    const nowIso = new Date().toISOString();
     await db
       .from("kot_ticket_items")
       .update({
         status: data.status,
         reject_reason: data.reason,
-        ...(data.status === "ready" || data.status === "served"
-          ? { completed_at: new Date().toISOString() }
-          : {}),
+        ...(data.status === "ready" || data.status === "served" ? { completed_at: nowIso } : {}),
       })
       .eq("id", data.itemId)
       .eq("business_id", data.businessId);
+
+    // Log audit event and auto-advance parent ticket if all active items are ready/served
+    const [ticketRes, allItemsRes] = await Promise.all([
+      db
+        .from<{ id: string; order_id: string; ticket_no: string; status: TicketStatus }>("kot_tickets")
+        .select("id, order_id, ticket_no, status")
+        .eq("id", item.ticket_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{ id: string; status: string }>("kot_ticket_items")
+        .select("id, status")
+        .eq("ticket_id", item.ticket_id)
+        .eq("business_id", data.businessId),
+    ]);
+    const ticket = ticketRes.data;
+    if (ticket) {
+      await db.from("order_status_events").insert({
+        business_id: data.businessId,
+        order_id: ticket.order_id,
+        ticket_id: ticket.id,
+        event_type: "item_status",
+        from_status: item.status,
+        to_status: data.status,
+        detail: `${item.item_name}: ${data.status}${data.reason ? ` (${data.reason})` : ""}`,
+        actor_id: userId,
+      });
+      const activeItems = (allItemsRes.data ?? []).filter(
+        (x) => x.status !== "rejected" && x.status !== "cancelled",
+      );
+      if (activeItems.length > 0 && ticket.status !== "cancelled") {
+        let nextTicketStatus: TicketStatus | null = null;
+        if (activeItems.every((x) => x.status === "served")) nextTicketStatus = "served";
+        else if (activeItems.every((x) => x.status === "ready" || x.status === "served"))
+          nextTicketStatus = "ready";
+        else if (activeItems.some((x) => x.status === "preparing"))
+          nextTicketStatus = "preparing";
+        if (nextTicketStatus && nextTicketStatus !== ticket.status) {
+          const tPatch: Record<string, unknown> = {
+            status: nextTicketStatus,
+            updated_by: userId,
+            updated_at: nowIso,
+          };
+          if (nextTicketStatus === "ready") tPatch["ready_at"] = nowIso;
+          if (nextTicketStatus === "served") tPatch["served_at"] = nowIso;
+          await db
+            .from("kot_tickets")
+            .update(tPatch)
+            .eq("id", ticket.id)
+            .eq("business_id", data.businessId);
+          const siblings = await db
+            .from<{ id: string; status: TicketStatus }>("kot_tickets")
+            .select("id, status")
+            .eq("order_id", ticket.order_id)
+            .eq("business_id", data.businessId);
+          const derived = deriveOrderStatusFromTickets(siblings.data ?? []);
+          if (derived.orderStatus) {
+            await db
+              .from("customer_orders")
+              .update({ status: derived.orderStatus })
+              .eq("id", ticket.order_id)
+              .eq("business_id", data.businessId);
+          }
+          if (derived.tableStatus) {
+            const ord = await db
+              .from<{ table_id: string | null }>("customer_orders")
+              .select("table_id")
+              .eq("id", ticket.order_id)
+              .eq("business_id", data.businessId)
+              .maybeSingle();
+            if (ord.data?.table_id) {
+              await db
+                .from("dining_tables")
+                .update({ status: derived.tableStatus, updated_at: nowIso })
+                .eq("id", ord.data.table_id)
+                .eq("business_id", data.businessId);
+            }
+          }
+        }
+      }
+    }
     return { ok: true };
   });
 
@@ -1261,20 +1529,28 @@ export const reprintKotTicket = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, ticketId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
-    await assertBusinessCapability(data.businessId, "food_kot");
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "kitchen.manage",
+      "bar.manage",
+      "tables.manage",
+      "orders.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     const db = await dbAdmin();
     const { data: t } = await db
-      .from<{ reprint_count: number }>("kot_tickets")
-      .select("reprint_count")
+      .from<{ reprint_count: number; ticket_kind: "kot" | "bot" }>("kot_tickets")
+      .select("reprint_count, ticket_kind")
       .eq("id", data.ticketId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (!t) throw new Error("Ticket not found.");
+    await assertBusinessCapability(data.businessId, t.ticket_kind === "bot" ? "food_bot" : "food_kot");
     await db
       .from("kot_tickets")
       .update({ reprint_count: Number(t.reprint_count ?? 0) + 1 })
-      .eq("id", data.ticketId);
+      .eq("id", data.ticketId)
+      .eq("business_id", data.businessId);
     return { ok: true, reprintCount: Number(t.reprint_count ?? 0) + 1 };
   });
 
@@ -1296,7 +1572,11 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "pos.operate",
+      "finance.manage",
+      "tables.manage",
+    ]);
     const db = await dbAdmin();
     const { data: ord } = await db
       .from<OpsOrderRow>("customer_orders")
@@ -1318,11 +1598,26 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       staff_id: userId,
       idempotency_key: data.idempotencyKey,
     });
-    if (error && !/duplicate|unique/i.test(error.message)) throw new Error(error.message);
+    if (error) {
+      const isDuplicate = error.code === "23505" || /duplicate|unique/i.test(error.message);
+      if (isDuplicate) {
+        const existingPays = await db
+          .from<PosPaymentRow>("pos_payments")
+          .select("amount, status")
+          .eq("order_id", ord.id)
+          .eq("business_id", data.businessId);
+        const existingRec = reconcilePayments(
+          Number(ord.grand_total || ord.subtotal),
+          existingPays.data ?? [],
+        );
+        return { ...existingRec, deductedItems: 0, invoiceId: ord.invoice_id, duplicate: true };
+      }
+      throw new Error(error.message);
+    }
 
     const allPays = await db
       .from<PosPaymentRow>("pos_payments")
-      .select("amount, status")
+      .select("id, method, amount, reference_no, status, reason, created_at")
       .eq("order_id", ord.id)
       .eq("business_id", data.businessId);
     const rec = reconcilePayments(Number(ord.grand_total || ord.subtotal), allPays.data ?? []);
@@ -1333,7 +1628,8 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         payment_status: rec.paymentStatus,
         ...(rec.paymentStatus === "paid" ? { status: "completed" } : {}),
       })
-      .eq("id", ord.id);
+      .eq("id", ord.id)
+      .eq("business_id", data.businessId);
 
     if (ord.table_id) {
       await db
@@ -1342,7 +1638,8 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           status: rec.paymentStatus === "paid" ? "cleaning" : "payment_pending",
           updated_at: new Date().toISOString(),
         })
-        .eq("id", ord.table_id);
+        .eq("id", ord.table_id)
+        .eq("business_id", data.businessId);
     }
 
     // Idempotent single-shot recipe stock deduction on full payment
@@ -1406,11 +1703,13 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       await db
         .from("customer_orders")
         .update({ inventory_deducted_at: new Date().toISOString() })
-        .eq("id", ord.id);
+        .eq("id", ord.id)
+        .eq("business_id", data.businessId);
     }
 
     // Create linked tax invoice once on full payment if none exists yet, and mirror payments into invoice_payments
     let invoiceId = ord.invoice_id;
+    let createdInvoice = false;
     const taxRes = await db
       .from<TaxConfigRow & { default_tax_rate?: number | null }>("tax_configurations")
       .select("invoice_prefix, interstate_mode, default_tax_rate")
@@ -1435,7 +1734,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           name: "Service charge",
           qty: 1,
           rate: serviceChargeAmt,
-          tax_rate: defaultTaxRate,
+          tax_rate: 0,
         });
       }
       const { data: inv } = await db
@@ -1459,26 +1758,48 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         .single();
       if (inv) {
         invoiceId = inv.id;
+        createdInvoice = true;
         await db.from("customer_orders").update({ invoice_id: inv.id }).eq("id", ord.id);
       }
     }
 
     // Mirror POS payment/refund into invoice_payments and keep invoice totals synced
     if (invoiceId) {
-      const signedAmount = data.status === "refunded" ? -Math.abs(data.amount) : data.amount;
-      await db.from("invoice_payments").insert({
-        business_id: data.businessId,
-        invoice_id: invoiceId,
-        amount: signedAmount,
-        method: data.method,
-        reference: data.referenceNo || `POS-${ord.order_no}`,
-        note:
-          data.status === "refunded"
-            ? `POS refund for order ${ord.order_no}`
-            : `POS payment for order ${ord.order_no}`,
-        paid_on: new Date().toISOString().slice(0, 10),
-        created_by: userId,
-      });
+      if (createdInvoice) {
+        const rowsToMirror = (allPays.data ?? [])
+          .filter((p) => p.status === "verified" || p.status === "refunded")
+          .map((p) => ({
+            business_id: data.businessId,
+            invoice_id: invoiceId,
+            amount: p.status === "refunded" ? -Math.abs(Number(p.amount)) : Number(p.amount),
+            method: p.method,
+            reference: p.reference_no || `POS-${ord.order_no}`,
+            note:
+              p.status === "refunded"
+                ? `POS refund for order ${ord.order_no}`
+                : `POS payment for order ${ord.order_no}`,
+            paid_on: (p.created_at || new Date().toISOString()).slice(0, 10),
+            created_by: userId,
+          }));
+        if (rowsToMirror.length > 0) {
+          await db.from("invoice_payments").insert(rowsToMirror);
+        }
+      } else {
+        const signedAmount = data.status === "refunded" ? -Math.abs(data.amount) : data.amount;
+        await db.from("invoice_payments").insert({
+          business_id: data.businessId,
+          invoice_id: invoiceId,
+          amount: signedAmount,
+          method: data.method,
+          reference: data.referenceNo || `POS-${ord.order_no}`,
+          note:
+            data.status === "refunded"
+              ? `POS refund for order ${ord.order_no}`
+              : `POS payment for order ${ord.order_no}`,
+          paid_on: new Date().toISOString().slice(0, 10),
+          created_by: userId,
+        });
+      }
       await db
         .from("invoices")
         .update({
@@ -1555,9 +1876,22 @@ export const saveReservation = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     await assertBusinessCapability(data.businessId, "food_reservations");
     const db = await dbAdmin();
+    if (data.tableId) {
+      const tblCheck = await db
+        .from<{ id: string }>("dining_tables")
+        .select("id")
+        .eq("id", data.tableId)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (!tblCheck.data) throw new Error("Selected table not found for this business.");
+    }
     const { data: row, error } = await db
       .from<ReservationRow>("restaurant_reservations")
       .insert({
@@ -1577,7 +1911,11 @@ export const saveReservation = createServerFn({ method: "POST" })
       .single();
     if (error || !row) throw new Error(error?.message ?? "Failed to save reservation.");
     if (data.tableId) {
-      await db.from("dining_tables").update({ status: "reserved" }).eq("id", data.tableId);
+      await db
+        .from("dining_tables")
+        .update({ status: "reserved", updated_at: new Date().toISOString() })
+        .eq("id", data.tableId)
+        .eq("business_id", data.businessId);
     }
     return row;
   });
@@ -1594,7 +1932,11 @@ export const updateReservationStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     const db = await dbAdmin();
     const { error } = await db
       .from("restaurant_reservations")
@@ -1619,7 +1961,11 @@ export const addWaitlistEntry = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     await assertBusinessCapability(data.businessId, "food_reservations");
     const db = await dbAdmin();
     const active = await db
@@ -1661,7 +2007,11 @@ export const updateWaitlistStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "bookings.manage",
+      "queue.manage",
+    ]);
     const db = await dbAdmin();
     const patch: Record<string, unknown> = { status: data.status };
     if (data.status === "notified") patch["notified_at"] = new Date().toISOString();
@@ -1703,6 +2053,25 @@ export const saveRecipe = createServerFn({ method: "POST" })
     await requireBizManager(context.supabase, data.businessId);
     await assertBusinessCapability(data.businessId, "food_recipes");
     const db = await dbAdmin();
+    const productIds = [...new Set(data.ingredients.map((i) => i.productId))];
+    const [catRes, prodRes] = await Promise.all([
+      db
+        .from<{ id: string }>("catalog_items")
+        .select("id")
+        .eq("id", data.catalogItemId)
+        .eq("business_id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{ id: string }>("products")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .in("id", productIds),
+    ]);
+    if (!catRes.data) throw new Error("Menu item not found for this business.");
+    const validProducts = new Set((prodRes.data ?? []).map((p) => p.id));
+    if (productIds.some((id) => !validProducts.has(id))) {
+      throw new Error("One or more ingredients do not belong to this business.");
+    }
     const calc = computeRecipeConsumption(data.ingredients, 1, data.wastagePct, data.yieldQty);
     const { data: recipe, error } = await db
       .from<{ id: string }>("recipes")
@@ -1721,7 +2090,11 @@ export const saveRecipe = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error || !recipe) throw new Error(error?.message ?? "Failed to save recipe.");
-    await db.from("recipe_ingredients").delete().eq("recipe_id", recipe.id);
+    await db
+      .from("recipe_ingredients")
+      .delete()
+      .eq("recipe_id", recipe.id)
+      .eq("business_id", data.businessId);
     await db.from("recipe_ingredients").insert(
       data.ingredients.map((i) => ({
         recipe_id: recipe.id,
@@ -1756,19 +2129,22 @@ export const saveTaxConfig = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    const { error } = await db.from("tax_configurations").upsert({
-      business_id: data.businessId,
-      legal_name: data.legalName,
-      gstin: data.gstin.toUpperCase(),
-      state_code: data.stateCode,
-      default_tax_rate: data.defaultTaxRate,
-      prices_include_tax: data.pricesIncludeTax,
-      interstate_mode: data.interstateMode,
-      service_charge_enabled: data.serviceChargeEnabled,
-      service_charge_pct: data.serviceChargePct,
-      invoice_prefix: data.invoicePrefix.toUpperCase(),
-      updated_at: new Date().toISOString(),
-    });
+    const { error } = await db.from("tax_configurations").upsert(
+      {
+        business_id: data.businessId,
+        legal_name: data.legalName,
+        gstin: data.gstin.toUpperCase(),
+        state_code: data.stateCode,
+        default_tax_rate: data.defaultTaxRate,
+        prices_include_tax: data.pricesIncludeTax,
+        interstate_mode: data.interstateMode,
+        service_charge_enabled: data.serviceChargeEnabled,
+        service_charge_pct: data.serviceChargePct,
+        invoice_prefix: data.invoicePrefix.toUpperCase(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -1779,7 +2155,10 @@ export const openCashShift = createServerFn({ method: "POST" })
     z.object({ businessId: bizId, openingCash: z.number().min(0).max(10_000_000) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "pos.operate",
+      "finance.manage",
+    ]);
     const db = await dbAdmin();
     const { data: row, error } = await db
       .from<CashShiftRow>("cash_drawer_shifts")
@@ -1809,7 +2188,10 @@ export const closeCashShift = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "pos.operate",
+      "finance.manage",
+    ]);
     const db = await dbAdmin();
     const { data: shift } = await db
       .from<CashShiftRow>("cash_drawer_shifts")
@@ -1934,7 +2316,12 @@ export const saveIndustryRecord = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const userId = await requireBizManager(context.supabase, data.businessId);
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "housekeeping.manage",
+      "service_jobs.manage",
+      "bookings.manage",
+      "rooms.manage",
+    ]);
     const db = await dbAdmin();
     const { data: row, error } = await db
       .from<IndustryRecordRow>("industry_module_records")
@@ -1969,7 +2356,12 @@ export const updateIndustryRecordStatus = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireBizManager(context.supabase, data.businessId);
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "housekeeping.manage",
+      "service_jobs.manage",
+      "bookings.manage",
+      "rooms.manage",
+    ]);
     const db = await dbAdmin();
     await db
       .from("industry_module_records")
@@ -2001,6 +2393,384 @@ export const toggleBusinessOpsModule = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// ---------- Waiter Call Ack, Order KOT Status Badges & Role Pulse ----------
+export const acknowledgeTableCall = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        orderId: uuid.nullable().default(null),
+        tableId: uuid.nullable().default(null),
+        kind: z.enum(["waiter_assistance", "bill_requested"]).default("waiter_assistance"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "tables.manage",
+      "kitchen.manage",
+      "bar.manage",
+      "orders.manage",
+      "bookings.manage",
+      "pos.operate",
+    ]);
+    const db = await dbAdmin();
+    const nowIso = new Date().toISOString();
+    if (data.orderId) {
+      await db.from("order_status_events").insert({
+        business_id: data.businessId,
+        order_id: data.orderId,
+        event_type: "waiter_call_ack",
+        to_status: "acknowledged",
+        detail: "Call acknowledged by staff",
+        actor_id: userId,
+      });
+    }
+    if (data.kind === "bill_requested" && data.tableId) {
+      await db
+        .from("dining_tables")
+        .update({ status: "payment_pending", updated_at: nowIso })
+        .eq("id", data.tableId)
+        .eq("business_id", data.businessId);
+    }
+    return { ok: true };
+  });
+
+export const getKotStatusesForOrders = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, orderIds: z.array(uuid).max(120) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireOpsPermission(context.supabase, data.businessId, [
+      "kitchen.manage",
+      "bar.manage",
+      "tables.manage",
+      "orders.manage",
+      "delivery.manage",
+      "pos.operate",
+      "bookings.view",
+      "bookings.manage",
+      "shop.manage",
+    ]);
+    if (data.orderIds.length === 0) return {};
+    const db = await dbAdmin();
+    const { data: rows } = await db
+      .from<{
+        order_id: string;
+        ticket_no: string;
+        ticket_kind: "kot" | "bot";
+        station_name: string;
+        status: TicketStatus;
+        created_at: string;
+        target_prep_min: number;
+      }>("kot_tickets")
+      .select("order_id, ticket_no, ticket_kind, station_name, status, created_at, target_prep_min")
+      .eq("business_id", data.businessId)
+      .in("order_id", data.orderIds)
+      .order("created_at", { ascending: true });
+    const out: Record<
+      string,
+      {
+        ticket_no: string;
+        ticket_kind: "kot" | "bot";
+        station_name: string;
+        status: TicketStatus;
+        created_at: string;
+        target_prep_min: number;
+      }[]
+    > = {};
+    for (const r of rows ?? []) {
+      const list = out[r.order_id] ?? [];
+      list.push({
+        ticket_no: r.ticket_no,
+        ticket_kind: r.ticket_kind,
+        station_name: r.station_name,
+        status: r.status,
+        created_at: r.created_at,
+        target_prep_min: r.target_prep_min,
+      });
+      out[r.order_id] = list;
+    }
+    return out;
+  });
+
+export const updateOrderDispatchStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        orderId: uuid,
+        status: z.enum(["placed", "accepted", "preparing", "ready", "served", "completed", "cancelled"]),
+        note: z.string().max(240).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = await requireOpsPermission(context.supabase, data.businessId, [
+      "orders.manage",
+      "delivery.manage",
+      "tables.manage",
+      "kitchen.manage",
+      "bar.manage",
+      "pos.operate",
+      "bookings.manage",
+      "shop.manage",
+    ]);
+    const db = await dbAdmin();
+    const { data: ord } = await db
+      .from<{ id: string; status: string }>("customer_orders")
+      .select("id, status")
+      .eq("id", data.orderId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!ord) throw new Error("Order not found.");
+    const { error } = await db
+      .from("customer_orders")
+      .update({ status: data.status })
+      .eq("id", data.orderId)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    await db.from("order_status_events").insert({
+      business_id: data.businessId,
+      order_id: data.orderId,
+      event_type: "order_status",
+      from_status: ord.status,
+      to_status: data.status,
+      detail: data.note || `Order status → ${data.status}`,
+      actor_id: userId,
+    });
+    return { ok: true };
+  });
+
+export interface StaffOpsPulse {
+  kot: { newCount: number; accepted: number; preparing: number; ready: number; delayed: number } | null;
+  bot: { active: number; ready: number } | null;
+  waiterCalls: number | null;
+  dispatch: { ready: number; active: number } | null;
+  rooms: { arrivalsToday: number; departuresToday: number; enquiries: number } | null;
+  housekeepingOpen: number | null;
+  queueWaiting: number | null;
+  serviceJobsOpen: number | null;
+  ticketsOpen: number | null;
+  lowStockCount: number | null;
+}
+
+export const getStaffOpsPulse = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
+  .handler(async ({ data, context }): Promise<StaffOpsPulse> => {
+    const userId = (await context.supabase.auth.getUser()).data.user?.id ?? "";
+    const [canBiz, isAdmin, permRes] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      context.supabase
+        .from("staff_members")
+        .select("business_roles(permissions)")
+        .eq("business_id", data.businessId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .maybeSingle(),
+    ]);
+    const isAll = canBiz.data === true || isAdmin.data === true;
+    const rolePerms = new Set<string>(
+      ((permRes.data as { business_roles?: { permissions?: string[] } | null } | null)?.business_roles
+        ?.permissions ?? []) as string[],
+    );
+    const hasAny = (...ps: string[]) => isAll || ps.some((p) => rolePerms.has(p));
+
+    const showKot = hasAny("kitchen.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
+    const showBot = hasAny("bar.manage", "tables.manage", "orders.manage", "bookings.view", "bookings.manage", "queue.manage");
+    const showWaiter = hasAny("tables.manage", "orders.manage", "bookings.manage", "pos.operate");
+    const showDispatch = hasAny("delivery.manage", "orders.manage", "tables.manage", "pos.operate", "shop.manage");
+    const showRooms = hasAny("rooms.manage", "bookings.view", "bookings.manage");
+    const showHousekeeping = hasAny("housekeeping.manage", "rooms.manage", "bookings.manage");
+    const showQueue = hasAny("queue.manage", "bookings.view", "bookings.manage");
+    const showJobs = hasAny("service_jobs.manage", "bookings.manage");
+    const showTickets = hasAny("support.view", "support.manage");
+    const showStock = hasAny("inventory.view", "inventory.manage", "purchasing.manage");
+
+    const db = await dbAdmin();
+    const today = new Date().toISOString().slice(0, 10);
+    const nowMs = Date.now();
+    const [
+      ticketsRes,
+      ordersRes,
+      billTblRes,
+      callEvRes,
+      ackEvRes,
+      roomRes,
+      indRes,
+      queueRes,
+      supportRes,
+      prodRes,
+    ] = await Promise.all([
+      showKot || showBot
+        ? db
+            .from<{
+              ticket_kind: "kot" | "bot";
+              status: TicketStatus;
+              created_at: string;
+              target_prep_min: number;
+            }>("kot_tickets")
+            .select("ticket_kind, status, created_at, target_prep_min")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("served","cancelled")')
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showDispatch
+        ? db
+            .from<{ status: string; mode: string }>("customer_orders")
+            .select("status, mode")
+            .eq("business_id", data.businessId)
+            .in("status", ["placed", "accepted", "preparing", "ready"])
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showWaiter
+        ? db
+            .from<{ id: string }>("dining_tables")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .eq("status", "bill_requested")
+        : Promise.resolve({ data: null }),
+      showWaiter
+        ? db
+            .from<{ order_id: string; created_at: string }>("order_status_events")
+            .select("order_id, created_at")
+            .eq("business_id", data.businessId)
+            .eq("event_type", "waiter_assistance")
+            .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
+            .limit(50)
+        : Promise.resolve({ data: null }),
+      showWaiter
+        ? db
+            .from<{ order_id: string; created_at: string }>("order_status_events")
+            .select("order_id, created_at")
+            .eq("business_id", data.businessId)
+            .eq("event_type", "waiter_call_ack")
+            .gte("created_at", new Date(nowMs - 6 * 3_600_000).toISOString())
+            .limit(100)
+        : Promise.resolve({ data: null }),
+      showRooms
+        ? db
+            .from<{ check_in: string; check_out: string; status: string }>("room_reservations")
+            .select("check_in, check_out, status")
+            .eq("business_id", data.businessId)
+            .not("status", "in", '("cancelled","checked_out")')
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showHousekeeping || showJobs
+        ? db
+            .from<{ industry_key: string; record_type: string; status: string }>(
+              "industry_module_records",
+            )
+            .select("industry_key, record_type, status")
+            .eq("business_id", data.businessId)
+            .in("status", ["open", "in_progress", "approved"])
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showQueue
+        ? db
+            .from<{ id: string }>("queue_tokens")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .eq("status", "waiting")
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showTickets
+        ? db
+            .from<{ id: string }>("support_tickets")
+            .select("id")
+            .eq("business_id", data.businessId)
+            .in("status", ["open", "pending"])
+            .limit(300)
+        : Promise.resolve({ data: null }),
+      showStock
+        ? db
+            .from<{ stock_qty: number; reorder_level?: number | null }>("products")
+            .select("stock_qty, reorder_level")
+            .eq("business_id", data.businessId)
+            .limit(500)
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const tList = ticketsRes.data ?? [];
+    const kotList = tList.filter((t) => t.ticket_kind === "kot");
+    const botList = tList.filter((t) => t.ticket_kind === "bot");
+
+    const ackMap = new Map<string, number>();
+    for (const a of ackEvRes.data ?? []) {
+      const ts = new Date(a.created_at).getTime();
+      if (ts > (ackMap.get(a.order_id) ?? 0)) ackMap.set(a.order_id, ts);
+    }
+    const openCalls = (callEvRes.data ?? []).filter(
+      (ev) => (ackMap.get(ev.order_id) ?? 0) < new Date(ev.created_at).getTime(),
+    ).length;
+
+    const indList = indRes.data ?? [];
+    const hkOpen = indList.filter(
+      (r) => r.industry_key === "hotel" && r.record_type === "housekeeping",
+    ).length;
+    const jobsOpen = indList.filter(
+      (r) => !(r.industry_key === "hotel" && r.record_type === "housekeeping"),
+    ).length;
+
+    const dOrders = (ordersRes.data ?? []).filter((o) =>
+      ["takeaway", "pickup", "delivery", "online"].includes(o.mode),
+    );
+    const roomsList = roomRes.data ?? [];
+    const lowStock = (prodRes.data ?? []).filter(
+      (p) => Number(p.stock_qty ?? 0) <= Number(p.reorder_level ?? 5),
+    ).length;
+
+    return {
+      kot: showKot
+        ? {
+            newCount: kotList.filter((t) => t.status === "new").length,
+            accepted: kotList.filter((t) => t.status === "accepted").length,
+            preparing: kotList.filter((t) => t.status === "preparing").length,
+            ready: kotList.filter((t) => t.status === "ready").length,
+            delayed: kotList.filter(
+              (t) =>
+                t.status !== "ready" &&
+                (nowMs - new Date(t.created_at).getTime()) / 60_000 > t.target_prep_min,
+            ).length,
+          }
+        : null,
+      bot: showBot
+        ? {
+            active: botList.length,
+            ready: botList.filter((t) => t.status === "ready").length,
+          }
+        : null,
+      waiterCalls: showWaiter ? (billTblRes.data?.length ?? 0) + openCalls : null,
+      dispatch: showDispatch
+        ? {
+            ready: dOrders.filter((o) => o.status === "ready").length,
+            active: dOrders.length,
+          }
+        : null,
+      rooms: showRooms
+        ? {
+            arrivalsToday: roomsList.filter((r) => r.check_in === today && r.status !== "checked_in")
+              .length,
+            departuresToday: roomsList.filter(
+              (r) => r.check_out === today && r.status === "checked_in",
+            ).length,
+            enquiries: roomsList.filter((r) => r.status === "enquiry").length,
+          }
+        : null,
+      housekeepingOpen: showHousekeeping ? hkOpen : null,
+      queueWaiting: showQueue ? (queueRes.data?.length ?? 0) : null,
+      serviceJobsOpen: showJobs ? jobsOpen : null,
+      ticketsOpen: showTickets ? (supportRes.data?.length ?? 0) : null,
+      lowStockCount: showStock ? lowStock : null,
+    };
+  });
+
 // ---------- Master Admin Control Tower ----------
 export const getAdminOpsControlTower = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -2013,7 +2783,15 @@ export const getAdminOpsControlTower = createServerFn({ method: "POST" })
     if (isAdmin !== true)
       throw new Error("Only Master Admin can view the Operations Control Tower.");
     const db = await dbAdmin();
-    const [modulesRes, ordersRes, ticketsRes, printersRes, eventsRes] = await Promise.all([
+    const [
+      modulesRes,
+      totalOrdersRes,
+      paidOrders,
+      kotCountRes,
+      botCountRes,
+      printersCountRes,
+      eventsRes,
+    ] = await Promise.all([
       db
         .from<{ module_key: string; label: string; enabled_globally: boolean; min_plan: string }>(
           "platform_ops_modules",
@@ -2021,16 +2799,27 @@ export const getAdminOpsControlTower = createServerFn({ method: "POST" })
         .select("*")
         .order("label"),
       db
-        .from<{ id: string; grand_total: number; payment_status: string }>("customer_orders")
-        .select("id, grand_total, payment_status")
-        .limit(500),
+        .from("customer_orders")
+        .select("id", { count: "exact", head: true }),
+      readAllPages<{ id: string; grand_total: number }>((from, to) =>
+        db
+          .from<{ id: string; grand_total: number }>("customer_orders")
+          .select("id, grand_total")
+          .eq("payment_status", "paid")
+          .order("id")
+          .range(from, to),
+      ),
       db
-        .from<{ id: string; ticket_kind: string; status: string }>("kot_tickets")
-        .select("id, ticket_kind, status")
-        .limit(500),
+        .from("kot_tickets")
+        .select("id", { count: "exact", head: true })
+        .eq("ticket_kind", "kot"),
       db
-        .from<{ id: string; connection_mode: string }>("hardware_printers")
-        .select("id, connection_mode"),
+        .from("kot_tickets")
+        .select("id", { count: "exact", head: true })
+        .eq("ticket_kind", "bot"),
+      db
+        .from("hardware_printers")
+        .select("id", { count: "exact", head: true }),
       db
         .from<{
           id: string;
@@ -2043,21 +2832,23 @@ export const getAdminOpsControlTower = createServerFn({ method: "POST" })
         .order("created_at", { ascending: false })
         .limit(20),
     ]);
-    const orders = ordersRes.data ?? [];
-    const tickets = ticketsRes.data ?? [];
+    if (modulesRes.error) throw new Error(modulesRes.error.message);
+    if (totalOrdersRes.error) throw new Error(totalOrdersRes.error.message);
+    if (kotCountRes.error) throw new Error(kotCountRes.error.message);
+    if (botCountRes.error) throw new Error(botCountRes.error.message);
+    if (printersCountRes.error) throw new Error(printersCountRes.error.message);
+    if (eventsRes.error) throw new Error(eventsRes.error.message);
     return {
       modules: modulesRes.data ?? [],
       metrics: {
-        totalOrders: orders.length,
+        totalOrders: totalOrdersRes.count ?? 0,
         paidVolume:
           Math.round(
-            orders
-              .filter((o) => o.payment_status === "paid")
-              .reduce((s, o) => s + Number(o.grand_total ?? 0), 0) * 100,
+            paidOrders.reduce((s, o) => s + Number(o.grand_total ?? 0), 0) * 100,
           ) / 100,
-        kotCount: tickets.filter((t) => t.ticket_kind === "kot").length,
-        botCount: tickets.filter((t) => t.ticket_kind === "bot").length,
-        printersConfigured: (printersRes.data ?? []).length,
+        kotCount: kotCountRes.count ?? 0,
+        botCount: botCountRes.count ?? 0,
+        printersConfigured: printersCountRes.count ?? 0,
       },
       recentEvents: eventsRes.data ?? [],
     };

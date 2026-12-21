@@ -80,6 +80,7 @@ export function LiveWriter({ text, status, error, onStop, onRetry, prefs, contex
       ) : (
         <div
           ref={boxRef}
+          dir="auto"
           aria-live="polite"
           onScroll={(e) => {
             const el = e.currentTarget;

@@ -15,18 +15,24 @@ function fail(error: { message: string } | null): never {
   throw new Error(error?.message?.replace(/^.*?ERROR:\s*/, "") || "Something went wrong");
 }
 
+import { countryLocale } from "./world-locale";
+
 async function businessCard(sb: ReturnType<typeof createPublicClient>, id: string) {
   const { data } = await sb
     .from("businesses")
-    .select("id, name, logo_url, location, phone, business_type, account_status")
+    .select("id, name, logo_url, location, country, phone, business_type, account_status, deleted_at")
     .eq("id", id)
     .maybeSingle();
-  if (!data || ["suspended", "archived"].includes(data.account_status)) return null;
+  if (!data || data.deleted_at != null || ["suspended", "archived", "inactive"].includes(data.account_status)) return null;
+  const cl = countryLocale((data as { country?: string }).country);
   return {
     id: data.id,
     name: data.name,
     logo_url: data.logo_url,
     location: data.location,
+    country: (data as { country?: string }).country ?? "",
+    currency: cl.currency,
+    dialCode: cl.dialCode,
     phone: data.phone,
     business_type: data.business_type,
   };
@@ -119,6 +125,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           .from<{ table_label: string; table_id: string | null }>("customer_orders")
           .select("table_label, table_id")
           .eq("id", r.order_id)
+          .eq("business_id", data.businessId)
           .maybeSingle(),
         db
           .from<{ id: string; name: string; kot_station_id: string | null; prep_time_min: number }>(
@@ -190,7 +197,8 @@ export const placeOrder = createServerFn({ method: "POST" })
         await db
           .from("dining_tables")
           .update({ status: "order_placed", updated_at: new Date().toISOString() })
-          .eq("id", ordRes.data.table_id);
+          .eq("id", ordRes.data.table_id)
+          .eq("business_id", data.businessId);
       }
     } catch {
       // Ticket routing failure never drops a valid accepted customer order
@@ -225,10 +233,79 @@ export const requestTableAction = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { asUntypedDb } = await import("./untyped-db");
     const db = asUntypedDb(supabaseAdmin);
+    const nowIso = new Date().toISOString();
     if (data.action === "request_bill") {
+      const { error } = await db
+        .from("dining_tables")
+        .update({ status: "bill_requested", updated_at: nowIso })
+        .eq("id", tbl.id)
+        .eq("business_id", data.businessId);
+      if (error) {
+        console.error("[requestTableAction] request_bill failed", error);
+        throw new Error("Could not process table request. Please alert staff directly.");
+      }
+    } else if (data.action === "waiter_assistance") {
+      const stamp = `Waiter assistance requested at ${nowIso}`;
+      const [ordRes, sessRes] = await Promise.all([
+        db
+          .from<{ id: string }>("customer_orders")
+          .select("id")
+          .eq("business_id", data.businessId)
+          .eq("table_id", tbl.id)
+          .not("status", "in", '("completed","cancelled")')
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        db
+          .from<{ id: string; note: string }>("table_sessions")
+          .select("id, note")
+          .eq("business_id", data.businessId)
+          .eq("table_id", tbl.id)
+          .in("status", ["open", "bill_requested"])
+          .order("opened_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (ordRes.data?.id) {
+        const { error: evErr } = await db.from("order_status_events").insert({
+          business_id: data.businessId,
+          order_id: ordRes.data.id,
+          event_type: "waiter_assistance",
+          to_status: "waiter_assistance",
+          detail: `Table ${tbl.label}: ${stamp}`,
+        });
+        if (evErr) {
+          console.error("[requestTableAction] waiter event failed", evErr);
+          throw new Error("Could not process table request. Please alert staff directly.");
+        }
+      }
+      if (sessRes.data?.id) {
+        const nextNote = sessRes.data.note ? `${sessRes.data.note}\n${stamp}`.slice(-1000) : stamp;
+        const { error: sessErr } = await db
+          .from("table_sessions")
+          .update({ note: nextNote })
+          .eq("id", sessRes.data.id)
+          .eq("business_id", data.businessId);
+        if (sessErr) {
+          console.error("[requestTableAction] session update failed", sessErr);
+          throw new Error("Could not process table request. Please alert staff directly.");
+        }
+      } else if (!ordRes.data?.id) {
+        const { error: newSessErr } = await db.from("table_sessions").insert({
+          business_id: data.businessId,
+          table_id: tbl.id,
+          guest_count: 1,
+          status: "open",
+          note: stamp,
+        });
+        if (newSessErr) {
+          console.error("[requestTableAction] session insert failed", newSessErr);
+          throw new Error("Could not process table request. Please alert staff directly.");
+        }
+      }
       await db
         .from("dining_tables")
-        .update({ status: "bill_requested", updated_at: new Date().toISOString() })
+        .update({ updated_at: nowIso })
         .eq("id", tbl.id)
         .eq("business_id", data.businessId);
     }

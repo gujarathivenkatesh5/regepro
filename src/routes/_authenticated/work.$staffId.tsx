@@ -44,6 +44,7 @@ import { MyPayslipsTab, PayrollTab } from "@/components/people/PayrollTab";
 import { HrDocumentsTab, MyDocumentsTab } from "@/components/people/HrDocumentsTab";
 import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MODULES, MODULE_IDS, ModuleView, canSeeModule } from "@/components/ops/registry";
+import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
 import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
@@ -64,6 +65,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useModuleAccess } from "@/hooks/use-module-access";
 import { sectionHidden } from "@/lib/module-catalog";
+import { getBusinessCapabilities } from "@/lib/industry-capabilities.functions";
+import { isModuleAllowedForIndustry } from "@/lib/industry-capabilities";
 
 const VIEWS = [
   "me",
@@ -150,6 +153,21 @@ function WorkPage() {
   const { data: places = [], isLoading } = useWorkplaces();
   const w = places.find((p) => p.staff_id === staffId);
   const moduleAccess = useModuleAccess(w?.business_id);
+  const loadCapsFn = useServerFn(getBusinessCapabilities);
+  const capsQ = useQuery({
+    queryKey: ["business-capabilities", w?.business_id],
+    enabled: Boolean(w?.business_id),
+    retry: false,
+    queryFn: () => loadCapsFn({ data: { businessId: w!.business_id } }),
+  });
+  const capAllowed = (id: string) =>
+    !capsQ.data ||
+    isModuleAllowedForIndustry(
+      id,
+      capsQ.data.businessType,
+      capsQ.data.overrides,
+      capsQ.data.defaults,
+    );
   const googleStatusFn = useServerFn(getGoogleStatus);
   const canSeo = Boolean(
     w && canAny({ all: false, perms: w.permissions ?? [] }, ["seo.view", "seo.manage"]),
@@ -244,10 +262,12 @@ function WorkPage() {
   // Team views follow the business's Modules & Features settings; personal views (my tasks, payslips…) always stay.
   const visible = tabs.filter((t, i) => {
     if (t.id === "google_profile" && !googleQ.data?.configured) return false;
+    const isModule = i >= tabs.length - MODULES.length;
+    if (isModule && !capAllowed(t.id)) return false;
     return (
       t.show &&
       !sectionHidden(
-        i < tabs.length - MODULES.length ? (WORK_VIEW_KEY[t.id] ?? "") : t.id,
+        isModule ? t.id : (WORK_VIEW_KEY[t.id] ?? ""),
         moduleAccess,
       )
     );
@@ -283,14 +303,25 @@ function WorkPage() {
         </div>
       )}
       {current === "me" && (
-        <MyDay
-          staffId={staffId}
-          businessId={w.business_id}
-          timezone={w.timezone}
-          shift={
-            w.shift_name ? { name: w.shift_name, start: w.shift_start, end: w.shift_end } : null
-          }
-        />
+        <div className="space-y-6">
+          <LiveOpsDeskBanner
+            businessId={w.business_id}
+            allowed={(target) => visible.some((t) => t.id === target)}
+            onJump={(target) => {
+              if (visible.some((t) => t.id === target)) {
+                void navigate({ search: { view: target }, replace: true });
+              }
+            }}
+          />
+          <MyDay
+            staffId={staffId}
+            businessId={w.business_id}
+            timezone={w.timezone}
+            shift={
+              w.shift_name ? { name: w.shift_name, start: w.shift_start, end: w.shift_end } : null
+            }
+          />
+        </div>
       )}
       {current === "attendance" && (
         <AttendanceTab
@@ -371,6 +402,7 @@ function WorkPage() {
       )}
       {MODULE_IDS.has(current) &&
         (current !== "google_profile" || Boolean(googleQ.data?.configured)) &&
+        capAllowed(current) &&
         !sectionHidden(current, moduleAccess) && (
           <ModuleView
             id={current}
@@ -378,6 +410,11 @@ function WorkPage() {
             perms={perms}
             timezone={w.timezone}
             myStaffId={staffId}
+            onNavigate={(next) => {
+              if (visible.some((t) => t.id === next)) {
+                void navigate({ search: { view: next }, replace: true });
+              }
+            }}
           />
         )}
     </Shell>

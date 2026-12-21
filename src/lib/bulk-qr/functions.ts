@@ -6,7 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
 import { registrationSchema, type Invitation, type BulkBrand, type BulkProfile } from "./rules";
 import { CATALOG } from "../catalog";
-import { requirePerm } from "../admin-perms.server";
+import { requirePerm, type RpcClient } from "../admin-perms.server";
 import type { PlatformPermission } from "../platform-admin";
 import type { LocationSearchResult } from "../business-location";
 
@@ -14,7 +14,7 @@ const invitationInput = z.object({ qrId: z.string().regex(/^BGOS-[A-F0-9]{16}$/)
 async function hash(token: string) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))).map((v) => v.toString(16).padStart(2, "0")).join(""); }
 const randomHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n))).map((v) => v.toString(16).padStart(2, "0")).join("");
 /** Admin calls: the exact permission is checked on the server with the caller's session; denials go to the admin audit. */
-async function permDb(context: { supabase: { rpc: Function }; userId: string }, perm: PlatformPermission | PlatformPermission[], action: string) {
+async function permDb(context: { supabase: RpcClient; userId: string }, perm: PlatformPermission | PlatformPermission[], action: string) {
   return (await requirePerm(context, perm, { module: "bulk", action })).db;
 }
 
@@ -201,7 +201,8 @@ export const getManagedQr = createServerFn({ method: "POST" }).inputValidator((d
   if (r.error) throw new Error("Management page unavailable");
   return (r.data as unknown as ManagedQr | null) ?? null;
 });
-export const saveManagedBusiness = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey, name: z.string().trim().min(2).max(200), description: z.string().max(1000), phone: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"), address: z.string().trim().min(5).max(300), website: z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an https:// website link"), whatsapp: whatsappNumberField }).parse(d)).handler(async ({ data }) => {
+const validPhone = (v: string) => /^\+?\d[\d\s\-()]{6,18}\d$/.test(v.trim()) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15;
+export const saveManagedBusiness = createServerFn({ method: "POST" }).inputValidator((d: unknown) => z.object({ key: manageKey, name: z.string().trim().min(2).max(200), description: z.string().max(1000), phone: z.string().trim().refine(validPhone, "Enter a valid mobile number (8–15 digits, country code allowed)"), address: z.string().trim().min(5).max(300), website: z.string().max(500).refine((v) => !v || /^https:\/\//.test(v), "Use an https:// website link"), whatsapp: whatsappNumberField }).parse(d)).handler(async ({ data }) => {
   await allow("manage-write", 20, 60);
   const { key, ...business } = data;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -243,7 +244,7 @@ export const recordBulkStart = createServerFn({ method: "POST" }).inputValidator
   return { recorded: !!r.data };
 });
 const leadInput = z.object({
-  name: z.string().trim().min(2, "Enter your business or contact name").max(200), mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number"),
+  name: z.string().trim().min(2, "Enter your business or contact name").max(200), mobile: z.string().trim().refine(validPhone, "Enter a valid mobile number (8–15 digits, country code allowed)"),
   owner: z.string().max(100).default(""), category: z.string().max(60).default(""), whatsapp: whatsappNumberField.default(""),
   email: z.string().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
   state: z.string().max(100).default(""), district: z.string().max(100).default(""), city: z.string().max(100).default(""), locality: z.string().max(100).default(""),

@@ -52,6 +52,14 @@ function LoyaltyCheckInPage() {
     setError(null);
     try {
       const r = await claim({ data: { code: c, phone, name } });
+      if (!r.ok) {
+        setError(
+          r.reason === "already_claimed"
+            ? "This QR code was already claimed with this mobile number. Please wait for the next code."
+            : "Could not collect reward. Please scan again.",
+        );
+        return;
+      }
       setDone({
         message: r.message,
         programLabel: r.programLabel,
@@ -118,7 +126,7 @@ function LoyaltyCheckInPage() {
                     id="lc-phone"
                     type="tel"
                     required
-                    placeholder="+91 98765 43210"
+                    placeholder="+1 555 010 1234"
                     autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}

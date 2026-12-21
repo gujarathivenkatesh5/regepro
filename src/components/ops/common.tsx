@@ -4,20 +4,74 @@ import { Badge } from "@/components/ui/badge";
 import { db } from "@/lib/db";
 import { readAllPages } from "@/lib/complete-read";
 import { can, type Permission, type PermissionSet } from "@/lib/people-rules";
+import { countryLocale, currencySymbol, formatMoneyIntl, localeForCurrency } from "@/lib/world-locale";
+import { getTaxPreset } from "@/lib/global-tax-rules";
 
 export type ModuleProps = { businessId: string; perms: PermissionSet; timezone?: string };
 
 export const has = (perms: PermissionSet, ...ps: string[]) => perms.all || ps.some((p) => can(perms, p as Permission));
 
-export function useCurrency(businessId: string) {
+export type BusinessLocaleInfo = {
+  currency: string;
+  symbol: string;
+  locale: string;
+  country: string;
+  countryIso: string;
+  dialCode: string;
+  timezone: string;
+  taxLabel: string;
+  taxIdLabel: string;
+  format: (n: number) => string;
+};
+
+/**
+ * Single source of truth for a business's currency, locale, phone dial code, timezone and tax label.
+ * Prefers saved crm_settings.currency; otherwise derives automatically from businesses.country.
+ */
+export function useBusinessLocale(businessId: string): BusinessLocaleInfo {
   const { data } = useQuery({
-    queryKey: ["currency", businessId],
+    queryKey: ["business-locale", businessId],
     queryFn: async () => {
-      const { data } = await db.from("crm_settings").select("currency").eq("business_id", businessId).maybeSingle();
-      return (data?.currency as string | undefined) ?? "INR";
+      const [crm, biz] = await Promise.all([
+        db.from("crm_settings").select("currency").eq("business_id", businessId).maybeSingle(),
+        db.from("businesses").select("country, timezone").eq("id", businessId).maybeSingle(),
+      ]);
+      const country = String((biz.data as { country?: string } | null)?.country ?? "");
+      const timezone = String((biz.data as { timezone?: string } | null)?.timezone ?? "");
+      const savedCurrency = (crm.data as { currency?: string } | null)?.currency;
+      const cl = countryLocale(country);
+      const currency = (savedCurrency || cl.currency || "USD").toUpperCase();
+      const locale = savedCurrency ? localeForCurrency(currency) : cl.locale;
+      return {
+        currency,
+        locale,
+        country,
+        countryIso: cl.iso,
+        dialCode: cl.dialCode,
+        timezone: timezone || cl.timezone,
+      };
     },
+    staleTime: 60_000,
   });
-  return data ?? "INR";
+  const currency = data?.currency ?? "USD";
+  const locale = data?.locale ?? "en-US";
+  const preset = getTaxPreset(data?.countryIso ?? "IN");
+  return {
+    currency,
+    symbol: currencySymbol(currency, locale),
+    locale,
+    country: data?.country ?? "",
+    countryIso: data?.countryIso ?? "IN",
+    dialCode: data?.dialCode ?? "1",
+    timezone: data?.timezone ?? "UTC",
+    taxLabel: preset.taxLabel,
+    taxIdLabel: preset.taxIdLabel,
+    format: (n: number) => formatMoneyIntl(n, currency, locale),
+  };
+}
+
+export function useCurrency(businessId: string) {
+  return useBusinessLocale(businessId).currency;
 }
 
 export function useProducts(businessId: string) {

@@ -55,6 +55,7 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
             const send = (e: Parameters<typeof encodeLiveEvent>[0]) => { if (!open) return; try { controller.enqueue(enc.encode(encodeLiveEvent(e))); } catch { open = false; } };
             send({ type: "status", status: "connecting" });
             let first = true;
+            const startedAt = Date.now();
             try {
               const raw = await generateText(prep.prompt, "low", "default", {
                 businessId: prep.review.business_id, feature: "review_reply", taskSettings: prep.taskSettings,
@@ -64,14 +65,37 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
                   onDelta: (text) => { if (first) { first = false; send({ type: "status", status: "generating" }); } send({ type: "delta", text }); },
                 },
               });
-              const { applyScript } = await import("@/lib/language-script");
-              const reply = applyScript(cleanReply(raw), input.language);
+              const { repairReviewText, assessReplyQuality } = await import("@/lib/review-quality");
+              const { classifyReviewReply } = await import("@/lib/business-context");
+              const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("@/lib/reply-integration");
+              const resolvedLanguage = resolveEffectiveReplyLanguage(input.language, prep.review.review_text);
+              const reply = repairReviewText(cleanReply(raw), resolvedLanguage).text;
               if (!reply || Array.from(reply).length > 4000) throw new Error("The reply must be between 1 and 4,000 characters. Please try again.");
               const { assertSafeContent } = await import("@/lib/review-safety");
               assertSafeContent(reply, "review_reply_stream");
+              const classification = classifyReviewReply(prep.review.rating, prep.review.review_text, prep.staffList);
+              const q = assessReplyQuality({
+                reply,
+                rating: prep.review.rating,
+                hasCriticism: classification.hasCriticism,
+                mentionedStaff: prep.staffList,
+              });
+              if (q.warnings.length > 0) {
+                console.warn("reply_quality_check", JSON.stringify(buildSafeReplyTelemetry({
+                  channel: "reply_stream",
+                  primaryType: classification.primaryType,
+                  requestedLanguage: input.language,
+                  resolvedLanguage,
+                  score: q.score,
+                  warnings: q.warnings,
+                  latencyMs: Date.now() - startedAt,
+                })));
+              }
               await saveGeneratedReplies(sb, prep.review, [reply], input, userId);
               send({ type: "done", text: reply, staffMentioned: prep.staff?.name ?? null });
             } catch (e) {
+              const { classifySafeErrorKind } = await import("@/lib/reply-integration");
+              console.warn("reply_stream_error", JSON.stringify({ errorKind: classifySafeErrorKind(e), language: input.language, latencyMs: Date.now() - startedAt }));
               send({ type: "error", message: e instanceof Error ? e.message.slice(0, 300) : "Couldn't write the reply." });
             } finally {
               open = false;

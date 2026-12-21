@@ -61,7 +61,7 @@ export function needsMoreCounterCodes(codes: CounterDisplayCode[], serverNowMs: 
 
 export function cleanCounterPhoneKey(raw: string): string {
   const digits = raw.replace(/\D/g, "");
-  return digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
+  return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
 export function parseCounterScanCode(

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -15,10 +15,13 @@ import {
   saveRecipe,
   saveTaxConfig,
 } from "@/lib/ops-suite.functions";
+import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [busy, setBusy] = useState(false);
 
   const loadFn = useServerFn(getOpsWorkspace);
@@ -51,6 +54,20 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
     serviceChargePct: "0",
     invoicePrefix: "INV",
   });
+  useEffect(() => {
+    const tc = d?.taxConfig;
+    if (!tc) return;
+    setTaxForm({
+      legalName: tc.legal_name ?? "",
+      gstin: tc.gstin ?? "",
+      defaultTaxRate: String(tc.default_tax_rate ?? 5),
+      pricesIncludeTax: Boolean(tc.prices_include_tax),
+      interstateMode: Boolean(tc.interstate_mode),
+      serviceChargeEnabled: Boolean(tc.service_charge_enabled),
+      serviceChargePct: String(tc.service_charge_pct ?? 0),
+      invoicePrefix: tc.invoice_prefix ?? "INV",
+    });
+  }, [d?.taxConfig]);
   const [printerForm, setPrinterForm] = useState({
     name: "",
     role: "receipt" as "receipt" | "kitchen" | "bar" | "invoice_a4" | "label",
@@ -87,7 +104,16 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         o.payment_status,
       ]),
     ];
-    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = rows
+      .map((r) =>
+        r
+          .map((v) => {
+            const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+            return `"${safe.replace(/"/g, '""')}"`;
+          })
+          .join(","),
+      )
+      .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -103,7 +129,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Total Sales</p>
           <p className="text-xl font-bold tabular-nums">
-            ₹{(d?.analytics.totalSales ?? 0).toFixed(2)}
+            {fmt(d?.analytics.totalSales ?? 0)}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
@@ -113,7 +139,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Avg Order Value</p>
           <p className="text-xl font-bold tabular-nums">
-            ₹{(d?.analytics.avgOrderValue ?? 0).toFixed(2)}
+            {fmt(d?.analytics.avgOrderValue ?? 0)}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
@@ -194,7 +220,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
                 <div key={r.id} className="rounded-xl border border-border bg-card p-3 text-xs">
                   <p className="font-semibold">{item?.name ?? r.catalog_item_id}</p>
                   <p className="text-muted-foreground tabular-nums">
-                    Est. cost ₹{Number(r.estimated_cost).toFixed(2)}/serving · Wastage{" "}
+                    Est. cost {fmt(Number(r.estimated_cost))}/serving · Wastage{" "}
                     {r.wastage_pct}% · {r.ingredients.length} ingredient(s)
                   </p>
                 </div>
@@ -213,7 +239,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             <div className="col-span-2">
               <Label className="text-[11px]">Legal business name</Label>
               <Input
-                value={taxForm.legalName || d?.taxConfig.legal_name || ""}
+                value={taxForm.legalName}
                 onChange={(e) => setTaxForm({ ...taxForm, legalName: e.target.value })}
               />
             </div>
@@ -221,7 +247,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <Label className="text-[11px]">GSTIN</Label>
               <Input
                 placeholder="22AAAAA0000A1Z5"
-                value={taxForm.gstin || d?.taxConfig.gstin || ""}
+                value={taxForm.gstin}
                 onChange={(e) => setTaxForm({ ...taxForm, gstin: e.target.value })}
               />
             </div>
@@ -271,20 +297,27 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
             disabled={busy}
             onClick={() =>
               void run(
-                () =>
-                  saveTaxFn({
+                () => {
+                  const parsedTax =
+                    taxForm.defaultTaxRate.trim() === "" ? Number.NaN : Number(taxForm.defaultTaxRate);
+                  const parsedSc =
+                    taxForm.serviceChargePct.trim() === ""
+                      ? Number.NaN
+                      : Number(taxForm.serviceChargePct);
+                  return saveTaxFn({
                     data: {
                       businessId,
-                      legalName: taxForm.legalName || d?.taxConfig.legal_name || "",
-                      gstin: taxForm.gstin || d?.taxConfig.gstin || "",
-                      defaultTaxRate: Number(taxForm.defaultTaxRate) || 5,
+                      legalName: taxForm.legalName,
+                      gstin: taxForm.gstin,
+                      defaultTaxRate: Number.isFinite(parsedTax) ? parsedTax : 5,
                       pricesIncludeTax: taxForm.pricesIncludeTax,
                       interstateMode: taxForm.interstateMode,
-                      serviceChargeEnabled: Number(taxForm.serviceChargePct) > 0,
-                      serviceChargePct: Number(taxForm.serviceChargePct) || 0,
+                      serviceChargeEnabled: Number.isFinite(parsedSc) && parsedSc > 0,
+                      serviceChargePct: Number.isFinite(parsedSc) ? parsedSc : 0,
                       invoicePrefix: taxForm.invoicePrefix || "INV",
                     },
-                  }),
+                  });
+                },
                 "GST configuration saved",
               )
             }
@@ -406,7 +439,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
           <div className="flex flex-wrap gap-2">
             {(d?.analytics.paymentBreakdown ?? []).map((pb) => (
               <Badge key={pb.method} variant="outline" className="uppercase tabular-nums">
-                {pb.method}: ₹{pb.amount.toFixed(2)}
+                {pb.method}: {fmt(pb.amount)}
               </Badge>
             ))}
           </div>
@@ -420,7 +453,7 @@ export function RecipeTaxHardwarePanel({ businessId }: { businessId: string }) {
               <div key={it.name} className="rounded-xl border border-border bg-card p-3">
                 <p className="truncate font-semibold">{it.name}</p>
                 <p className="text-muted-foreground tabular-nums">
-                  {it.qty} sold · ₹{it.revenue.toFixed(2)}
+                  {it.qty} sold · {fmt(it.revenue)}
                 </p>
               </div>
             ))}

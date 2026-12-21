@@ -79,13 +79,13 @@ export function PaymentsMonitorPanel() {
         </table>{!data.payments.length && <p className="py-3 text-sm text-muted-foreground">No payments yet.</p>}</div>
       </SectionCard>
       <SectionCard title="Refunds">
-        {data.refunds.length ? <table className="w-full text-sm"><tbody>{data.refunds.map((x) => (
-          <tr key={x.id} className="border-t border-border"><td className="py-1.5">{new Date(x.created_at).toLocaleString("en-IN")}</td><td>{x.business_id}</td><td>{formatInr(x.amount_paise)}</td><td><StatusBadge value={x.status === "processed" ? "active" : x.status === "failed" ? "failed" : "pending"} label={x.status} /></td><td className="text-xs text-muted-foreground">{x.reason}</td></tr>))}</tbody></table>
+        {data.refunds.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{data.refunds.map((x) => (
+          <tr key={x.id} className="border-t border-border"><td className="py-1.5">{new Date(x.created_at).toLocaleString("en-IN")}</td><td>{x.business_id}</td><td>{formatInr(x.amount_paise)}</td><td><StatusBadge value={x.status === "processed" ? "active" : x.status === "failed" ? "failed" : "pending"} label={x.status} /></td><td className="text-xs text-muted-foreground">{x.reason}</td></tr>))}</tbody></table></div>
           : <p className="text-sm text-muted-foreground">No refunds.</p>}
       </SectionCard>
       <SectionCard title="Webhook events" description="Each event is processed once; repeats are ignored. Orders are always re-checked with Razorpay.">
-        {data.events.length ? <table className="w-full text-sm"><tbody>{data.events.map((x) => (
-          <tr key={x.id} className="border-t border-border"><td className="py-1.5 whitespace-nowrap">{new Date(x.received_at).toLocaleString("en-IN")}</td><td>{x.event}</td><td className="font-mono text-xs">{x.order_id ?? "—"}</td><td>{x.processed_at ? x.result : "processing"}</td></tr>))}</tbody></table>
+        {data.events.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{data.events.map((x) => (
+          <tr key={x.id} className="border-t border-border"><td className="py-1.5 whitespace-nowrap">{new Date(x.received_at).toLocaleString("en-IN")}</td><td>{x.event}</td><td className="font-mono text-xs">{x.order_id ?? "—"}</td><td>{x.processed_at ? x.result : "processing"}</td></tr>))}</tbody></table></div>
           : <p className="text-sm text-muted-foreground">No webhook events received yet.</p>}
       </SectionCard>
     </div>

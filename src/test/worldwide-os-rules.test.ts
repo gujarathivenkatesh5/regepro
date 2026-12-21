@@ -66,6 +66,41 @@ describe("worldwide business OS rules", () => {
     expect(xml).toContain("Output Tax");
   });
 
+  it("balances debits and credits when invoices include discounts", () => {
+    const invoices = [
+      {
+        number: "INV-DISC",
+        issue_date: "2026-12-03",
+        customer_name: "Beta Co",
+        subtotal: 100,
+        discount: 10,
+        tax_total: 18,
+        total: 108,
+        currency: "INR",
+        status: "issued",
+      },
+    ];
+    for (const fmt of ["generic", "quickbooks", "xero"] as const) {
+      const csv = buildAccountingCsv(fmt, invoices, []);
+      const lines = csv.split("\n").slice(1);
+      const debitIdx = fmt === "quickbooks" ? 3 : 5;
+      const creditIdx = fmt === "quickbooks" ? 4 : 6;
+      const parseCols = (line: string) =>
+        line.split(",").map((c) => c.replace(/^"|"$/g, ""));
+      const debits = lines.reduce((sum, l) => sum + Number(parseCols(l)[debitIdx] ?? 0), 0);
+      const credits = lines.reduce((sum, l) => sum + Number(parseCols(l)[creditIdx] ?? 0), 0);
+      expect(csv).toContain("10");
+      expect(debits).toBeCloseTo(credits, 2);
+      expect(debits).toBeCloseTo(118, 2);
+    }
+    const xml = buildTallyXml("Demo Shop", invoices);
+    expect(xml).toContain("Discounts Allowed");
+    expect(xml).toContain("<AMOUNT>-10.00</AMOUNT>");
+    expect(xml).toContain("<AMOUNT>-108.00</AMOUNT>");
+    expect(xml).toContain("<AMOUNT>100.00</AMOUNT>");
+    expect(xml).toContain("<AMOUNT>18.00</AMOUNT>");
+  });
+
   it("ships 6 worldwide default automation playbooks", () => {
     expect(DEFAULT_AUTOMATION_PLAYBOOKS.length).toBe(6);
   });

@@ -185,3 +185,11 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/18-fix-role
   echo "[migrate] Applying role grants, RLS & trigger sync patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/18-fix-role-grants-and-sync.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/19-five-review-lengths.sql" ]]; then
+  echo "[migrate] Applying 5 review length constraints patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/19-five-review-lengths.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/20-atomic-automation-queue.sql" ]]; then
+  echo "[migrate] Applying atomic automation_queue claim RPC patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/20-atomic-automation-queue.sql" >/dev/null
+fi

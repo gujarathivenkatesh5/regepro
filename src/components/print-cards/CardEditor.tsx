@@ -409,12 +409,12 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
 
       <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         <Tabs defaultValue="card" className="min-w-0">
-          <TabsList className="grid w-full grid-cols-5">
-            <TabsTrigger value="card" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Card</TabsTrigger>
-            <TabsTrigger value="design" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Design</TabsTrigger>
-            <TabsTrigger value="colours" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Colours</TabsTrigger>
-            <TabsTrigger value="nfc" className="px-1.5 py-1.5 text-[11px] sm:text-xs">NFC</TabsTrigger>
-            <TabsTrigger value="export" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Export</TabsTrigger>
+          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-5">
+            <TabsTrigger value="card" className="shrink-0 px-1.5 py-1.5 text-[11px] sm:shrink sm:text-xs">Card</TabsTrigger>
+            <TabsTrigger value="design" className="shrink-0 px-1.5 py-1.5 text-[11px] sm:shrink sm:text-xs">Design</TabsTrigger>
+            <TabsTrigger value="colours" className="shrink-0 px-1.5 py-1.5 text-[11px] sm:shrink sm:text-xs">Colours</TabsTrigger>
+            <TabsTrigger value="nfc" className="shrink-0 px-1.5 py-1.5 text-[11px] sm:shrink sm:text-xs">NFC</TabsTrigger>
+            <TabsTrigger value="export" className="shrink-0 px-1.5 py-1.5 text-[11px] sm:shrink sm:text-xs">Export</TabsTrigger>
           </TabsList>
 
           <TabsContent value="card" className="glass space-y-4 rounded-2xl p-4">
@@ -687,7 +687,7 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload,
         <Button size="icon" variant="ghost" aria-label="Delete element" disabled={!canDelete} onClick={onDelete}><Trash2 /></Button>
       </div>
       {el.type === "platform" && <p className="text-xs text-muted-foreground">Required platform line on printed QR cards. You can move it, but not hide or delete it.</p>}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Num label="X mm" value={el.x} onChange={(v) => set({ x: v })} />
         <Num label="Y mm" value={el.y} onChange={(v) => set({ y: v })} />
         <Num label="W mm" value={el.w} onChange={(v) => set(el.type === "qr" || el.type === "nfc" || el.type === "nfc_zone" ? { w: v, h: v } : { w: v })} />

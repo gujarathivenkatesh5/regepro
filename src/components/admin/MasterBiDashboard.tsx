@@ -291,7 +291,7 @@ export function MasterBiDashboard({
               <Badge variant="destructive">At Risk {data.health.summary.atRisk + data.health.summary.inactive}</Badge>
             </div>
           </CardHeader>
-          <CardContent className="max-h-72 overflow-y-auto">
+          <CardContent className="max-h-72 overflow-auto">
             <table className="w-full text-xs">
               <thead className="text-left text-muted-foreground"><tr className="border-b"><th className="py-1.5">Business</th><th className="py-1.5">Score</th><th className="py-1.5">Band</th><th className="py-1.5">Signals</th></tr></thead>
               <tbody>

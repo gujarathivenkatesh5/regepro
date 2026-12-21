@@ -25,6 +25,7 @@ export const Route = createFileRoute("/api/public/review-stream")({
             };
             send({ type: "status", status: "connecting" });
             let first = true;
+            const startedAt = Date.now();
             void (async () => {
               try {
                 const result = await generateReviewDraft(parsed.data, {
@@ -45,6 +46,8 @@ export const Route = createFileRoute("/api/public/review-stream")({
                   send({ type: "done", text: result.review, draftId: result.draftId, token: result.token });
                 }
               } catch (error) {
+                const { classifySafeErrorKind } = await import("@/lib/reply-integration");
+                console.warn("review_stream_error", JSON.stringify({ errorKind: classifySafeErrorKind(error), language: parsed.data.language, latencyMs: Date.now() - startedAt }));
                 if (open) {
                   const message = error instanceof Error ? error.message.slice(0, 300) : "Couldn't write the review. Please try again.";
                   send({ type: "error", message });

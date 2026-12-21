@@ -26,6 +26,7 @@ import { buildWhatsAppShareUrl, downloadCanvasImage, shareQrAsset } from "@/lib/
 import { DeletedQrCodes } from "./DeletedQrCodes";
 import { AssignedSmartQrCodes } from "./AssignedSmartQrCodes";
 import { readAllPages } from "@/lib/complete-read";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { Checkbox } from "@/components/ui/checkbox";
 
 type Named = { name: string };
@@ -111,7 +112,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
     if (error || !made) { toast.error(error?.code === "23505" ? "A QR with this name already exists" : error?.code === "P0001" ? error.message : error?.message ?? "Couldn't create the QR"); return; }
     setPreviewItem({ label: made.label, code: made.code, url: qrPermanentLink(origin, made.public_id) });
     setLabel(""); setPurpose("");
-    void qc.invalidateQueries({ queryKey: key });
+    void invalidateBusinessConfig(qc, businessId, ["locations"]);
   }
 
   async function deleteCodes(ids: string[]) {
@@ -127,8 +128,9 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
       toast.success(`${done} QR codes moved to Deleted QR Codes`);
       setSelected(new Set());
       setPreviewItem(null);
+      await invalidateBusinessConfig(qc, businessId, ["locations"]);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete QR codes"); }
-    finally { setBusyQr(false); await qc.invalidateQueries({ queryKey: key }); await qc.invalidateQueries({ queryKey: ["deleted-review-qr"] }); }
+    finally { setBusyQr(false); }
   }
 
   const platformLine = platformQrLine(brandSettings);
@@ -164,7 +166,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
   const placeName = (id: string | null) => places.find((x) => x.id === id)?.name ?? "";
   return (
     <SectionCard title="Review QR codes for staff, locations, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; a QR linked to a location opens with that location already chosen. Printed codes are permanent.">
-      <div className="mb-4 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
+      <div className="mb-4 grid min-w-0 gap-2 md:grid-cols-[180px_minmax(0,1fr)_auto]">
         <SimpleSelect id="qr-kind" value={kind} onChange={setKind} options={CREATABLE_QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
         {kind === "location"
           ? <SimpleSelect id="qr-place" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: places.length ? "Choose a location…" : "Add a location first (Locations & Service Areas)" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
@@ -228,7 +230,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                     <td>{data?.scans.get(c.code) ?? 0}</td>
                     <td>{data?.drafts.get(c.code) ?? 0}</td>
                     <td>{data?.feedback.get(c.code) ?? 0}</td>
-                    <td><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) toast.error(failure.message); void qc.invalidateQueries({ queryKey: key }); }} /></td>
+                    <td><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) { toast.error(failure.message); return; } void invalidateBusinessConfig(qc, businessId, ["locations"]); }} /></td>
                     <td className="whitespace-nowrap text-right">
                       <Button variant="ghost" size="icon" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye /></Button>
                       <Button variant="ghost" size="icon" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy /></Button>
@@ -375,7 +377,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
             <div className="flex gap-2"><Input placeholder="Phone or email that asked not to be contacted" value={optOut} onChange={(e) => setOptOut(e.target.value)} aria-label="Opt-out contact" /><Button variant="glass" onClick={addOptOut}><Ban /> Add</Button></div>
             <ul className="mt-2 flex flex-wrap gap-2">
               {(data?.optOuts ?? []).map((o) => (
-                <li key={o.id} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs">{o.contact}<button type="button" aria-label={`Remove ${o.contact}`} onClick={async () => { await supabase.from("contact_opt_outs").delete().eq("id", o.id); void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button></li>
+                <li key={o.id} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs">{o.contact}<button type="button" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button></li>
               ))}
             </ul>
           </div>

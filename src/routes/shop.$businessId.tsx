@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { ShopImage } from "@/components/shop/ShopImage";
 import { ListingPrice } from "@/components/shop/ListingPrice";
 import { getShopPage, placeShopOrder } from "@/lib/ops-public.functions";
@@ -58,15 +59,21 @@ function ShopPage() {
   const kinds = LISTING_TYPES.filter((t) => shop.products.some((p) => listingKind(p.kind) === t.value));
   const t = lineTotals(lines);
   const total = Math.round((t.subtotal + t.tax) * 100) / 100;
+  const minOrder = Math.max(0, Number(shop.min_order) || 0);
+  const hasFulfilment = Boolean(shop.accept_cod || shop.allow_pickup);
+  const belowMinOrder = lines.length > 0 && minOrder > 0 && total < minOrder;
   const shopEnquiry = enquiryHref(shop.whatsapp, name);
   const add1 = (id: string, n: number) => setCart((c) => { const q = Math.max(0, (c[id] ?? 0) + n); const next = { ...c }; if (q) next[id] = q; else delete next[id]; return next; });
   async function submit(e: FormEvent) {
-    e.preventDefault(); setErr(""); setBusy(true);
+    e.preventDefault(); setErr("");
+    if (!hasFulfilment) { setErr("Online delivery and pickup are currently unavailable for this shop."); return; }
+    if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, "INR")} more to meet the minimum order of ${formatMoney(minOrder, "INR")}.`); return; }
+    setBusy(true);
     try { setDone(await place({ data: { businessId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={name}><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div><NextVisitLoopCard businessId={businessId} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
     <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>
@@ -135,8 +142,10 @@ function ShopPage() {
             {f.fulfilment === "delivery" && <div className="grid gap-1.5"><Label htmlFor="sh-addr">Delivery address</Label><Textarea id="sh-addr" rows={2} required maxLength={500} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>}
             <div className="grid gap-1.5"><Label htmlFor="sh-notes">Notes</Label><Input id="sh-notes" maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
             {shop.delivery_note && <p className="text-xs text-muted-foreground">{shop.delivery_note}</p>}
+            {!hasFulfilment && <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Neither delivery nor pickup is currently enabled. Please contact the business to order.</p>}
+            {belowMinOrder && <p role="status" className="text-xs text-destructive">Minimum order is {formatMoney(minOrder, "INR")}. Add {formatMoney(minOrder - total, "INR")} more to continue.</p>}
             {err && <p className="text-sm text-destructive">{err}</p>}
-            <Button type="submit" variant="hero" disabled={busy || !lines.length}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
+            <Button type="submit" variant="hero" disabled={busy || !lines.length || !hasFulfilment || belowMinOrder}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
           </form>
         )}
       </div>

@@ -12,9 +12,12 @@ describe("industry-capabilities", () => {
     expect(isModuleAllowedForIndustry("kds_kot", "photography_videography")).toBe(false);
     expect(isModuleAllowedForIndustry("kds_bot", "photography_videography")).toBe(false);
     expect(isModuleAllowedForIndustry("pos_floor", "photography_videography")).toBe(false);
-    expect(isModuleAllowedForIndustry("orders", "photography_videography")).toBe(false);
+    expect(isModuleAllowedForIndustry("runner_pass", "photography_videography")).toBe(false);
     expect(isModuleAllowedForIndustry("reservations", "photography_videography")).toBe(false);
     expect(isModuleAllowedForIndustry("recipes_reports", "photography_videography")).toBe(false);
+    // Universal commerce/dispatch modules are no longer hard-locked behind food_tables.
+    expect(isModuleAllowedForIndustry("orders", "retail_ecommerce")).toBe(true);
+    expect(isModuleAllowedForIndustry("dispatch_board", "rentals_leasing")).toBe(true);
     // Even with a rogue override, food-only capabilities stay blocked for Photography!
     expect(
       isModuleAllowedForIndustry("kds_kot", "photography_videography", { food_kot: true }),

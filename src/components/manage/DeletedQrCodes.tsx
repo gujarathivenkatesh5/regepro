@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { canRestore, daysLeft, purgeEligible, recoveryEndsAt, DEFAULT_QR_RETENTION_DAYS } from "@/lib/qr-retention";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 
 export function DeletedQrCodes({ businessId }: { businessId?: string }) {
   const qc = useQueryClient();
@@ -44,8 +45,12 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
       const result = data as { done?: number; skipped?: unknown[] } | null;
       return { done: result?.done ?? 0, requested: ids.length };
     },
-    onSettled: () => { void qc.invalidateQueries({ queryKey: ["deleted-review-qr"] }); },
-    onSuccess: ({ done, requested }) => { setPurgeIds(null); setPurgeReason(""); setSelected(new Set()); if (done === requested) toast.success(`${done} QR codes permanently deleted. Their QR IDs will never be reused.`); else toast.warning(`${done} of ${requested} permanently deleted; the rest are still in their recovery period.`); },
+    onSuccess: ({ done, requested }) => {
+      if (done > 0) void qc.invalidateQueries({ queryKey: ["deleted-review-qr"] });
+      setPurgeIds(null); setPurgeReason(""); setSelected(new Set());
+      if (done === requested) toast.success(`${done} QR codes permanently deleted. Their QR IDs will never be reused.`);
+      else toast.warning(`${done} of ${requested} permanently deleted; the rest are still in their recovery period.`);
+    },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not permanently delete"),
   });
   const query = useQuery({
@@ -77,8 +82,20 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
       }
       return { done, requested: ids.length };
     },
-    onSettled: () => { void qc.invalidateQueries({ queryKey: ["deleted-review-qr"] }); void qc.invalidateQueries({ queryKey: ["qr-codes"] }); },
-    onSuccess: ({ done, requested }) => { setSelected(new Set()); if (done === requested) toast.success(`${done} QR codes restored`); else toast.warning(`${done} of ${requested} restored; unavailable assignments were kept deleted.`); },
+    onSuccess: ({ done, requested }) => {
+      if (done > 0) {
+        if (businessId) {
+          void invalidateBusinessConfig(qc, businessId, ["locations"]);
+        } else {
+          for (const k of ["deleted-review-qr", "qr-codes", "review-qr-panel", "main-review-qr", "locations", "review-qr-report"]) {
+            void qc.invalidateQueries({ queryKey: [k] });
+          }
+        }
+      }
+      setSelected(new Set());
+      if (done === requested) toast.success(`${done} QR codes restored`);
+      else toast.warning(`${done} of ${requested} restored; unavailable assignments were kept deleted.`);
+    },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not restore QR codes"),
   });
   const needle = search.trim().toLowerCase();

@@ -292,7 +292,14 @@ async function routedGenerate(input: string, task: string, opts: AiCallOptions, 
   const managedFirst = !!access && hybridOrder === "managed_first" && access.preferred_mode !== "byok" && access.preferred_mode !== "platform";
   const plan = planTargets({ businessRoute, platformRoute, allowByok: !!access?.allow_byok, allowPlatform: access ? access.allow_platform : true, isBusiness: !!access, hasBusinessKeys: ownKeys.some((k) => k.active), hasSavedKeys: ownKeys.length > 0, preferredMode: access?.preferred_mode ?? null, platformFallbackEnabled: settings.platform_fallback_enabled ?? true, requestId, hybridOrder });
   if (plan.reason && !plan.targets.length) throw new AiStop(plan.reason);
-  const generation = aiGenerationOverrides(access?.taskRuntime);
+  const rawGeneration = aiGenerationOverrides(access?.taskRuntime);
+  // Apply natural creative sampling for customer-facing reviews and replies when the owner
+  // hasn't configured an explicit temperature (keeps structured/extraction tasks deterministic).
+  const defaultTemp = feature === "review" ? 0.9 : feature === "review_reply" ? 0.85 : undefined;
+  const generation =
+    rawGeneration.temperature === undefined && defaultTemp !== undefined
+      ? { ...rawGeneration, temperature: defaultTemp }
+      : rawGeneration;
   let reason: FallbackReason | null = plan.fallbackReason ?? null;
   let ownTried = false;
   let lastErrorKind: string | null = null;
@@ -451,18 +458,13 @@ async function generateUncached(input: string, effort: "low" | "medium", task: s
       void logBuiltin(task, opts, Date.now() - t0, usage, info, requestId, null);
       return text.trim();
     }
-    let r: Awaited<ReturnType<typeof generateResponse>>;
-    try {
-      onProviderStart();
-      r = await generateResponse({
-        model: TEXT_MODEL,
-        input: prompt,
-        reasoning: { effort },
-        ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
-      });
-    } catch (e) {
-      throw e;
-    }
+    onProviderStart();
+    const r = await generateResponse({
+      model: TEXT_MODEL,
+      input: prompt,
+      reasoning: { effort },
+      ...(info.generation.maxTokens ? { max_output_tokens: info.generation.maxTokens } : {}),
+    });
     if (r.status !== "completed") {
       if (r.incomplete_details?.reason === "max_output_tokens") throw new Error("The answer reached its output-token limit. Please try a shorter request.");
       throw new Error("The built-in AI did not confirm a complete answer. Check request history before trying again.");

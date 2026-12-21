@@ -46,6 +46,7 @@ export const analyzeAppreciation = createServerFn({ method: "POST" })
     if (!firstReview) throw new Error("At least 3 appreciation messages with text are needed for an analysis.");
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "staff");
+    const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(
       await generateText(
           buildAppreciationAnalysisPrompt({ businessName: biz?.name ?? "the business", scope: data.staffId ? `one employee: ${firstReview.staff}` : "all staff", reviews }),
@@ -55,5 +56,6 @@ export const analyzeAppreciation = createServerFn({ method: "POST" })
         ),
       analysisSchema,
     );
+    assertSafeContent(JSON.stringify(parsed), "appreciation_analysis");
     return { ...parsed, basedOn: reviews.length, createdAt: new Date().toISOString() };
   });

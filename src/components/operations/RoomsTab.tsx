@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { freeByNight, nights, STAY_LABELS, stayTotal, type StayStatus } from "@/lib/operations";
 import { ShareLink, errMsg } from "./ShareLink";
-import { inr } from "./PublicShell";
+import { useBusinessLocale } from "@/components/ops/common";
 import { MediaUploader } from "@/components/media/MediaUploader";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -32,6 +32,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** Room types, 14-day availability and reservations / enquiries. */
 export function RoomsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"open" | "all">("open");
   const from = today();
@@ -103,7 +105,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
                 <th className="text-left">Room type</th>
                 {days.map((d) => (
                   <th key={d} className="px-1 font-normal text-muted-foreground">
-                    {new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", {
+                    {new Date(`${d}T00:00:00Z`).toLocaleDateString(bizLocale.locale, {
                       day: "numeric",
                       month: "short",
                       timeZone: "UTC",
@@ -179,7 +181,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
                   </p>
                   <p className="text-muted-foreground">
                     {r.check_in} → {r.check_out} ({nights(r.check_in, r.check_out)} nights) ·{" "}
-                    {r.guests} guests · {inr(Number(r.total))}{" "}
+                    {r.guests} guests · {fmt(Number(r.total))}{" "}
                     {r.guest_phone && (
                       <>
                         ·{" "}
@@ -250,6 +252,7 @@ function RoomTypes({
   types: RoomType[];
   onChange: () => void;
 }) {
+  const bizLocale = useBusinessLocale(businessId);
   const [f, setF] = useState({ name: "", capacity: "2", rooms: "1", rate: "", image_url: "" });
   const add = useMutation({
     mutationFn: async () => {
@@ -330,7 +333,7 @@ function RoomTypes({
             />
           </div>
           <div>
-            <Label htmlFor="rt-rate">₹ / night</Label>
+            <Label htmlFor="rt-rate">{bizLocale.symbol} / night</Label>
             <Input
               id="rt-rate"
               type="number"
@@ -401,7 +404,7 @@ function RoomTypes({
                       })
                     }
                   />{" "}
-                  ₹
+                  {bizLocale.symbol}
                   <Switch
                     checked={t.is_active}
                     onCheckedChange={(v) => upd.mutate({ id: t.id, patch: { is_active: v } })}
@@ -444,6 +447,7 @@ function AddReservation({
   types: RoomType[];
   onClose: () => void;
 }) {
+  const bizLocale = useBusinessLocale(businessId);
   const [f, setF] = useState({
     type: types[0]?.id ?? "",
     checkIn: today(),
@@ -573,7 +577,7 @@ function AddReservation({
           </div>
           {t && nights(f.checkIn, f.checkOut) > 0 && (
             <p className="text-sm">
-              Total: <b>{inr(stayTotal(Number(t.base_rate), f.rooms, f.checkIn, f.checkOut))}</b>
+              Total: <b>{bizLocale.format(stayTotal(Number(t.base_rate), f.rooms, f.checkIn, f.checkOut))}</b>
             </p>
           )}
         </div>

@@ -26,3 +26,11 @@ export const getPublicCardBusiness = createServerFn({ method: "GET" })
     const { loadPublicCardBusiness } = await import("./public-review.server");
     return loadPublicCardBusiness(data.id);
   });
+
+/** Authoritative public review page configuration fingerprint, add-on links, and dynamic aspects. */
+export const getPublicReviewConfig = createServerFn({ method: "GET" })
+  .inputValidator((data: { id: string }) => ({ id: businessId.parse(data.id) }))
+  .handler(async ({ data }) => {
+    const { loadPublicReviewConfig } = await import("./public-review-config.server");
+    return loadPublicReviewConfig(data.id);
+  });

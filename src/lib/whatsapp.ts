@@ -13,7 +13,7 @@ export type WhatsAppParse = { ok: true; value: string } | { ok: false; error: st
 export function parseWhatsAppNumber(input: string | null | undefined, defaultCountryCode = "91"): WhatsAppParse {
   const raw = (input ?? "").trim();
   if (!raw) return { ok: true, value: "" };
-  const cleaned = raw.replace(/[\s().\-]/g, "");
+  const cleaned = raw.replace(/[\s().-]+/g, "");
   if (!/^\+?\d+$/.test(cleaned)) return { ok: false, error: WHATSAPP_NUMBER_ERROR };
   const plus = cleaned.startsWith("+");
   let d = plus ? cleaned.slice(1) : cleaned;

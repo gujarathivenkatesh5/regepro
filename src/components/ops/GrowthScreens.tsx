@@ -1010,7 +1010,7 @@ export function ContentCalendarScreen({ businessId, perms }: ModuleProps) {
                 maxLength={500}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder="e.g. Weekend family biryani"
+                placeholder="e.g. Weekend special offer"
               />
             </div>
             <SimpleSelect

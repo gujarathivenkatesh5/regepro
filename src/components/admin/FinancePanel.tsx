@@ -29,9 +29,23 @@ export function FinancePanel() {
   const renewals = useQuery({
     queryKey: ["finance-renewals"],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("platform_business_directory", { _search: "", _status: "all", _limit: 200, _offset: 0 });
-      if (error) throw error;
-      return renewalsDue((data ?? []).map((r) => ({ id: r.id, name: r.name, paid_until: r.paid_until })), 15);
+      const all: { id: string; name: string; paid_until: string | null }[] = [];
+      const seen = new Set<string>();
+      const pageSize = 200;
+      let offset = 0;
+      for (;;) {
+        const { data, error } = await supabase.rpc("platform_business_directory", { _search: "", _status: "all", _limit: pageSize, _offset: offset });
+        if (error) throw error;
+        const batch = data ?? [];
+        if (batch.length === 0) break;
+        for (const r of batch) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          all.push({ id: r.id, name: r.name, paid_until: r.paid_until });
+        }
+        offset += batch.length;
+      }
+      return renewalsDue(all, 15);
     },
   });
   const rows = payments.data ?? [];

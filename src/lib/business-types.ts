@@ -3,8 +3,41 @@
 
 export type DefaultService = { name: string; emoji: string };
 
+export const BUSINESS_TYPE_IDS = [
+  "photography_videography",
+  "healthcare_wellness",
+  "food_beverage",
+  "retail_ecommerce",
+  "business_professional_services",
+  "education_coaching",
+  "automotive",
+  "jewelry_accessories",
+  "real_estate_construction",
+  "beauty_personal_care",
+  "events_entertainment",
+  "manufacturing_industrial",
+  "travel_tourism",
+  "finance_banking",
+  "technology_communication",
+  "media_printing_advertising",
+  "building_materials_hardware",
+  "publishing_stationery",
+  "fashion_lifestyle",
+  "pets_agriculture_nature",
+  "rentals_leasing",
+  "legal_notary_compliance",
+  "home_services_repairs",
+  "religious_astrological_spiritual",
+  "government_public_services",
+  "farming_rural_agritech",
+  "chemical_pharma_distribution",
+  "custom",
+] as const;
+
+export type BusinessTypeId = (typeof BUSINESS_TYPE_IDS)[number];
+
 export type BusinessTypeInfo = {
-  id: string;
+  id: BusinessTypeId;
   label: string;
   icon: string;
   roles: string[];

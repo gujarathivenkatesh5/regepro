@@ -73,6 +73,20 @@ export const attachReferral = createServerFn({ method: "POST" })
     return { result: String(res) };
   });
 
+async function readAllPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, pageSize = 500): Promise<T[]> {
+  const out: T[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const batch = data ?? [];
+    if (batch.length === 0) break;
+    out.push(...batch);
+    offset += batch.length;
+  }
+  return out;
+}
+
 export const myAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -81,32 +95,44 @@ export const myAffiliate = createServerFn({ method: "POST" })
     const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
     const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
     const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
-    if (!aff) return { businesses: [], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
+    if (!aff) return { businesses: [], paymentEvents: [] as { date: string; net_paise: number }[], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const [{ data: code }, { data: commissions }, { data: payouts }, { data: requests }, { data: coupons }, clicks, clicks30] = await Promise.all([
+    const [{ data: code }, commissions, payouts, requests, coupons, clicks, clicks30] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
-      db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(500),
-      db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
-      db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(50),
-      db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).limit(100),
+      readAllPages((from, to) => db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_payout_requests").select("id, amount_paise, method, status, admin_note, created_at, decided_at").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since),
     ]);
-    const { data: referrals } = code ? await db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).limit(500) : { data: [] };
+    const referrals = code
+      ? await readAllPages((from, to) => db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).range(from, to))
+      : [];
     // Referred businesses: only name, city, trial/paid state and plan — never contact details. Approved affiliates only.
     let businesses: { id: string; name: string; city: string | null; registered_at: string; status: string; paying: boolean; plan: string | null; revenue_paise: number }[] = [];
-    const ids = (referrals ?? []).map((r) => r.referred_business_id).filter(Boolean);
+    let paymentEvents: { date: string; net_paise: number }[] = [];
+    const ids = [...new Set(referrals.map((r) => r.referred_business_id).filter(Boolean))];
     if (aff.status === "approved" && ids.length) {
       const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-      const [{ data: bs }, { data: pays }] = await Promise.all([
-        sa.from("businesses").select("id, name, city, subscription_status").in("id", ids),
-        sa.from("subscription_payments").select("business_id, amount_paise, plan_id, status, created_at").in("business_id", ids).eq("status", "paid").order("created_at", { ascending: false }),
-      ]);
-      const byId = new Map((bs ?? []).map((b) => [b.id, b]));
-      businesses = (referrals ?? []).flatMap((r) => {
+      const bsRows: { id: string; name: string; city: string | null; subscription_status: string | null }[] = [];
+      const payRows: { business_id: string; amount_paise: number | null; refunded_paise: number | null; plan_id: string | null; status: string | null; paid_at: string | null; created_at: string }[] = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        const [bChunk, pChunk] = await Promise.all([
+          readAllPages((from, to) => sa.from("businesses").select("id, name, city, subscription_status").in("id", chunk).order("id").range(from, to)),
+          readAllPages((from, to) => sa.from("subscription_payments").select("business_id, amount_paise, refunded_paise, plan_id, status, paid_at, created_at").in("business_id", chunk).eq("status", "paid").order("created_at", { ascending: false }).range(from, to)),
+        ]);
+        bsRows.push(...bChunk);
+        payRows.push(...pChunk);
+      }
+      const netOf = (p: { amount_paise: number | null; refunded_paise: number | null }) => Math.max(0, Number(p.amount_paise ?? 0) - Number(p.refunded_paise ?? 0));
+      paymentEvents = payRows.map((p) => ({ date: p.paid_at ?? p.created_at, net_paise: netOf(p) }));
+      const byId = new Map(bsRows.map((b) => [b.id, b]));
+      businesses = referrals.flatMap((r) => {
         const b = byId.get(r.referred_business_id); if (!b) return [];
-        const mine = (pays ?? []).filter((p) => p.business_id === b.id);
-        return [{ id: b.id, name: b.name, city: b.city, registered_at: r.created_at, status: String(b.subscription_status ?? ""), paying: mine.length > 0, plan: mine[0]?.plan_id ?? null, revenue_paise: mine.reduce((t, p) => t + Number(p.amount_paise ?? 0), 0) }];
+        const mine = payRows.filter((p) => p.business_id === b.id);
+        return [{ id: b.id, name: b.name, city: b.city, registered_at: r.created_at, status: String(b.subscription_status ?? ""), paying: mine.some((p) => netOf(p) > 0), plan: mine[0]?.plan_id ?? null, revenue_paise: mine.reduce((t, p) => t + netOf(p), 0) }];
       });
     }
     let signups: string[] = [];
@@ -116,9 +142,9 @@ export const myAffiliate = createServerFn({ method: "POST" })
       signups = ((d ?? []) as string[]).map(String);
     }
     return {
-      businesses, signups,
-      affiliate: aff, code: code?.code ?? null, referrals: referrals ?? [], commissions: commissions ?? [], payouts: payouts ?? [],
-      requests: requests ?? [], coupons: coupons ?? [], clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
+      businesses, paymentEvents, signups,
+      affiliate: aff, code: code?.code ?? null, referrals, commissions, payouts,
+      requests, coupons, clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
     };
   });
 

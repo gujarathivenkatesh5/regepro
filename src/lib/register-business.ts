@@ -6,7 +6,7 @@ import { clearReferral, REF_CODE_RE, storedReferral } from "@/lib/referral-captu
 
 export type NewBusiness = {
   name: string; type: string; subcategory?: string; ownerName?: string; email?: string; phone: string; whatsapp?: string;
-  country?: string; state?: string; district?: string; city: string; address?: string; website?: string; plan?: string; postalCode?: string; latitude?: number; longitude?: number; timezone?: string;
+  country?: string; state?: string; district?: string; city: string; address?: string; website?: string; plan?: string; months?: 1 | 12; postalCode?: string; latitude?: number; longitude?: number; timezone?: string;
 };
 
 type Attach = (args: { data: { businessId: string; code: string } }) => Promise<{ result: string }>;

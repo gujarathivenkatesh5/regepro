@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { amountDue, SHOOT_LABELS, type ShootStatus } from "@/lib/operations";
 import { errMsg } from "./ShareLink";
-import { inr } from "./PublicShell";
+import { useBusinessLocale } from "@/components/ops/common";
 import { invitationOrigin } from "@/lib/public-origin";
 
 type Shoot = Database["public"]["Tables"]["studio_shoots"]["Row"];
@@ -25,6 +25,8 @@ type Payment = Database["public"]["Tables"]["studio_payments"]["Row"];
 /** Shoots pipeline with packages, payments received / due and private client gallery links. */
 export function ShootsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [edit, setEdit] = useState<Shoot | "new" | null>(null);
   const [filter, setFilter] = useState<"open" | "due" | "all">("open");
   const { data, isLoading } = useQuery({
@@ -64,7 +66,7 @@ export function ShootsTab({ businessId }: { businessId: string }) {
             </div>
             <Button variant="hero" onClick={() => setEdit("new")}><Plus /> New shoot</Button>
           </div>
-          <p className="text-sm">Still to collect: <b>{inr(totalDue)}</b></p>
+          <p className="text-sm">Still to collect: <b>{fmt(totalDue)}</b></p>
           {shown.length === 0 ? <p className="glass rounded-2xl p-4 text-sm text-muted-foreground">No shoots here.</p> : (
             <ul className="space-y-2">{shown.map((s) => {
               const due = dueOf(s);
@@ -73,7 +75,7 @@ export function ShootsTab({ businessId }: { businessId: string }) {
                   <div className="min-w-0">
                     <p className="font-medium">{s.title} · {s.client_name}</p>
                     <p className="text-muted-foreground">{s.shoot_date ?? "Date not set"}{s.shoot_time ? ` ${s.shoot_time}` : ""}{s.location ? ` · ${s.location}` : ""} · {data.packages.find((p) => p.id === s.package_id)?.name ?? "No package"}</p>
-                    <p>Total {inr(Number(s.amount_total))} · {due > 0 ? <span className="font-medium text-destructive">Due {inr(due)}</span> : due < 0 ? `Overpaid ${inr(-due)}` : "Fully paid"}</p>
+                    <p>Total {fmt(Number(s.amount_total))} · {due > 0 ? <span className="font-medium text-destructive">Due {fmt(due)}</span> : due < 0 ? `Overpaid ${fmt(-due)}` : "Fully paid"}</p>
                   </div>
                   <div className="flex items-center gap-2"><Badge variant="secondary">{SHOOT_LABELS[s.status as ShootStatus]}</Badge><Button size="sm" variant="glass" onClick={() => setEdit(s)}><Pencil /> Open</Button></div>
                 </li>
@@ -89,6 +91,8 @@ export function ShootsTab({ businessId }: { businessId: string }) {
 }
 
 function Packages({ businessId, packages, onChange }: { businessId: string; packages: Pkg[]; onChange: () => void }) {
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [f, setF] = useState({ name: "", price: "", hours: "", deliverables: "" });
   const add = useMutation({
     mutationFn: async () => {
@@ -123,14 +127,14 @@ function Packages({ businessId, packages, onChange }: { businessId: string; pack
       <Button variant="glass" size="sm" disabled={importSetup.isPending} onClick={() => importSetup.mutate()}>Copy services from Business setup</Button>
       <div className="glass grid gap-2 rounded-2xl p-3 sm:grid-cols-3">
         <div><Label htmlFor="pk-name">Package</Label><Input id="pk-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Wedding Gold" maxLength={120} /></div>
-        <div><Label htmlFor="pk-price">Price (₹)</Label><Input id="pk-price" type="number" min={0} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
+        <div><Label htmlFor="pk-price">Price ({bizLocale.symbol})</Label><Input id="pk-price" type="number" min={0} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
         <div><Label htmlFor="pk-hours">Hours</Label><Input id="pk-hours" type="number" min={0} step="0.5" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} /></div>
         <div className="sm:col-span-3"><Label htmlFor="pk-del">Deliverables</Label><Textarea id="pk-del" rows={2} value={f.deliverables} onChange={(e) => setF({ ...f, deliverables: e.target.value })} placeholder="e.g. 300 edited photos, 1 album, 5-min highlight film" /></div>
         <Button variant="hero" className="sm:col-span-3 sm:justify-self-start" disabled={!f.name.trim() || add.isPending} onClick={() => add.mutate()}><Plus /> Add package</Button>
       </div>
       <ul className="space-y-2">{packages.map((p) => (
         <li key={p.id} className="glass flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
-          <span><b>{p.name}</b> · {inr(Number(p.price))}{Number(p.hours) > 0 ? ` · ${p.hours} h` : ""}{p.deliverables && <span className="block text-xs text-muted-foreground">{p.deliverables}</span>}</span>
+          <span><b>{p.name}</b> · {fmt(Number(p.price))}{Number(p.hours) > 0 ? ` · ${p.hours} h` : ""}{p.deliverables && <span className="block text-xs text-muted-foreground">{p.deliverables}</span>}</span>
           <span className="flex items-center gap-2"><Switch checked={p.is_active} onCheckedChange={(v) => upd.mutate({ id: p.id, is_active: v })} aria-label={`${p.name} offered`} /><Button size="sm" variant="ghost" aria-label="Delete" onClick={() => confirm(`Delete ${p.name}?`) && upd.mutate({ id: p.id, remove: true })}><Trash2 /></Button></span>
         </li>
       ))}</ul>
@@ -139,6 +143,8 @@ function Packages({ businessId, packages, onChange }: { businessId: string; pack
 }
 
 function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange }: { businessId: string; shoot: Shoot | null; packages: Pkg[]; payments: Payment[]; onClose: () => void; onChange: () => void }) {
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [f, setF] = useState({
     title: shoot?.title ?? "", client_name: shoot?.client_name ?? "", client_phone: shoot?.client_phone ?? "", client_email: shoot?.client_email ?? "",
     package_id: shoot?.package_id ?? "", shoot_date: shoot?.shoot_date ?? "", shoot_time: shoot?.shoot_time ?? "", location: shoot?.location ?? "",
@@ -181,12 +187,12 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>{shoot ? shoot.title : "New shoot"}</DialogTitle></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2"><Label htmlFor="sh-title">Shoot</Label><Input id="sh-title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Priya & Arjun wedding" maxLength={120} /></div>
+          <div className="sm:col-span-2"><Label htmlFor="sh-title">Shoot</Label><Input id="sh-title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Brand launch or wedding coverage" maxLength={120} /></div>
           <div><Label htmlFor="sh-client">Client name</Label><Input id="sh-client" value={f.client_name} onChange={(e) => setF({ ...f, client_name: e.target.value })} maxLength={80} /></div>
           <div><Label htmlFor="sh-phone">Client phone</Label><Input id="sh-phone" value={f.client_phone} onChange={(e) => setF({ ...f, client_phone: e.target.value })} maxLength={20} /></div>
           <div><Label>Package</Label><Select value={f.package_id || "none"} onValueChange={(v) => { const p = packages.find((x) => x.id === v); setF({ ...f, package_id: v === "none" ? "" : v, amount_total: p && !f.amount_total ? String(p.price) : f.amount_total }); }}><SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="none">No package</SelectItem>{packages.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({inr(Number(p.price))})</SelectItem>)}</SelectContent></Select></div>
-          <div><Label htmlFor="sh-total">Total amount (₹)</Label><Input id="sh-total" type="number" min={0} value={f.amount_total} onChange={(e) => setF({ ...f, amount_total: e.target.value })} /></div>
+            <SelectContent><SelectItem value="none">No package</SelectItem>{packages.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} ({fmt(Number(p.price))})</SelectItem>)}</SelectContent></Select></div>
+          <div><Label htmlFor="sh-total">Total amount ({bizLocale.symbol})</Label><Input id="sh-total" type="number" min={0} value={f.amount_total} onChange={(e) => setF({ ...f, amount_total: e.target.value })} /></div>
           <div><Label htmlFor="sh-date">Date</Label><Input id="sh-date" type="date" value={f.shoot_date} onChange={(e) => setF({ ...f, shoot_date: e.target.value })} /></div>
           <div><Label htmlFor="sh-time">Time</Label><Input id="sh-time" value={f.shoot_time} onChange={(e) => setF({ ...f, shoot_time: e.target.value })} placeholder="e.g. 6 pm – 11 pm" maxLength={40} /></div>
           <div className="sm:col-span-2"><Label htmlFor="sh-loc">Location</Label><Input id="sh-loc" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} maxLength={200} /></div>
@@ -198,8 +204,8 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
         </div>
         {shoot && (
           <div className="space-y-2 rounded-xl border border-border/60 p-3 text-sm">
-            <p className="font-medium">Payments · {due > 0 ? <span className="text-destructive">Due {inr(due)}</span> : "Fully paid"}</p>
-            <ul>{payments.map((p) => <li key={p.id} className="flex justify-between gap-2"><span>{p.paid_on} · {p.method.toUpperCase()}{p.note ? ` · ${p.note}` : ""}</span><span>{inr(Number(p.amount))} <Button size="sm" variant="ghost" aria-label="Delete payment" onClick={() => confirm("Delete this payment?") && delPay.mutate(p.id)}><Trash2 /></Button></span></li>)}</ul>
+            <p className="font-medium">Payments · {due > 0 ? <span className="text-destructive">Due {fmt(due)}</span> : "Fully paid"}</p>
+            <ul>{payments.map((p) => <li key={p.id} className="flex justify-between gap-2"><span>{p.paid_on} · {p.method.toUpperCase()}{p.note ? ` · ${p.note}` : ""}</span><span>{fmt(Number(p.amount))} <Button size="sm" variant="ghost" aria-label="Delete payment" onClick={() => confirm("Delete this payment?") && delPay.mutate(p.id)}><Trash2 /></Button></span></li>)}</ul>
             <div className="flex flex-wrap gap-2">
               <Input className="w-28" type="number" min={1} placeholder="Amount" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} aria-label="Payment amount" />
               <Select value={pay.method} onValueChange={(v) => setPay({ ...pay, method: v })}><SelectTrigger className="w-28"><SelectValue /></SelectTrigger><SelectContent>{["upi", "cash", "card", "bank", "other"].map((m) => <SelectItem key={m} value={m}>{m.toUpperCase()}</SelectItem>)}</SelectContent></Select>

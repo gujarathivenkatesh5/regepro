@@ -320,7 +320,7 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
           <DialogDescription>Pick what you're making and its size. Any width and height works — the suggested size is only a starting point.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="grid gap-1.5"><Label htmlFor="new-design-name">Name (optional)</Label><Input id="new-design-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Diwali offer poster" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="new-design-name">Name (optional)</Label><Input id="new-design-name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Seasonal offer poster" /></div>
           <DesignTypeSelect id="new-design-type" categories={categories} value={category} onChange={pickCategory} />
           <SizeControls value={size} category={category} categories={categories} presets={presets} businessId={businessId} onApply={(t) => { setSize(t); if (t.doubleSided !== undefined) setDoubleSided(t.doubleSided); }} />
           <p className="text-xs text-muted-foreground" data-testid="new-design-size">Size: {formatSize(size.wValue, size.hValue, size.unit)}{size.unit !== "mm" ? ` (${Number(toMm(size.wValue, size.unit, size.dpi).toFixed(2))} × ${Number(toMm(size.hValue, size.unit, size.dpi).toFixed(2))} mm)` : ""} · {size.dpi} DPI</p>

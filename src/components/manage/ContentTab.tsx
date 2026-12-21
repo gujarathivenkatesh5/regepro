@@ -71,10 +71,10 @@ export function ContentTab({ businessId }: { businessId: string }) {
           ))}
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="grid gap-1.5"><Label htmlFor="cs-topic">Product, service or topic</Label><Input id="cs-topic" maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Chicken biryani family pack / Diwali" /></div>
-          <div className="grid gap-1.5"><Label htmlFor="cs-aud">Target customer (optional)</Label><Input id="cs-aud" maxLength={200} value={audience} onChange={(e) => setAudience(e.target.value)} placeholder="e.g. families in Kurnool" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="cs-topic">Product, service or topic</Label><Input id="cs-topic" maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Seasonal offer, new service launch, or event" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="cs-aud">Target customer (optional)</Label><Input id="cs-aud" maxLength={200} value={audience} onChange={(e) => setAudience(e.target.value)} placeholder="e.g. local customers, families, or teams" /></div>
           <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="cs-offer">Offer details (optional — leave empty if there's no offer)</Label><Textarea id="cs-offer" rows={2} maxLength={300} value={offer} onChange={(e) => setOffer(e.target.value)} /></div>
-          <div className="grid grid-cols-3 gap-3 md:col-span-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:col-span-2">
             <SimpleSelect id="cs-lang" label="Language" value={language} onChange={setLanguage} options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))} />
             <SimpleSelect id="cs-tone" label="Tone" value={tone} onChange={setTone} options={TONES.map((t) => ({ value: t, label: t[0]!.toUpperCase() + t.slice(1) }))} />
             <SimpleSelect id="cs-len" label="Length" value={length} onChange={(v) => setLength(v as typeof length)} options={[{ value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]} />
@@ -106,7 +106,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
                   {CONTENT_TOOLS.find((t) => t.id === s.tool)?.label} · {languageLabel(s.language)} · {new Date(s.created_at).toLocaleDateString()}
                   <span className="ml-auto flex gap-1">
                     <Button variant="ghost" size="icon" aria-label="Copy" onClick={async () => (await copyText(s.output)) && toast.success("Copied")}><Copy /></Button>
-                    <Button variant="ghost" size="icon" aria-label="Delete" onClick={async () => { await supabase.from("content_generations").delete().eq("id", s.id); void saved.refetch(); }}><Trash2 /></Button>
+                    <Button variant="ghost" size="icon" aria-label="Delete" onClick={async () => { const { error } = await supabase.from("content_generations").delete().eq("id", s.id); if (error) { toast.error(error.message); return; } void saved.refetch(); }}><Trash2 /></Button>
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap">{s.output}</p>

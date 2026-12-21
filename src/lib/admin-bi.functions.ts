@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { readAllPages } from "@/lib/complete-read";
 import {
   DEFAULT_ALERT_RULES,
   DEFAULT_HEALTH_RULES,
@@ -63,10 +64,10 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const thirtyDaysAgoIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
     const [
-      bizRes,
-      orgRes,
-      payRes,
-      aiRes,
+      allBiz,
+      orgs,
+      payments,
+      aiLogs,
       auditRes,
       settingsRes,
       prefRes,
@@ -77,28 +78,41 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
       draftCount,
       leadCount,
     ] = await Promise.all([
-      supabaseAdmin
-        .from("businesses")
-        .select("id, bid, name, business_type, city, state, district, address, latitude, longitude, account_status, subscription_status, setup_completed, demo_end_date, created_at, updated_at")
-        .is("deleted_at", null)
-        .is("archived_at", null)
-        .neq("account_status", "archived"),
-      supabaseAdmin
-        .from("business_groups")
-        .select("id, public_id, name, kind, status, plan_id, created_at")
-        .is("deleted_at", null)
-        .is("archived_at", null)
-        .neq("status", "archived"),
-      supabaseAdmin
-        .from("subscription_payments")
-        .select("id, business_id, plan_id, months, amount_paise, refunded_paise, discount_paise, tax_paise, gross_paise, status, paid_at, created_at")
-        .order("created_at", { ascending: false })
-        .limit(5000),
-      supabaseAdmin
-        .from("ai_call_logs")
-        .select("id, business_id, provider, model, task, ok, created_at")
-        .gte("created_at", thirtyDaysAgoIso)
-        .limit(10000),
+      readAllPages((from, to) =>
+        supabaseAdmin
+          .from("businesses")
+          .select("id, bid, name, business_type, city, state, district, address, latitude, longitude, account_status, subscription_status, setup_completed, demo_end_date, paid_until, created_at, updated_at")
+          .is("deleted_at", null)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages((from, to) =>
+        supabaseAdmin
+          .from("business_groups")
+          .select("id, public_id, name, kind, status, plan_id, created_at")
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .neq("status", "archived")
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages((from, to) =>
+        supabaseAdmin
+          .from("subscription_payments")
+          .select("id, business_id, plan_id, months, amount_paise, refunded_paise, discount_paise, tax_paise, gross_paise, status, paid_at, created_at")
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages((from, to) =>
+        supabaseAdmin
+          .from("ai_call_logs")
+          .select("id, business_id, provider, model, task, ok, created_at")
+          .gte("created_at", thirtyDaysAgoIso)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       supabaseAdmin
         .from("audit_logs")
         .select("id, actor_id, business_id, action, details, created_at")
@@ -117,19 +131,17 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const healthRules: HealthRules = { ...DEFAULT_HEALTH_RULES, ...((settingsRes.data?.health_rules as Partial<HealthRules> | null) ?? {}) };
     const alertRules: AlertRules = { ...DEFAULT_ALERT_RULES, ...((settingsRes.data?.alert_rules as Partial<AlertRules> | null) ?? {}) };
 
-    const allBiz = bizRes.data ?? [];
+    const nonArchivedBiz = allBiz.filter((b) => b.account_status !== "archived");
     const businesses = allBiz.filter((b) => {
       if (data.state && data.state !== "all" && (b.state || "") !== data.state) return false;
       if (data.status && data.status !== "all" && b.account_status !== data.status) return false;
       if (data.category && data.category !== "all" && b.business_type !== data.category) return false;
       return true;
     });
+    const activeScopeBusinesses = businesses.filter((b) => b.account_status !== "archived");
 
-    const orgs = orgRes.data ?? [];
     const agencies = orgs.filter((o) => o.kind === "agency");
     const enterprises = orgs.filter((o) => o.kind === "enterprise");
-    const payments = payRes.data ?? [];
-    const aiLogs = aiRes.data ?? [];
 
     const inWindow = (iso: string | null) => !!iso && iso >= fromIso && iso <= toIso;
     const inPrev = (iso: string | null) => !!iso && iso >= prevFromIso && iso < prevTo.toISOString();
@@ -139,7 +151,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const paidPrev = paidAll.filter((p) => inPrev(p.paid_at ?? p.created_at));
     const paidToday = paidAll.filter((p) => (p.paid_at ?? p.created_at) >= todayStartIso);
     const pendingPays = payments.filter((p) => p.status === "pending");
-    const failedPays = payments.filter((p) => p.status === "failed");
+    const failedPays = payments.filter((p) => p.status === "failed" && inWindow(p.created_at));
 
     const sumNet = (list: typeof payments) => list.reduce((s, p) => s + Math.max(0, (p.amount_paise ?? 0) - (p.refunded_paise ?? 0)), 0);
     const grossPaise = paidCur.reduce((s, p) => s + (p.gross_paise ?? p.amount_paise ?? 0), 0);
@@ -151,8 +163,21 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const totalRevenuePaise = sumNet(paidAll);
     const todayRevenuePaise = sumNet(paidToday);
 
-    // MRR/ARR from paid subscriptions with months > 0
-    const mrrPaise = paidCur.reduce((s, p) => s + Math.round((p.amount_paise ?? 0) / Math.max(1, p.months ?? 1)), 0);
+    // MRR/ARR from active paid subscriptions (latest paid payment per active business, net of refunds, normalized monthly).
+    const nowMs = Date.now();
+    const latestPaidByBiz = new Map<string, (typeof paidAll)[number]>();
+    for (const p of paidAll) {
+      if (!p.business_id) continue;
+      if (!latestPaidByBiz.has(p.business_id)) latestPaidByBiz.set(p.business_id, p);
+    }
+    const mrrPaise = nonArchivedBiz.reduce((s, b) => {
+      if (b.account_status !== "active" || b.subscription_status !== "active") return s;
+      if (b.paid_until && Date.parse(b.paid_until) < nowMs) return s;
+      const p = latestPaidByBiz.get(b.id);
+      if (!p) return s;
+      const net = Math.max(0, (p.amount_paise ?? 0) - (p.refunded_paise ?? 0));
+      return s + Math.round(net / Math.max(1, p.months ?? 1));
+    }, 0);
     const arrPaise = mrrPaise * 12;
 
     // Daily revenue chart
@@ -168,8 +193,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const revenueSeries = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
 
     // Business health & geo
-    const nowMs = Date.now();
-    const healthRows = businesses.map((b) => {
+    const healthRows = activeScopeBusinesses.map((b) => {
       const bPays = payments.filter((p) => p.business_id === b.id);
       const bAi = aiLogs.filter((a) => a.business_id === b.id).length;
       const daysSinceActivity = b.updated_at ? Math.floor((nowMs - Date.parse(b.updated_at)) / 86_400_000) : null;
@@ -202,7 +226,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
       };
     });
 
-    const mapPins = businesses
+    const mapPins = activeScopeBusinesses
       .filter((b) => typeof b.latitude === "number" && typeof b.longitude === "number")
       .map((b) => ({
         id: b.id,
@@ -216,13 +240,13 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
         lng: b.longitude as number,
       }));
 
-    const missingCoords = businesses
+    const missingCoords = activeScopeBusinesses
       .filter((b) => typeof b.latitude !== "number" || typeof b.longitude !== "number")
       .map((b) => ({ id: b.id, name: b.name, city: b.city || "", state: b.state || "", status: b.account_status }));
 
     const stateCounts = new Map<string, number>();
     const cityCounts = new Map<string, number>();
-    for (const b of businesses) {
+    for (const b of activeScopeBusinesses) {
       const st = b.state?.trim() || "Unspecified";
       const ct = b.city?.trim() || "Unspecified";
       stateCounts.set(st, (stateCounts.get(st) ?? 0) + 1);
@@ -241,7 +265,7 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const aiFailedCount = aiLogs.filter((a) => !a.ok).length;
     const aiErrorRatePct = aiLogs.length > 0 ? (aiFailedCount / aiLogs.length) * 100 : 0;
 
-    const pendingBusinesses = allBiz
+    const pendingBusinesses = nonArchivedBiz
       .filter((b) => b.account_status === "pending")
       .map((b) => ({
         id: b.id,
@@ -253,10 +277,13 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
         ageHours: Math.max(0, Math.round((nowMs - Date.parse(b.created_at)) / 3_600_000)),
       }));
 
-    const expiringCount = allBiz.filter((b) => {
-      if (!b.demo_end_date || b.account_status !== "active") return false;
-      const leftDays = (Date.parse(b.demo_end_date) - nowMs) / 86_400_000;
-      return leftDays >= 0 && leftDays <= alertRules.expiringDays;
+    const expiringCount = nonArchivedBiz.filter((b) => {
+      if (b.account_status !== "active") return false;
+      const demoLeft = b.demo_end_date && b.subscription_status === "demo" ? (Date.parse(b.demo_end_date) - nowMs) / 86_400_000 : null;
+      const paidLeft = b.paid_until && b.subscription_status === "active" ? (Date.parse(b.paid_until) - nowMs) / 86_400_000 : null;
+      const soonDemo = demoLeft !== null && demoLeft >= 0 && demoLeft <= alertRules.expiringDays;
+      const soonPaid = paidLeft !== null && paidLeft >= 0 && paidLeft <= alertRules.expiringDays;
+      return soonDemo || soonPaid;
     }).length;
 
     const alerts = evaluateAdminAlerts(
@@ -270,21 +297,21 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
       alertRules,
     );
 
-    const curNewBiz = allBiz.filter((b) => inWindow(b.created_at)).length;
-    const prevNewBiz = allBiz.filter((b) => inPrev(b.created_at)).length;
+    const curNewBiz = nonArchivedBiz.filter((b) => inWindow(b.created_at)).length;
+    const prevNewBiz = nonArchivedBiz.filter((b) => inPrev(b.created_at)).length;
 
     const activeBiz = businesses.filter((b) => b.account_status === "active").length;
     const suspendedBiz = businesses.filter((b) => b.account_status === "suspended").length;
     const inactiveBiz = businesses.filter((b) => b.account_status === "archived" || b.account_status === "inactive").length;
-    const activeSubs = businesses.filter((b) => b.subscription_status === "active").length;
+    const activeSubs = nonArchivedBiz.filter((b) => b.subscription_status === "active").length;
 
     return {
       kpis: {
-        totalAccounts: allBiz.length + orgs.length,
-        totalBusinessOwners: allBiz.length,
+        totalAccounts: nonArchivedBiz.length + orgs.length,
+        totalBusinessOwners: nonArchivedBiz.length,
         totalAgencies: agencies.length,
         totalEnterprises: enterprises.length,
-        totalBusinesses: businesses.length,
+        totalBusinesses: activeScopeBusinesses.length,
         activeBusinesses: activeBiz,
         inactiveBusinesses: inactiveBiz,
         suspendedAccounts: suspendedBiz,

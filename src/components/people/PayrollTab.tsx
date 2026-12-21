@@ -176,6 +176,7 @@ export function PayrollTab({ businessId }: { businessId: string }) {
         supabase.from("businesses").select("name").eq("id", businessId).maybeSingle(),
         supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).in("status", ["active", "invited"]).is("deleted_at", null).order("full_name"),
       ]);
+      if (b.error) throw b.error;
       if (s.error) throw s.error;
       return { businessName: b.data?.name ?? "", staff: s.data ?? [] };
     },

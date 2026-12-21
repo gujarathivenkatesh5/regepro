@@ -4,12 +4,12 @@ import { whatsappNumberField } from "../whatsapp";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
 import type { BulkOutcome, DistBatch, DistCampaign, DistQr, DistRecord, Lead } from "./distribution";
-import { requirePerm, holds } from "../admin-perms.server";
+import { requirePerm, holds, type RpcClient } from "../admin-perms.server";
 import type { PlatformPermission } from "../platform-admin";
 import { DIST_ACTIONS, GROUP_ACTIONS, distActionPerm, groupActionPerms } from "./permissions";
 
 /** Every call checks the exact admin permission on the server (denials are written to the admin audit), then uses the service-role client. */
-const need = (context: { supabase: { rpc: Function }; userId: string }, perm: PlatformPermission | PlatformPermission[], action: string) => requirePerm(context, perm, { module: "bulk", action });
+const need = (context: { supabase: RpcClient; userId: string }, perm: PlatformPermission | PlatformPermission[], action: string) => requirePerm(context, perm, { module: "bulk", action });
 const auth = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]);
 const uuid = z.string().uuid();
 
@@ -138,7 +138,7 @@ const text = (n: number) => z.string().max(n);
 export const updateLead = auth.inputValidator((d: unknown) => z.object({
   id: uuid,
   patch: z.object({
-    name: text(200).optional(), category: text(60).optional(), owner: text(100).optional(), mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit mobile number").optional(),
+    name: text(200).optional(), category: text(60).optional(), owner: text(100).optional(), mobile: z.string().trim().refine((v) => /^\+?\d[\d\s\-()]{6,18}\d$/.test(v) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15, "Enter a valid mobile number (8–15 digits, country code allowed)").optional(),
     whatsapp: whatsappNumberField.optional(), email: text(255).optional(), state: text(100).optional(), district: text(100).optional(), city: text(100).optional(), locality: text(100).optional(),
     address: text(300).optional(), website: text(500).optional(),
     followStatus: z.enum(["new", "contacted", "follow_up", "interested", "not_interested", "converted", "lost"]).optional(),
@@ -155,7 +155,7 @@ export const updateLead = auth.inputValidator((d: unknown) => z.object({
 
 // ---------- Recipient directory ----------
 const contactInput = z.object({
-  name: z.string().trim().max(100).default(""), mobile: z.string().trim().max(20).refine((v) => !v || /^[6-9]\d{9}$/.test(v), "Enter a 10-digit mobile number").default(""),
+  name: z.string().trim().max(100).default(""), mobile: z.string().trim().max(20).refine((v) => !v || (/^\+?\d[\d\s\-()]{6,18}\d$/.test(v) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15), "Enter a valid mobile number (8–15 digits, country code allowed)").default(""),
   email: z.string().trim().max(255).refine((v) => !v || z.string().email().safeParse(v).success, "Enter a valid email").default(""),
   business_name: z.string().trim().max(200).default(""), city: z.string().trim().max(100).default(""), notes: z.string().max(2000).default(""), opted_out: z.boolean().default(false),
 }).refine((v) => v.mobile || v.email, "Add a mobile number or email");

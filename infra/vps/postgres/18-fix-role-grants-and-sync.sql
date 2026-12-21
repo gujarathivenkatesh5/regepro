@@ -160,3 +160,43 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- 8. Tighten loyalty_automation_executions (drop legacy broad policy, revoke writes from authenticated)
+--    and revoke all direct anon access on private tables from 13/14/15.
+DO $$
+DECLARE
+  tbl text;
+BEGIN
+  IF to_regclass('public.loyalty_automation_executions') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "loyalty_automation_executions_manage" ON public.loyalty_automation_executions;
+    REVOKE INSERT, UPDATE, DELETE ON TABLE public.loyalty_automation_executions FROM authenticated;
+  END IF;
+
+  FOREACH tbl IN ARRAY ARRAY[
+    -- 13-worldwide-business-os.sql (public portal access uses security-definer RPCs only)
+    'business_global_settings',
+    'omnichannel_conversations',
+    'omnichannel_messages',
+    'client_portal_documents',
+    'recurring_billing_plans',
+    'business_automation_playbooks',
+    -- 14-universal-customisation-engine.sql
+    'business_feature_configs',
+    'feature_packages',
+    'module_categories',
+    'category_workflow_stages',
+    'universal_project_days',
+    'universal_project_sessions',
+    -- 15-api-control-tower.sql
+    'api_error_logs',
+    'api_rate_limits',
+    'api_health_checks',
+    'api_retry_queue'
+  ] LOOP
+    IF to_regclass('public.' || tbl) IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', tbl);
+    END IF;
+  END LOOP;
+END $$;
+
+NOTIFY pgrst, 'reload schema';

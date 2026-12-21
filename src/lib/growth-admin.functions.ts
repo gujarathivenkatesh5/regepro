@@ -22,6 +22,20 @@ export type GrowthOverview = {
 };
 const fail = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
 
+async function readAllPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, pageSize = 500): Promise<T[]> {
+  const out: T[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const batch = data ?? [];
+    if (batch.length === 0) break;
+    out.push(...batch);
+    offset += batch.length;
+  }
+  return out;
+}
+
 export const growthAdminData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { from?: string | null; to?: string | null }) => z.object({ from: z.string().datetime({ offset: true }).nullable().default(null), to: z.string().datetime({ offset: true }).nullable().default(null) }).parse(d))
@@ -31,29 +45,34 @@ export const growthAdminData = createServerFn({ method: "POST" })
     const [overview, settings, campaigns, coupons, referrals, affiliates, commissions, payouts, fraud] = await Promise.all([
       db.rpc("growth_overview", { ...(data.from ? { _from: data.from } : {}), ...(data.to ? { _to: data.to } : {}) }),
       db.from("growth_settings").select("*").eq("id", 1).maybeSingle(),
-      db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).limit(200),
-      db.from("coupons").select("*").order("created_at", { ascending: false }).limit(500),
-      db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, code_id").order("created_at", { ascending: false }).limit(300),
-      db.from("affiliates").select("*").order("created_at", { ascending: false }).limit(300),
-      db.from("affiliate_commissions").select("id, affiliate_id, amount_paise, status, note, created_at, payment_id").order("created_at", { ascending: false }).limit(500),
-      db.from("payout_records").select("*").order("created_at", { ascending: false }).limit(200),
-      db.from("fraud_events").select("*").order("created_at", { ascending: false }).limit(200),
+      readAllPages((from, to) => db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("coupons").select("*").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, code_id").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("affiliates").select("*").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_commissions").select("id, affiliate_id, amount_paise, status, note, created_at, payment_id").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("payout_records").select("*").order("created_at", { ascending: false }).range(from, to)),
+      readAllPages((from, to) => db.from("fraud_events").select("*").order("created_at", { ascending: false }).range(from, to)),
     ]);
     const [requests, clicks, affCodes] = await Promise.all([
-      db.from("affiliate_payout_requests").select("*").order("created_at", { ascending: false }).limit(300),
+      readAllPages((from, to) => db.from("affiliate_payout_requests").select("*").order("created_at", { ascending: false }).range(from, to)),
       db.rpc("affiliate_click_counts"),
-      db.from("referral_codes").select("id, code, affiliate_id").not("affiliate_id", "is", null).limit(1000),
+      readAllPages((from, to) => db.from("referral_codes").select("id, code, affiliate_id").not("affiliate_id", "is", null).order("id").range(from, to)),
     ]);
     fail(overview.error);
     // platform_referrals has no foreign key to referral_codes, so join the codes here.
-    const codeIds = [...new Set((referrals.data ?? []).map((r) => r.code_id).filter(Boolean))];
-    const codes = codeIds.length ? (await db.from("referral_codes").select("id, code, business_id, group_id, affiliate_id").in("id", codeIds)).data ?? [] : [];
+    const codeIds = [...new Set(referrals.map((r) => r.code_id).filter(Boolean))];
+    const codes: { id: string; code: string; business_id: string | null; group_id: string | null; affiliate_id: string | null }[] = [];
+    for (let i = 0; i < codeIds.length; i += 200) {
+      const chunk = codeIds.slice(i, i + 200);
+      const batch = await readAllPages((from, to) => db.from("referral_codes").select("id, code, business_id, group_id, affiliate_id").in("id", chunk).order("id").range(from, to));
+      codes.push(...batch);
+    }
     const codeById = new Map(codes.map((c) => [c.id, c]));
-    const referralRows = (referrals.data ?? []).map(({ code_id, ...r }) => ({ ...r, referral_codes: codeById.get(code_id)! })).filter((r) => r.referral_codes);
+    const referralRows = referrals.map(({ code_id, ...r }) => ({ ...r, referral_codes: codeById.get(code_id)! })).filter((r) => r.referral_codes);
     return {
-      overview: (overview.data ?? {}) as unknown as GrowthOverview, settings: settings.data, campaigns: campaigns.data ?? [], coupons: coupons.data ?? [],
-      referrals: referralRows, affiliates: affiliates.data ?? [], payoutRequests: requests.data ?? [],
-      affiliateClicks: (clicks.data ?? []) as { affiliate_id: string; total: number; last30: number }[], affiliateCodes: affCodes.data ?? [], commissions: commissions.data ?? [], payouts: payouts.data ?? [], fraud: fraud.data ?? [],
+      overview: (overview.data ?? {}) as unknown as GrowthOverview, settings: settings.data, campaigns, coupons,
+      referrals: referralRows, affiliates, payoutRequests: requests,
+      affiliateClicks: (clicks.data ?? []) as { affiliate_id: string; total: number; last30: number }[], affiliateCodes: affCodes, commissions, payouts, fraud,
     };
   });
 

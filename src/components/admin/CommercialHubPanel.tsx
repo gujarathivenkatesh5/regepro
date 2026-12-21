@@ -221,7 +221,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
           <Card>
             <CardHeader><CardTitle className="text-base">Generate Vouchers (Single or Bulk)</CardTitle></CardHeader>
             <CardContent className="grid sm:grid-cols-5 gap-3 items-end">
-              <div><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Diwali Gift Credit" /></div>
+              <div><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Holiday Gift Credit" /></div>
               <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value)} placeholder="GIFT" /></div>
               <div><Label>Value (₹)</Label><Input type="number" value={vRupees} onChange={(e) => setVRupees(e.target.value)} /></div>
               <div><Label>Quantity (1–50)</Label><Input type="number" value={vCount} onChange={(e) => setVCount(e.target.value)} /></div>

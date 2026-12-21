@@ -11,6 +11,7 @@ import {
   saveBusinessCapability,
 } from "@/lib/industry-capabilities.functions";
 import type { CapabilityKey } from "@/lib/industry-capabilities";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import type { ModuleScreenProps } from "@/components/ops/registry";
 
 export function IndustryModuleSetupPanel({
@@ -99,9 +100,7 @@ export function IndustryModuleSetupPanel({
                       })
                         .then(() => {
                           toast.success(`${cap.label} ${checked ? "enabled" : "disabled"}`);
-                          return qc.invalidateQueries({
-                            queryKey: ["business-capabilities", businessId],
-                          });
+                          return invalidateBusinessConfig(qc, businessId, ["capabilities"]);
                         })
                         .catch((e) =>
                           toast.error(e instanceof Error ? e.message : "Could not update module"),

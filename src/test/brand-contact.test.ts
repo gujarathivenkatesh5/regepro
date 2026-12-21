@@ -37,6 +37,8 @@ describe("brand contact", () => {
     expect(resolveBrandDestination("call", BRAND_DEFAULTS).href).toBe("tel:+918885288817");
     expect(resolveBrandDestination("whatsapp", BRAND_DEFAULTS).href.startsWith("https://wa.me/918885288817?text=")).toBe(true);
     expect(resolveBrandDestination("contact", BRAND_DEFAULTS, "diwali")).toEqual({ kind: "internal", href: "/contact?src=diwali" });
+    expect(resolveBrandDestination("register", BRAND_DEFAULTS, "expo")).toEqual({ kind: "internal", href: "/register?src=expo" });
+    expect(resolveBrandDestination("register", BRAND_DEFAULTS)).toEqual({ kind: "internal", href: "/register" });
     expect(cleanCampaignCode(" Diwali Offer 2026! ")).toBe("diwali-offer-2026");
   });
   it("business QR prints carry our number as an extra line, switchable off", () => {

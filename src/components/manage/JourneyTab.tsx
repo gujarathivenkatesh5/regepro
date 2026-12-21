@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import type { Json } from "@/integrations/supabase/types";
 import {
   actionsFor,
@@ -73,7 +74,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
     setBusy(false);
     if (error) { toast.error("Couldn't save the customer journey"); return; }
     toast.success("Customer journey saved");
-    qc.invalidateQueries({ queryKey: ["journey", businessId] });
+    void invalidateBusinessConfig(qc, businessId, ["journey"]);
   }
 
   if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
@@ -208,7 +209,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
             const choices = q.type === "yes_no" ? ["Yes", "No"] : q.options;
             return (
               <div key={q.id} className="grid gap-3 rounded-xl border border-border p-3">
-                <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
+                <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_180px]">
                   <div className="grid gap-1.5">
                     <Label htmlFor={qid("label")}>Question {i + 1}</Label>
                     <Input id={qid("label")} maxLength={200} value={q.label} onChange={(e) => setQ(q.id, { label: e.target.value })} />
@@ -219,7 +220,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
                 {q.type === "choice" && (
                   <div className="grid gap-1.5">
                     <Label htmlFor={qid("opts")}>Options (comma separated)</Label>
-                    <Input id={qid("opts")} defaultValue={q.options.join(", ")}
+                    <Input id={qid("opts")} key={`${q.id}-${q.options.join("|")}`} defaultValue={q.options.join(", ")}
                       onBlur={(e) => setQ(q.id, { options: [...new Set(e.target.value.split(",").map((x) => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 12) })} />
                   </div>
                 )}

@@ -71,7 +71,7 @@ export function AttendanceTerminals({ businessId, canManage, branchId = null }: 
     const tab = window.open("", "_blank");
     const k = await act(t, "link");
     if (!k) { tab?.close(); return; }
-    const url = `${window.location.origin}/attendance-display/${k}`;
+    const url = `${invitationOrigin()}/attendance-display/${k}`;
     if (tab) tab.location.href = url; else window.location.href = url;
   }
   async function copy(t: Terminal) {

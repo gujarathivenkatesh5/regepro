@@ -41,6 +41,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         supabase.from("landing_pages").select("id, title").eq("business_id", businessId),
       ]);
       if (leads.error) throw leads.error;
+      if (pages.error) throw pages.error;
       return { leads: leads.data.map((l) => ({ ...l, value: Number(l.value) })), pages: new Map((pages.data ?? []).map((p) => [p.id, p.title])) };
     },
   });

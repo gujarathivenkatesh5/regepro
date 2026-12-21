@@ -15,6 +15,10 @@ import { LocationPickerMap } from "@/components/shared/LocationPickerMap";
 import { findLocation } from "@/lib/location.functions";
 import { validTimeZone, type BusinessLocation } from "@/lib/business-location";
 import { formatLocalTime, localDay, sunTimes, utcOffset } from "@/lib/sun-times";
+import { ALL_COUNTRY_OPTIONS, countryLocale } from "@/lib/world-locale";
+import { getTaxPreset } from "@/lib/global-tax-rules";
+import { saveGlobalSettings } from "@/lib/worldwide-os.functions";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 
 type Business = Tables<"businesses">;
 const FIELDS = [
@@ -46,6 +50,53 @@ export function ProfileTab({ business }: { business: Business }) {
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(form) !== JSON.stringify(pickProfile(business)) || JSON.stringify(geo) !== JSON.stringify(pickGeo(business));
   const lookup = useServerFn(findLocation);
+  const saveGlobalFn = useServerFn(saveGlobalSettings);
+  const [syncingLocale, setSyncingLocale] = useState(false);
+  const detectedLocale = countryLocale(form.country);
+  const detectedTax = getTaxPreset(detectedLocale.iso);
+
+  async function applyCountryDefaults() {
+    if (!form.country.trim()) {
+      toast.error("Enter or pick a country first");
+      return;
+    }
+    setSyncingLocale(true);
+    try {
+      setGeo((g) => ({ ...g, timezone: detectedLocale.timezone }));
+      const { error: bizErr } = await supabase
+        .from("businesses")
+        .update({ country: form.country.trim(), timezone: detectedLocale.timezone })
+        .eq("id", business.id);
+      if (bizErr) {
+        toast.error(bizErr.message);
+        return;
+      }
+      await saveGlobalFn({
+        data: {
+          businessId: business.id,
+          country_iso: detectedLocale.iso,
+          currency: detectedLocale.currency,
+          tax_system: detectedTax.taxSystem,
+          tax_label: detectedTax.taxLabel,
+          tax_rate: detectedTax.standardRate,
+          tax_inclusive: detectedTax.defaultInclusive,
+          tax_id_label: detectedTax.taxIdLabel,
+          tax_id_value: "",
+          invoice_title: detectedTax.invoiceTitle,
+          default_language: "en",
+          rtl_enabled: Boolean(detectedTax.rtl),
+        },
+      });
+      await invalidateBusinessConfig(qc, business.id, ["profile"]);
+      toast.success(
+        `Applied ${form.country.trim()} defaults (${detectedLocale.currency}, ${detectedTax.taxLabel}, ${detectedLocale.timezone})`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not apply country defaults");
+    } finally {
+      setSyncingLocale(false);
+    }
+  }
   const search = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
   const reverse = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
   // Fill only what the provider actually returned; blanks never wipe what the owner already typed.
@@ -72,7 +123,7 @@ export function ProfileTab({ business }: { business: Business }) {
     setBusy(false);
     if (error) { toast.error("Couldn't save. You may not have access to this business."); return; }
     toast.success("Profile saved");
-    qc.invalidateQueries({ queryKey: ["manage", business.id] });
+    void invalidateBusinessConfig(qc, business.id, ["profile"]);
   }
 
   return (
@@ -107,9 +158,44 @@ export function ProfileTab({ business }: { business: Business }) {
         {FIELDS.map(([k, label, max]) => (
           <div key={k} className={`grid gap-1.5 ${k === "address" ? "sm:col-span-2" : ""}`}>
             <Label htmlFor={`pf-${k}`}>{label}</Label>
-            <Input id={`pf-${k}`} maxLength={max} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+            <Input
+              id={`pf-${k}`}
+              maxLength={max}
+              list={k === "country" ? "pf-country-list" : undefined}
+              value={form[k]}
+              onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+            />
           </div>
         ))}
+        <datalist id="pf-country-list">
+          {ALL_COUNTRY_OPTIONS.map((c) => (
+            <option key={c.iso} value={c.label} />
+          ))}
+        </datalist>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3.5 text-sm">
+        <div>
+          <p className="font-medium">
+            Regional defaults for {form.country.trim() || "your country"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Currency: <strong>{detectedLocale.currency}</strong> · Dial code:{" "}
+            <strong>+{detectedLocale.dialCode}</strong> · Tax:{" "}
+            <strong>
+              {detectedTax.taxLabel} ({detectedTax.taxIdLabel})
+            </strong>{" "}
+            · Time zone: <strong>{detectedLocale.timezone}</strong>
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={syncingLocale || !form.country.trim()}
+          onClick={() => void applyCountryDefaults()}
+        >
+          {syncingLocale && <Loader2 className="animate-spin" />} Apply country defaults
+        </Button>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant="hero" onClick={save} disabled={busy || !dirty}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save</Button>

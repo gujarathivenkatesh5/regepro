@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { catalogueWord } from "@/lib/operations";
 import { ShareLink, errMsg } from "./ShareLink";
-import { inr } from "./PublicShell";
+import { useBusinessLocale } from "@/components/ops/common";
 import { invitationOrigin } from "@/lib/public-origin";
 import { MediaUploader } from "@/components/media/MediaUploader";
 
@@ -49,6 +49,7 @@ export function MenuTab({
   businessType: string;
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const word = catalogueWord(businessType);
   const isFood = businessType === "food_beverage";
   const [edit, setEdit] = useState<Item | "new" | null>(null);
@@ -210,7 +211,7 @@ export function MenuTab({
                     </div>
                   </td>
                   <td>{i.category || "—"}</td>
-                  <td>{inr(Number(i.price))}</td>
+                  <td>{bizLocale.format(Number(i.price))}</td>
                   <td>
                     <Switch
                       checked={i.is_available}
@@ -268,6 +269,7 @@ function ItemDialog({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
   const [f, setF] = useState({
     name: item?.name ?? "",
     category: item?.category ?? "",
@@ -337,7 +339,7 @@ function ItemDialog({
               </datalist>
             </div>
             <div>
-              <Label htmlFor="mi-price">Price (₹)</Label>
+              <Label htmlFor="mi-price">Price ({bizLocale.symbol})</Label>
               <Input
                 id="mi-price"
                 type="number"

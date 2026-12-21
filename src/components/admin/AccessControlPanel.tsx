@@ -126,10 +126,10 @@ function TargetEditor({ target }: { target: Target }) {
               void saveUser({ data: { businessId: data.business.id, userId: person, key: k, restricted: true, reason, expiresAt } }).then(() => { toast.success("Restricted"); return refresh(); }).catch((e) => toast.error(errorMessage(e)));
             }}><UserX /> Restrict</Button>
           </div>
-          {data.userRules.length > 0 && <table className="mt-3 w-full text-sm"><tbody>{data.userRules.map((r) => (
+          {data.userRules.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><tbody>{data.userRules.map((r) => (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5">{data.people.find((p) => p.user_id === r.user_id)?.name ?? r.user_id.slice(0, 8)}</td><td>{catalogue.find((c) => c.key === r.key)?.label ?? r.key}</td>
               <td className="text-xs text-muted-foreground">{r.reason}{r.expires_at ? ` · until ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td>
-              <td className="text-right"><Button size="sm" variant="ghost" onClick={() => void saveUser({ data: { businessId: data.business.id, userId: r.user_id, key: r.key, restricted: false } }).then(refresh).catch((e) => toast.error(errorMessage(e)))}>Remove</Button></td></tr>))}</tbody></table>}
+              <td className="text-right"><Button size="sm" variant="ghost" onClick={() => void saveUser({ data: { businessId: data.business.id, userId: r.user_id, key: r.key, restricted: false } }).then(refresh).catch((e) => toast.error(errorMessage(e)))}>Remove</Button></td></tr>))}</tbody></table></div>}
         </SectionCard>
       )}
 

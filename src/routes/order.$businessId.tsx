@@ -28,7 +28,9 @@ import {
   type OrderMode,
   type OrderStatus,
 } from "@/lib/operations";
-import { NotAvailable, PublicShell, inr } from "@/components/operations/PublicShell";
+import { foodOrderNoteTarget, usesFoodDietaryCategory } from "@/lib/feature-registry";
+import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
+import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 
 const DIET: Record<string, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg", vegan: "Vegan" };
 
@@ -68,20 +70,21 @@ export const Route = createFileRoute("/order/$businessId")({
 function OrderPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const money = (n: number) => formatMoney(n, data?.business.currency || "INR");
   useBusinessPageTheme(businessId);
   const { table, order, t: orderToken = "" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);
   const tableAction = useServerFn(requestTableAction);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const isFood = data?.business.business_type === "food_beverage";
+  const isFood = usesFoodDietaryCategory({ businessType: data?.business.business_type });
   const [mode, setMode] = useState<OrderMode>(
     isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup",
   );
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
   const [busy, setBusy] = useState(false);
 
-  const menu = data?.items ?? [];
+  const menu = useMemo(() => data?.items ?? [], [data?.items]);
   const groups = useMemo(() => {
     const m = new Map<string, typeof menu>();
     for (const i of menu)
@@ -94,6 +97,7 @@ function OrderPage() {
   if (order)
     return (
       <OrderStatusView
+        businessId={businessId}
         orderId={order}
         token={orderToken}
         business={data.business}
@@ -117,10 +121,39 @@ function OrderPage() {
   const count = cart.reduce((a, c) => a + c.qty, 0);
 
   async function submit() {
+    const trimmedName = form.name.trim();
+    const trimmedPhone = form.phone.trim();
+    const trimmedAddr = form.address.trim();
+    if (mode !== "dine_in") {
+      if (!trimmedName) {
+        toast.error("Please enter your name.");
+        document.getElementById("o-name")?.focus();
+        return;
+      }
+      if (!trimmedPhone || trimmedPhone.replace(/\D/g, "").length < 6) {
+        toast.error("Please enter a valid phone number.");
+        document.getElementById("o-phone")?.focus();
+        return;
+      }
+    }
+    if (mode === "delivery" && !trimmedAddr) {
+      toast.error("Please enter your delivery address.");
+      document.getElementById("o-addr")?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const r = await place({
-        data: { businessId, table: table ?? "", mode, items: cart, ...form },
+        data: {
+          businessId,
+          table: table ?? "",
+          mode,
+          items: cart,
+          name: trimmedName,
+          phone: trimmedPhone,
+          address: trimmedAddr,
+          note: form.note.trim(),
+        },
       });
       toast.success(`Order #${r.orderNo} placed`);
       setCart([]);
@@ -210,7 +243,7 @@ function OrderPage() {
                         {i.description && (
                           <p className="text-sm text-muted-foreground">{i.description}</p>
                         )}
-                        <p className="mt-1 text-sm font-semibold">{inr(i.price)}</p>
+                        <p className="mt-1 text-sm font-semibold">{money(i.price)}</p>
                       </div>
                     </div>
                     {!i.is_available ? (
@@ -266,19 +299,21 @@ function OrderPage() {
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <Label htmlFor="o-name">Name {mode === "dine_in" && "(optional)"}</Label>
+                  <Label htmlFor="o-name">Name {mode === "dine_in" ? "(optional)" : "*"}</Label>
                   <Input
                     id="o-name"
+                    required={mode !== "dine_in"}
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     maxLength={80}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="o-phone">Phone {mode === "dine_in" && "(optional)"}</Label>
+                  <Label htmlFor="o-phone">Phone {mode === "dine_in" ? "(optional)" : "*"}</Label>
                   <Input
                     id="o-phone"
                     type="tel"
+                    required={mode !== "dine_in"}
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                     maxLength={20}
@@ -287,9 +322,10 @@ function OrderPage() {
               </div>
               {mode === "delivery" && (
                 <div>
-                  <Label htmlFor="o-addr">Delivery address</Label>
+                  <Label htmlFor="o-addr">Delivery address *</Label>
                   <Textarea
                     id="o-addr"
+                    required
                     rows={2}
                     value={form.address}
                     onChange={(e) => setForm({ ...form, address: e.target.value })}
@@ -300,7 +336,7 @@ function OrderPage() {
               <div>
                 <Label htmlFor="o-note">
                   Note for the{" "}
-                  {data.business.business_type === "food_beverage" ? "kitchen" : "shop"} (optional)
+                  {foodOrderNoteTarget({ businessType: data.business.business_type })} (optional)
                 </Label>
                 <Input
                   id="o-note"
@@ -317,7 +353,7 @@ function OrderPage() {
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
             <p className="font-semibold">
-              {count} item{count > 1 ? "s" : ""} · {inr(total)}
+              {count} item{count > 1 ? "s" : ""} · {money(total)}
             </p>
             <Button variant="hero" disabled={busy} onClick={submit}>
               {busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order
@@ -330,16 +366,19 @@ function OrderPage() {
 }
 
 function OrderStatusView({
+  businessId,
   orderId,
   token,
   business,
   onNew,
 }: {
+  businessId: string;
   orderId: string;
   token: string;
-  business: { name: string; logo_url: string; location: string };
+  business: { name: string; logo_url: string; location: string; currency?: string };
   onNew: () => void;
 }) {
+  const money = (n: number) => formatMoney(n, business.currency || "INR");
   const fetchStatus = useServerFn(getOrderStatus);
   const { data, isLoading } = useQuery({
     queryKey: ["order-status", orderId, token],
@@ -353,34 +392,37 @@ function OrderStatusView({
       ) : !data ? (
         <p className="text-muted-foreground">Order not found.</p>
       ) : (
-        <div className="glass space-y-3 rounded-2xl p-5">
-          <p className="text-sm text-muted-foreground">
-            Order #{data.orderNo}
-            {data.table ? ` · Table ${data.table}` : ""}
-          </p>
-          <p className="font-display text-3xl font-bold">
-            {ORDER_LABELS[data.status as OrderStatus] ?? data.status}
-          </p>
-          <ul className="text-sm">
-            {data.items.map((i, n) => (
-              <li key={n} className="flex justify-between">
-                <span>
-                  {i.qty} × {i.name}
-                </span>
-                <span>{inr(i.price * i.qty)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="flex justify-between border-t border-border pt-2 font-semibold">
-            <span>Total</span>
-            <span>{inr(data.subtotal)}</span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            This page updates by itself. Pay at the counter unless the business tells you otherwise.
-          </p>
-          <Button variant="glass" onClick={onNew}>
-            Order more
-          </Button>
+        <div className="space-y-4">
+          <div className="glass space-y-3 rounded-2xl p-5">
+            <p className="text-sm text-muted-foreground">
+              Order #{data.orderNo}
+              {data.table ? ` · Table ${data.table}` : ""}
+            </p>
+            <p className="font-display text-3xl font-bold">
+              {ORDER_LABELS[data.status as OrderStatus] ?? data.status}
+            </p>
+            <ul className="text-sm">
+              {data.items.map((i, n) => (
+                <li key={n} className="flex justify-between">
+                  <span>
+                    {i.qty} × {i.name}
+                  </span>
+                  <span>{money(i.price * i.qty)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="flex justify-between border-t border-border pt-2 font-semibold">
+              <span>Total</span>
+              <span>{money(data.subtotal)}</span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              This page updates by itself. Pay at the counter unless the business tells you otherwise.
+            </p>
+            <Button variant="glass" onClick={onNew}>
+              Order more
+            </Button>
+          </div>
+          <NextVisitLoopCard businessId={businessId} />
         </div>
       )}
     </PublicShell>

@@ -5,6 +5,7 @@ import { Star, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MediaUploader } from "@/components/media/MediaUploader";
+import { errorMessage } from "@/lib/db";
 import {
   attachGalleryMedia,
   getGrowthBrandStudio,
@@ -126,12 +127,14 @@ export function MediaGalleryUploader({
                   className="h-6 px-1.5 text-destructive"
                   title="Remove from gallery"
                   onClick={() =>
-                    void removeFn({ data: { businessId, id: item.id } }).then(() => {
-                      toast.success("Removed from gallery (original asset kept safe)");
-                      return qc.invalidateQueries({
-                        queryKey: ["growth-brand-studio", businessId],
-                      });
-                    })
+                    void removeFn({ data: { businessId, id: item.id } })
+                      .then(() => {
+                        toast.success("Removed from gallery (original asset kept safe)");
+                        return qc.invalidateQueries({
+                          queryKey: ["growth-brand-studio", businessId],
+                        });
+                      })
+                      .catch((e) => toast.error(errorMessage(e)))
                   }
                 >
                   <Trash2 className="size-3" />

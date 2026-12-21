@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { shingleSimilarity } from "@/lib/review-diversity";
+import {
+  extractClosingPhrases,
+  extractOpeningPhrases,
+  extractRecurringPhrases,
+  pickDiversity,
+  pickReplyDiversity,
+  shingleSimilarity,
+  shuffleItems,
+} from "@/lib/review-diversity";
+import { assessReviewQuality } from "@/lib/review-quality";
+import { buildReviewPrompt } from "@/lib/review-prompt";
+import { buildResponsePrompt } from "@/lib/growth-prompts";
 
 describe("Unicode-safe review similarity", () => {
   it("normalizes canonically equivalent accents", () => {
@@ -8,5 +19,132 @@ describe("Unicode-safe review similarity", () => {
 
   it("preserves Indic combining marks when comparing words", () => {
     expect(shingleSimilarity("कि यह सेवा बहुत अच्छी थी", "के यह सेवा बहुत अच्छी थी", 2)).toBeLessThan(1);
+  });
+});
+
+describe("review & reply anti-repetition randomization", () => {
+  it("rotates every single dimension across all 11 axes (including merged vs individual item blending)", () => {
+    const first = pickDiversity(() => 0);
+    const second = pickDiversity(() => 0, first);
+    expect(second.opening).not.toBe(first.opening);
+    expect(second.reason).not.toBe(first.reason);
+    expect(second.aspect).not.toBe(first.aspect);
+    expect(second.voice.id).not.toBe(first.voice.id);
+    expect(second.structure).not.toBe(first.structure);
+    expect(second.blend).not.toBe(first.blend);
+    expect(second.closing).not.toBe(first.closing);
+    expect(second.rhythm).not.toBe(first.rhythm);
+    expect(second.transition).not.toBe(first.transition);
+    expect(second.register).not.toBe(first.register);
+    expect(second.starter).not.toBe(first.starter);
+  });
+
+  it("extracts unique closings and recurring multi-draft 3-word phrases", () => {
+    const drafts = [
+      "Quick service and fair billing. Always dependable every time.",
+      "Clean setup and polite team. Always dependable every time.",
+      "Great care with the order. Happy to recommend them.",
+    ];
+    expect(extractClosingPhrases(drafts)).toEqual([
+      "Always dependable every time",
+      "Happy to recommend them",
+    ]);
+    expect(extractRecurringPhrases(drafts)).toContain("Always dependable every");
+  });
+
+  it("extracts unique, sanitized short opening phrases without duplicates", () => {
+    const openings = extractOpeningPhrases([
+      "Memu book chesina photography chala bagundi.",
+      "memu book chesina event coverage super.",
+      '"Recently, I visited the store for shoes."',
+      "   ",
+    ]);
+    expect(openings).toEqual([
+      "Memu book chesina photography",
+      "Recently, I visited the",
+    ]);
+  });
+
+  it("shuffles items without losing or duplicating elements", () => {
+    const original = ["A", "B", "C", "D", "E"];
+    const shuffled = shuffleItems(original, () => 0.25);
+    expect([...shuffled].sort()).toEqual([...original].sort());
+    expect(shuffled).not.toEqual(original);
+  });
+
+  it("injects randomized reason/aspect/voice and avoidOpenings into review & reply prompts", () => {
+    const prompt = buildReviewPrompt({
+      businessName: "Glow Spa",
+      location: "Austin",
+      businessType: "beauty_personal_care",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Facial",
+      combinedServices: "Facial and Head Massage",
+      serviceType: "repeat",
+      serviceCategory: "General",
+      staff: null,
+      experience: "",
+      language: "English",
+      tone: "natural",
+      length: "medium",
+      avoidOpenings: ["Recently I visited Glow", "I had a relaxing"],
+      avoidClosings: ["would come back again"],
+      avoidPhrases: ["from start to finish"],
+      random: () => 0,
+    });
+    expect(prompt).toContain("Sentence-1 shape:");
+    expect(prompt).toContain("Why-they-chose frame:");
+    expect(prompt).toContain("Aspect spotlight:");
+    expect(prompt).toContain("Human register:");
+    expect(prompt).toContain("First-person voice:");
+    expect(prompt).toContain("Item blending style:");
+    expect(prompt).toContain("Transitions:");
+    expect(prompt).toContain('"Recently I visited Glow"');
+    expect(prompt).toContain('"I had a relaxing"');
+    expect(prompt).toContain('"would come back again"');
+    expect(prompt).toContain('"from start to finish"');
+
+    const reply = buildResponsePrompt({
+      businessName: "Glow Spa",
+      businessCategory: "Beauty & Personal Care",
+      location: "Austin",
+      services: ["Facial"],
+      reviewerName: "Sam",
+      rating: 5,
+      reviewText: "Great facial and calm atmosphere.",
+      staff: null,
+      tone: "warm",
+      length: "short",
+      language: "English",
+      brandVoice: "",
+      instructions: "",
+      signature: "",
+      examples: [],
+      avoidOpenings: ["Thank you so much"],
+      avoidClosings: ["see you again soon"],
+      replyPlan: pickReplyDiversity(() => 0),
+      action: "generate",
+      currentText: "",
+      count: 1,
+    });
+    expect(reply).toContain("Reply variety plan");
+    expect(reply).toContain("Transitions:");
+    expect(reply).toContain('"Thank you so much"');
+    expect(reply).toContain('"see you again soon"');
+  });
+
+  it("scores human naturalness and flags AI clichés, uniform cadence, repeated starters, and em-dash chains", () => {
+    const robotic = assessReviewQuality({
+      text: "I really enjoyed the seamless service — it was truly remarkable — and impeccable. I felt the team went above and beyond — every single detail mattered. I noticed the care felt consistent across the whole session today. I would say that it truly exceeded my expectations very much.",
+      language: "English",
+      length: "short",
+      expectedItems: [],
+    });
+    expect(robotic.warnings).toEqual(
+      expect.arrayContaining(["ai_cliche_phrase", "repetitive_sentence_starter", "em_dash_overuse"]),
+    );
+    expect(robotic.humanScore).toBeLessThan(65);
   });
 });

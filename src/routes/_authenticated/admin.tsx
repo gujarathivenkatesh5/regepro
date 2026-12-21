@@ -1,4 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
+import { readAllPages } from "@/lib/complete-read";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -225,12 +226,15 @@ function AdminPage() {
           .neq("account_status", "archived")
           .order("created_at", { ascending: false }),
         supabase.from("business_owners").select("business_id, email"),
-        supabase
-          .from("feedback")
-          .select("business_id")
-          .is("deleted_at", null)
-          .is("archived_at", null)
-          .limit(100000),
+        readAllPages<{ business_id: string }>((from, to) =>
+          supabase
+            .from("feedback")
+            .select("business_id")
+            .is("deleted_at", null)
+            .is("archived_at", null)
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("owner_accounts")
           .select(
@@ -238,10 +242,12 @@ function AdminPage() {
           ),
       ]);
       if (b.error) throw b.error;
+      if (o.error) throw o.error;
+      if (a.error) throw a.error;
       const owners = new Map((o.data ?? []).map((x) => [x.business_id, x.email]));
       const accounts = new Map((a.data ?? []).map((x) => [x.business_id, x]));
       const counts = new Map<string, number>();
-      for (const r of f.data ?? []) counts.set(r.business_id, (counts.get(r.business_id) ?? 0) + 1);
+      for (const r of f) counts.set(r.business_id, (counts.get(r.business_id) ?? 0) + 1);
       return b.data.map((x) => ({
         ...x,
         account_status: x.account_status as AccountStatus,
@@ -770,7 +776,13 @@ function AdminPage() {
               </div>
             </TabsContent>
             <TabsContent value="smart">
-              <SmartConnectWorkspace embedded />
+              <SmartConnectWorkspace
+                embedded
+                selectedTab={urlSearch.sub}
+                onTabChange={(sub) =>
+                  void navigate({ search: { ...urlSearch, tab: "smart", sub } })
+                }
+              />
             </TabsContent>
             <TabsContent value="businesses">
               <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">

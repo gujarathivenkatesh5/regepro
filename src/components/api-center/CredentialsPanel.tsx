@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -59,7 +61,16 @@ import {
   type CredentialEvent,
   type CredentialSummary,
 } from "@/lib/credentials.functions";
+import { listOAuthApplications, saveOAuthApplication } from "@/lib/social/functions";
+import { OAUTH_PROVIDER_FIELDS } from "@/lib/social/providers";
 import { HealthBadge, fmtDate, type CenterBusiness, type CenterOrg } from "./shared";
+
+const GBP_PROVIDER_ID = "google_profile";
+const GBP_PROVIDER_LABEL = "Google Business Profile (Google My Business / GBP) — OAuth";
+const EXTRA_PROVIDER_LABELS: Record<string, string> = {
+  oauth_app_google_profile: "Google Business Profile (OAuth App)",
+  owner_oauth_google_profile: "Google Business Profile (Connected Account)",
+};
 
 const SECRET_LABEL: Record<SecretField, string> = {
   api_key: "API key",
@@ -105,7 +116,10 @@ export function CredentialsPanel({
   initialProvider?: string | undefined;
   onChanged: () => void;
 }) {
+  const qc = useQueryClient();
   const save = useServerFn(saveCredential);
+  const saveOAuth = useServerFn(saveOAuthApplication);
+  const listOAuth = useServerFn(listOAuthApplications);
   const reveal = useServerFn(revealCredential);
   const revoke = useServerFn(revokeCredential);
   const test = useServerFn(testCredential);
@@ -113,10 +127,19 @@ export function CredentialsPanel({
   const adminOrgs = orgs.filter(
     (o) => o.access_level === "owner" || o.access_level === "admin" || isAdmin,
   );
-  const defaultProvider =
-    initialProvider && CREDENTIAL_PROVIDERS.some((p) => p.id === initialProvider)
+  const isKnownCredentialProvider = (p: string) => CREDENTIAL_PROVIDERS.some((x) => x.id === p);
+  const unsupportedProvider =
+    initialProvider &&
+    initialProvider !== GBP_PROVIDER_ID &&
+    !isKnownCredentialProvider(initialProvider)
       ? initialProvider
-      : "google_places";
+      : null;
+  const defaultProvider =
+    initialProvider === GBP_PROVIDER_ID
+      ? GBP_PROVIDER_ID
+      : initialProvider && !unsupportedProvider
+        ? initialProvider
+        : "google_places";
   const blank: Form = {
     scope: isAdmin && !businessId ? "platform" : businessId ? "business" : "agency",
     targetBusinessId: businessId ?? businesses[0]?.id ?? "",
@@ -139,6 +162,34 @@ export function CredentialsPanel({
   const [scopeFilter, setScopeFilter] = useState<"all" | "platform" | "business" | "agency">("all");
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
+  const [gbpEnabled, setGbpEnabled] = useState(false);
+  const [gbpApproved, setGbpApproved] = useState(false);
+  const [gbpHydrated, setGbpHydrated] = useState(false);
+  const oauthAppsQ = useQuery({
+    queryKey: ["oauth-applications"],
+    queryFn: () => listOAuth(),
+    enabled: isAdmin && form?.provider === GBP_PROVIDER_ID,
+  });
+  const gbpApp = oauthAppsQ.data?.find((a) => a.provider === GBP_PROVIDER_ID);
+  useEffect(() => {
+    if (form?.provider !== GBP_PROVIDER_ID) {
+      if (gbpHydrated) setGbpHydrated(false);
+      return;
+    }
+    if (!gbpApp || gbpHydrated) return;
+    setForm((prev) =>
+      prev && prev.provider === GBP_PROVIDER_ID
+        ? {
+            ...prev,
+            client_id: prev.client_id || gbpApp.clientId,
+            redirect_uri: gbpApp.redirectUri,
+          }
+        : prev,
+    );
+    setGbpEnabled(gbpApp.enabled);
+    setGbpApproved(gbpApp.approved);
+    setGbpHydrated(true);
+  }, [form?.provider, gbpApp, gbpHydrated]);
   const [revealed, setRevealed] = useState<{
     title: string;
     secrets: Partial<Record<SecretField, string>>;
@@ -173,6 +224,46 @@ export function CredentialsPanel({
 
   const submit = async () => {
     if (!form) return;
+    if (form.provider === GBP_PROVIDER_ID) {
+      if (!isAdmin) return;
+      if (!form.client_id.trim()) {
+        toast.error("Enter the Google OAuth Client ID.");
+        return;
+      }
+      setSaving(true);
+      try {
+        await saveOAuth({
+          data: {
+            provider: GBP_PROVIDER_ID,
+            clientId: form.client_id.trim(),
+            clientSecret: (form.secrets.client_secret ?? "").trim(),
+            redirectUri:
+              gbpApp?.redirectUri ||
+              form.redirect_uri ||
+              "https://reviewgeniepro.in/api/public/oauth/google_profile/return",
+            enabled: gbpEnabled,
+            approved: gbpApproved,
+            apiVersion: gbpApp?.apiVersion || "v25.0",
+          },
+        });
+        toast.success(
+          gbpEnabled && gbpApproved
+            ? "Google Business Profile API saved and enabled for business owners."
+            : "Google Business Profile OAuth application saved.",
+        );
+        setForm(null);
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["oauth-applications"] }),
+          qc.invalidateQueries({ queryKey: ["google-status"] }),
+        ]);
+        onChanged();
+      } catch (e) {
+        toast.error((e as Error).message);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     if (form.scope === "business" && !form.targetBusinessId) {
       toast.error("Choose a business for this individual API credential.");
       return;
@@ -257,25 +348,69 @@ export function CredentialsPanel({
             permission and is logged. Platform credentials are shared across businesses; individual
             business credentials stay isolated to that business.
           </p>
-          {isAdmin && (
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+          {unsupportedProvider && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
               <span>
-                <strong>Google Business Profile (Google My Business / GBP)</strong>, Meta, YouTube,
-                LinkedIn, and Pinterest OAuth apps are managed in{" "}
-                <strong>Developer applications</strong>.
+                {unsupportedProvider === "google_profile" ? (
+                  <>
+                    <strong>Google Business Profile (GBP)</strong> uses OAuth and is not configured
+                    as an API key here.{" "}
+                    {isAdmin
+                      ? "Open Developer applications to configure the OAuth app."
+                      : "Open Connected accounts to connect your business Google profile."}
+                  </>
+                ) : (
+                  <>
+                    Provider <strong>{unsupportedProvider}</strong> is not available in the API
+                    credential form. Choose a supported provider when adding a credential.
+                  </>
+                )}
               </span>
+              {unsupportedProvider === "google_profile" && (
+                <Link
+                  to="/api-center"
+                  search={{
+                    tab: isAdmin ? "oauth" : "accounts",
+                    ...(businessId ? { business: businessId } : {}),
+                  }}
+                  className="font-semibold text-primary underline underline-offset-2"
+                >
+                  {isAdmin ? "Open Developer applications" : "Open Connected accounts"}
+                </Link>
+              )}
+            </div>
+          )}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+            <span>
+              <strong>Google Business Profile (Google My Business / GBP)</strong>, Meta, YouTube,
+              LinkedIn, and Pinterest use OAuth. You can configure GBP directly from{" "}
+              <strong>Add credential</strong> or{" "}
+              <strong>{isAdmin ? "Developer applications" : "Connected accounts"}</strong>.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setForm({ ...blank, provider: GBP_PROVIDER_ID })}
+                >
+                  Configure GBP OAuth
+                </Button>
+              )}
               <Link
                 to="/api-center"
                 search={{
-                  tab: "oauth",
+                  tab: isAdmin ? "oauth" : "accounts",
                   ...(businessId ? { business: businessId } : {}),
                 }}
                 className="font-semibold text-primary underline underline-offset-2"
               >
-                Open Developer applications
+                {isAdmin ? "Open Developer applications" : "Open Connected accounts"}
               </Link>
             </div>
-          )}
+          </div>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {(
               [
@@ -318,6 +453,7 @@ export function CredentialsPanel({
                       <div className="font-medium">
                         {c.label ||
                           CREDENTIAL_PROVIDERS.find((p) => p.id === c.provider)?.label ||
+                          EXTRA_PROVIDER_LABELS[c.provider] ||
                           c.provider}
                       </div>
                       <div className="text-xs text-muted-foreground">
@@ -462,10 +598,13 @@ export function CredentialsPanel({
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           {(() => {
+            const isGbp = form?.provider === GBP_PROVIDER_ID;
             const activeProvider = form
-              ? CREDENTIAL_PROVIDERS.find((p) => p.id === form.provider)
+              ? isGbp
+                ? { id: GBP_PROVIDER_ID, label: GBP_PROVIDER_LABEL }
+                : CREDENTIAL_PROVIDERS.find((p) => p.id === form.provider)
               : undefined;
-            const activeSpec = form ? providerFormSpec(form.provider) : undefined;
+            const activeSpec = form && !isGbp ? providerFormSpec(form.provider) : undefined;
             return (
               <>
                 <DialogHeader>
@@ -474,10 +613,18 @@ export function CredentialsPanel({
                       ? `Rotate ${activeProvider?.label ?? "credential"}`
                       : form?.id
                         ? `Edit ${activeProvider?.label ?? "credential"}`
-                        : `Add ${activeProvider?.label ?? "credential"}`}
+                        : isGbp
+                          ? "Google Business Profile (Google My Business / GBP)"
+                          : `Add ${activeProvider?.label ?? "credential"}`}
                   </DialogTitle>
-                  {activeSpec && (
-                    <DialogDescription>{activeSpec.note}</DialogDescription>
+                  {isGbp ? (
+                    <DialogDescription>
+                      {isAdmin
+                        ? "Configure the platform Google Business Profile OAuth application. Business owners connect their own Google accounts once enabled and approved."
+                        : "Google Business Profile uses per-business OAuth authorization (no API key or shared platform secret)."}
+                    </DialogDescription>
+                  ) : (
+                    activeSpec && <DialogDescription>{activeSpec.note}</DialogDescription>
                   )}
                 </DialogHeader>
               </>
@@ -486,7 +633,7 @@ export function CredentialsPanel({
           {form && (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
-                {!form.id && (
+                {!form.id && form.provider !== GBP_PROVIDER_ID && (
                   <div>
                     <Label>Owned by</Label>
                     <Select
@@ -516,7 +663,11 @@ export function CredentialsPanel({
                     </Select>
                   </div>
                 )}
-                {!form.id && form.scope === "business" && isAdmin && businesses.length > 0 && (
+                {!form.id &&
+                  form.provider !== GBP_PROVIDER_ID &&
+                  form.scope === "business" &&
+                  isAdmin &&
+                  businesses.length > 0 && (
                   <div>
                     <Label>Business</Label>
                     <Select
@@ -536,7 +687,7 @@ export function CredentialsPanel({
                     </Select>
                   </div>
                 )}
-                {!form.id && form.scope === "agency" && (
+                {!form.id && form.provider !== GBP_PROVIDER_ID && form.scope === "agency" && (
                   <div>
                     <Label>Agency</Label>
                     <Select
@@ -582,6 +733,7 @@ export function CredentialsPanel({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={GBP_PROVIDER_ID}>{GBP_PROVIDER_LABEL}</SelectItem>
                       {CREDENTIAL_PROVIDERS.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
                           {p.label}
@@ -590,33 +742,133 @@ export function CredentialsPanel({
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
-                  <Label htmlFor="c-label">Display name</Label>
-                  <Input
-                    id="c-label"
-                    placeholder="e.g. Production key"
-                    value={form.label}
-                    onChange={(e) => setForm({ ...form, label: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label>Environment</Label>
-                  <Select
-                    value={form.environment}
-                    onValueChange={(v) => setForm({ ...form, environment: v as Form["environment"] })}
-                  >
-                    <SelectTrigger aria-label="Environment">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="production">Production</SelectItem>
-                      <SelectItem value="sandbox">Sandbox / test</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                {form.provider !== GBP_PROVIDER_ID && (
+                  <>
+                    <div>
+                      <Label htmlFor="c-label">Display name</Label>
+                      <Input
+                        id="c-label"
+                        placeholder="e.g. Production key"
+                        value={form.label}
+                        onChange={(e) => setForm({ ...form, label: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label>Environment</Label>
+                      <Select
+                        value={form.environment}
+                        onValueChange={(v) => setForm({ ...form, environment: v as Form["environment"] })}
+                      >
+                        <SelectTrigger aria-label="Environment">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="production">Production</SelectItem>
+                          <SelectItem value="sandbox">Sandbox / test</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                )}
               </div>
 
-              {(() => {
+              {form.provider === GBP_PROVIDER_ID ? (
+                isAdmin ? (
+                  <div className="space-y-4 rounded-xl border border-border bg-muted/25 p-4">
+                    <div>
+                      <h3 className="text-sm font-semibold">
+                        Approved OAuth fields for Google Business Profile (GBP)
+                      </h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Saved to the platform OAuth application (`oauth_app_google_profile`). Growth
+                        &amp; online presence unlocks for business owners once both switches below
+                        are enabled.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <Label htmlFor="gbp-dlg-client-id">
+                          {OAUTH_PROVIDER_FIELDS.google_profile.idLabel}
+                          <span className="ml-0.5 text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="gbp-dlg-client-id"
+                          value={form.client_id}
+                          placeholder={OAUTH_PROVIDER_FIELDS.google_profile.idPlaceholder}
+                          onChange={(e) => setForm({ ...form, client_id: e.target.value })}
+                          maxLength={300}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <Label htmlFor="gbp-dlg-client-secret">
+                          {OAUTH_PROVIDER_FIELDS.google_profile.secretLabel}
+                        </Label>
+                        <Input
+                          id="gbp-dlg-client-secret"
+                          type="password"
+                          autoComplete="new-password"
+                          value={form.secrets.client_secret ?? ""}
+                          placeholder={
+                            gbpApp?.hasSecret
+                              ? "Saved securely — leave blank to keep"
+                              : OAUTH_PROVIDER_FIELDS.google_profile.secretPlaceholder
+                          }
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              secrets: { ...form.secrets, client_secret: e.target.value },
+                            })
+                          }
+                          maxLength={4000}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <Label htmlFor="gbp-dlg-callback">
+                          {OAUTH_PROVIDER_FIELDS.google_profile.callbackLabel}
+                        </Label>
+                        <Input
+                          id="gbp-dlg-callback"
+                          value={
+                            gbpApp?.redirectUri ||
+                            "https://reviewgeniepro.in/api/public/oauth/google_profile/return"
+                          }
+                          readOnly
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2 border-t border-border/70 pt-3">
+                      <label className="flex items-center gap-2 text-sm">
+                        <Switch checked={gbpEnabled} onCheckedChange={setGbpEnabled} /> Enable owner
+                        consent
+                      </label>
+                      <label className="flex items-center gap-2 text-sm">
+                        <Switch checked={gbpApproved} onCheckedChange={setGbpApproved} /> Required
+                        provider approval obtained
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-4 text-sm">
+                    <p>
+                      <strong>Google Business Profile (Google My Business / GBP)</strong> connects
+                      through your own Google account under <strong>Connected accounts</strong> once
+                      Master Admin finishes setting up the platform OAuth application.
+                    </p>
+                    <Button asChild size="sm" variant="default" onClick={() => setForm(null)}>
+                      <Link
+                        to="/api-center"
+                        search={{
+                          tab: "accounts",
+                          ...(businessId ? { business: businessId } : {}),
+                        }}
+                      >
+                        Open Connected accounts
+                      </Link>
+                    </Button>
+                  </div>
+                )
+              ) : (() => {
                 const spec = providerFormSpec(form.provider);
                 const providerLabel =
                   CREDENTIAL_PROVIDERS.find((p) => p.id === form.provider)?.label ?? form.provider;
@@ -724,11 +976,13 @@ export function CredentialsPanel({
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setForm(null)}>
-              Cancel
+              {form?.provider === GBP_PROVIDER_ID && !isAdmin ? "Close" : "Cancel"}
             </Button>
-            <Button onClick={submit} disabled={saving}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
+            {!(form?.provider === GBP_PROVIDER_ID && !isAdmin) && (
+              <Button onClick={submit} disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

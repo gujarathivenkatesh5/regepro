@@ -55,7 +55,7 @@ function JoinPage() {
       {p.description && <p className="text-center text-[13px] leading-[18px] text-muted-foreground">{p.description}</p>}
       <form onSubmit={submit} className="grid gap-3 rounded-2xl border border-border bg-card p-5">
         <div className="grid gap-1.5"><Label htmlFor="sc-name">Your name</Label><Input id="sc-name" autoComplete="name" maxLength={80} placeholder="e.g. Ananya Sharma" className="h-11 rounded-lg bg-surface-alt" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="sc-phone">Mobile number</Label><Input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" maxLength={20} placeholder="+91 98765 43210" className="h-11 rounded-lg bg-surface-alt tabular-nums" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+        <div className="grid gap-1.5"><Label htmlFor="sc-phone">Mobile number</Label><Input id="sc-phone" type="tel" autoComplete="tel" inputMode="tel" maxLength={20} placeholder="+1 555 010 1234" className="h-11 rounded-lg bg-surface-alt tabular-nums" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
         {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
         <Button type="submit" className="mt-1 h-12 rounded-lg font-semibold" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <UserPlus />} Get my stamp card</Button>
         <p className="text-center text-[11px] leading-4 text-muted-foreground">Your number is shared only with {p.business_name} to keep your card. Already joined? Enter the same number to open your card.</p>

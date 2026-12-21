@@ -1467,6 +1467,28 @@ export function PlatformHealthPanel() {
   );
   return (
     <div className="grid gap-4">
+      {(() => {
+        const alerts: { tone: "destructive" | "warning"; text: string }[] = [];
+        if (h.queueFailed > 0) alerts.push({ tone: "destructive", text: `${h.queueFailed} automation step(s) failed and need retry or review.` });
+        if (h.googleErrors > 0) alerts.push({ tone: "destructive", text: `${h.googleErrors} Google sync error(s) detected across linked businesses.` });
+        if (!h.env.aiKeys) alerts.push({ tone: "destructive", text: "AI_KEYS_SECRET is missing — encrypted keys and display links cannot be saved." });
+        if (!h.env.cron) alerts.push({ tone: "warning", text: "CRON_SECRET is missing — scheduled HTTP job triggers are disabled." });
+        if (!h.env.email) alerts.push({ tone: "warning", text: "Transactional email (SMTP / Resend) is not configured yet." });
+        if (!h.env.payments) alerts.push({ tone: "warning", text: "Razorpay keys are not configured yet — online plan billing is paused." });
+        if (!alerts.length) return null;
+        return (
+          <div role="status" className="grid gap-2 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+            <p className="font-semibold text-foreground">Proactive system alerts ({alerts.length})</p>
+            <ul className="grid gap-1 text-xs">
+              {alerts.map((a) => (
+                <li key={a.text} className={a.tone === "destructive" ? "font-medium text-destructive" : "text-foreground"}>
+                  • {a.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
       <SectionCard
         title="Connections"
         actions={

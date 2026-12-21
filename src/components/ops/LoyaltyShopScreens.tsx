@@ -2,6 +2,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { correctPoints } from "@/lib/loyalty-corrections.functions";
 import { correctionReasonProblem, correctionMessage } from "@/lib/loyalty-corrections";
 import { useEffect, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -115,11 +116,15 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const [adjust, setAdjust] = useState(false);
   const [tab, setTab] = useState("overview");
   const [syncing, setSyncing] = useState(false);
+  const { hash: routerHash } = useLocation();
 
   // Support deep links from CardWizard and navigation shortcuts (#stamp-cards, #visit-packs, etc.).
   useEffect(() => {
     const syncHash = () => {
-      const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#/, "");
+      const h = (routerHash || (typeof window === "undefined" ? "" : window.location.hash)).replace(
+        /^#/,
+        "",
+      );
       if (h === "stamp-cards") setTab("stamps");
       else if (h === "visit-packs" || h === "personal-vouchers" || h === "balance-cards")
         setTab("balances");
@@ -128,7 +133,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     syncHash();
     window.addEventListener("hashchange", syncHash);
     return () => window.removeEventListener("hashchange", syncHash);
-  }, []);
+  }, [routerHash]);
 
   async function syncAll() {
     setSyncing(true);

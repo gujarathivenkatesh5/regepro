@@ -158,7 +158,7 @@ export function LoyaltyCounterTerminals({
       tab?.close();
       return;
     }
-    const url = `${window.location.origin}/loyalty-display/${k}`;
+    const url = `${invitationOrigin()}/loyalty-display/${k}`;
     if (tab) tab.location.href = url;
     else window.location.href = url;
   }

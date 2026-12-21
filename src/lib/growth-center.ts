@@ -4,6 +4,7 @@ export const GROWTH_SECTIONS = [
   { id: "gifts", label: "Gift credits", access: "commercial" },
   { id: "offers", label: "Vouchers & business coupons", access: "promotions" },
   { id: "coupons", label: "Subscription coupons", access: "growth" },
+  { id: "vouchers", label: "Subscription vouchers", access: "growth" },
   { id: "discounts", label: "Discounts & offers", access: "commercial" },
   { id: "campaigns", label: "Marketing campaigns", access: "growth" },
   { id: "marketing", label: "Marketing plans", access: "commercial" },

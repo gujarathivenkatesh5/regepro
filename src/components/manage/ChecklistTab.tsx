@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { defaultChecklist } from "@/lib/checklist-defaults";
 import { checklistForServices } from "@/lib/review-rules";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 
 type Item = { id: string; section: string; label: string; service_id: string | null; enabled: boolean; position: number };
 
@@ -26,6 +27,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
         supabase.from("business_services").select("id, name, emoji").eq("business_id", businessId).order("position"),
       ]);
       if (items.error) throw items.error;
+      if (services.error) throw services.error;
       return { items: items.data as Item[], services: services.data ?? [] };
     },
   });
@@ -41,7 +43,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
   const [previewService, setPreviewService] = useState<string[]>([]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const refresh = () => void invalidateBusinessConfig(qc, businessId, ["checklist"]);
   const run = useMutation({
     mutationFn: async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
       const { error } = await fn();

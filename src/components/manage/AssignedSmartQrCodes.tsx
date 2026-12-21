@@ -40,8 +40,11 @@ export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
         const saved = result.data as { done?: number } | null; done += saved?.done ?? 0;
       }
       toast.success(`${done} of ${ids.length} QR codes updated`); setSelection(new Set());
-    } catch (e) { toast.error(e instanceof Error ? e.message : "QR update failed."); }
-    finally { setBusy(false); await qc.invalidateQueries({ queryKey: ["assigned-smart-qr"] }); }
+      if (done > 0) await qc.invalidateQueries({ queryKey: ["assigned-smart-qr"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "QR update failed.");
+      if (done > 0) await qc.invalidateQueries({ queryKey: ["assigned-smart-qr"] });
+    } finally { setBusy(false); }
   }
   const rows = (codes.data ?? []).filter((r) => `${r.code} ${r.label} ${r.destination_kind}`.toLowerCase().includes(search.toLowerCase()));
   return <section className="space-y-3">

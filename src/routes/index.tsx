@@ -50,7 +50,7 @@ function Landing() {
         <section className="grid items-center gap-12 py-16 md:grid-cols-[1.1fr_0.9fr] md:py-24">
           <div className="animate-rise">
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">
-              <Star className="size-3 fill-star text-star" /> Built for local businesses in India
+              <Star className="size-3 fill-star text-star" /> Built for local &amp; global businesses
             </p>
             <h1 className="text-4xl font-extrabold leading-[1.05] sm:text-6xl">
               Every customer can share an <span className="text-gradient">honest Google review.</span>

@@ -15,8 +15,11 @@ export type ModelTestResult = {
   stages: { auth: ModelTestStageStatus; discovery: ModelTestStageStatus; modelAccess: ModelTestStageStatus; generation: ModelTestStageStatus };
 };
 
-function checked(result: { error: { message: string } | null }) {
-  if (result.error) throw new Error("Model test results could not be saved. Do not repeat the request; check request history.");
+function checked(result: { error: { message: string } | null }, step = "write") {
+  if (result.error) {
+    console.error("Model test DB save failed", { step, error: result.error.message });
+    throw new Error("Model test results could not be saved. Do not repeat the request; check request history.");
+  }
 }
 
 export async function runModelTest(db: Db, modelRowId: string, keyId: string, opts: { businessId: string | null; scope: "platform" | "business" }): Promise<ModelTestResult> {
@@ -35,9 +38,9 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   const { providerStreamFull } = await import("./ai-providers.server");
   if (!isTestableTextModel(m)) throw new Error("Choose an approved or pending text-generation model.");
   const shared = opts.scope === "platform" || p.business_owned;
-  const previousResult = await db.from("ai_model_key_tests").select("test_status, tested_at, key_version").eq("key_id", k.id).eq("model_id", m.id).maybeSingle();
-  checked(previousResult);
-  const previous = previousResult.data as { test_status: string; tested_at: string | null; key_version: string | null } | null;
+  const previousResult = await db.from("ai_model_key_tests").select("test_status, tested_at, key_version, avg_latency_ms").eq("key_id", k.id).eq("model_id", m.id).maybeSingle();
+  checked(previousResult, "load_previous");
+  const previous = previousResult.data as { test_status: string; tested_at: string | null; key_version: string | null; avg_latency_ms: number | null } | null;
   const previousVerified = previous?.test_status === "ok" && previous.key_version === k.rotated_at;
   if (!previousVerified) {
     checked(await db.from("ai_model_key_tests").upsert({ key_id: k.id, model_id: m.id, scope: opts.scope, business_id: opts.businessId, key_version: k.rotated_at, test_status: "testing", test_error: null }, { onConflict: "key_id,model_id" }));
@@ -66,14 +69,25 @@ export async function runModelTest(db: Db, modelRowId: string, keyId: string, op
   const savedStatus = preserveVerified ? "ok" : status;
   const enable = ok && testMayEnable({ scope: opts.scope, modelStatus: m.status, providerBusinessOwned: !!p.business_owned, providerBusinessId: p.business_id ?? null, businessId: opts.businessId });
   const now = new Date().toISOString();
-  checked(await db.from("ai_model_key_tests").upsert({ key_id: k.id, model_id: m.id, scope: opts.scope, business_id: opts.businessId, key_version: k.rotated_at, test_status: savedStatus, test_error: preserveVerified ? null : error || null, tested_at: preserveVerified ? previous?.tested_at ?? now : now }, { onConflict: "key_id,model_id" }));
-  if (shared && !preserveVerified) checked(await db.from("ai_models").update({ test_status: status, test_ok: ok, test_error: error || null, last_tested_at: now, tested_key_id: k.id, ...(enable ? { status: "enabled" } : !ok && m.status === "enabled" ? { status: "pending" } : {}) }).eq("id", m.id));
+  const { nextLatency } = await import("./ai-features");
+  checked(await db.from("ai_model_key_tests").upsert({
+    key_id: k.id,
+    model_id: m.id,
+    scope: opts.scope,
+    business_id: opts.businessId,
+    key_version: k.rotated_at,
+    test_status: savedStatus,
+    test_error: preserveVerified ? null : error || null,
+    tested_at: preserveVerified ? previous?.tested_at ?? now : now,
+    ...(ok ? { avg_latency_ms: nextLatency(previous?.avg_latency_ms ?? null, ms), last_latency_ms: ms, speed_checked_at: now } : {}),
+  }, { onConflict: "key_id,model_id" }), "upsert_key_test");
+  if (shared && !preserveVerified) checked(await db.from("ai_models").update({ test_status: status, test_ok: ok, test_error: error || null, last_tested_at: now, tested_key_id: k.id, ...(enable ? { status: "enabled" } : !ok && m.status === "enabled" ? { status: "pending" } : {}) }).eq("id", m.id), "update_model");
   const { recordModelOutcome } = await import("./ai-health.server");
   await recordModelOutcome(k.id, m.id, { ok, ms, ttftMs: ttft, kind: ok ? null : kind ?? "invalid_answer" });
-  if (ok) checked(await db.from("ai_provider_keys").update({ last_test_ok: true, last_test_at: now, last_success_at: now, last_error: "" }).eq("id", k.id));
-  else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id));
+  if (ok) checked(await db.from("ai_provider_keys").update({ last_test_ok: true, last_test_at: now, last_success_at: now, last_error: "" }).eq("id", k.id), "update_key_ok");
+  else if (kind === "auth") checked(await db.from("ai_provider_keys").update({ last_test_ok: false, last_test_at: now, last_error: error, active: false }).eq("id", k.id), "update_key_auth");
   checked(await db.from("ai_call_logs").insert({ task: "model_test", feature: "test", provider: p.name, provider_id: p.id, key_id: k.id, model: m.model_id, business_id: opts.businessId, scope: opts.scope,
-    ok, ms, error: error || null, error_kind: kind, is_test: true, input_tokens: inTok, output_tokens: outTok, source: opts.scope === "business" ? "byok" : "platform" }));
+    ok, ms, error: error || "", error_kind: kind ?? "", is_test: true, input_tokens: inTok, output_tokens: outTok, source: opts.scope === "business" ? "byok" : "platform" }), "insert_call_log");
   const stages = modelTestStages(ok, kind, k.discovery_status);
   return { ok, status, provider: String(p.name), model: String(m.model_id), actualModel, ms, ttftMs: ttft, httpStatus, inputTokens: inTok, outputTokens: outTok, testedAt: now, error, errorKind: kind, sample, enabled: enable, stages };
 }

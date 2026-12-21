@@ -65,9 +65,10 @@ if ! id -u rgp >/dev/null 2>&1; then
 fi
 mkdir -p "${APP_DIR}/releases" "${DATA_DIR}/postgres" "${DATA_DIR}/redis" \
   "${DATA_DIR}/storage/hr-documents" "${DATA_DIR}/storage/finance-receipts" "${DATA_DIR}/storage/design-assets" \
+  /var/www/reviewgeniepro-data/uploads \
   "${LOG_DIR}" "${ENV_DIR}" "${BACKUP_DIR}" /var/www/certbot
-chown -R rgp:rgp "${APP_DIR}" "${DATA_DIR}/storage" "${LOG_DIR}"
-chmod 750 "${DATA_DIR}/storage" "${BACKUP_DIR}" "${ENV_DIR}"
+chown -R rgp:rgp "${APP_DIR}" "${DATA_DIR}/storage" /var/www/reviewgeniepro-data/uploads "${LOG_DIR}"
+chmod 750 "${DATA_DIR}/storage" /var/www/reviewgeniepro-data/uploads "${BACKUP_DIR}" "${ENV_DIR}"
 chown root:rgp "${ENV_DIR}"
 
 echo "[6/9] Configuring UFW firewall (SSH, HTTP, HTTPS only — Postgres/Redis blocked)..."

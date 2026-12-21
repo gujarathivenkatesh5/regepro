@@ -74,7 +74,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
         </div>
       </SectionCard>}
       {can("usage") && <SectionCard title="AI allowance" description="Usage allowances and optional caps set by your administrator.">
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="AI" value={a.ai_enabled ? "On" : "Off"} />
           <Stat label="Requests this month" value={`${data.usedThisMonth}${a.monthly_request_quota != null ? ` / ${a.monthly_request_quota}` : ""}`} />
           <Stat label="Requests today" value={`${data.usedToday}${a.daily_request_quota != null ? ` / ${a.daily_request_quota}` : ""}`} />
@@ -123,7 +123,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
             onSetup={a.allow_custom_gateway && can("providers") ? (p) => { setGw({ ...blankGateway, name: p.name.slice(0, 80) }); setPicking(false); toast.info("Enter your public https address for this provider below, then add a key to it."); document.getElementById("own-gateways")?.scrollIntoView({ behavior: "smooth" }); } : undefined} setupLabel="Use my own address" /></div>}
           {selP && (
             <div className="mt-3 grid gap-3 rounded-xl border border-primary/40 bg-secondary/20 p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{selP.name}</span><span className="text-xs text-muted-foreground">{STATUS_LABEL[integrationStatus(selP)]} · {authLabel(selP)}{selP.base_url ? ` · ${selP.base_url}` : ""}{selP.region ? ` · region ${selP.region}` : ""}{selP.api_version ? ` · version ${selP.api_version}` : ""}</span>
+              <div className="flex flex-wrap items-center gap-2 min-w-0"><span className="font-medium">{selP.name}</span><span className="min-w-0 break-all text-xs text-muted-foreground">{STATUS_LABEL[integrationStatus(selP)]} · {authLabel(selP)}{selP.base_url ? ` · ${selP.base_url}` : ""}{selP.region ? ` · region ${selP.region}` : ""}{selP.api_version ? ` · version ${selP.api_version}` : ""}</span>
                 <span className="ml-auto" /><SmartConfigHelper provider={selP.slug || selP.name} fallbackUrl={selP.docs_url} /><Button size="sm" variant="ghost" onClick={() => setSel(null)}>Change provider</Button></div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="grid gap-1.5"><Label htmlFor="nk-label">Key name</Label><Input id="nk-label" maxLength={80} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></div>
@@ -151,7 +151,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
         {a.allow_custom_gateway && can("providers") && (
           <div id="own-gateways"><SectionCard title="Your own gateways" description="OpenAI, Anthropic or Gemini-compatible addresses. Only public https addresses are allowed. New models from a gateway need approval by the ReviewGeniePro team before use.">
             <ul className="mb-3 grid gap-1 text-sm">{data.gateways.map((g) => <li key={g.id} className="flex flex-wrap items-center gap-2">{g.name} <span className="text-xs text-muted-foreground">{g.protocol} · {g.base_url}</span><StatusBadge value={g.active ? "active" : "pending"} label={g.active ? "Connected" : "Test a key to connect"} /><Button variant="ghost" size="sm" onClick={() => setGw({ ...blankGateway, ...g, protocol: ["openai", "anthropic", "gemini", "custom"].includes(g.protocol) ? g.protocol as typeof blankGateway.protocol : "openai", auth_header: ["bearer", "x-api-key", "api-key", "none"].includes(g.auth_header) ? g.auth_header as typeof blankGateway.auth_header : "bearer" })}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete gateway" onClick={() => confirm("Delete this gateway and its keys?") && void run(g.id, () => delGw({ data: { businessId, id: g.id } }))}><Trash2 /></Button></li>)}</ul>
-            <div className="grid gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input aria-label="Gateway name" placeholder="Name" value={gw.name} onChange={(e) => setGw({ ...gw, name: e.target.value })} />
               <select aria-label="Gateway type" className={sel} value={gw.protocol} onChange={(e) => setGw({ ...gw, protocol: e.target.value as "openai" })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
               <Input aria-label="Gateway address" placeholder="https://…/v1" value={gw.base_url} onChange={(e) => setGw({ ...gw, base_url: e.target.value })} />

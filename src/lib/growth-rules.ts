@@ -101,20 +101,48 @@ export type StaffRef = { name: string; role: string; gender?: string };
  * with that person). Matching is on the full name or the first name, case-insensitive, as whole words.
  */
 export function staffForResponse(staff: StaffRef[], reviewText: string, tagged: string): StaffRef | null {
-  const t = tagged.trim().toLowerCase();
-  if (t) {
-    const m = staff.find((s) => s.name.trim().toLowerCase() === t);
-    if (m) return m;
+  return staffListForResponse(staff, reviewText, tagged)[0] ?? null;
+}
+
+/**
+ * Returns ALL verified staff members named in the review or comma-separated `tagged` field (max 6),
+ * so replies to multi-staff reviews (e.g. Salesman + Valet Parking) credit every person accurately.
+ */
+export function staffListForResponse(
+  staff: StaffRef[],
+  reviewText: string,
+  tagged: string,
+  max = 6,
+): StaffRef[] {
+  const out: StaffRef[] = [];
+  const seen = new Set<string>();
+  const add = (s: StaffRef) => {
+    const key = s.name.trim().toLowerCase();
+    if (!key || seen.has(key) || out.length >= max) return;
+    seen.add(key);
+    out.push(s);
+  };
+
+  // 1. Honor explicit comma-separated staff tags first (matches formatStaffNames()).
+  const tags = (tagged ?? "")
+    .split(",")
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+  for (const tag of tags) {
+    const hit = staff.find((s) => s.name.trim().toLowerCase() === tag);
+    if (hit) add(hit);
   }
-  const text = ` ${reviewText.toLowerCase()} `;
+
+  // 2. Scan review text for verified full or first names as whole words.
+  const text = ` ${(reviewText ?? "").toLowerCase()} `;
   for (const s of staff) {
     const full = s.name.trim().toLowerCase();
     if (full.length < 2) continue;
     const first = full.split(/\s+/)[0] ?? full;
     const re = (w: string) => new RegExp(`[^\\p{L}]${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\p{L}]`, "u");
-    if (re(full).test(text) || (first.length >= 3 && re(first).test(text))) return s;
+    if (re(full).test(text) || (first.length >= 3 && re(first).test(text))) add(s);
   }
-  return null;
+  return out;
 }
 
 /** Simple URL slug: lowercase letters, numbers and single dashes, max 60 characters. */

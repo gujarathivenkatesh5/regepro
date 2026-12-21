@@ -268,6 +268,7 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
         comments: z.string().trim().max(3000),
         answers: answersSchema,
         staffCode: z.string().max(40).nullable().optional(),
+        locationLabel: z.string().trim().max(160).optional(),
       })
       .parse(d),
   )
@@ -299,6 +300,8 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
     // Feedback from a staff QR is saved under that staff member only after the code is re-verified for this business.
     const qr = await resolveScannedStaff(data.businessId, data.staffCode, data.source);
     const sb = createPublicClient();
+    const locNote = data.locationLabel ? `\n\nLocation: ${data.locationLabel}` : "";
+    const finalComments = (data.comments + locNote).slice(0, 3000);
     const { error } = await sb.from("feedback").insert({
       business_id: data.businessId,
       kind: "private",
@@ -307,7 +310,7 @@ export const submitPrivateFeedback = createServerFn({ method: "POST" })
       email: hideContact ? "" : data.email,
       phone: hideContact ? "" : data.phone,
       consent_contact: hideContact ? false : data.consent || step.contact === "required",
-      comments: data.comments,
+      comments: finalComments,
       gender: data.gender,
       service: data.service || "General",
       source: cleanSource(data.source),

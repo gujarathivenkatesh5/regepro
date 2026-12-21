@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import type { Tables } from "@/integrations/supabase/types";
 import { BUSINESS_TYPES, GENDERS, getBusinessType } from "@/lib/business-types";
-import { generateBusinessConfig, saveBusinessSetup } from "@/lib/owner.functions";
+import { generateBusinessConfig, saveBusinessSetup, type AiBusinessConfigLocation } from "@/lib/owner.functions";
 import { cleanServiceEmoji, DEFAULT_SERVICE_EMOJI } from "@/lib/service-emoji";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
@@ -44,7 +44,7 @@ import { IndustryPicker, type Classification } from "@/components/manage/Industr
 import { AiOnboardingStep, useAiOnboarding } from "@/components/manage/AiOnboardingStep";
 import { CustomLinksEditor } from "@/components/manage/CustomLinksEditor";
 import { supabase } from "@/integrations/supabase/client";
-import { validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
+import { defaultIconForLinkType, validateCustomLinks, type CustomLinkRow } from "@/lib/custom-links";
 import { cleanPhone } from "@/lib/public-review-links";
 import { parseWhatsAppNumber, whatsappFieldValue } from "@/lib/whatsapp";
 import { PublicReviewPageSettings } from "@/components/manage/PublicReviewPageSettings";
@@ -52,8 +52,16 @@ import { BusinessThemeSettings } from "@/components/theme/BusinessThemeSettings"
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { findLocation } from "@/lib/location.functions";
 import { shortPlace } from "@/lib/business-location";
+import { locationTypeLabel } from "@/lib/review-locations";
 import { LocationsTab } from "@/components/manage/LocationsTab";
 import { MediaUploader } from "@/components/media/MediaUploader";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { mergeStarterPack, starterPacksForBusinessType } from "@/lib/vertical-starter-packs";
+import {
+  discoverOperationalModules,
+  evaluateSetupReadiness,
+  usesFoodDietaryCategory,
+} from "@/lib/feature-registry";
 
 type Business = Tables<"businesses">;
 type Team = { name: string; gender: string; role: string };
@@ -165,16 +173,71 @@ const SETUP_NAV = [
   { id: "setup-danger", label: "Danger Zone" },
 ] as const;
 
+function SubServicesInput({
+  items,
+  onChange,
+}: {
+  items: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const joined = items.join(", ");
+  const [text, setText] = useState(joined);
+  const lastJoined = useRef(joined);
+
+  useEffect(() => {
+    if (joined !== lastJoined.current) {
+      lastJoined.current = joined;
+      setText(joined);
+    }
+  }, [joined]);
+
+  const parse = (raw: string) => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const part of raw.split(/[,;\n]+/)) {
+      const clean = part.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+    }
+    return out;
+  };
+
+  return (
+    <Input
+      placeholder="Items / sub-services, comma separated"
+      value={text}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        const parsed = parse(raw);
+        lastJoined.current = parsed.join(", ");
+        onChange(parsed);
+      }}
+      onBlur={() => {
+        const parsed = parse(text);
+        const normalized = parsed.join(", ");
+        lastJoined.current = normalized;
+        setText(normalized);
+        onChange(parsed);
+      }}
+    />
+  );
+}
+
 const isHttpUrl = (v: string) => !v || /^https?:\/\/\S+$/i.test(v);
 
 export function SetupTab({
   business,
   team: initialTeam,
   services: initialServices,
+  onOpenTab,
 }: {
   business: Business;
   team: Team[];
   services: Service[];
+  onOpenTab?: (tab: string) => void;
 }) {
   const qc = useQueryClient();
   const aiGenerate = useServerFn(generateBusinessConfig);
@@ -194,10 +257,27 @@ export function SetupTab({
     whatsapp: whatsappFieldValue(business.whatsapp),
   }));
   const [team, setTeam] = useState<Team[]>(initialTeam);
+  const [ownerRole, setOwnerRole] = useState<string>(() => {
+    const ownerKey = business.owner_name.trim().toLowerCase();
+    if (!ownerKey) return "";
+    return initialTeam.find((m) => m.name.trim().toLowerCase() === ownerKey)?.role ?? "";
+  });
   const [services, setServices] = useState<Service[]>(initialServices);
   const [description, setDescription] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiFilled, setAiFilled] = useState(false);
+  const [aiSummary, setAiSummary] = useState<string[]>([]);
+  const [profileDraft, setProfileDraft] = useState<{
+    description?: string;
+    website?: string;
+    business_email?: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    postal_code?: string;
+    country?: string;
+  } | null>(null);
+  const [draftLocations, setDraftLocations] = useState<AiBusinessConfigLocation[]>([]);
   const [saving, setSaving] = useState(false);
   const [newMember, setNewMember] = useState<Team>({ name: "", gender: "", role: "" });
   const [newService, setNewService] = useState({
@@ -255,6 +335,23 @@ export function SetupTab({
     }
   }, [customLinksQuery.data, linksLoaded]);
 
+  useEffect(() => {
+    setB({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) });
+    setTeam(initialTeam);
+    setServices(initialServices);
+    const ownerKey = business.owner_name.trim().toLowerCase();
+    setOwnerRole(
+      ownerKey
+        ? (initialTeam.find((m) => m.name.trim().toLowerCase() === ownerKey)?.role ?? "")
+        : "",
+    );
+    setAiFilled(false);
+    setAiSummary([]);
+    setProfileDraft(null);
+    setDraftLocations([]);
+    setLinksLoaded(false);
+  }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(
     () => setB({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) }),
     [business],
@@ -278,38 +375,142 @@ export function SetupTab({
     setAiBusy(true);
     try {
       const c = await aiGenerate({ data: { businessId: b.id, description } });
-      setB((x) => ({
-        ...x,
-        name: c.businessName || x.name,
-        location: c.location || x.location,
-        business_type: c.businessType,
-        custom_business_type_name: c.customBusinessType,
-        is_gender_specific: c.isGenderSpecificBusiness,
-        owner_name: c.owner.name || x.owner_name,
-        owner_gender: c.owner.gender || x.owner_gender,
-        phone: c.phone || x.phone,
-      }));
-      setTeam(
-        c.team
-          .filter((t) => t.name.trim())
-          .map((t) => ({ name: t.name.trim(), gender: t.gender, role: t.role })),
+      const summary: string[] = ["Business Info"];
+      setB((x) => {
+        const nextCategory = c.industryCategory || x.industry_category;
+        const categoryChanged = Boolean(c.industryCategory && c.industryCategory !== x.industry_category);
+        const nextType = c.businessType || x.business_type;
+        return {
+          ...x,
+          name: c.businessName || x.name,
+          location: c.location || x.location,
+          business_type: nextType,
+          custom_business_type_name:
+            nextType === "custom" ? c.customBusinessType || x.custom_business_type_name : "",
+          industry_category: nextCategory,
+          industry_subcategory: c.industrySubcategory || (categoryChanged ? "" : x.industry_subcategory),
+          industry_item: c.industryItem || (categoryChanged ? "" : x.industry_item),
+          custom_subcategory: c.customSubcategory || (categoryChanged ? "" : x.custom_subcategory),
+          business_models: c.businessModels.length ? c.businessModels : x.business_models,
+          operating_structures: c.operatingStructures.length ? c.operatingStructures : x.operating_structures,
+          google_place_id: c.googlePlaceId || x.google_place_id,
+          manual_review_url: c.manualReviewUrl || x.manual_review_url,
+          is_gender_specific: c.isGenderSpecificBusiness || x.is_gender_specific,
+          owner_name: c.owner.name || x.owner_name,
+          owner_gender: c.owner.gender || x.owner_gender,
+          phone: c.phone || x.phone,
+          phone2: c.phone2 || x.phone2,
+          phone3: c.phone3 || x.phone3,
+          whatsapp: c.whatsapp ? whatsappFieldValue(c.whatsapp) : x.whatsapp,
+          facebook: c.facebook || x.facebook,
+          instagram: c.instagram || x.instagram,
+          youtube: c.youtube || x.youtube,
+          twitter: c.twitter || x.twitter,
+          linkedin: c.linkedin || x.linkedin,
+          maps_direction_link: c.mapsDirectionLink || x.maps_direction_link,
+        };
+      });
+      if (c.industryCategory || c.businessModels.length || c.operatingStructures.length) {
+        summary.push("Industry & Model");
+      }
+      if (c.googlePlaceId || c.manualReviewUrl) summary.push("Google Links");
+      const contactCount = [
+        c.phone, c.phone2, c.phone3, c.whatsapp,
+        c.facebook, c.instagram, c.youtube, c.twitter, c.linkedin, c.mapsDirectionLink,
+      ].filter(Boolean).length;
+      if (contactCount > 0) summary.push(`${contactCount} Contact/Social`);
+
+      const nextProfile: NonNullable<typeof profileDraft> = {};
+      if (c.description) nextProfile.description = c.description;
+      if (c.website) nextProfile.website = c.website;
+      if (c.businessEmail) nextProfile.business_email = c.businessEmail;
+      if (c.address) nextProfile.address = c.address;
+      if (c.city) nextProfile.city = c.city;
+      if (c.state) nextProfile.state = c.state;
+      if (c.postalCode) nextProfile.postal_code = c.postalCode;
+      if (c.country) nextProfile.country = c.country;
+      if (Object.keys(nextProfile).length > 0) {
+        setProfileDraft((prev) => ({ ...(prev ?? {}), ...nextProfile }));
+        summary.push("Profile & Address");
+      }
+
+      if (c.customLinks.length > 0) {
+        setCustomLinks((prev) => {
+          const seen = new Set(prev.map((l) => l.url.trim().toLowerCase()));
+          const added: CustomLinkRow[] = c.customLinks
+            .filter((l) => !seen.has(l.url.trim().toLowerCase()))
+            .map((l, idx) => ({
+              title: l.title,
+              url: l.url,
+              link_type: l.linkType,
+              custom_type: "",
+              icon: defaultIconForLinkType(l.linkType),
+              display_order: prev.length + idx,
+              is_public: true,
+              is_active: true,
+              open_in_new_tab: true,
+            }));
+          return added.length ? [...prev, ...added] : prev;
+        });
+        summary.push(`${c.customLinks.length} Custom Link${c.customLinks.length === 1 ? "" : "s"}`);
+      }
+
+      const ownerName = c.owner.name || b.owner_name;
+      const ownerGender = c.owner.gender || b.owner_gender;
+      const draftedOwnerRole = c.owner.role.trim();
+      const effectiveOwnerRole = draftedOwnerRole || ownerRole.trim();
+      if (draftedOwnerRole) setOwnerRole(draftedOwnerRole);
+
+      const draftedTeam = c.team
+        .filter((t) => t.name.trim())
+        .map((t) => ({ name: t.name.trim(), gender: t.gender, role: t.role }));
+      if (draftedTeam.length > 0 || (ownerName.trim() && draftedOwnerRole && draftedOwnerRole.toLowerCase() !== "owner")) {
+        const nextTeam = draftedTeam.length > 0 ? draftedTeam : [...team];
+        if (ownerName.trim() && effectiveOwnerRole && effectiveOwnerRole.toLowerCase() !== "owner") {
+          const ownerKey = ownerName.trim().toLowerCase();
+          const existingIdx = nextTeam.findIndex((t) => t.name.toLowerCase() === ownerKey);
+          if (existingIdx >= 0) {
+            nextTeam[existingIdx] = { ...nextTeam[existingIdx]!, role: draftedOwnerRole || nextTeam[existingIdx]!.role || effectiveOwnerRole };
+          } else {
+            nextTeam.unshift({ name: ownerName.trim(), gender: ownerGender, role: effectiveOwnerRole });
+          }
+        }
+        setTeam(nextTeam);
+        if (nextTeam.length) summary.push(`${nextTeam.length} Team`);
+      }
+
+      const nextServices = c.services
+        .filter((s) => s.name.trim())
+        .map((s) => ({
+          emoji: cleanServiceEmoji(s.emoji),
+          name: s.name.trim(),
+          description: s.description,
+          service_type: s.serviceType === "one-time" ? "one-time" : "repeat",
+          service_category: ["Veg", "Non-Veg"].includes(s.serviceCategory)
+            ? s.serviceCategory
+            : "General",
+          sub_services: s.subServices.map((x) => x.trim()).filter(Boolean),
+        }));
+      setServices(nextServices);
+      const subItemCount = nextServices.reduce((n, s) => n + s.sub_services.length, 0);
+      summary.push(
+        subItemCount > 0
+          ? `${nextServices.length} Services · ${subItemCount} Items`
+          : `${nextServices.length} Services`,
       );
-      setServices(
-        c.services
-          .filter((s) => s.name.trim())
-          .map((s) => ({
-            emoji: cleanServiceEmoji(s.emoji),
-            name: s.name.trim(),
-            description: s.description,
-            service_type: s.serviceType === "one-time" ? "one-time" : "repeat",
-            service_category: ["Veg", "Non-Veg"].includes(s.serviceCategory)
-              ? s.serviceCategory
-              : "General",
-            sub_services: s.subServices.map((x) => x.trim()).filter(Boolean),
-          })),
-      );
+
+      if (c.locations.length) {
+        setDraftLocations((prev) => {
+          const seen = new Set(prev.map((l) => l.name.trim().toLowerCase()));
+          const added = c.locations.filter((l) => !seen.has(l.name.trim().toLowerCase()));
+          return added.length ? [...prev, ...added] : prev;
+        });
+        summary.push(`${c.locations.length} Location${c.locations.length === 1 ? "" : "s"}`);
+      }
+
+      setAiSummary(summary);
       setAiFilled(true);
-      toast.success("Draft ready — review it below, then save.");
+      toast.success(`Draft ready (${summary.join(" · ")}) — review below, then save.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "AI setup failed");
     } finally {
@@ -408,7 +609,19 @@ export function SetupTab({
     }
     setSaving(true);
     try {
-      await saveSetup({
+      const syncedTeam = team.map((member) => ({ ...member, name: member.name.trim() }));
+      const cleanOwnerName = b.owner_name.trim();
+      const cleanOwnerRole = ownerRole.trim();
+      if (cleanOwnerName && cleanOwnerRole) {
+        const ownerKey = cleanOwnerName.toLowerCase();
+        const idx = syncedTeam.findIndex((m) => m.name.toLowerCase() === ownerKey);
+        if (idx >= 0) {
+          syncedTeam[idx] = { ...syncedTeam[idx]!, gender: b.owner_gender || syncedTeam[idx]!.gender, role: cleanOwnerRole };
+        } else if (cleanOwnerRole.toLowerCase() !== "owner") {
+          syncedTeam.unshift({ name: cleanOwnerName, gender: b.owner_gender, role: cleanOwnerRole });
+        }
+      }
+      const saveRes = await saveSetup({
         data: {
           businessId: b.id,
           business: {
@@ -439,7 +652,24 @@ export function SetupTab({
             linkedin: b.linkedin.trim(),
             maps_direction_link: b.maps_direction_link.trim(),
           },
-          team: team.map((member) => ({ ...member, name: member.name.trim() })),
+          ...(profileDraft ? { profile: profileDraft } : {}),
+          ...(draftLocations.length
+            ? {
+                newLocations: draftLocations.map((l) => ({
+                  name: l.name,
+                  location_type: l.locationType,
+                  address: l.address,
+                  city: l.city,
+                  state: l.state,
+                  pin_code: l.pinCode,
+                  country: l.country,
+                  phone: l.phone,
+                  maps_link: l.mapsLink,
+                  coverage: l.coverage,
+                })),
+              }
+            : {}),
+          team: syncedTeam,
           services: services.map((service) => ({
             ...service,
             emoji: cleanServiceEmoji(service.emoji),
@@ -452,6 +682,8 @@ export function SetupTab({
           })),
         },
       });
+      // Save succeeded in DB — invalidate setup caches even if custom links update throws below.
+      await invalidateBusinessConfig(qc, b.id, ["setup"]);
       if (linksLoaded || customLinks.length > 0) {
         const { error: delErr } = await supabase
           .from("business_custom_links")
@@ -478,14 +710,21 @@ export function SetupTab({
         await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });
       }
       setAiFilled(false);
-      await qc.invalidateQueries({ queryKey: ["manage", b.id] });
-      void qc.invalidateQueries({ queryKey: ["locations", b.id] });
-      void qc.invalidateQueries({ queryKey: ["review-qr-panel", b.id] });
+      setAiSummary([]);
+      setProfileDraft(null);
+      setDraftLocations([]);
+      const locMsg =
+        saveRes?.locationsAdded && saveRes.locationsAdded > 0
+          ? ` (${saveRes.locationsAdded} new location${saveRes.locationsAdded === 1 ? "" : "s"} added)`
+          : "";
       toast.success(
         business.setup_completed
-          ? "Setup saved"
-          : "Setup saved. Your QR codes are ready under “Locations & service areas”.",
+          ? `Setup saved${locMsg}`
+          : `Setup saved${locMsg}. Your QR codes are ready under “Locations & service areas”.`,
       );
+      if (saveRes?.locationWarning) {
+        toast.warning(saveRes.locationWarning);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save");
     } finally {
@@ -512,24 +751,37 @@ export function SetupTab({
     operating_structures: b.operating_structures,
   };
 
-  const essentialsOk =
-    Boolean(b.name.trim()) &&
-    Boolean(b.location.trim()) &&
-    Boolean(b.owner_name.trim()) &&
-    Boolean(b.owner_gender) &&
-    (b.business_type !== "custom" || Boolean(b.custom_business_type_name.trim()));
-  const contactOk = Boolean(b.phone.trim() || b.whatsapp.trim());
-  const missingEssentials = [
-    !b.name.trim() && "business name",
-    !b.location.trim() && "location",
-    !b.owner_name.trim() && "owner name",
-    !b.owner_gender && "owner gender",
-    b.business_type === "custom" && !b.custom_business_type_name.trim() && "custom business type",
-  ].filter(Boolean) as string[];
+  const readiness = evaluateSetupReadiness({
+    name: b.name,
+    location: b.location,
+    ownerName: b.owner_name,
+    ownerGender: b.owner_gender,
+    businessType: b.business_type,
+    customBusinessTypeName: b.custom_business_type_name,
+    phone: b.phone,
+    whatsapp: b.whatsapp,
+    teamCount: team.length,
+    servicesCount: services.length,
+    hasGoogleDestination: Boolean(b.google_place_id?.trim() || b.manual_review_url?.trim()),
+  });
+  const { essentialsOk, contactOk, missingEssentials, completedSteps } = readiness;
   const waCheck = parseWhatsAppNumber(b.whatsapp);
-  const completedSteps = [essentialsOk, team.length > 0, services.length > 0, contactOk].filter(
-    Boolean,
-  ).length;
+  const foodDietaryEnabled = usesFoodDietaryCategory({
+    businessType: b.business_type,
+    industryCategory: b.industry_category,
+    services,
+  });
+  const discoveredModules = discoverOperationalModules(
+    {
+      businessType: b.business_type,
+      industryCategory: b.industry_category,
+      industrySubcategory: b.industry_subcategory,
+      operatingStructures: b.operating_structures,
+      services,
+      toolOverrides: b.tool_overrides,
+    },
+    8,
+  );
 
   return (
     <div className="space-y-5 pb-8">
@@ -584,9 +836,33 @@ export function SetupTab({
         <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
           <div
             className="h-full rounded-full bg-primary transition-all duration-300"
-            style={{ width: `${(completedSteps / 4) * 100}%` }}
+            style={{ width: `${readiness.percent}%` }}
           />
         </div>
+        {discoveredModules.length > 0 && (
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+            <span className="mr-1 text-[11px] font-medium text-muted-foreground">
+              Active modules for this setup:
+            </span>
+            {discoveredModules.map((mod) =>
+              onOpenTab ? (
+                <button
+                  key={mod.key}
+                  type="button"
+                  onClick={() => onOpenTab(mod.key)}
+                  title={mod.reason}
+                  className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                >
+                  {mod.label}
+                </button>
+              ) : (
+                <Badge key={mod.key} variant="outline" className="text-[11px] font-normal">
+                  {mod.label}
+                </Badge>
+              ),
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sticky Section Jump Navigation */}
@@ -610,18 +886,18 @@ export function SetupTab({
         id="setup-ai"
         icon={Sparkles}
         title="AI business assistant"
-        description="Describe what you sell, your team, and your speciality. AI drafts your setup so you can review and save."
+        description="Describe what you sell, your team, branches/service areas, address, contact numbers, social links, and speciality. AI drafts your complete setup so you can review and save."
       >
         <Textarea
-          rows={4}
+          rows={5}
           maxLength={5000}
-          placeholder="e.g. We are a family restaurant in Wanaparthy run by Ravi. Our chef Suresh makes the best chicken and mutton biryani, we also serve veg thali, paneer starters and filter coffee. Lakshmi manages the hall for birthday parties…"
+          placeholder="e.g. Describe your business name, industry, main services or products with their items/variants, team members with their actual roles (Founder, Manager, Specialist, etc.), branches or service areas, street address & country, phones, WhatsApp, website, email, social links, and Google review link…"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">
-            {description.trim().length}/50 characters minimum
+            {description.trim().length}/50 characters minimum · Existing links &amp; fields not mentioned are kept
           </span>
           <div className="flex flex-wrap gap-2">
             <VoiceInput onText={(t) => setDescription((d) => (d ? `${d} ${t}` : t))} />
@@ -631,6 +907,138 @@ export function SetupTab({
             </Button>
           </div>
         </div>
+        {aiSummary.length > 0 && (
+          <div className="mt-4 rounded-xl border border-primary/25 bg-primary/5 p-3.5">
+            <p className="text-xs font-semibold text-primary">
+              Drafted sections (review below and click Save setup to apply):
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {aiSummary.map((item) => (
+                <Badge key={item} variant="secondary" className="font-normal">
+                  {item}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+        {profileDraft && (
+          <div className="mt-3 grid gap-3 rounded-xl border border-border bg-surface-alt/40 p-4 sm:grid-cols-2">
+            <div className="flex items-center justify-between sm:col-span-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Profile &amp; address details to save on Save setup
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => setProfileDraft(null)}>
+                Skip these
+              </Button>
+            </div>
+            {profileDraft.description !== undefined && (
+              <Field label="Business description" className="sm:col-span-2">
+                <Textarea
+                  rows={2}
+                  maxLength={1000}
+                  value={profileDraft.description}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, description: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.website !== undefined && (
+              <Field label="Website">
+                <Input
+                  value={profileDraft.website}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, website: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.business_email !== undefined && (
+              <Field label="Business email">
+                <Input
+                  type="email"
+                  value={profileDraft.business_email}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, business_email: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.address !== undefined && (
+              <Field label="Street address" className="sm:col-span-2">
+                <Input
+                  value={profileDraft.address}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, address: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.city !== undefined && (
+              <Field label="City">
+                <Input
+                  value={profileDraft.city}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, city: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.state !== undefined && (
+              <Field label="State / Province">
+                <Input
+                  value={profileDraft.state}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, state: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.postal_code !== undefined && (
+              <Field label="Postal / ZIP / PIN">
+                <Input
+                  value={profileDraft.postal_code}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, postal_code: e.target.value })}
+                />
+              </Field>
+            )}
+            {profileDraft.country !== undefined && (
+              <Field label="Country">
+                <Input
+                  value={profileDraft.country}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, country: e.target.value })}
+                />
+              </Field>
+            )}
+          </div>
+        )}
+        {draftLocations.length > 0 && (
+          <div className="mt-3 space-y-2 rounded-xl border border-border bg-surface-alt/40 p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                New locations &amp; service areas to add on Save setup ({draftLocations.length})
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => setDraftLocations([])}>
+                Clear list
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {draftLocations.map((loc, idx) => (
+                <div
+                  key={`${loc.name}-${idx}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{loc.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {locationTypeLabel(loc.locationType)}
+                      {[loc.city, loc.state, loc.country].filter(Boolean).length
+                        ? ` · ${[loc.city, loc.state, loc.country].filter(Boolean).join(", ")}`
+                        : ""}
+                      {loc.coverage.length ? ` · Covers: ${loc.coverage.join(", ")}` : ""}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove drafted location"
+                    onClick={() => setDraftLocations(draftLocations.filter((_, j) => j !== idx))}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </Section>
 
       {/* Business Information */}
@@ -664,14 +1072,14 @@ export function SetupTab({
                 onChange={(e) => set("location", e.target.value)}
               />
             </Field>
-            <Field label="Owner name *">
+            <Field label="Primary contact / owner name *">
               <Input
                 value={b.owner_name}
                 maxLength={100}
                 onChange={(e) => set("owner_name", e.target.value)}
               />
             </Field>
-            <Field label="Owner gender *">
+            <Field label="Gender *">
               <Select value={b.owner_gender || ""} onValueChange={(v) => set("owner_gender", v)}>
                 <SelectTrigger>
                   <SelectValue placeholder="Choose" />
@@ -684,6 +1092,24 @@ export function SetupTab({
                   ))}
                 </SelectContent>
               </Select>
+            </Field>
+            <Field
+              label="Role / title (custom)"
+              hint="Any role — e.g. Founder, Director, Manager, Doctor, or Owner. Synced to your team list so reviews never force 'Owner'."
+              className="sm:col-span-2"
+            >
+              <Input
+                list="primary-role-options"
+                maxLength={100}
+                value={ownerRole}
+                placeholder="Owner, Founder, Managing Partner, Director, Manager, or any custom role"
+                onChange={(e) => setOwnerRole(e.target.value)}
+              />
+              <datalist id="primary-role-options">
+                {[...new Set(["Owner", "Founder", "Co-Founder", "Managing Partner", "Director", "Proprietor", "General Manager", "Manager", ...typeInfo.roles])].map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
             </Field>
           </div>
 
@@ -842,7 +1268,7 @@ export function SetupTab({
             {team.map((m, i) => (
               <div
                 key={i}
-                className="grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-3 sm:grid-cols-[1.2fr_9rem_1fr_auto] sm:items-center"
+                className="grid min-w-0 gap-2 rounded-xl border border-border bg-surface-alt/40 p-3 lg:grid-cols-[minmax(0,1.2fr)_9rem_minmax(0,1fr)_auto] lg:items-center"
               >
                 <Input
                   value={m.name}
@@ -892,7 +1318,7 @@ export function SetupTab({
             ))}
           </div>
         )}
-        <div className="mt-4 grid gap-2 rounded-xl border border-dashed border-border p-3 sm:grid-cols-[1.2fr_9rem_1fr_auto]">
+        <div className="mt-4 grid min-w-0 gap-2 rounded-xl border border-dashed border-border p-3 lg:grid-cols-[minmax(0,1.2fr)_9rem_minmax(0,1fr)_auto]">
           <Input
             placeholder="Member name"
             value={newMember.name}
@@ -942,6 +1368,40 @@ export function SetupTab({
         description="Highlight your main services and sub-items so AI review prompts stay accurate."
         badge={aiFilled}
       >
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-alt/40 p-3">
+          <span className="text-xs font-semibold text-foreground">Quick starter packs:</span>
+          {starterPacksForBusinessType(b.business_type)
+            .slice(0, 4)
+            .map((pack) => (
+              <Button
+                key={pack.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => {
+                  const res = mergeStarterPack(services, pack, (def) => ({
+                    emoji: DEFAULT_SERVICE_EMOJI,
+                    name: def.name,
+                    description: "",
+                    service_type: def.service_type,
+                    service_category: def.service_category,
+                    sub_services: [...def.sub_services],
+                  }));
+                  if (res.addedServices === 0 && res.addedSubs === 0) {
+                    toast.info(`${pack.label} items are already in your list.`);
+                    return;
+                  }
+                  setServices(res.next);
+                  toast.success(
+                    `Added ${res.addedServices} service${res.addedServices === 1 ? "" : "s"} & ${res.addedSubs} sub-item${res.addedSubs === 1 ? "" : "s"} from ${pack.label}. Remember to save.`,
+                  );
+                }}
+              >
+                <Plus className="size-3" /> {pack.label}
+              </Button>
+            ))}
+        </div>
         {services.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
             No services added yet. Add a service below or use the AI business assistant above.
@@ -951,12 +1411,22 @@ export function SetupTab({
             {services.map((s, i) => {
               const upd = (patch: Partial<Service>) =>
                 setServices(services.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+              const showFoodCategory =
+                foodDietaryEnabled ||
+                s.service_category === "Veg" ||
+                s.service_category === "Non-Veg";
               return (
                 <div
                   key={i}
                   className="grid gap-2.5 rounded-xl border border-border bg-surface-alt/40 p-3.5"
                 >
-                  <div className="grid gap-2 sm:grid-cols-[2.5rem_1fr_8.5rem_8.5rem_auto] sm:items-center">
+                  <div
+                    className={`grid min-w-0 gap-2 lg:items-center ${
+                      showFoodCategory
+                        ? "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_8.5rem_auto]"
+                        : "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_auto]"
+                    }`}
+                  >
                     <span
                       className="grid h-9 w-10 place-items-center rounded-lg border border-border bg-card text-primary"
                       title="Icon chosen from the service name"
@@ -978,21 +1448,23 @@ export function SetupTab({
                         <SelectItem value="one-time">One-time</SelectItem>
                       </SelectContent>
                     </Select>
-                    <Select
-                      value={s.service_category}
-                      onValueChange={(v) => upd({ service_category: v })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {["General", "Veg", "Non-Veg"].map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {showFoodCategory && (
+                      <Select
+                        value={s.service_category}
+                        onValueChange={(v) => upd({ service_category: v })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {["General", "Veg", "Non-Veg"].map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                     <Button
                       variant="ghost"
                       size="icon"
@@ -1010,17 +1482,9 @@ export function SetupTab({
                       aria-label="Description"
                       onChange={(e) => upd({ description: e.target.value })}
                     />
-                    <Input
-                      placeholder="Items / sub-services, comma separated"
-                      defaultValue={s.sub_services.join(", ")}
-                      onBlur={(e) =>
-                        upd({
-                          sub_services: e.target.value
-                            .split(",")
-                            .map((x) => x.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                    <SubServicesInput
+                      items={s.sub_services}
+                      onChange={(next) => upd({ sub_services: next })}
                     />
                   </div>
                   {s.sub_services.length > 0 && (
@@ -1045,7 +1509,13 @@ export function SetupTab({
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Add new service
           </p>
-          <div className="grid gap-2 sm:grid-cols-[2.5rem_1fr_8.5rem_8.5rem]">
+          <div
+            className={`grid gap-2 ${
+              foodDietaryEnabled
+                ? "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem_8.5rem]"
+                : "lg:grid-cols-[2.5rem_minmax(0,1fr)_8.5rem]"
+            }`}
+          >
             <span
               className="grid h-9 w-10 place-items-center rounded-lg border border-border bg-card text-primary"
               title="Icon chosen from the service name"
@@ -1071,23 +1541,25 @@ export function SetupTab({
                 <SelectItem value="one-time">One-time</SelectItem>
               </SelectContent>
             </Select>
-            <Select
-              value={newService.service_category}
-              onValueChange={(v) => setNewService({ ...newService, service_category: v })}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["General", "Veg", "Non-Veg"].map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {foodDietaryEnabled && (
+              <Select
+                value={newService.service_category}
+                onValueChange={(v) => setNewService({ ...newService, service_category: v })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["General", "Veg", "Non-Veg"].map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <Input
               placeholder="Short description"
               value={newService.description}
@@ -1119,7 +1591,7 @@ export function SetupTab({
                 type="tel"
                 maxLength={20}
                 value={b.phone}
-                placeholder="+91 98765 43210"
+                placeholder="+1 555 010 1234"
                 onChange={(e) => set("phone", e.target.value)}
               />
             </Field>
@@ -1139,14 +1611,14 @@ export function SetupTab({
                 onChange={(e) => set("phone3", e.target.value)}
               />
             </Field>
-            <Field label="WhatsApp number" hint="Number only (10 digits auto-adds +91).">
+            <Field label="WhatsApp number" hint="Include country code (e.g. +1, +44, +91).">
               <Input
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel"
                 maxLength={20}
                 value={b.whatsapp}
-                placeholder="+91 98765 43210"
+                placeholder="+1 555 010 1234"
                 aria-invalid={!waCheck.ok}
                 onChange={(e) => set("whatsapp", e.target.value)}
               />
@@ -1189,9 +1661,9 @@ export function SetupTab({
         <PublicReviewPageSettings
           businessId={b.id}
           enabled={business.suggest_edit_enabled ?? false}
-          listingLink={business.maps_direction_link ?? ""}
-          placeId={business.google_place_id ?? ""}
-          phones={[business.phone ?? "", business.phone2 ?? "", business.phone3 ?? ""]}
+          listingLink={b.maps_direction_link ?? ""}
+          placeId={b.google_place_id ?? ""}
+          phones={[b.phone ?? "", b.phone2 ?? "", b.phone3 ?? ""]}
         />
       </Section>
 

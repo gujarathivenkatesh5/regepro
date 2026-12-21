@@ -32,6 +32,16 @@ export const PERMISSIONS = [
   { key: "bookings.view", module: "Bookings & queue", label: "See appointments and calendars" },
   { key: "bookings.manage", module: "Bookings & queue", label: "Create, confirm and change appointments" },
   { key: "queue.manage", module: "Bookings & queue", label: "Run queue counters and call tokens" },
+  { key: "kitchen.manage", module: "Kitchen & KOT", label: "Run kitchen display (KOT) tickets and prep status" },
+  { key: "bar.manage", module: "Kitchen & KOT", label: "Run bar display (BOT) tickets and drink status" },
+  { key: "tables.manage", module: "Kitchen & KOT", label: "Run floor tables, runner pass and waiter calls" },
+  { key: "orders.manage", module: "Kitchen & KOT", label: "Manage live orders and update order status" },
+  { key: "delivery.manage", module: "Kitchen & KOT", label: "Run takeaway and delivery dispatch board" },
+  { key: "pos.operate", module: "Finance", label: "Use POS billing, collect payments and manage cash drawer" },
+  { key: "rooms.manage", module: "Bookings & queue", label: "Manage rooms, check-ins, check-outs and stays" },
+  { key: "housekeeping.manage", module: "Bookings & queue", label: "Run housekeeping and room turnover board" },
+  { key: "shoots.manage", module: "Bookings & queue", label: "Manage photo shoots, packages and client galleries" },
+  { key: "service_jobs.manage", module: "Bookings & queue", label: "Run service job cards, repairs and field work orders" },
   { key: "projects.view", module: "Projects", label: "See projects, milestones and time" },
   { key: "projects.manage", module: "Projects", label: "Manage projects, milestones and billable time" },
   { key: "support.view", module: "Customer support", label: "See support tickets" },
@@ -61,6 +71,87 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number]["key"];
 export const ALL_PERMISSIONS: Permission[] = PERMISSIONS.map((p) => p.key);
+
+export type RolePreset = {
+  key: string;
+  name: string;
+  description: string;
+  scope: "business" | "branch";
+  permissions: Permission[];
+};
+
+export const ROLE_PRESETS: RolePreset[] = [
+  {
+    key: "head_chef",
+    name: "Kitchen / Chef (KOT)",
+    description: "Live Kitchen Display (KOT), order prep statuses and stock visibility.",
+    scope: "branch",
+    permissions: ["kitchen.manage", "orders.manage", "inventory.view"],
+  },
+  {
+    key: "bartender",
+    name: "Bartender / Bar (BOT)",
+    description: "Live Bar Display (BOT), drink tickets and order status.",
+    scope: "branch",
+    permissions: ["bar.manage", "orders.manage"],
+  },
+  {
+    key: "waiter",
+    name: "Waiter / Captain",
+    description: "Floor tables, runner pass, waiter call alerts, reservations and table orders.",
+    scope: "branch",
+    permissions: ["tables.manage", "orders.manage", "bookings.view", "queue.manage"],
+  },
+  {
+    key: "cashier",
+    name: "Cashier / Billing",
+    description: "POS billing, split payments, cash drawer shifts, invoices and orders.",
+    scope: "branch",
+    permissions: ["pos.operate", "orders.manage", "finance.view", "loyalty.earn", "loyalty.redeem", "promotions.redeem"],
+  },
+  {
+    key: "delivery_rider",
+    name: "Delivery / Dispatch",
+    description: "Takeaway, pickup and delivery dispatch board with live customer updates.",
+    scope: "branch",
+    permissions: ["delivery.manage", "orders.manage"],
+  },
+  {
+    key: "front_desk",
+    name: "Front Desk / Reception",
+    description: "Rooms & stays, check-in/out, appointments, reservations and queue tokens.",
+    scope: "branch",
+    permissions: ["rooms.manage", "bookings.view", "bookings.manage", "queue.manage", "support.view"],
+  },
+  {
+    key: "housekeeping",
+    name: "Housekeeping",
+    description: "Room turnover board: mark rooms dirty, cleaning, ready or needing maintenance.",
+    scope: "branch",
+    permissions: ["housekeeping.manage"],
+  },
+  {
+    key: "technician",
+    name: "Technician / Field Staff",
+    description: "Service job cards, repair work orders, appointments and spare parts view.",
+    scope: "branch",
+    permissions: ["service_jobs.manage", "bookings.view", "inventory.view", "support.view"],
+  },
+  {
+    key: "storekeeper",
+    name: "Storekeeper / Warehouse",
+    description: "Products, stock movements, warehouses, suppliers and purchase orders.",
+    scope: "branch",
+    permissions: ["inventory.view", "inventory.manage", "purchasing.manage"],
+  },
+  {
+    key: "shoot_coordinator",
+    name: "Shoot / Event Coordinator",
+    description: "Photo shoots, packages, private client galleries and project timelines.",
+    scope: "business",
+    permissions: ["shoots.manage", "projects.view", "projects.manage", "bookings.view"],
+  },
+];
 
 /** What a signed-in person may do in one business. Owners/managers have everything. */
 export type PermissionSet = { all: boolean; perms: readonly string[] };

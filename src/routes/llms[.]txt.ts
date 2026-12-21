@@ -9,7 +9,7 @@ import { SITE_NAME, SITE_URL } from "@/lib/seo";
 export function llmsText(): string {
   const lines: string[] = [
     `# ${SITE_NAME}`, "",
-    `> ${SITE_NAME} is an all-in-one platform for local businesses in India: genuine Google review collection with AI drafting (no review gating), review replies, QR codes, leads and CRM, quotations, bookings, staff attendance and payroll preparation, landing pages and marketing tools.`, "",
+    `> ${SITE_NAME} is an all-in-one platform for businesses worldwide: genuine Google review collection with AI drafting (no review gating), review replies, QR codes, leads and CRM, quotations, bookings, staff attendance and payroll preparation, landing pages and marketing tools.`, "",
     `Operated by ${COMPANY.proprietor} (${COMPANY.brand}), ${COMPANY.city}, ${COMPANY.region}, ${COMPANY.country}. Contact: ${COMPANY.email}, ${COMPANY.phone}.`, "",
     "## Main pages",
     `- [Home](${SITE_URL}/): overview of the platform`,

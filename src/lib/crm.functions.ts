@@ -41,7 +41,7 @@ export const crmAssist = createServerFn({ method: "POST" })
       location: b?.location ?? "",
       services: (services ?? []).map((s) => s.name),
     };
-    const currency = settings?.currency ?? "INR";
+    const currency = settings?.currency?.trim() || "USD";
 
     if (data.task === "pipeline") {
       const [{ data: leads }, { data: acts }, { data: customers }] = await Promise.all([
@@ -67,7 +67,8 @@ export const crmAssist = createServerFn({ method: "POST" })
         overdueFollowUps: (acts ?? []).filter((a) => a.due_at && !a.done_at && Date.parse(a.due_at) < now).length,
         inactiveCustomers: (customers ?? []).filter((c) => now - (lastAct.get(c.id) ?? Date.parse(c.created_at)) > 90 * 86_400_000).length,
       }, data.language);
-      return { text: await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "crm", taskSettings }) };
+      const { assertSafeContent } = await import("./review-safety");
+      return { text: assertSafeContent(await generateText(prompt, "medium", "default", { businessId: data.businessId, feature: "crm", taskSettings }), "crm_pipeline") };
     }
 
     let facts;
@@ -102,5 +103,8 @@ export const crmAssist = createServerFn({ method: "POST" })
         quotations: (quotes ?? []).map((q) => ({ ...q, total: Number(q.total) })),
       };
     }
-    return { text: await generateText(buildRecordPrompt(data.task, facts, data.language), "low", "default", { businessId: data.businessId, feature: "crm", taskSettings }) };
+    const { assertSafeContent } = await import("./review-safety");
+    const { applyScript } = await import("./language-script");
+    const out = applyScript(await generateText(buildRecordPrompt(data.task, facts, data.language), "low", "default", { businessId: data.businessId, feature: "crm", taskSettings }), data.language);
+    return { text: assertSafeContent(out, `crm_${data.task}`) };
   });

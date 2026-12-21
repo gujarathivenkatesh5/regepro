@@ -139,6 +139,10 @@ export const MODULE_CATALOG: CatalogModule[] = [
   m("pos_billing", "POS billing", "Operations", "finance"),
   m("kds_kot", "Kitchen display (KOT)", "Operations", "bookings"),
   m("kds_bot", "Bar display (BOT)", "Operations", "bookings"),
+  m("runner_pass", "Waiter pass & calls", "Operations", "bookings"),
+  m("dispatch_board", "Delivery & pickup dispatch", "Operations", "bookings"),
+  m("housekeeping", "Housekeeping & turnovers", "Operations", "bookings"),
+  m("service_jobs", "Service jobs & work orders", "Operations", "bookings"),
   m("reservations", "Reservations & waitlist", "Operations", "bookings"),
   m("recipes_reports", "Recipes, GST & printers", "Operations", "inventory"),
   m("industry_tools", "Industry tools hub", "Operations", null),
@@ -187,7 +191,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   // Analytics
   m("insights", "Review insights", "Analytics", "reviews"),
   m("reports", "Report builder", "Analytics", null),
-  m("worldwide_hub", "Worldwide Business OS", "AI & Integrations", null, { core: true }),
+  m("worldwide_hub", "Inbox, portal & billing", "Customer Engagement", null, { core: true }),
   m("customisation_engine", "Feature customisation", "Business Management", null, { core: true }),
 ];
 

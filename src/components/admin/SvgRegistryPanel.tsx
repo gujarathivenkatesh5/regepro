@@ -129,7 +129,7 @@ export function SvgRegistryPanel() {
       <SectionCard title="Upload custom sanitized SVG" description="Add custom vector icons for new categories or services. Scripts, event handlers, and external links are automatically rejected.">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="svg-key">Unique icon key</Label><Input id="svg-key" value={iconKey} onChange={(e) => setIconKey(e.target.value)} placeholder="e.g. food.hyderabadi-haleem" /></div>
-          <div className="space-y-1"><Label htmlFor="svg-label">Display label</Label><Input id="svg-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Hyderabadi Haleem" /></div>
+          <div className="space-y-1"><Label htmlFor="svg-label">Display label</Label><Input id="svg-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Service or product icon" /></div>
           <div className="space-y-1">
             <Label htmlFor="svg-cat">Category</Label>
             <select id="svg-cat" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={newCat} onChange={(e) => setNewCat(e.target.value as IconCategory)}>

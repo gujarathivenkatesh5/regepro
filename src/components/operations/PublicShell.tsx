@@ -31,4 +31,7 @@ export function NotAvailable({ text }: { text: string }) {
   );
 }
 
+import { formatMoneyIntl } from "@/lib/world-locale";
+
+export const formatMoney = (n: number, currency = "INR") => formatMoneyIntl(n, currency);
 export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;

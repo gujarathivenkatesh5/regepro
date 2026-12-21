@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  can, canAssignRole, checkInFlags, distanceMeters, leaveDays, leaveDaysInMonth, monthSummary, rangesOverlap, workedHours,
+  ALL_PERMISSIONS, can, canAssignRole, checkInFlags, distanceMeters, leaveDays, leaveDaysInMonth, monthSummary, rangesOverlap, ROLE_PRESETS, workedHours,
 } from "@/lib/people-rules";
 
 describe("permissions", () => {
@@ -17,6 +17,16 @@ describe("permissions", () => {
     expect(canAssignRole(branchMgr, ["staff.view"])).toBe(true);
     expect(canAssignRole(branchMgr, ["staff.view", "leave.approve"])).toBe(false);
     expect(canAssignRole({ all: true, perms: [] }, ["leave.approve"])).toBe(true);
+  });
+  it("all operational role presets reference valid permissions and unique keys", () => {
+    const keys = ROLE_PRESETS.map((p) => p.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const preset of ROLE_PRESETS) {
+      expect(preset.permissions.length).toBeGreaterThan(0);
+      for (const perm of preset.permissions) {
+        expect(ALL_PERMISSIONS).toContain(perm);
+      }
+    }
   });
 });
 

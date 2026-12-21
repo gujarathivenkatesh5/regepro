@@ -15,7 +15,7 @@ import { CategoryIcon } from "@/components/icons/CategoryIcon";
 /** Global checklist templates per category. Owners copy them into their own list only when they choose to. */
 export function TemplatesPanel() {
   const qc = useQueryClient();
-  const [type, setType] = useState(BUSINESS_TYPES[0]!.id);
+  const [type, setType] = useState<string>(BUSINESS_TYPES[0]!.id);
   const [label, setLabel] = useState("");
   const [section, setSection] = useState("Experience");
   const key = ["templates", type];

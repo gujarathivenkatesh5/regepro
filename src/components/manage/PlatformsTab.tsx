@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import type { Tables } from "@/integrations/supabase/types";
 import { needsEscalation } from "@/lib/growth-rules";
 import { ReviewDestinationManager } from "./ReviewDestinationManager";
@@ -81,8 +82,7 @@ export function PlatformsTab({
     },
   });
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["review-platforms", businessId] });
-    void qc.invalidateQueries({ queryKey: ["review-inbox", businessId] });
+    void invalidateBusinessConfig(qc, businessId, ["platforms"]);
   };
   const stats = useMemo(() => platformStats(reviews), [reviews]);
   const suggested = suggestedFor(businessType);

@@ -8,14 +8,16 @@ describe("public catalogue", () => {
     expect(new Set(CATALOG.map((c) => c.slug)).size).toBe(CATALOG.length);
     for (const c of CATALOG) for (const r of c.related) expect(catalogBySlug(r), `${c.slug} → ${r}`).toBeDefined();
   });
-  it("marks unbuilt modules as coming soon, never live", () => {
-    for (const slug of ["google-business-profile-management", "local-seo-rank-tracking", "website-seo-audit", "erp-inventory-finance"]) {
-      expect(catalogBySlug(slug)?.status).toBe("coming_soon");
+  it("marks built modules as live and unbuilt modules as coming soon", () => {
+    for (const slug of ["google-business-profile-management", "website-seo-audit", "erp-inventory-finance"]) {
+      expect(catalogBySlug(slug)?.status).toBe("live");
     }
+    expect(catalogBySlug("local-seo-rank-tracking")?.status).toBe("coming_soon");
     expect(liveCatalog().some((c) => c.slug === "ai-review-writer")).toBe(true);
   });
   it("creates location pages only for live products", () => {
-    expect(locationEligible(catalogBySlug("erp-inventory-finance")!)).toBe(false);
+    expect(locationEligible(catalogBySlug("local-seo-rank-tracking")!)).toBe(false);
+    expect(locationEligible(catalogBySlug("erp-inventory-finance")!)).toBe(true);
     expect(locationEligible(catalogBySlug("setup-onboarding")!)).toBe(false);
     expect(resolveIndiaPage("andhra-pradesh", "kurnool", "local-seo-rank-tracking")).toBeNull();
   });

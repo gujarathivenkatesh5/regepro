@@ -22,6 +22,7 @@ export function LeaveTab({ businessId, perms }: { businessId: string; perms: Per
       if (status !== "all") q = q.eq("status", status);
       const [leaves, staff] = await Promise.all([q, supabase.from("staff_members").select("id, full_name").eq("business_id", businessId)]);
       if (leaves.error) throw leaves.error;
+      if (staff.error) throw staff.error;
       return { leaves: leaves.data, staff: staff.data ?? [] };
     },
   });

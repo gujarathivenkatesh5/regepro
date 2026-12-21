@@ -184,14 +184,17 @@ export const saveBusinessFeatureConfig = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
     const safeWidgets = filterWidgetsForModels(data.enabled_widgets, data.operational_models);
-    const { error } = await db.from("business_feature_configs").upsert({
-      business_id: data.businessId,
-      operational_models: data.operational_models,
-      enabled_widgets: safeWidgets,
-      completed_wizard_steps: [...new Set(data.completed_wizard_steps)].sort((a, b) => a - b),
-      active_package_keys: data.active_package_keys,
-      updated_at: new Date().toISOString(),
-    });
+    const { error } = await db.from("business_feature_configs").upsert(
+      {
+        business_id: data.businessId,
+        operational_models: data.operational_models,
+        enabled_widgets: safeWidgets,
+        completed_wizard_steps: [...new Set(data.completed_wizard_steps)].sort((a, b) => a - b),
+        active_package_keys: data.active_package_keys,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     if (error) throw new Error(error.message);
     return { ok: true, enabled_widgets: safeWidgets };
   });

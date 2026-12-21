@@ -54,14 +54,14 @@ async function handle(method: "GET" | "POST" | "DELETE", { request, params }: Ct
   if (method === "GET" && parts[1] === "passes" && parts[2] === a.passTypeId && parts[3]) {
     const p = await authed(parts[3]);
     if (!p) return new Response(null, { status: 401 });
+    if (p.status !== "active") return new Response(null, { status: 410 });
     const ims = request.headers.get("if-modified-since");
     if (ims && !Number.isNaN(Date.parse(ims)) && Math.floor(Date.parse(p.updated_at) / 1000) <= Math.floor(Date.parse(ims) / 1000)) return new Response(null, { status: 304 });
     const w = await import("@/lib/wallet.server");
     const card = await w.loadWalletCard(sa as never, { id: p.card_id });
     if (!card) return new Response(null, { status: 410 });
-    const { applePassJson } = await import("@/lib/wallet-pass");
     const { buildPkpass, loadSigner } = await import("@/lib/apple-wallet.server");
-    const bytes = await buildPkpass(applePassJson(card, { passTypeId: a.passTypeId, teamId: a.teamId, serial: parts[3], authToken: p.auth_token ?? "", webServiceURL: `${w.siteOrigin()}/api/public/passkit`, cardUrl: w.cardUrl(card.code) }), loadSigner(a));
+    const bytes = await buildPkpass(w.buildApplePassJson(card, { passTypeId: a.passTypeId, teamId: a.teamId, serial: parts[3], authToken: p.auth_token ?? "", webServiceURL: `${w.siteOrigin()}/api/public/passkit`, cardUrl: w.cardUrl(card.code) }), loadSigner(a));
     return new Response(bytes, { headers: { "content-type": "application/vnd.apple.pkpass", "last-modified": new Date(p.updated_at).toUTCString(), "cache-control": "no-store" } });
   }
   return new Response(null, { status: 404 });

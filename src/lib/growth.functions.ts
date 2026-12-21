@@ -1,5 +1,5 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
-import { applyScript } from "./language-script";
+import { repairReviewText } from "./review-quality";
 // Owner/admin AI tools for the growth suite. Every function checks can_manage_business with the caller's
 // own session (RLS also applies to every read/write here).
 import { createServerFn } from "@tanstack/react-start";
@@ -57,20 +57,45 @@ export const generateReviewReply = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => reviewReplyInput.parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
+    const startedAt = Date.now();
     const prep = await prepareReviewReply(sb, data);
+    const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("./reply-integration");
+    const resolvedLanguage = resolveEffectiveReplyLanguage(data.language, prep.review.review_text);
     const raw = await generateText(prep.prompt, "low", "default", { businessId: prep.review.business_id, feature: "review_reply", taskSettings: prep.taskSettings });
     let replies: string[];
     if (prep.count > 1) {
       const parsed = parseStructuredAiOutput(raw, z.object({ replies: draftAiTextList(prep.count, prep.count, 4000) }));
-      replies = parsed.replies.map((r) => applyScript(cleanReply(r), data.language));
+      replies = parsed.replies.map((r) => repairReviewText(cleanReply(r), resolvedLanguage).text);
       if (hasDuplicateAiText(replies)) throw new Error("The AI answer included duplicate reply options. Please try again.");
     } else {
-      replies = [z.string().trim().min(1).max(4000).parse(applyScript(cleanReply(raw), data.language))];
+      replies = [z.string().trim().min(1).max(4000).parse(repairReviewText(cleanReply(raw), resolvedLanguage).text)];
     }
     const { assertSafeContent } = await import("./review-safety");
-    replies.forEach((r) => assertSafeContent(r, "review_reply"));
+    const { classifyReviewReply } = await import("./business-context");
+    const { assessReplyQuality } = await import("./review-quality");
+    const classification = classifyReviewReply(prep.review.rating, prep.review.review_text, prep.staffList);
+    replies.forEach((r) => {
+      assertSafeContent(r, "review_reply");
+      const q = assessReplyQuality({
+        reply: r,
+        rating: prep.review.rating,
+        hasCriticism: classification.hasCriticism,
+        mentionedStaff: prep.staffList,
+      });
+      if (q.warnings.length > 0) {
+        console.warn("reply_quality_check", JSON.stringify(buildSafeReplyTelemetry({
+          channel: "reply_rpc",
+          primaryType: classification.primaryType,
+          requestedLanguage: data.language,
+          resolvedLanguage,
+          score: q.score,
+          warnings: q.warnings,
+          latencyMs: Date.now() - startedAt,
+        })));
+      }
+    });
     await saveGeneratedReplies(sb, prep.review, replies, data, context.userId);
-    return { replies, staffMentioned: prep.staff?.name ?? null };
+    return { replies, staffMentioned: prep.staff?.name ?? null, replyType: classification.primaryType };
   });
 
 const insightsSchema = z.object({
@@ -104,7 +129,9 @@ export const analyzeReviews = createServerFn({ method: "POST" })
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(sb, data.businessId, "insights");
 
+    const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(await generateText(buildInsightsPrompt({ businessName: ctx.business.name, category: ctx.category, reviews }), "medium", "default", { businessId: data.businessId, feature: "insights", taskSettings }), insightsSchema);
+    assertSafeContent(JSON.stringify(parsed), "review_insights");
     const result: ReviewInsights = { ...parsed, basedOn: reviews.length, createdAt: new Date().toISOString() };
     const { error } = await sb.from("content_generations").insert({
       business_id: data.businessId,
@@ -151,6 +178,7 @@ export const generateLandingContent = createServerFn({ method: "POST" })
     const ctx = await loadContext(context.supabase, data.businessId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
+    const { assertSafeContent } = await import("./review-safety");
     const out = parseStructuredAiOutput(
         await generateText(
           buildLandingPrompt({
@@ -164,6 +192,7 @@ export const generateLandingContent = createServerFn({ method: "POST" })
           "medium", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
       landingSchema,
     );
+    assertSafeContent(JSON.stringify(out), "landing_ai");
     await context.supabase.from("content_generations").insert({
       business_id: data.businessId,
       tool: "landing_ai",
@@ -197,6 +226,7 @@ export const generateContent = createServerFn({ method: "POST" })
     const ctx = await loadContext(context.supabase, data.businessId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
     const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
+    const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(
         await generateText(
           buildContentPrompt({
@@ -209,5 +239,6 @@ export const generateContent = createServerFn({ method: "POST" })
           }), "low", "default", { businessId: data.businessId, feature: "growth", taskSettings }),
       z.object({ options: draftAiTextList(data.count, data.count, 5000) }),
     );
-    return { options: parsed.options };
+    const options = parsed.options.map((o) => assertSafeContent(repairReviewText(o, data.language).text, "growth_content"));
+    return { options };
   });

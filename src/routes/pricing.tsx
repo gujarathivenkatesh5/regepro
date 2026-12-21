@@ -55,8 +55,8 @@ function PricingPage() {
               </ul>
               <div className="mt-5 grid gap-2">
                 {p.cta === "contact" ? <Button asChild variant={p.popular ? "hero" : "outline"}><Link to="/contact">Contact Our Team</Link></Button> : <>
-                  {p.active && p.price !== null && <Button asChild variant={p.popular ? "hero" : "outline"}><Link to="/auth" search={{ redirect: `/dashboard?plan=${encodeURIComponent(p.id)}&months=1` }}>{p.price === 0 ? "Start free" : "Choose monthly"}</Link></Button>}
-                  {p.active && p.annual !== null && <Button asChild variant="outline"><Link to="/auth" search={{ redirect: `/dashboard?plan=${encodeURIComponent(p.id)}&months=12` }}>Choose yearly · ₹{p.annual.toLocaleString("en-IN")}</Link></Button>}
+                  {p.active && p.price !== null && <Button asChild variant={p.popular ? "hero" : "outline"}><Link to="/register" search={{ plan: p.id, months: 1 }}>{p.price === 0 ? "Start free" : "Choose monthly"}</Link></Button>}
+                  {p.active && p.annual !== null && <Button asChild variant="outline"><Link to="/register" search={{ plan: p.id, months: 12 }}>Choose yearly · ₹{p.annual.toLocaleString("en-IN")}</Link></Button>}
                   {p.active && p.price === null && p.annual === null && <Button variant="outline" disabled>Not available online</Button>}
                   {!p.active && <Button variant="outline" disabled>Currently unavailable</Button>}
                 </>}

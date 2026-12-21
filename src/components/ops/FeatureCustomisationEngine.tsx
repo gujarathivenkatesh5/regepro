@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { SectionCard } from "@/components/manage/shared";
 import { type ModuleProps } from "./common";
 import { errorMessage } from "@/lib/db";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 import {
   filterWidgetsForModels,
   MODULE_SCOPES,
@@ -175,7 +176,7 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
       setWidgets(null);
       setPkgs(null);
       setSteps(null);
-      await qc.invalidateQueries({ queryKey: ["customisation-state", businessId] });
+      await invalidateBusinessConfig(qc, businessId, ["customisation"]);
       toast.success(`Saved (${res.enabled_widgets.length} compatible dashboard widget(s) active).`);
     } catch (e) {
       toast.error(errorMessage(e));

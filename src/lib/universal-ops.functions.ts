@@ -260,19 +260,30 @@ export const saveAssetKit = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
+    const uniqueAssetIds = [...new Set(data.assetIds)];
+    const { data: foundAssets, error: assetErr } = await db
+      .from<{ id: string }>("business_assets")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .in("id", uniqueAssetIds);
+    if (assetErr) throw new Error(assetErr.message);
+    if ((foundAssets ?? []).length !== uniqueAssetIds.length) {
+      throw new Error("One or more selected assets do not belong to this business.");
+    }
     const { data: kit, error } = await db
       .from<{ id: string }>("asset_kits")
       .insert({ business_id: data.businessId, name: data.name, description: data.description })
       .select("id")
       .single();
     if (error || !kit) throw new Error(error?.message ?? "Failed to create equipment kit.");
-    await db.from("asset_kit_items").insert(
-      data.assetIds.map((assetId) => ({
+    const { error: itemErr } = await db.from("asset_kit_items").insert(
+      uniqueAssetIds.map((assetId) => ({
         kit_id: kit.id,
         asset_id: assetId,
         business_id: data.businessId,
       })),
     );
+    if (itemErr) throw new Error(itemErr.message);
     return { kitId: kit.id };
   });
 
@@ -315,6 +326,16 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
       targetAssetIds = [data.assetId];
     }
 
+    const { data: targetAssets, error: targetErr } = await db
+      .from<{ id: string; status: string }>("business_assets")
+      .select("id, status")
+      .eq("business_id", data.businessId)
+      .in("id", targetAssetIds);
+    if (targetErr) throw new Error(targetErr.message);
+    if ((targetAssets ?? []).length !== new Set(targetAssetIds).size) {
+      throw new Error("One or more selected assets do not belong to this business.");
+    }
+
     const existingRes = await db
       .from<AssetAllocationRow>("asset_allocations")
       .select("id, asset_id, start_at, end_at, status")
@@ -346,7 +367,7 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
       }
     }
 
-    await db.from("asset_allocations").insert(
+    const { error: insErr } = await db.from("asset_allocations").insert(
       targetAssetIds.map((assetId) => ({
         business_id: data.businessId,
         asset_id: assetId,
@@ -362,11 +383,25 @@ export const allocateAssetOrKit = createServerFn({ method: "POST" })
         created_by: userId,
       })),
     );
-    await db
-      .from("business_assets")
-      .update({ status: "reserved", updated_at: new Date().toISOString() })
-      .in("id", targetAssetIds)
-      .eq("business_id", data.businessId);
+    if (insErr) throw new Error(insErr.message);
+
+    // Only transition currently available assets to "reserved" if this allocation covers now.
+    const nowMs = Date.now();
+    const coversNow =
+      new Date(data.startAt).getTime() <= nowMs && new Date(data.endAt).getTime() > nowMs;
+    if (coversNow) {
+      const reservableIds = (targetAssets ?? [])
+        .filter((a) => a.status === "available")
+        .map((a) => a.id);
+      if (reservableIds.length > 0) {
+        await db
+          .from("business_assets")
+          .update({ status: "reserved", updated_at: new Date().toISOString() })
+          .in("id", reservableIds)
+          .eq("business_id", data.businessId)
+          .eq("status", "available");
+      }
+    }
     return { ok: true, count: targetAssetIds.length };
   });
 
@@ -403,18 +438,60 @@ export const transitionAllocationStatus = createServerFn({ method: "POST" })
       patch["returned_at"] = nowIso;
       patch["return_note"] = data.note;
     }
-    await db.from("asset_allocations").update(patch).eq("id", alloc.id);
+    const { error: allocErr } = await db
+      .from("asset_allocations")
+      .update(patch)
+      .eq("id", alloc.id)
+      .eq("business_id", data.businessId);
+    if (allocErr) throw new Error(allocErr.message);
 
-    const nextAssetStatus =
-      data.status === "checked_out"
-        ? "in_use"
-        : data.status === "damaged"
-          ? "damaged"
-          : "available";
+    const { data: assetRow } = await db
+      .from<{ status: string }>("business_assets")
+      .select("status")
+      .eq("id", alloc.asset_id)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+
+    let nextAssetStatus: string | null = null;
+    if (data.status === "checked_out") {
+      nextAssetStatus = assetRow?.status === "under_maintenance" ? "under_maintenance" : "in_use";
+    } else if (data.status === "damaged") {
+      nextAssetStatus = "damaged";
+    } else if (assetRow?.status !== "under_maintenance") {
+      const { data: remaining } = await db
+        .from<{ status: string; start_at: string; end_at: string }>("asset_allocations")
+        .select("status, start_at, end_at")
+        .eq("business_id", data.businessId)
+        .eq("asset_id", alloc.asset_id)
+        .in("status", ["reserved", "checked_out"]);
+      const nowMs = Date.now();
+      const activeRows = remaining ?? [];
+      if (activeRows.some((r) => r.status === "checked_out")) {
+        nextAssetStatus = "in_use";
+      } else if (
+        activeRows.some(
+          (r) =>
+            r.status === "reserved" &&
+            new Date(r.start_at).getTime() <= nowMs &&
+            new Date(r.end_at).getTime() > nowMs,
+        )
+      ) {
+        nextAssetStatus = "reserved";
+      } else {
+        nextAssetStatus = "available";
+      }
+    }
+
+    const assetPatch: Record<string, unknown> = {
+      condition_note: data.note,
+      updated_at: nowIso,
+    };
+    if (nextAssetStatus !== null) assetPatch["status"] = nextAssetStatus;
     await db
       .from("business_assets")
-      .update({ status: nextAssetStatus, condition_note: data.note, updated_at: nowIso })
-      .eq("id", alloc.asset_id);
+      .update(assetPatch)
+      .eq("id", alloc.asset_id)
+      .eq("business_id", data.businessId);
     return { ok: true };
   });
 
@@ -435,7 +512,14 @@ export const logAssetMaintenance = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireBizManager(context.supabase, data.businessId);
     const db = await dbAdmin();
-    await db.from("asset_maintenance_logs").insert({
+    const { data: assetCheck } = await db
+      .from<{ id: string }>("business_assets")
+      .select("id")
+      .eq("id", data.assetId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!assetCheck) throw new Error("Asset not found for this business.");
+    const { error: logErr } = await db.from("asset_maintenance_logs").insert({
       business_id: data.businessId,
       asset_id: data.assetId,
       log_kind: data.logKind,
@@ -443,6 +527,7 @@ export const logAssetMaintenance = createServerFn({ method: "POST" })
       cost: data.cost,
       next_due_date: data.nextDueDate,
     });
+    if (logErr) throw new Error(logErr.message);
     if (data.logKind === "maintenance" || data.logKind === "repair") {
       await db
         .from("business_assets")

@@ -8,8 +8,26 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { getBusinessEnquiryForm, submitLead, trackEvent } from "@/lib/growth-public.functions";
 import { DynamicEnquiryForm } from "@/components/landing/DynamicEnquiryForm";
-import { leadPreferredContact } from "@/lib/growth-rules";
-import { Calendar, Contact, Globe, Mail, MapPin, MessageSquare, Phone, Send, Share2, Star } from "lucide-react";
+import { cleanSource, leadPreferredContact } from "@/lib/growth-rules";
+import {
+  BedDouble,
+  Calendar,
+  Contact,
+  Globe,
+  Mail,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
+  Phone,
+  Send,
+  Share2,
+  Stamp,
+  Star,
+  Store,
+  Tag,
+  Ticket,
+  UtensilsCrossed,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +42,10 @@ import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 
 export const Route = createFileRoute("/card/$businessId")({
   staticData: { sitemap: false },
+  validateSearch: (s: Record<string, unknown>): { src?: string } => {
+    const src = cleanSource(s["src"]);
+    return src ? { src } : {};
+  },
   loader: async ({ params }) => {
     const key = await routeBusinessKey(params.businessId);
     if (!key) throw notFound();
@@ -63,14 +85,30 @@ function vcardEscape(v: string) {
 }
 
 function CardPage() {
-  const { business, services, customLinks, bookingEnabled, customForm } = Route.useLoaderData();
+  const {
+    business,
+    services,
+    customLinks,
+    bookingEnabled,
+    shopEnabled,
+    orderEnabled,
+    queueEnabled,
+    stayEnabled,
+    activeOffer,
+    activeLoyalty,
+    publicReviews,
+    customForm,
+  } = Route.useLoaderData();
   const { businessId: pageAddress } = Route.useParams();
+  const { src } = Route.useSearch();
+  const source = cleanSource(src);
   useBusinessPageTheme(pageAddress);
   if (!business) throw new Error("Business not found");
   const b = business;
   const t = getBusinessType(b.business_type);
   const categoryDisplay = classificationLabel(b) || b.custom_business_type_name || t.label;
   const phones = [b.phone, b.phone2, b.phone3].filter(Boolean);
+  const waLink = whatsappHref(b.whatsapp);
   const track = useServerFn(trackEvent);
   const sendLead = useServerFn(submitLead);
   const [inquiryOpen, setInquiryOpen] = useState(false);
@@ -79,8 +117,11 @@ function CardPage() {
   const [leadForm, setLeadForm] = useState({ name: "", phone: "", email: "", interest: "", message: "", consent: false });
 
   useEffect(() => {
-    void track({ data: { businessId: b.id, event: "card_view", source: "", pageId: null } }).catch(() => undefined);
-  }, [b.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    void track({ data: { businessId: b.id, event: "card_view", source, pageId: null } }).catch(() => undefined);
+  }, [b.id, source]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasB2cActions =
+    orderEnabled || shopEnabled || queueEnabled || stayEnabled || Boolean(activeOffer) || Boolean(activeLoyalty);
 
   function saveContact() {
     const lines = [
@@ -174,8 +215,31 @@ function CardPage() {
 
         <div className="grid gap-2 sm:grid-cols-2">
           {phones.map((p) => (
-            <Button key={p} asChild variant="glass"><a href={`tel:${p.replace(/\s/g, "")}`}><Phone /> {p}</a></Button>
+            <Button key={p} asChild variant="glass">
+              <a
+                href={`tel:${p.replace(/\s/g, "")}`}
+                onClick={() =>
+                  void track({ data: { businessId: b.id, event: "phone_click", source, pageId: null } }).catch(() => undefined)
+                }
+              >
+                <Phone /> {p}
+              </a>
+            </Button>
           ))}
+          {waLink && (
+            <Button asChild variant="glass">
+              <a
+                href={waLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  void track({ data: { businessId: b.id, event: "whatsapp_click", source, pageId: null } }).catch(() => undefined)
+                }
+              >
+                <MessageCircle /> WhatsApp
+              </a>
+            </Button>
+          )}
           {b.website && /^https?:\/\//i.test(b.website) && (
             <Button asChild variant="glass"><a href={b.website} target="_blank" rel="noopener noreferrer"><Globe /> Website</a></Button>
           )}
@@ -196,6 +260,82 @@ function CardPage() {
           </Button>
           <Button variant="glass" onClick={shareProfile}><Share2 /> Share profile</Button>
         </div>
+
+        {hasB2cActions && (
+          <section className="space-y-2.5 text-left">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Quick actions</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {orderEnabled && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/order/$businessId" params={{ businessId: b.id }}>
+                    <UtensilsCrossed className="size-4 text-primary" /> Order Online
+                  </Link>
+                </Button>
+              )}
+              {shopEnabled && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/shop/$businessId" params={{ businessId: b.id }}>
+                    <Store className="size-4 text-primary" /> Browse Shop
+                  </Link>
+                </Button>
+              )}
+              {queueEnabled && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/queue/$businessId" params={{ businessId: b.id }}>
+                    <Ticket className="size-4 text-primary" /> Live Queue
+                  </Link>
+                </Button>
+              )}
+              {stayEnabled && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/stay/$businessId" params={{ businessId: b.id }}>
+                    <BedDouble className="size-4 text-primary" /> Check Rooms
+                  </Link>
+                </Button>
+              )}
+              {activeOffer && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/offer/$code" params={{ code: activeOffer.code }}>
+                    <Tag className="size-4 text-primary" />
+                    <span className="truncate">{activeOffer.title || `Offer ${activeOffer.code}`}</span>
+                  </Link>
+                </Button>
+              )}
+              {activeLoyalty && (
+                <Button asChild variant="glass" className="justify-start">
+                  <Link to="/join/$programId" params={{ programId: activeLoyalty.id }}>
+                    <Stamp className="size-4 text-primary" />
+                    <span className="truncate">Join {activeLoyalty.name}</span>
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {publicReviews.length > 0 && (
+          <section className="space-y-2.5 text-left">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Customer reviews
+            </h2>
+            <div className="grid gap-2">
+              {publicReviews.map((rv, idx) => (
+                <article key={`${rv.reviewerName}-${idx}`} className="rounded-xl border border-border bg-secondary/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-0.5 text-warning" aria-label={`${rv.rating} out of 5 stars`}>
+                      {Array.from({ length: rv.rating }).map((_, s) => (
+                        <Star key={s} className="size-3.5 fill-current" />
+                      ))}
+                    </div>
+                    {rv.date && <span className="text-[11px] text-muted-foreground tabular-nums">{rv.date}</span>}
+                  </div>
+                  <p className="mt-1.5 line-clamp-3 text-xs text-foreground/90">{rv.text}</p>
+                  <p className="mt-1 text-[11px] font-medium text-muted-foreground">— {rv.reviewerName}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {inquiryOpen && (
           <section className="rounded-2xl border border-border bg-secondary/25 p-4 text-left">

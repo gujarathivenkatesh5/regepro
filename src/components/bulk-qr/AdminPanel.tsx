@@ -73,6 +73,7 @@ export function BulkQrAdmin({
   const accessQ = usePlatformAccess(user?.id);
   const canP = (p: string) =>
     !!accessQ.data && (accessQ.data.master || accessQ.data.permissions.includes(p));
+  const canViewBulk = canP("bulk.view");
   const qc = useQueryClient();
   const load = useServerFn(getBulkAdmin),
     start = useServerFn(startBulkBatch),
@@ -81,7 +82,7 @@ export function BulkQrAdmin({
     handoff = useServerFn(recordBulkHandoff),
     update = useServerFn(bulkAdminUpdate),
     manageLink = useServerFn(adminManageLink);
-  const q = useQuery({ queryKey: ["bulk-qr-admin"], queryFn: () => load() });
+  const q = useQuery({ queryKey: ["bulk-qr-admin"], queryFn: () => load(), enabled: canViewBulk });
   const refresh = () => qc.invalidateQueries({ queryKey: ["bulk-qr-admin"] });
   const [campaign, setCampaign] = useState("");
   const [batch, setBatch] = useState("");
@@ -143,7 +144,7 @@ export function BulkQrAdmin({
     onError: (e) => toast.error(e.message),
   });
 
-  if (q.isLoading)
+  if (accessQ.isLoading || q.isLoading)
     return (
       <div className="space-y-4">
         <div className="h-28 animate-pulse rounded-2xl border border-border bg-muted/40" />
@@ -155,6 +156,15 @@ export function BulkQrAdmin({
             />
           ))}
         </div>
+      </div>
+    );
+  if (!canViewBulk)
+    return (
+      <div className="mx-auto max-w-xl py-12 text-center">
+        <h2 className="text-xl font-bold">Admins only</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          You don&apos;t have permission to view Bulk QR Distribution.
+        </p>
       </div>
     );
   if (q.error || !q.data)

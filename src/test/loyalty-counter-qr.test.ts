@@ -35,9 +35,11 @@ describe("loyalty counter live QR rules", () => {
     expect(parseCounterScanCode("11111111-2222-3333-4444-555555555555.0.0123456789abcdef")).toBeNull();
   });
 
-  it("normalizes Indian phone numbers and terminal state", () => {
+  it("normalizes Indian and international phone numbers to last 10 digits and terminal state", () => {
     expect(cleanCounterPhoneKey("+91 98765 43210")).toBe("9876543210");
     expect(cleanCounterPhoneKey("98765-43210")).toBe("9876543210");
+    expect(cleanCounterPhoneKey("+1 (415) 555-2671")).toBe("4155552671");
+    expect(cleanCounterPhoneKey("+44 20 7946 0958")).toBe("2079460958");
     expect(counterTerminalState({ is_active: true, archived_at: null })).toBe("active");
     expect(counterTerminalState({ is_active: false, archived_at: null })).toBe("paused");
     expect(counterTerminalState({ is_active: true, archived_at: "2026-01-01T00:00:00Z" })).toBe("archived");

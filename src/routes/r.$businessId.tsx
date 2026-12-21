@@ -6,7 +6,7 @@ import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { z } from "zod";
-import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, ExternalLink, Link2, Lock, MessageSquareLock, PenLine, Send } from "lucide-react";
@@ -29,9 +29,9 @@ import { QR_MESSAGES, qrPlace, type QrContext } from "@/lib/review-qr";
 import { ReviewDialog, type GeneratedReview, type ReviewStreamRequest } from "@/components/review/ReviewDialog";
 import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVERY_NOTICE } from "@/lib/review-job";
 import { getReviewGeneration } from "@/lib/review-job.functions";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewLocations, getReviewQrContext, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
-import { getPublicReviewBusiness, getPublicQrAvailable } from "@/lib/public-review.functions";
+import { getPublicReviewBusiness, getPublicReviewConfig, getPublicQrAvailable } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
 import { refineReviewDraft, trackEvent } from "@/lib/growth-public.functions";
@@ -51,6 +51,7 @@ import {
 } from "@/lib/review-journey";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 import {
+  buildStaffList,
   businessAvailability,
   filterServicesForDepartment,
   filterServicesForGender,
@@ -144,7 +145,30 @@ function ReviewPage() {
   if (!b) throw new Error("Business not found");
   const business = b;
   const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
+  const fetchPublicConfig = useServerFn(getPublicReviewConfig);
+  const publicConfigQ = useQuery({
+    queryKey: ["public-review-config", business.id],
+    queryFn: () => fetchPublicConfig({ data: { id: business.id } }),
+    staleTime: 60_000,
+  });
+  const lastConfigVersionRef = useRef<string | null>(null);
+  useEffect(() => {
+    lastConfigVersionRef.current = null;
+  }, [business.id]);
+  useEffect(() => {
+    const next = publicConfigQ.data?.config.configVersion;
+    if (!next) return;
+    if (lastConfigVersionRef.current === null) {
+      lastConfigVersionRef.current = next;
+      return;
+    }
+    if (lastConfigVersionRef.current !== next) {
+      lastConfigVersionRef.current = next;
+      void router.invalidate();
+    }
+  }, [publicConfigQ.data?.config.configVersion, router]);
   const checkJob = useServerFn(getReviewGeneration);
   const saveReviewEvent = useServerFn(recordReviewEvent);
   const sendFeedback = useServerFn(submitPrivateFeedback);
@@ -193,6 +217,7 @@ function ReviewPage() {
   // One answer per visit: a single location is chosen for the customer, and the choice survives a reload.
   const placeKey = `review-location:${business.id}`;
   const [place, setPlaceState] = useState<LocationChoice>(() => qrLocked ?? initialChoice(locations));
+  const [placeError, setPlaceError] = useState(false);
   useEffect(() => {
     // The scanned QR already answered "where?"; an earlier choice in this browser must not replace it.
     if (qrLocked) { setPlaceState(qrLocked); return; }
@@ -207,18 +232,26 @@ function ReviewPage() {
   }, [placeKey, locations, qrLocked?.kind === "location" ? qrLocked.id : ""]);
   const setPlace = (c: LocationChoice) => {
     setPlaceState(c);
+    if (c.kind !== "none") setPlaceError(false);
     try { if (c.kind === "none") sessionStorage.removeItem(placeKey); else sessionStorage.setItem(placeKey, JSON.stringify(c)); } catch { /* choice still held in memory */ }
   };
-  // Each finished review keeps the location it was written for, so its links never follow a later change of choice.
+  // Each finished review keeps the location and rating it was written for.
   const draftPlacesKey = `review-draft-places:${business.id}`;
+  const draftRatingsKey = `review-draft-ratings:${business.id}`;
   const writePlace = useRef<string | null>(null);
+  const writeRating = useRef<number>(5);
   const [draftPlaces, setDraftPlaces] = useState<Record<string, string | null>>({});
+  const [draftRatings, setDraftRatings] = useState<Record<string, number>>({});
   useEffect(() => {
     try {
       const saved = z.record(z.string().uuid(), z.string().uuid().nullable()).safeParse(JSON.parse(sessionStorage.getItem(draftPlacesKey) ?? "{}"));
       if (saved.success) setDraftPlaces(saved.data);
     } catch { /* unknown drafts fall back to the business's own links */ }
-  }, [draftPlacesKey]);
+    try {
+      const savedRatings = z.record(z.string().uuid(), z.number().int().min(1).max(5)).safeParse(JSON.parse(sessionStorage.getItem(draftRatingsKey) ?? "{}"));
+      if (savedRatings.success) setDraftRatings(savedRatings.data);
+    } catch { /* unknown draft ratings fall back to 5 */ }
+  }, [draftPlacesKey, draftRatingsKey]);
   const lastInput = useRef<WriterInput | null>(null);
   const recovering = useRef(false);
   const streamingRequest = useRef<string | null>(null);
@@ -295,10 +328,7 @@ function ReviewPage() {
     [services, scanned?.departmentId, gender, business.is_gender_specific],
   );
   const staffList = useMemo(
-    () => [
-      ...(business.owner_name ? [{ name: business.owner_name, gender: business.owner_gender, role: "Owner" }] : []),
-      ...team.filter((m) => m.name.trim()),
-    ],
+    () => buildStaffList(business.owner_name, business.owner_gender, team),
     [business.owner_name, business.owner_gender, team],
   );
   const writerStaff = useMemo(() => withQrStaff(staffList, scanned), [staffList, scanned]
@@ -340,6 +370,7 @@ function ReviewPage() {
     inFlight.current = true;
     const requestKey = crypto.randomUUID();
     writePlace.current = place.kind === "location" ? place.id : null;
+    writeRating.current = rating > 0 ? rating : 5;
     sessionStorage.setItem(pendingKey, requestKey);
     activeStreamId.current = requestKey;
     streamingRequest.current = requestKey;
@@ -391,6 +422,9 @@ function ReviewPage() {
         const written = { ...draftPlaces, [result.draftId]: writePlace.current };
         setDraftPlaces(written);
         try { sessionStorage.setItem(draftPlacesKey, JSON.stringify(written)); } catch { /* held in memory */ }
+        const savedRatings = { ...draftRatings, [result.draftId]: writeRating.current };
+        setDraftRatings(savedRatings);
+        try { sessionStorage.setItem(draftRatingsKey, JSON.stringify(savedRatings)); } catch { /* held in memory */ }
         setReview(result);
         setHistory(previous => [result, ...previous.filter(row => row.draftId !== result.draftId)]);
         const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
@@ -445,9 +479,13 @@ function ReviewPage() {
     return c.ok;
   };
   const placeOk = () => {
-    if (!needsLocationChoice(locations, place)) return true;
+    if (!needsLocationChoice(locations, place)) {
+      setPlaceError(false);
+      return true;
+    }
+    setPlaceError(true);
     toast.error("Please choose where you purchased, visited, or received the service.");
-    document.getElementById("review-location-title")?.scrollIntoView({ block: "center" });
+    document.getElementById("review-location-title")?.scrollIntoView({ block: "center", behavior: "smooth" });
     return false;
   };
   const platformNames = platforms.map((p) => p.name).filter((n, i, all) => all.indexOf(n) === i).join(", ");
@@ -512,7 +550,7 @@ function ReviewPage() {
         </section>
       )}
 
-      {rating > 0 && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} />}
+      {rating > 0 && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} error={placeError} />}
       {qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
         const here = locations.locations.find((l) => l.id === qrLocked.id);
         return here ? <p className="mt-4 text-center text-sm text-muted-foreground" data-testid="qr-location">Your review is for <span className="font-medium text-foreground">{locationLine(here)}</span></p> : null;
@@ -525,6 +563,8 @@ function ReviewPage() {
           services={visibleServices}
           staff={writerStaff}
           initialStaffName={scanned?.name ?? null}
+          businessType={business.business_type}
+          industryCategory={business.industry_category}
           checklist={checklist}
           settings={settings}
           options={options}
@@ -540,8 +580,10 @@ function ReviewPage() {
           step={step}
           services={visibleServices}
           onSubmit={async (v) => {
-            if (!answersOk()) throw new Error("");
-            const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null } });
+            if (!placeOk() || !answersOk()) throw new Error("");
+            const loc = chosenLocation(locations, place);
+            const locationLabel = loc ? locationLine(loc) : place.kind === "other" ? place.note.trim() : "";
+            const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null, ...(locationLabel ? { locationLabel } : {}) } });
             sessionStorage.setItem(
               "rgp_feedback",
               JSON.stringify({
@@ -605,7 +647,7 @@ function ReviewPage() {
         <BusinessContact b={applySocial(business, chosenLocation(locations, place)?.social)} hidePhone />
       </div>
       <p className="mt-6 text-center text-xs text-muted-foreground">
-        <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {team.length + (business.owner_name ? 1 : 0)}
+        <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {staffList.length}
       </p>
 
       {history.length > 0 && (
@@ -622,7 +664,7 @@ function ReviewPage() {
         onStreamFinish={finishStream}
         loading={loading}
         error={error}
-        rating={rating}
+        rating={rating > 0 ? rating : (review?.draftId ? (draftRatings[review.draftId] ?? 5) : 5)}
         options={options}
         onOptionsChange={setOptions}
         onRegenerate={writeAnother}
@@ -630,7 +672,8 @@ function ReviewPage() {
         onTrack={recordProgress}
         settings={settings}
         onRefine={async (text: string, action: RefineAction) => {
-          const r = await refine({ data: { businessId: business.id, text, action, language: options.language as "English", rating } });
+          const safeRating = rating > 0 ? rating : (review?.draftId ? (draftRatings[review.draftId] ?? 5) : 5);
+          const r = await refine({ data: { businessId: business.id, text, action, language: options.language as "English", rating: safeRating } });
           return r.text;
         }}
       />

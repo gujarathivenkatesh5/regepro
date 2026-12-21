@@ -52,7 +52,7 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         <Stat label="Locations with no review link" value={summary.config_errors} hint="Visible to customers but nowhere to post" /><Stat label="Tracking failures" value={summary.tracking_failures} hint="Failed writes, copies or opens in this period" />
       </div>}
       {businessId && summary.config_errors > 0 && <p role="status" className="mb-4 rounded-xl bg-warning/15 p-3 text-sm text-warning">{summary.config_errors} visible location{summary.config_errors === 1 ? " has" : "s have"} no review link of its own and no business link to fall back on.</p>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <SimpleSelect id="locrep-kind" label="Show" value={filter} onChange={(v) => { setFilter(v as LocationFilter); setOnly(""); }} options={[{ value: "all", label: "All locations" }, { value: "locations", label: "Physical & other locations" }, { value: "service_areas", label: "Service areas" }, { value: "other", label: "Not listed / no location" }]} />
         <SimpleSelect id="locrep-one" label="Location" value={only || "__all__"} onChange={(v) => setOnly(v === "__all__" ? "" : v)} options={[{ value: "__all__", label: "Compare all" }, ...filterLocationRows(locations, filter).map((l) => ({ value: l.key, label: businessId ? l.name : `${l.name} · ${l.business_name}` }))]} />
         <SimpleSelect id="locrep-platform" label="Review platform" value={platform || "__all__"} onChange={(v) => setPlatform(v === "__all__" ? "" : v)} options={[{ value: "__all__", label: "All platforms" }, ...Object.entries(platformsNow).map(([value, label]) => ({ value, label }))]} />

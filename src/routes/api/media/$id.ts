@@ -2,9 +2,29 @@
 // Public assets: immutable cache + ETag + 304 support.
 // Private assets: requires valid authenticated user managing the business (or Master Admin).
 import { createFileRoute } from "@tanstack/react-router";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { createPublicClient } from "@/lib/public-client.server";
 import { readMediaFile } from "@/lib/media.server";
 import { asUntypedDb } from "@/lib/untyped-db";
+
+function userClient(token: string) {
+  const url = process.env["SUPABASE_URL"];
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) throw new Error("Server is not configured.");
+  return createClient<Database>(url, key, {
+    global: {
+      headers: { Authorization: `Bearer ${token}` },
+      fetch: (input, init) => {
+        const h = new Headers(init?.headers);
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+  });
+}
 
 interface MediaAssetRow {
   id: string;
@@ -59,7 +79,8 @@ export const Route = createFileRoute("/api/media/$id")({
           const allowedOwner = asset.owner_user_id && asset.owner_user_id === uid;
           let allowedBiz = false;
           if (!isAdmin && !allowedOwner && asset.business_id) {
-            const { data: mgr } = await supabaseAdmin.rpc("can_manage_business", {
+            const sb = userClient(token);
+            const { data: mgr } = await sb.rpc("can_manage_business", {
               _business_id: asset.business_id,
             });
             allowedBiz = mgr === true;

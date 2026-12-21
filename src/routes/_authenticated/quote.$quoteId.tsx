@@ -67,7 +67,7 @@ function QuotePrint() {
           </section>
         )}
         {q.title && <h2 className="mt-6 font-semibold">{q.title}</h2>}
-        <table className="mt-4 w-full text-sm">
+        <div className="mt-4 overflow-x-auto"><table className="w-full text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Price</th><th className="py-2 text-right">Tax</th><th className="py-2 text-right">Amount</th></tr></thead>
           <tbody>
             {items.map((i, n) => (
@@ -80,7 +80,7 @@ function QuotePrint() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <dl className="ml-auto mt-4 grid w-64 grid-cols-2 gap-1 text-sm">
           <dt>Subtotal</dt><dd className="text-right">{formatMoney(Number(q.subtotal), q.currency)}</dd>
           {Number(q.discount) > 0 && <><dt>Discount</dt><dd className="text-right">− {formatMoney(Number(q.discount), q.currency)}</dd></>}

@@ -15,7 +15,7 @@ import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/crm-rules";
 import { fieldKey, INDUSTRY_TEMPLATES, templateAdditions } from "@/lib/industry-templates";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 const APPROVAL_KINDS = opts([["expense", "Expense"], ["purchase", "Purchase"], ["discount", "Discount"], ["refund", "Refund"], ["leave", "Leave"], ["advance", "Advance / loan"], ["other", "Other"]]);
 
@@ -84,7 +84,7 @@ export function OrgUnitsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function InvitationsScreen({ businessId, perms }: ModuleProps) {
-  const origin = publicOrigin();
+  const origin = invitationOrigin();
   return <RecordTable businessId={businessId} table="staff_invitations" title="Staff invitations" canWrite={has(perms, "staff.manage")} order={{ column: "created_at" }}
     description="Invite someone by email. Send them the invite link; they sign up or sign in with that same email and are added with the role you chose. Links expire after 14 days."
     filters={[{ key: "status", label: "Status", options: opts([["pending", "Waiting"], ["accepted", "Joined"], ["revoked", "Cancelled"]]) }]}

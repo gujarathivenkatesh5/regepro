@@ -1,7 +1,12 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BadgeIndianRupee, Link2, QrCode, ShieldCheck, Wallet } from "lucide-react";
+import { BadgeIndianRupee, Calculator, Link2, QrCode, ShieldCheck, Wallet } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { SiteFooter } from "@/components/brand/BrandContact";
 import { canonical } from "@/lib/seo";
 
 const TITLE = "Affiliate programme — earn by referring businesses | ReviewGeniePro";
@@ -28,6 +33,19 @@ const STEPS = [
 ];
 
 function AffiliateProgramPage() {
+  const [refsPerMonth, setRefsPerMonth] = useState(5);
+  const [planPrice, setPlanPrice] = useState(999);
+  const [commissionPct, setCommissionPct] = useState(20);
+  const [recurring, setRecurring] = useState(true);
+
+  const perSale = Math.round((Math.max(0, planPrice) * Math.max(0, Math.min(90, commissionPct))) / 100);
+  const month1 = refsPerMonth * perSale;
+  // Recurring: month k pays k * refsPerMonth active renewals; one-time: constant monthly payouts.
+  const year1Total = recurring
+    ? refsPerMonth * perSale * ((12 * 13) / 2)
+    : refsPerMonth * perSale * 12;
+  const month12 = recurring ? refsPerMonth * 12 * perSale : month1;
+
   return (
     <div className="min-h-screen"><AppHeader />
       <main className="mx-auto grid max-w-5xl gap-10 px-4 py-12">
@@ -39,6 +57,45 @@ function AffiliateProgramPage() {
             <Button variant="glass" size="lg" asChild><Link to="/affiliate">I'm already an affiliate</Link></Button>
           </div>
         </section>
+        <section className="glass grid gap-5 rounded-2xl p-6">
+          <div className="flex items-center gap-2">
+            <Calculator className="size-5 text-primary" aria-hidden />
+            <h2 className="text-xl font-bold">Commission Earnings Calculator</h2>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="ac-refs">New businesses / month ({refsPerMonth})</Label>
+              <Input id="ac-refs" type="range" min={1} max={50} value={refsPerMonth} onChange={(e) => setRefsPerMonth(Number(e.target.value))} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="ac-price">Avg. monthly plan (₹)</Label>
+              <Input id="ac-price" type="number" min={0} value={planPrice} onChange={(e) => setPlanPrice(Number(e.target.value) || 0)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="ac-pct">Commission %</Label>
+              <Input id="ac-pct" type="number" min={1} max={90} value={commissionPct} onChange={(e) => setCommissionPct(Number(e.target.value) || 0)} />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={recurring} onCheckedChange={setRecurring} />
+            Recurring commission on renewals (vs first payment only)
+          </label>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-border bg-card p-4">
+              <p className="text-xs text-muted-foreground">Commission / sale</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">₹{perSale.toLocaleString("en-IN")}</p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4">
+              <p className="text-xs text-muted-foreground">{recurring ? "Month 12 monthly income" : "Monthly income"}</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums text-success">₹{month12.toLocaleString("en-IN")}</p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4">
+              <p className="text-xs text-muted-foreground">12-month total estimate</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums text-primary">₹{year1Total.toLocaleString("en-IN")}</p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">Illustrative projection only. Actual payouts depend on your approved commission rate, active renewals, and real completed payments.</p>
+        </section>
         <section className="grid gap-4 sm:grid-cols-2">
           {STEPS.map((s) => <div key={s.title} className="rounded-xl border border-border bg-card p-5"><s.icon className="mb-3 size-6 text-primary" aria-hidden /><h2 className="font-semibold">{s.title}</h2><p className="mt-1 text-sm text-muted-foreground">{s.body}</p></div>)}
         </section>
@@ -47,6 +104,7 @@ function AffiliateProgramPage() {
           <p>Commission is paid only on real, completed payments by businesses that registered through your link or coupon within 30 days. Self-referrals, fake sign-ups and refunded payments do not earn commission. Affiliates never get access to businesses' data.</p>
         </section>
       </main>
+      <SiteFooter />
     </div>
   );
 }

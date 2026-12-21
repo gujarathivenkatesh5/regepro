@@ -155,23 +155,32 @@ export const saveGlobalSettings = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
     const { businessId, ...rest } = data;
-    const { error } = await db.from("business_global_settings").upsert({
-      business_id: businessId,
-      ...rest,
-      currency: rest.currency.toUpperCase(),
-      updated_at: new Date().toISOString(),
-    });
+    const { error } = await db.from("business_global_settings").upsert(
+      {
+        business_id: businessId,
+        ...rest,
+        currency: rest.currency.toUpperCase(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     if (error) throw new Error(error.message);
     // Keep CRM currency and POS default tax rate aligned when those tables exist.
-    await db.from("crm_settings").upsert({
-      business_id: businessId,
-      currency: rest.currency.toUpperCase(),
-    });
-    await db.from("tax_configurations").upsert({
-      business_id: businessId,
-      default_tax_rate: rest.tax_rate,
-      updated_at: new Date().toISOString(),
-    });
+    await db.from("crm_settings").upsert(
+      {
+        business_id: businessId,
+        currency: rest.currency.toUpperCase(),
+      },
+      { onConflict: "business_id" },
+    );
+    await db.from("tax_configurations").upsert(
+      {
+        business_id: businessId,
+        default_tax_rate: rest.tax_rate,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id" },
+    );
     return { ok: true };
   });
 
@@ -578,7 +587,15 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
           number: invNumber,
           kind: "invoice",
           customer_name: p.customer_name || "Recurring Client",
-          items: [{ name: `${p.title} (Cycle ${cycleNumber})`, qty: 1, rate: Number(p.amount), tax_rate: 0 }],
+          items: [
+            {
+              name: `${p.title} (Cycle ${cycleNumber})`,
+              qty: 1,
+              rate: Number(p.amount),
+              tax_rate: Number(p.tax_rate ?? 0),
+            },
+          ],
+          currency: p.currency,
           status: "draft",
           amount_paid: 0,
           issue_date: nowIso.slice(0, 10),
@@ -696,9 +713,9 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
         db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
         db
           .from("invoices")
-          .select("number, issue_date, customer_name, subtotal, tax_total, total, currency, status")
+          .select("number, issue_date, customer_name, subtotal, discount, tax_total, total, currency, status")
           .eq("business_id", data.businessId)
-          .neq("status", "cancelled")
+          .not("status", "in", "(cancelled,draft,void)")
           .order("issue_date", { ascending: false })
           .limit(500),
         db
@@ -713,6 +730,7 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
         invoices: ((inv.data ?? []) as JournalInvoice[]).map((i) => ({
           ...i,
           subtotal: Number(i.subtotal ?? 0),
+          discount: Number(i.discount ?? 0),
           tax_total: Number(i.tax_total ?? 0),
           total: Number(i.total ?? 0),
         })),

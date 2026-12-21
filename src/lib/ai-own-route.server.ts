@@ -26,22 +26,82 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   const providerDefaults: Record<string, string | null> = {};
   for (const p of provRows) providerDefaults[p.id] = p.default_model;
   const allowedIds = new Set(provRows.map((p) => p.id));
-  const tests = await readAllPages<{ model_id: string; key_id: string; test_status: string }>((from, to) => db.from("ai_model_key_tests").select("model_id,key_id,test_status").eq("business_id", businessId).eq("scope", "business").order("key_id").order("model_id").range(from, to));
-  const activeKeys = await readAllPages<{ id: string }>((from, to) => db.from("ai_provider_keys").select("id").eq("business_id", businessId).eq("scope", "business").eq("active", true).eq("last_test_ok", true).order("id").range(from, to));
+  const tests = await readAllPages<{
+    model_id: string;
+    key_id: string;
+    test_status: string;
+    last_ttft_ms: number | null;
+    avg_latency_ms: number | null;
+    last_latency_ms: number | null;
+  }>((from, to) =>
+    db
+      .from("ai_model_key_tests")
+      .select("model_id,key_id,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
+      .eq("business_id", businessId)
+      .eq("scope", "business")
+      .order("key_id")
+      .order("model_id")
+      .range(from, to),
+  );
+  const activeKeys = await readAllPages<{ id: string }>((from, to) =>
+    db
+      .from("ai_provider_keys")
+      .select("id")
+      .eq("business_id", businessId)
+      .eq("scope", "business")
+      .eq("active", true)
+      .eq("last_test_ok", true)
+      .order("id")
+      .range(from, to),
+  );
   const keyIds = new Set(activeKeys.map((k) => k.id));
-  const verifiedModels = new Set(tests.filter((t) => t.test_status === "ok" && keyIds.has(t.key_id)).map((t) => t.model_id));
+  const bestSpeedByModel = new Map<string, number>();
+  for (const t of tests) {
+    if (t.test_status !== "ok" || !keyIds.has(t.key_id)) continue;
+    const ms = t.last_ttft_ms ?? t.avg_latency_ms ?? t.last_latency_ms ?? Number.MAX_SAFE_INTEGER;
+    const prev = bestSpeedByModel.get(t.model_id);
+    if (prev === undefined || ms < prev) bestSpeedByModel.set(t.model_id, ms);
+  }
+  const verifiedModels = new Set(bestSpeedByModel.keys());
+  const rankedModels = (models.data ?? [])
+    .map((m) => ({ ...m, test_status: verifiedModels.has(m.id) ? "ok" : "untested" }))
+    .sort((a, b) => {
+      const sa = bestSpeedByModel.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const sb = bestSpeedByModel.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return sa - sb;
+    });
+  // Prefer fastest measured working model across the business's verified providers, with 2nd fastest as backup.
+  const workingFast = rankedModels.filter((m) => verifiedModels.has(m.id) && allowedIds.has(m.provider_id) && providerAllowedForBusiness(access, m.provider_id) && modelAllowedForBusiness(access, m.model_id) && isRunnableTextGenerationModel(m));
+  if (workingFast.length > 0) {
+    const first = workingFast[0]!;
+    const backup = workingFast.find((m) => m.id !== first.id);
+    return {
+      providerId: first.provider_id,
+      model: first.model_id,
+      backupProviderId: backup ? backup.provider_id : null,
+      backupModel: backup ? backup.model_id : "",
+    };
+  }
   return pickOwnKeyRoute({
     keys: own.filter((k) => allowedIds.has(k.provider_id)),
-    models: (models.data ?? []).map((m) => ({ ...m, test_status: verifiedModels.has(m.id) ? "ok" : "untested" })),
+    models: rankedModels,
     providerDefaults,
     isRunnable: isRunnableTextGenerationModel,
     isAllowed: (pid, model) => providerAllowedForBusiness(access, pid) && modelAllowedForBusiness(access, model),
   });
 }
 
+function speedHintScore(modelId: string): number {
+  const m = modelId.toLowerCase();
+  if (m.includes("flash-lite") || m.includes("nano")) return 0;
+  if (m.includes("flash") || m.includes("mini") || m.includes("haiku") || m.includes("instant")) return 1;
+  if (m.includes("pro") || m.includes("opus") || m.includes("thinking")) return 3;
+  return 2;
+}
+
 /**
  * After a key passes its connection test, make sure it can actually generate: when no model has a live
- * successful test on this key yet, run one real tiny test on the provider's default (or first approved) text model,
+ * successful test on this key yet, run one real tiny test prioritizing the fastest model (flash-lite/mini/default),
  * trying at most two. Stops on key, quota or billing errors. Returns the model that passed, or null.
  */
 export async function verifyOneOwnModel(db: Db, businessId: string, keyId: string, providerId: string, access: Pick<BusinessAiAccess, "allowed_provider_ids" | "allowed_model_ids"> | null): Promise<string | null> {
@@ -56,7 +116,12 @@ export async function verifyOneOwnModel(db: Db, businessId: string, keyId: strin
   const preferred = (provider.data as { default_model?: string | null } | null)?.default_model ?? null;
   const candidates = ((models.data ?? []) as { id: string; model_id: string; model_type: string | null }[])
     .filter((m) => isTextGenerationModelType(m.model_type) && modelAllowedForBusiness(access, m.model_id))
-    .sort((a, b) => Number(b.model_id === preferred) - Number(a.model_id === preferred));
+    .sort((a, b) => {
+      const sa = speedHintScore(a.model_id);
+      const sb = speedHintScore(b.model_id);
+      if (sa !== sb) return sa - sb;
+      return Number(b.model_id === preferred) - Number(a.model_id === preferred);
+    });
   const { runModelTest } = await import("./ai-model-test.server");
   for (const m of candidates.slice(0, 2)) {
     const r = await runModelTest(db, m.id, keyId, { businessId, scope: "business" });

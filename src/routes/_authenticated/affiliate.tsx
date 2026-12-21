@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, Download, LayoutDashboard, Loader2, Share2, Tag, Users, Wallet } from "lucide-react";
+import { Copy, Download, ExternalLink, LayoutDashboard, Loader2, Megaphone, Share2, Tag, Users, Wallet } from "lucide-react";
 import QRCode from "qrcode";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { StatusBadge } from "@/components/ops/common";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
 import { applyAffiliate, myAffiliate, requestAffiliatePayout } from "@/lib/growth-owner.functions";
-import { invitationOrigin } from "@/lib/public-origin";
+import { invitationOrigin, publicOrigin } from "@/lib/public-origin";
 import { AFFILIATE_STATUS_LABEL, affiliateLink, affiliateTotals, canRequestPayout } from "@/lib/affiliate-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AffiliateLeads } from "@/components/affiliate/AffiliateLeads";
@@ -113,6 +113,9 @@ function Dashboard({ data }: { data: Data }) {
           <TabsTrigger value="coupons">
             <Tag className="size-3.5" /> Coupons ({data.coupons.length})
           </TabsTrigger>
+          <TabsTrigger value="promokit">
+            <Megaphone className="size-3.5" /> Promo Kit
+          </TabsTrigger>
           <TabsTrigger value="payouts">
             <Wallet className="size-3.5" /> Commissions &amp; Payouts
           </TabsTrigger>
@@ -159,6 +162,10 @@ function Dashboard({ data }: { data: Data }) {
         </SectionCard>
       </TabsContent>
 
+      <TabsContent value="promokit" className="mt-0 grid gap-4">
+        {data.code && <PromoKit code={data.code} />}
+      </TabsContent>
+
       <TabsContent value="payouts" className="mt-0 grid gap-4">
         <PayoutRequest data={data} approved={t.approved} />
         <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
@@ -175,6 +182,115 @@ function ReferralQr({ link, code }: { link: string; code: string }) {
   if (!src) return null;
   return <div className="grid justify-items-center gap-1"><img src={src} alt="QR code for your referral link" width={128} height={128} className="rounded-md border border-border bg-white p-1" />
     <Button size="sm" variant="ghost" asChild><a href={src} download={`reviewgeniepro-${code}.png`}><Download />Download QR</a></Button></div>;
+}
+
+const PROMO_TARGETS = [
+  { path: "/", label: "Homepage" },
+  { path: "/register", label: "Direct Sign-up" },
+  { path: "/pricing", label: "Pricing Plans" },
+  { path: "/audit", label: "Free Presence Audit" },
+  { path: "/partners", label: "Agency Partners" },
+] as const;
+
+function PromoKit({ code }: { code: string }) {
+  const [path, setPath] = useState<string>("/audit");
+  const [interactiveOrigin, setInteractiveOrigin] = useState("");
+  const [qrOrigin, setQrOrigin] = useState("");
+  useEffect(() => {
+    setInteractiveOrigin(invitationOrigin());
+    setQrOrigin(publicOrigin());
+  }, []);
+  const copyLink = interactiveOrigin ? affiliateLink(interactiveOrigin, code, path) : "";
+  const qrLink = qrOrigin ? affiliateLink(qrOrigin, code, path) : "";
+
+  const templates = [
+    {
+      channel: "WhatsApp",
+      text: `Hi! Want more 5-star Google reviews effortlessly? Check your business's free Local Presence Score in 15 seconds (no login): ${copyLink}`,
+    },
+    {
+      channel: "Email",
+      text: `Subject: Quick way to boost your Google reviews & local ranking\n\nHello,\n\nI wanted to share ReviewGeniePro — it helps local businesses collect genuine Google reviews with a simple QR stand + AI writing helper, route private feedback cleanly, and reward repeat customers.\n\nTry the free page here:\n${copyLink}\n\nHappy to walk you through it anytime!`,
+    },
+    {
+      channel: "LinkedIn",
+      text: `Local business owners: happy customers rarely leave a Google review because typing takes too long.\n\nReviewGeniePro fixes that in 10 seconds with QR + AI-assisted review drafting and private feedback routing.\n\nCheck it out here: ${copyLink}`,
+    },
+  ];
+
+  return (
+    <div className="grid gap-4">
+      <SectionCard
+        title="Deep-link & QR Generator"
+        description="Send prospects directly to the highest-converting page with your referral code automatically attached."
+      >
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid gap-3">
+            <div className="flex flex-wrap gap-2">
+              {PROMO_TARGETS.map((t) => (
+                <Button
+                  key={t.path}
+                  size="sm"
+                  variant={path === t.path ? "default" : "outline"}
+                  onClick={() => setPath(t.path)}
+                >
+                  {t.label}
+                </Button>
+              ))}
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pk-link">Tracked link</Label>
+              <div className="flex gap-2">
+                <Input id="pk-link" readOnly value={copyLink} className="text-xs" />
+                <Button
+                  size="icon"
+                  variant="glass"
+                  aria-label="Copy tracked link"
+                  disabled={!copyLink}
+                  onClick={() => void navigator.clipboard.writeText(copyLink).then(() => toast.success("Tracked link copied"))}
+                >
+                  <Copy />
+                </Button>
+                <Button size="icon" variant="glass" aria-label="Open tracked link" disabled={!copyLink} asChild>
+                  <a href={copyLink} target="_blank" rel="noreferrer"><ExternalLink /></a>
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Interactive links use your active host; printable QR codes always use the public domain ({qrOrigin || "live"}).
+              </p>
+            </div>
+          </div>
+          {qrLink && <ReferralQr link={qrLink} code={`${code}-${path.replace(/\W+/g, "") || "home"}`} />}
+        </div>
+      </SectionCard>
+      <div className="grid gap-4 md:grid-cols-3">
+        {templates.map((tpl) => (
+          <SectionCard key={tpl.channel} title={`${tpl.channel} Pitch`}>
+            <pre className="min-h-36 whitespace-pre-wrap rounded-xl border border-border bg-background p-3 font-sans text-xs text-muted-foreground">
+              {tpl.text}
+            </pre>
+            <div className="mt-3 flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!copyLink}
+                onClick={() => void navigator.clipboard.writeText(tpl.text).then(() => toast.success(`${tpl.channel} pitch copied`))}
+              >
+                <Copy className="size-3.5" /> Copy
+              </Button>
+              {tpl.channel === "WhatsApp" && copyLink && (
+                <Button size="sm" variant="hero" asChild>
+                  <a href={`https://wa.me/?text=${encodeURIComponent(tpl.text)}`} target="_blank" rel="noreferrer">
+                    <Share2 className="size-3.5" /> Send
+                  </a>
+                </Button>
+              )}
+            </div>
+          </SectionCard>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function PayoutRequest({ data, approved }: { data: Data; approved: number }) {
@@ -204,15 +320,16 @@ function AffiliateMetrics({ data }: { data: Awaited<ReturnType<typeof myAffiliat
   const inRange = (d: string) => new Date(d).getTime() >= since;
   const biz = data.businesses.filter((b) => inRange(b.registered_at));
   const comm = data.commissions.filter((c) => inRange(c.created_at));
+  const pays = (data.paymentEvents ?? []).filter((p) => inRange(p.date));
   const sum = (st: string) => comm.filter((c) => c.status === st).reduce((t, c) => t + Number(c.amount_paise), 0);
-  // Definitions: sign-ups = accounts created from the link; businesses = business records credited to you; paying = at least one paid payment; cancelled = expired/inactive.
+  // Definitions: sign-ups = accounts created from the link; businesses = business records credited to you; paying = at least one paid payment; cancelled = expired/inactive; revenue = net paid payments dated in period.
   const m = {
     signups: data.signups.filter(inRange).length,
     businesses: biz.length,
     trial: biz.filter((b) => !b.paying && b.status === "demo").length,
     paying: biz.filter((b) => b.paying && b.status === "active").length,
     cancelled: biz.filter((b) => b.status === "expired" || b.status === "inactive").length,
-    revenue: biz.reduce((t, b) => t + b.revenue_paise, 0),
+    revenue: pays.reduce((t, p) => t + Number(p.net_paise ?? 0), 0),
   };
   return <div className="grid gap-3">
     <div className="flex items-center gap-2 text-sm"><Label htmlFor="af-range">Period</Label>

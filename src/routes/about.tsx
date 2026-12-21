@@ -34,7 +34,7 @@ function AboutPage() {
       <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 pb-16">
         <section className="py-12">
-          <h1 className="max-w-3xl text-4xl font-extrabold sm:text-5xl">About {settings.brand_name}: growth tools for local businesses in India</h1>
+          <h1 className="max-w-3xl text-4xl font-extrabold sm:text-5xl">About {settings.brand_name}: growth tools for businesses worldwide</h1>
           {settings.tagline && <p className="mt-3 max-w-3xl text-xl font-semibold text-primary">{settings.tagline}</p>}
           <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
             We build simple, honest tools for local businesses, franchises and agencies across India — so owners spend less time on admin and more time with customers.
@@ -55,9 +55,11 @@ function AboutPage() {
             <p className="mt-1 text-muted-foreground">Agencies, resellers and franchise groups — talk to our team{numbers.call ? ` on ${displayPhone(numbers.call)}` : ""}.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            {numbers.call && <Button asChild variant="hero"><CallLink><Phone /> Call Our Marketing Team</CallLink></Button>}
-            {numbers.whatsapp && <Button asChild variant="glass"><WhatsAppLink><MessageCircle /> WhatsApp</WhatsAppLink></Button>}
-            <Button asChild variant="outline"><Link to="/contact">Contact Our Team</Link></Button>
+            <Button asChild variant="hero"><Link to="/partners">Agency &amp; White-Label Partners</Link></Button>
+            <Button asChild variant="glass"><Link to="/affiliate-program">Affiliate Programme</Link></Button>
+            {numbers.call && <Button asChild variant="outline"><CallLink><Phone /> Call Our Marketing Team</CallLink></Button>}
+            {numbers.whatsapp && <Button asChild variant="outline"><WhatsAppLink><MessageCircle /> WhatsApp</WhatsAppLink></Button>}
+            <Button asChild variant="ghost"><Link to="/contact">Contact Our Team</Link></Button>
           </div>
         </section>
       </main>

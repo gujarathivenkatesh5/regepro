@@ -39,7 +39,14 @@ import {
   updateTableStatus,
   updateWaitlistStatus,
 } from "@/lib/ops-suite.functions";
-import { calculateGstBill, TABLE_STATUS_META, type TableStatus } from "@/lib/ops-suite-rules";
+import {
+  calculateGstBill,
+  reconcilePayments,
+  TABLE_STATUS_META,
+  type TableStatus,
+} from "@/lib/ops-suite-rules";
+import { publicOrigin } from "@/lib/public-origin";
+import { useBusinessLocale } from "./common";
 import type { ModuleScreenProps } from "./registry";
 
 type SubTab = "floor" | "pos" | "menu_stations" | "reservations";
@@ -52,6 +59,8 @@ export function RestaurantFloorPosPanel({
   initialTab?: SubTab;
 }) {
   const qc = useQueryClient();
+  const bizLocale = useBusinessLocale(businessId);
+  const fmt = bizLocale.format;
   const [tab, setTab] = useState<SubTab>(initialTab);
   const [busy, setBusy] = useState(false);
 
@@ -134,6 +143,7 @@ export function RestaurantFloorPosPanel({
     );
   }, [menu, search]);
 
+  const selectedTable = tables.find((t) => t.id === posTableId);
   const billPreview = useMemo(
     () =>
       calculateGstBill(
@@ -146,9 +156,19 @@ export function RestaurantFloorPosPanel({
           serviceChargeEnabled: Boolean(d?.taxConfig.service_charge_enabled),
           serviceChargePct: Number(d?.taxConfig.service_charge_pct ?? 0),
         },
+        selectedTable ? Number(selectedTable.service_charge_pct) : undefined,
       ),
-    [cart, posDiscount, d?.taxConfig],
+    [cart, posDiscount, d?.taxConfig, selectedTable],
   );
+  const paymentsByOrder = useMemo(() => {
+    const map = new Map<string, { amount: number; status: string }[]>();
+    for (const p of d?.payments ?? []) {
+      const list = map.get(p.order_id) ?? [];
+      list.push({ amount: Number(p.amount ?? 0), status: p.status });
+      map.set(p.order_id, list);
+    }
+    return map;
+  }, [d?.payments]);
 
   async function run(fn: () => Promise<unknown>, okMsg: string) {
     setBusy(true);
@@ -428,7 +448,7 @@ export function RestaurantFloorPosPanel({
                           variant="outline"
                           className="h-7 text-xs"
                           onClick={() => {
-                            const full = `${window.location.origin}${qrUrl}`;
+                            const full = `${publicOrigin()}${qrUrl}`;
                             void navigator.clipboard.writeText(full);
                             toast.success(`QR URL copied for ${t.label}`);
                           }}
@@ -462,13 +482,13 @@ export function RestaurantFloorPosPanel({
                 />
                 {openShift ? (
                   <div className="flex items-center gap-2 text-xs">
-                    <Badge variant="outline">Drawer open (₹{openShift.opening_cash})</Badge>
+                    <Badge variant="outline">Drawer open ({fmt(openShift.opening_cash)})</Badge>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         const c = window.prompt(
-                          "Counted closing cash (₹):",
+                          `Counted closing cash (${bizLocale.symbol}):`,
                           String(openShift.opening_cash),
                         );
                         if (c !== null && !Number.isNaN(Number(c))) {
@@ -528,10 +548,10 @@ export function RestaurantFloorPosPanel({
                     >
                       <span className="line-clamp-1 font-medium">{item.name}</span>
                       <span className="text-[11px] text-muted-foreground">
-                        {item.category || "General"} · GST {item.tax_rate}%
+                        {item.category || "General"} · {bizLocale.taxLabel} {item.tax_rate}%
                       </span>
                       <span className="mt-auto font-mono text-sm font-bold text-primary tabular-nums">
-                        ₹{item.price.toFixed(2)}
+                        {fmt(item.price)}
                       </span>
                     </button>
                   ))}
@@ -544,7 +564,10 @@ export function RestaurantFloorPosPanel({
               description="Record partial/split payments, issue linked tax invoices & deduct recipes once."
             >
               <div className="space-y-2.5">
-                {orders.slice(0, 12).map((o) => (
+                {orders.slice(0, 12).map((o) => {
+                  const rec = reconcilePayments(o.grand_total, paymentsByOrder.get(o.id) ?? []);
+                  const remaining = rec.balance > 0 ? rec.balance : o.grand_total;
+                  return (
                   <div
                     key={o.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
@@ -555,7 +578,10 @@ export function RestaurantFloorPosPanel({
                         {o.customer_name || "Walk-in"}
                       </p>
                       <p className="text-muted-foreground tabular-nums">
-                        ₹{o.grand_total.toFixed(2)} · GST ₹{o.tax_total.toFixed(2)}
+                        {fmt(o.grand_total)} · {bizLocale.taxLabel} {fmt(o.tax_total)}
+                        {o.payment_status === "partial" && rec.paidTotal > 0
+                          ? ` · Paid ${fmt(rec.paidTotal)} · Due ${fmt(remaining)}`
+                          : ""}
                         {o.inventory_deducted_at ? " · Stock deducted" : ""}
                       </p>
                     </div>
@@ -594,7 +620,9 @@ export function RestaurantFloorPosPanel({
                                       orderId: o.id,
                                       method: payMethod,
                                       amount:
-                                        Number(payAmount) > 0 ? Number(payAmount) : o.grand_total,
+                                        Number(payAmount) > 0
+                                          ? Number(payAmount)
+                                          : remaining,
                                       idempotencyKey: makeOpsKey("pay"),
                                     },
                                   }).then(() => setPayAmount("")),
@@ -616,7 +644,8 @@ export function RestaurantFloorPosPanel({
                       </Button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </SectionCard>
           </div>
@@ -707,7 +736,7 @@ export function RestaurantFloorPosPanel({
               )}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <Label className="text-[11px]">Discount (₹)</Label>
+                  <Label className="text-[11px]">Discount ({bizLocale.symbol})</Label>
                   <Input
                     type="number"
                     min={0}
@@ -734,21 +763,21 @@ export function RestaurantFloorPosPanel({
               <div className="space-y-1 rounded-xl border border-border bg-muted/30 p-3 text-xs tabular-nums">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
-                  <span>₹{billPreview.subtotal.toFixed(2)}</span>
+                  <span>{fmt(billPreview.subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Tax (GST)</span>
-                  <span>₹{billPreview.taxTotal.toFixed(2)}</span>
+                  <span>Tax ({bizLocale.taxLabel})</span>
+                  <span>{fmt(billPreview.taxTotal)}</span>
                 </div>
                 {billPreview.serviceCharge > 0 && (
                   <div className="flex justify-between">
                     <span>Service charge</span>
-                    <span>₹{billPreview.serviceCharge.toFixed(2)}</span>
+                    <span>{fmt(billPreview.serviceCharge)}</span>
                   </div>
                 )}
                 <div className="flex justify-between border-t border-border pt-1.5 text-sm font-bold">
                   <span>Total</span>
-                  <span>₹{billPreview.grandTotal.toFixed(2)}</span>
+                  <span>{fmt(billPreview.grandTotal)}</span>
                 </div>
               </div>
               <Button
@@ -858,7 +887,7 @@ export function RestaurantFloorPosPanel({
                   <div>
                     <p className="text-sm font-medium">{item.name}</p>
                     <p className="text-muted-foreground">
-                      ₹{item.price.toFixed(2)} · {item.category || "Menu"} · {item.menu_window}
+                      {fmt(item.price)} · {item.category || "Menu"} · {item.menu_window}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

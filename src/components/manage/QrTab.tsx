@@ -169,7 +169,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
                 return (
                   <div key={t.key} className="space-y-1">
                     <ColorField id={`poster-${t.key}`} label={`${t.label} colour`} value={value} defaultValue={t.key === "message" ? primary : t.fallback} brand={[primary, secondary]} onChange={(c) => setTextColors((cur) => ({ ...cur, [t.key]: c }))} />
-                    {ratio < 4.5 && <p className="text-xs text-amber-700 dark:text-amber-300">Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
+                    {ratio < 4.5 && <p className="text-xs text-warning">Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
                   </div>
                 );
               })}

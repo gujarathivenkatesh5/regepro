@@ -215,6 +215,67 @@ export const TICKET_NEXT_STATUS: Record<TicketStatus, TicketStatus | null> = {
   cancelled: null,
 };
 
+export const TICKET_STATUS_META: Record<
+  TicketStatus,
+  { label: string; badgeClass: string; order: number }
+> = {
+  new: {
+    label: "New",
+    badgeClass: "bg-primary/15 text-primary border-primary/40",
+    order: 0,
+  },
+  accepted: {
+    label: "Accepted",
+    badgeClass: "bg-secondary/15 text-secondary border-secondary/40",
+    order: 1,
+  },
+  preparing: {
+    label: "Preparing",
+    badgeClass: "bg-warning/15 text-warning border-warning/40",
+    order: 2,
+  },
+  ready: {
+    label: "Ready",
+    badgeClass: "bg-success/20 text-success border-success/50",
+    order: 3,
+  },
+  served: {
+    label: "Served",
+    badgeClass: "bg-muted text-muted-foreground border-border",
+    order: 4,
+  },
+  cancelled: {
+    label: "Cancelled",
+    badgeClass: "bg-destructive/15 text-destructive border-destructive/40",
+    order: 5,
+  },
+};
+
+/**
+ * Computes parent order & table status safely across ALL station tickets for one order.
+ * Prevents a fast BAR/BOT ticket from prematurely marking a whole order "ready" while
+ * the main kitchen KOT is still preparing.
+ */
+export function deriveOrderStatusFromTickets(
+  tickets: { status: TicketStatus }[],
+): { orderStatus: "placed" | "accepted" | "preparing" | "ready" | "served" | null; tableStatus: TableStatus | null } {
+  const active = tickets.filter((t) => t.status !== "cancelled");
+  if (active.length === 0) return { orderStatus: null, tableStatus: null };
+  if (active.every((t) => t.status === "served")) {
+    return { orderStatus: "served", tableStatus: "occupied" };
+  }
+  if (active.every((t) => t.status === "ready" || t.status === "served")) {
+    return { orderStatus: "ready", tableStatus: "ready_to_serve" };
+  }
+  if (active.some((t) => t.status === "preparing" || t.status === "ready" || t.status === "served")) {
+    return { orderStatus: "preparing", tableStatus: "preparing" };
+  }
+  if (active.some((t) => t.status === "accepted")) {
+    return { orderStatus: "accepted", tableStatus: "order_placed" };
+  }
+  return { orderStatus: "placed", tableStatus: "order_placed" };
+}
+
 export function isTicketDelayed(
   createdAtIso: string,
   targetPrepMin: number,

@@ -187,13 +187,16 @@ export const saveBusinessCapability = createServerFn({ method: "POST" })
       const check = validateCapabilityActivation(businessType, data.capabilityKey, currentMap);
       if (!check.ok) throw new Error(check.reason);
     }
-    const { error } = await db.from("business_capabilities").upsert({
-      business_id: data.businessId,
-      capability_key: data.capabilityKey,
-      enabled: data.enabled,
-      updated_by: userId,
-      updated_at: new Date().toISOString(),
-    });
+    const { error } = await db.from("business_capabilities").upsert(
+      {
+        business_id: data.businessId,
+        capability_key: data.capabilityKey,
+        enabled: data.enabled,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_id,capability_key" },
+    );
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -235,13 +238,16 @@ export const adminSaveIndustryDefault = createServerFn({ method: "POST" })
     });
     if (isAdmin !== true) throw new Error("Only Master Admin can manage industry capabilities.");
     const db = await dbAdmin();
-    const { error } = await db.from("industry_capability_defaults").upsert({
-      business_type: data.businessType,
-      capability_key: data.capabilityKey,
-      enabled_by_default: data.enabledByDefault,
-      updated_by: userId,
-      updated_at: new Date().toISOString(),
-    });
+    const { error } = await db.from("industry_capability_defaults").upsert(
+      {
+        business_type: data.businessType,
+        capability_key: data.capabilityKey,
+        enabled_by_default: data.enabledByDefault,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "business_type,capability_key" },
+    );
     if (error) throw new Error(error.message);
     return { ok: true };
   });

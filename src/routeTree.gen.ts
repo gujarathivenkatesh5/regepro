@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AffiliateProgramRouteImport } from './routes/affiliate-program'
+import { Route as AuditRouteImport } from './routes/audit'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as FaqRouteImport } from './routes/faq'
@@ -20,6 +21,7 @@ import { Route as FeaturesRouteImport } from './routes/features'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as LoyaltyCheckinRouteImport } from './routes/loyalty-checkin'
+import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as QrManageRouteImport } from './routes/qr-manage'
@@ -39,6 +41,7 @@ import { Route as AuthenticatedMyQrRouteImport } from './routes/_authenticated/m
 import { Route as AuthenticatedOrganizationsRouteImport } from './routes/_authenticated/organizations'
 import { Route as ActivateQrIdRouteImport } from './routes/activate.$qrId'
 import { Route as AffiliateJoinRouteImport } from './routes/affiliate.join'
+import { Route as AgencyPublicIdRouteImport } from './routes/agency.$publicId'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AppreciateCodeRouteImport } from './routes/appreciate.$code'
 import { Route as ApproveTokenRouteImport } from './routes/approve.$token'
@@ -50,6 +53,7 @@ import { Route as BookBusinessIdRouteImport } from './routes/book.$businessId'
 import { Route as BookingTokenRouteImport } from './routes/booking.$token'
 import { Route as BusinessBidRouteImport } from './routes/business.$bid'
 import { Route as CardBusinessIdRouteImport } from './routes/card.$businessId'
+import { Route as ChallengeCodeRouteImport } from './routes/challenge.$code'
 import { Route as GalleryTokenRouteImport } from './routes/gallery.$token'
 import { Route as GoCodeRouteImport } from './routes/go.$code'
 import { Route as IndiaIndexRouteImport } from './routes/india.index'
@@ -75,6 +79,7 @@ import { Route as ReviewDestinationsBidRouteImport } from './routes/review-desti
 import { Route as ReviewBidRouteImport } from './routes/review.$bid'
 import { Route as SCodeRouteImport } from './routes/s.$code'
 import { Route as ShopBusinessIdRouteImport } from './routes/shop.$businessId'
+import { Route as SpinCodeRouteImport } from './routes/spin.$code'
 import { Route as StampCardCodeRouteImport } from './routes/stamp-card.$code'
 import { Route as StayBusinessIdRouteImport } from './routes/stay.$businessId'
 import { Route as SupportBusinessIdRouteImport } from './routes/support.$businessId'
@@ -146,6 +151,11 @@ const AffiliateProgramRoute = AffiliateProgramRouteImport.update({
   path: '/affiliate-program',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuditRoute = AuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
@@ -179,6 +189,11 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
 const LoyaltyCheckinRoute = LoyaltyCheckinRouteImport.update({
   id: '/loyalty-checkin',
   path: '/loyalty-checkin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PartnersRoute = PartnersRouteImport.update({
+  id: '/partners',
+  path: '/partners',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingRoute = PricingRouteImport.update({
@@ -277,6 +292,11 @@ const AffiliateJoinRoute = AffiliateJoinRouteImport.update({
   path: '/affiliate/join',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgencyPublicIdRoute = AgencyPublicIdRouteImport.update({
+  id: '/agency/$publicId',
+  path: '/agency/$publicId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -330,6 +350,11 @@ const BusinessBidRoute = BusinessBidRouteImport.update({
 const CardBusinessIdRoute = CardBusinessIdRouteImport.update({
   id: '/card/$businessId',
   path: '/card/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChallengeCodeRoute = ChallengeCodeRouteImport.update({
+  id: '/challenge/$code',
+  path: '/challenge/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GalleryTokenRoute = GalleryTokenRouteImport.update({
@@ -455,6 +480,11 @@ const SCodeRoute = SCodeRouteImport.update({
 const ShopBusinessIdRoute = ShopBusinessIdRouteImport.update({
   id: '/shop/$businessId',
   path: '/shop/$businessId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SpinCodeRoute = SpinCodeRouteImport.update({
+  id: '/spin/$code',
+  path: '/spin/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StampCardCodeRoute = StampCardCodeRouteImport.update({
@@ -741,6 +771,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/affiliate-program': typeof AffiliateProgramRoute
+  '/audit': typeof AuditRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
@@ -748,6 +779,7 @@ export interface FileRoutesByFullPath {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -767,6 +799,7 @@ export interface FileRoutesByFullPath {
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/agency/$publicId': typeof AgencyPublicIdRoute
   '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
@@ -777,6 +810,7 @@ export interface FileRoutesByFullPath {
   '/booking/$token': typeof BookingTokenRoute
   '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
+  '/challenge/$code': typeof ChallengeCodeRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
   '/india/$state': typeof IndiaStateRoute
@@ -799,6 +833,7 @@ export interface FileRoutesByFullPath {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/spin/$code': typeof SpinCodeRoute
   '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
@@ -859,6 +894,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/affiliate-program': typeof AffiliateProgramRoute
+  '/audit': typeof AuditRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
@@ -866,6 +902,7 @@ export interface FileRoutesByTo {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -885,6 +922,7 @@ export interface FileRoutesByTo {
   '/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/agency/$publicId': typeof AgencyPublicIdRoute
   '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
@@ -895,6 +933,7 @@ export interface FileRoutesByTo {
   '/booking/$token': typeof BookingTokenRoute
   '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
+  '/challenge/$code': typeof ChallengeCodeRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
   '/india/$state': typeof IndiaStateRoute
@@ -917,6 +956,7 @@ export interface FileRoutesByTo {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/spin/$code': typeof SpinCodeRoute
   '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
@@ -979,6 +1019,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/about': typeof AboutRoute
   '/affiliate-program': typeof AffiliateProgramRoute
+  '/audit': typeof AuditRoute
   '/auth': typeof AuthRoute
   '/contact': typeof ContactRoute
   '/faq': typeof FaqRoute
@@ -986,6 +1027,7 @@ export interface FileRoutesById {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/qr-manage': typeof QrManageRoute
@@ -1005,6 +1047,7 @@ export interface FileRoutesById {
   '/_authenticated/organizations': typeof AuthenticatedOrganizationsRoute
   '/activate/$qrId': typeof ActivateQrIdRoute
   '/affiliate/join': typeof AffiliateJoinRoute
+  '/agency/$publicId': typeof AgencyPublicIdRoute
   '/api/health': typeof ApiHealthRoute
   '/appreciate/$code': typeof AppreciateCodeRoute
   '/approve/$token': typeof ApproveTokenRoute
@@ -1015,6 +1058,7 @@ export interface FileRoutesById {
   '/booking/$token': typeof BookingTokenRoute
   '/business/$bid': typeof BusinessBidRoute
   '/card/$businessId': typeof CardBusinessIdRoute
+  '/challenge/$code': typeof ChallengeCodeRoute
   '/gallery/$token': typeof GalleryTokenRoute
   '/go/$code': typeof GoCodeRoute
   '/india/$state': typeof IndiaStateRoute
@@ -1037,6 +1081,7 @@ export interface FileRoutesById {
   '/review/$bid': typeof ReviewBidRoute
   '/s/$code': typeof SCodeRoute
   '/shop/$businessId': typeof ShopBusinessIdRoute
+  '/spin/$code': typeof SpinCodeRoute
   '/stamp-card/$code': typeof StampCardCodeRoute
   '/stay/$businessId': typeof StayBusinessIdRoute
   '/support/$businessId': typeof SupportBusinessIdRoute
@@ -1099,6 +1144,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/affiliate-program'
+    | '/audit'
     | '/auth'
     | '/contact'
     | '/faq'
@@ -1106,6 +1152,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/partners'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1125,6 +1172,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/agency/$publicId'
     | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
@@ -1135,6 +1183,7 @@ export interface FileRouteTypes {
     | '/booking/$token'
     | '/business/$bid'
     | '/card/$businessId'
+    | '/challenge/$code'
     | '/gallery/$token'
     | '/go/$code'
     | '/india/$state'
@@ -1157,6 +1206,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/spin/$code'
     | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
@@ -1217,6 +1267,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/affiliate-program'
+    | '/audit'
     | '/auth'
     | '/contact'
     | '/faq'
@@ -1224,6 +1275,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/partners'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1243,6 +1295,7 @@ export interface FileRouteTypes {
     | '/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/agency/$publicId'
     | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
@@ -1253,6 +1306,7 @@ export interface FileRouteTypes {
     | '/booking/$token'
     | '/business/$bid'
     | '/card/$businessId'
+    | '/challenge/$code'
     | '/gallery/$token'
     | '/go/$code'
     | '/india/$state'
@@ -1275,6 +1329,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/spin/$code'
     | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
@@ -1336,6 +1391,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/about'
     | '/affiliate-program'
+    | '/audit'
     | '/auth'
     | '/contact'
     | '/faq'
@@ -1343,6 +1399,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/partners'
     | '/pricing'
     | '/privacy'
     | '/qr-manage'
@@ -1362,6 +1419,7 @@ export interface FileRouteTypes {
     | '/_authenticated/organizations'
     | '/activate/$qrId'
     | '/affiliate/join'
+    | '/agency/$publicId'
     | '/api/health'
     | '/appreciate/$code'
     | '/approve/$token'
@@ -1372,6 +1430,7 @@ export interface FileRouteTypes {
     | '/booking/$token'
     | '/business/$bid'
     | '/card/$businessId'
+    | '/challenge/$code'
     | '/gallery/$token'
     | '/go/$code'
     | '/india/$state'
@@ -1394,6 +1453,7 @@ export interface FileRouteTypes {
     | '/review/$bid'
     | '/s/$code'
     | '/shop/$businessId'
+    | '/spin/$code'
     | '/stamp-card/$code'
     | '/stay/$businessId'
     | '/support/$businessId'
@@ -1456,6 +1516,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AboutRoute: typeof AboutRoute
   AffiliateProgramRoute: typeof AffiliateProgramRoute
+  AuditRoute: typeof AuditRoute
   AuthRoute: typeof AuthRoute
   ContactRoute: typeof ContactRoute
   FaqRoute: typeof FaqRoute
@@ -1463,6 +1524,7 @@ export interface RootRouteChildren {
   HelpRoute: typeof HelpRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   LoyaltyCheckinRoute: typeof LoyaltyCheckinRoute
+  PartnersRoute: typeof PartnersRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   QrManageRoute: typeof QrManageRoute
@@ -1475,6 +1537,7 @@ export interface RootRouteChildren {
   WalletRoute: typeof WalletRoute
   ActivateQrIdRoute: typeof ActivateQrIdRoute
   AffiliateJoinRoute: typeof AffiliateJoinRoute
+  AgencyPublicIdRoute: typeof AgencyPublicIdRoute
   ApiHealthRoute: typeof ApiHealthRoute
   AppreciateCodeRoute: typeof AppreciateCodeRoute
   ApproveTokenRoute: typeof ApproveTokenRoute
@@ -1485,6 +1548,7 @@ export interface RootRouteChildren {
   BookingTokenRoute: typeof BookingTokenRoute
   BusinessBidRoute: typeof BusinessBidRoute
   CardBusinessIdRoute: typeof CardBusinessIdRoute
+  ChallengeCodeRoute: typeof ChallengeCodeRoute
   GalleryTokenRoute: typeof GalleryTokenRoute
   GoCodeRoute: typeof GoCodeRoute
   IndiaStateRoute: typeof IndiaStateRoute
@@ -1507,6 +1571,7 @@ export interface RootRouteChildren {
   ReviewBidRoute: typeof ReviewBidRoute
   SCodeRoute: typeof SCodeRoute
   ShopBusinessIdRoute: typeof ShopBusinessIdRoute
+  SpinCodeRoute: typeof SpinCodeRoute
   StampCardCodeRoute: typeof StampCardCodeRoute
   StayBusinessIdRoute: typeof StayBusinessIdRoute
   SupportBusinessIdRoute: typeof SupportBusinessIdRoute
@@ -1582,6 +1647,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AffiliateProgramRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/audit': {
+      id: '/audit'
+      path: '/audit'
+      fullPath: '/audit'
+      preLoaderRoute: typeof AuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth': {
       id: '/auth'
       path: '/auth'
@@ -1629,6 +1701,13 @@ declare module '@tanstack/react-router' {
       path: '/loyalty-checkin'
       fullPath: '/loyalty-checkin'
       preLoaderRoute: typeof LoyaltyCheckinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/partners': {
+      id: '/partners'
+      path: '/partners'
+      fullPath: '/partners'
+      preLoaderRoute: typeof PartnersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing': {
@@ -1764,6 +1843,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AffiliateJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agency/$publicId': {
+      id: '/agency/$publicId'
+      path: '/agency/$publicId'
+      fullPath: '/agency/$publicId'
+      preLoaderRoute: typeof AgencyPublicIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -1839,6 +1925,13 @@ declare module '@tanstack/react-router' {
       path: '/card/$businessId'
       fullPath: '/card/$businessId'
       preLoaderRoute: typeof CardBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/challenge/$code': {
+      id: '/challenge/$code'
+      path: '/challenge/$code'
+      fullPath: '/challenge/$code'
+      preLoaderRoute: typeof ChallengeCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/gallery/$token': {
@@ -2014,6 +2107,13 @@ declare module '@tanstack/react-router' {
       path: '/shop/$businessId'
       fullPath: '/shop/$businessId'
       preLoaderRoute: typeof ShopBusinessIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/spin/$code': {
+      id: '/spin/$code'
+      path: '/spin/$code'
+      fullPath: '/spin/$code'
+      preLoaderRoute: typeof SpinCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stamp-card/$code': {
@@ -2431,6 +2531,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AboutRoute: AboutRoute,
   AffiliateProgramRoute: AffiliateProgramRoute,
+  AuditRoute: AuditRoute,
   AuthRoute: AuthRoute,
   ContactRoute: ContactRoute,
   FaqRoute: FaqRoute,
@@ -2438,6 +2539,7 @@ const rootRouteChildren: RootRouteChildren = {
   HelpRoute: HelpRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   LoyaltyCheckinRoute: LoyaltyCheckinRoute,
+  PartnersRoute: PartnersRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   QrManageRoute: QrManageRoute,
@@ -2450,6 +2552,7 @@ const rootRouteChildren: RootRouteChildren = {
   WalletRoute: WalletRoute,
   ActivateQrIdRoute: ActivateQrIdRoute,
   AffiliateJoinRoute: AffiliateJoinRoute,
+  AgencyPublicIdRoute: AgencyPublicIdRoute,
   ApiHealthRoute: ApiHealthRoute,
   AppreciateCodeRoute: AppreciateCodeRoute,
   ApproveTokenRoute: ApproveTokenRoute,
@@ -2460,6 +2563,7 @@ const rootRouteChildren: RootRouteChildren = {
   BookingTokenRoute: BookingTokenRoute,
   BusinessBidRoute: BusinessBidRoute,
   CardBusinessIdRoute: CardBusinessIdRoute,
+  ChallengeCodeRoute: ChallengeCodeRoute,
   GalleryTokenRoute: GalleryTokenRoute,
   GoCodeRoute: GoCodeRoute,
   IndiaStateRoute: IndiaStateRoute,
@@ -2482,6 +2586,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReviewBidRoute: ReviewBidRoute,
   SCodeRoute: SCodeRoute,
   ShopBusinessIdRoute: ShopBusinessIdRoute,
+  SpinCodeRoute: SpinCodeRoute,
   StampCardCodeRoute: StampCardCodeRoute,
   StayBusinessIdRoute: StayBusinessIdRoute,
   SupportBusinessIdRoute: SupportBusinessIdRoute,

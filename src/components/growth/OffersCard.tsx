@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, Gift, Share2, Wallet } from "lucide-react";
+import { Copy, Gift, MessageCircle, QrCode, Share2, Wallet } from "lucide-react";
+import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
 import { myGrowth, redeemBenefitCode } from "@/lib/growth-owner.functions";
-import { invitationOrigin } from "@/lib/public-origin";
+import { invitationOrigin, publicOrigin } from "@/lib/public-origin";
 
 /** Owner view: wallet credit, loyalty tier, refer & earn link and benefit codes. */
 export function OffersCard({ businessId }: { businessId: string }) {
@@ -17,9 +18,17 @@ export function OffersCard({ businessId }: { businessId: string }) {
   const load = useServerFn(myGrowth); const redeem = useServerFn(redeemBenefitCode);
   const { data } = useQuery({ queryKey: ["my-growth", businessId], queryFn: () => load({ data: { businessId } }) });
   const [code, setCode] = useState(""); const [busy, setBusy] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [qrSrc, setQrSrc] = useState("");
+  const qrLink = data?.code && typeof window !== "undefined" ? `${publicOrigin()}/?ref=${data.code}` : "";
+  useEffect(() => {
+    if (!showQr || !qrLink) return;
+    void QRCode.toDataURL(qrLink, { margin: 1, width: 320, errorCorrectionLevel: "M" }).then(setQrSrc);
+  }, [showQr, qrLink]);
   if (!data) return null;
   const s = data.summary;
   const link = data.code && typeof window !== "undefined" ? `${invitationOrigin()}/?ref=${data.code}` : "";
+  const waShare = link ? `https://wa.me/?text=${encodeURIComponent(`Try ReviewGeniePro to get more Google reviews with QR + AI${s.referee_discount_paise ? ` (get ${formatInr(s.referee_discount_paise)} off)` : ""}: ${link}`)}` : "";
   async function submit() {
     setBusy(true);
     try {
@@ -41,7 +50,25 @@ export function OffersCard({ businessId }: { businessId: string }) {
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Share2 className="size-5 text-primary" /> Refer & earn</h2>
         {s.referral_enabled && data.code ? <>
           <p className="mt-1 text-sm text-muted-foreground">Share your link. When a new business pays for a plan, you get {formatInr(s.referrer_reward_paise)} wallet credit{s.referee_discount_paise ? ` and they get ${formatInr(s.referee_discount_paise)} off` : ""}.</p>
-          <div className="mt-2 flex gap-2"><Input readOnly aria-label="Your referral link" value={link} className="text-xs" /><Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button></div>
+          <div className="mt-2 flex gap-2">
+            <Input readOnly aria-label="Your referral link" value={link} className="text-xs" />
+            <Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
+            {waShare && (
+              <Button size="icon" variant="hero" aria-label="Share on WhatsApp" asChild>
+                <a href={waShare} target="_blank" rel="noreferrer"><MessageCircle /></a>
+              </Button>
+            )}
+            <Button size="icon" variant="outline" aria-label="Toggle referral QR code" onClick={() => setShowQr((v) => !v)}><QrCode /></Button>
+          </div>
+          {showQr && qrSrc && (
+            <div className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-card p-2">
+              <img src={qrSrc} alt="Referral QR code" width={88} height={88} className="rounded bg-white p-1" />
+              <div className="text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">Scan to try ReviewGeniePro</p>
+                <p>Code: <span className="font-mono">{data.code}</span></p>
+              </div>
+            </div>
+          )}
           {s.referrals && <p className="mt-2 text-xs text-muted-foreground">{s.referrals.total} signed up · {s.referrals.rewarded} rewarded · {s.referrals.pending} waiting for payment</p>}
         </> : <p className="mt-1 text-sm text-muted-foreground">Refer & earn isn't available for this business right now.</p>}
       </div>

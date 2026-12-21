@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
+import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, HeartHandshake, Link2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,7 @@ function ThanksPage() {
           </Button>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">Posting publicly is always your choice.</p>
+        <NextVisitLoopCard businessId={businessId} hideReviewLink className="mt-6" />
         <PlatformSupportCta />
       </div>
     </div>

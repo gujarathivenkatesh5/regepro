@@ -139,7 +139,20 @@ export function CategoriesPanel({
                       </Link>
                     </Button>
                   )}
-                  {(c.provider || isAdmin) && !(isAdmin && c.provider === "google_profile") && (
+                  {!isAdmin && c.provider === "google_profile" && (
+                    <Button asChild size="sm" variant="default">
+                      <Link
+                        to="/api-center"
+                        search={{
+                          tab: "accounts",
+                          ...(businessId ? { business: businessId } : {}),
+                        }}
+                      >
+                        Connect Google account
+                      </Link>
+                    </Button>
+                  )}
+                  {(c.provider || isAdmin) && c.provider !== "google_profile" && (
                     <Button asChild size="sm" variant="outline">
                       <Link
                         to="/api-center"

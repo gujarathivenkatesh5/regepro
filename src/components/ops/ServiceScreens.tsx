@@ -17,7 +17,7 @@ import { formatMoney } from "@/lib/crm-rules";
 import { limitState } from "@/lib/plan-limits";
 import { PUBLIC_PLANS, planPriceLabel } from "@/lib/pricing";
 import { orderActions, SERVICE_ORDER_STATUS } from "@/lib/marketplace-rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 export function MarketplaceScreen({ businessId }: ModuleProps) {
   const qc = useQueryClient();
@@ -114,7 +114,7 @@ export function OrderDetail({ order, side, onClose, onChange }: { order: Row; si
 }
 
 export function ClientApprovalsScreen({ businessId, perms }: ModuleProps) {
-  const origin = publicOrigin();
+  const origin = invitationOrigin();
   return <RecordTable businessId={businessId} table="client_approvals" title="Client approvals" canWrite={has(perms, "marketing.manage")} order={{ column: "created_at" }}
     description="Send a post, page, campaign or design to a client for a yes / changes answer. They don't need a login — copy the link and send it. You'll get a notification when they answer."
     filters={[{ key: "status", label: "Status", options: opts([["pending", "Waiting"], ["approved", "Approved"], ["changes_requested", "Changes asked"]]) }]}

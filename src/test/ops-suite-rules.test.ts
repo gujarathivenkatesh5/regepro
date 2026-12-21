@@ -3,6 +3,7 @@ import {
   calculateGstBill,
   computeDrawerVariance,
   computeRecipeConsumption,
+  deriveOrderStatusFromTickets,
   estimateWaitMinutes,
   INDUSTRY_MODULES,
   isTicketDelayed,
@@ -134,5 +135,28 @@ describe("ops-suite-rules", () => {
     expect(isValidQrTokenFormat("abc12345DEF")).toBe(true);
     expect(isValidQrTokenFormat("bad/../../x")).toBe(false);
     expect(INDUSTRY_MODULES).toHaveLength(10);
+  });
+
+  it("derives parent order and table status safely across mixed KOT and BOT tickets", () => {
+    // Fast BOT ready while kitchen KOT is still cooking -> order stays preparing
+    expect(deriveOrderStatusFromTickets([{ status: "ready" }, { status: "preparing" }])).toEqual({
+      orderStatus: "preparing",
+      tableStatus: "preparing",
+    });
+    // Both ready -> ready to serve
+    expect(deriveOrderStatusFromTickets([{ status: "ready" }, { status: "served" }])).toEqual({
+      orderStatus: "ready",
+      tableStatus: "ready_to_serve",
+    });
+    // All non-cancelled served -> served
+    expect(deriveOrderStatusFromTickets([{ status: "served" }, { status: "cancelled" }])).toEqual({
+      orderStatus: "served",
+      tableStatus: "occupied",
+    });
+    // All cancelled -> no status override
+    expect(deriveOrderStatusFromTickets([{ status: "cancelled" }])).toEqual({
+      orderStatus: null,
+      tableStatus: null,
+    });
   });
 });

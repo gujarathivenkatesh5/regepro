@@ -161,7 +161,19 @@ export const addMyAiKey = createServerFn({ method: "POST" }).middleware([require
       return ins.data as { id: string };
     }, (saved) => discoverSavedKey(supabaseAdmin, saved.id, data.businessId));
     await audit(db, context, data.businessId, "ai_key.business_add", { provider: p.name, last4: e.last4 });
-    return { ok: true, discoveryUnsupported: !result.discovery.ok, discoveryError: result.discovery.ok ? "" : `Key saved inactive. ${result.discovery.error}`, verifiedModel: null, autoModel: null };
+    let verifiedModel: string | null = null;
+    let autoModel: Awaited<ReturnType<typeof syncOwnDefaultModel>> = null;
+    if (result.discovery.ok) {
+      verifiedModel = await checkOwnModel(db, data.businessId, result.saved.id, data.providerId);
+      autoModel = await syncOwnDefaultModel(db, context, data.businessId);
+    }
+    return {
+      ok: true,
+      discoveryUnsupported: !result.discovery.ok,
+      discoveryError: result.discovery.ok ? "" : `Key saved inactive. ${result.discovery.error}`,
+      verifiedModel,
+      autoModel,
+    };
   });
 
 /** After a key connects, run one real model check on it so AI features can use it straight away. Never throws. */

@@ -58,12 +58,15 @@ import { HrDocumentsTab } from "@/components/people/HrDocumentsTab";
 import { AnnouncementsTab } from "@/components/people/AnnouncementsTab";
 import { MenuToolsDialog } from "@/components/manage/MenuToolsDialog";
 import { MODULES, MODULE_IDS, ModuleView } from "@/components/ops/registry";
+import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
 import {
   CATEGORY_MODULE_TOOLS,
   cleanOverrides,
-  customerWord,
-  toolVisible,
 } from "@/lib/category-features";
+import {
+  customerWordForContext,
+  isToolVisibleForContext,
+} from "@/lib/feature-registry";
 import { isModuleAllowedForIndustry } from "@/lib/industry-capabilities";
 import { getBusinessCapabilities } from "@/lib/industry-capabilities.functions";
 import { getGoogleStatus } from "@/lib/google-reviews.functions";
@@ -81,7 +84,7 @@ import {
 import { cn } from "@/lib/utils";
 import { buildManageNav, splitNavId } from "@/lib/manage-nav";
 import { supabase } from "@/integrations/supabase/client";
-import { usePlatformAccess, useSession, useViewAs } from "@/hooks/use-auth";
+import { useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
 import { AssistPanel } from "@/components/view-as/AssistPanel";
 import { BillingTab } from "@/components/billing/BillingTab";
@@ -268,6 +271,7 @@ const SECTION_ORDER = [
   "Staff appreciation",
   "Settings",
 ];
+const BASE_NAV_IDS = new Set<string>(BASE_NAV.flatMap((g) => g.items.map((i) => i.id)));
 const NAV: { group: string; items: { id: Tab; label: string }[] }[] = SECTION_ORDER.map(
   (group) => ({
     group,
@@ -275,7 +279,9 @@ const NAV: { group: string; items: { id: Tab; label: string }[] }[] = SECTION_OR
       ...BASE_NAV.filter((g) => (BASE_TO_SECTION[g.group] ?? g.group) === group).flatMap(
         (g) => g.items,
       ),
-      ...MODULES.filter((m) => MODULE_GROUP_TO_SECTION[m.group] === group).map((m) => ({
+      ...MODULES.filter(
+        (m) => MODULE_GROUP_TO_SECTION[m.group] === group && !BASE_NAV_IDS.has(m.id),
+      ).map((m) => ({
         id: m.id as Tab,
         label: m.label,
       })),
@@ -323,8 +329,6 @@ function ManagePage() {
   const navigate = Route.useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useSession();
-  const { data: access } = usePlatformAccess(user?.id);
-  const isAdmin = !!access?.master;
   const { data: viewAs, isLoading: viewAsLoading } = useViewAs(user?.id);
   // Admin View-As: read-only look at this one business; the database decides what can be read and blocks every change.
   const viewing = !!viewAs && viewAs.business_id === businessId;
@@ -389,7 +393,10 @@ function ManagePage() {
     return () => cancelAnimationFrame(frame);
   });
   const biz = data?.business;
-  const word = customerWord(biz?.business_type);
+  const word = customerWordForContext({
+    businessType: biz?.business_type,
+    industryCategory: biz?.industry_category,
+  });
   const [menuQuery, setMenuQuery] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const moduleAccess = useModuleAccess(data?.allowed ? businessId : undefined);
@@ -406,15 +413,33 @@ function ManagePage() {
     queryFn: () => googleStatusFn({ data: { businessId } }),
   });
   const capAllowed = (id: string) =>
-    (id !== "google_profile" || isAdmin || Boolean(googleQ.data?.configured)) &&
+    (id !== "google_profile" || Boolean(googleQ.data?.configured)) &&
     isModuleAllowedForIndustry(id, biz?.business_type, capsQ.data?.overrides, capsQ.data?.defaults);
+  // Hide unavailable Google Business Profile route cleanly until Master Admin configures the API.
+  useEffect(() => {
+    if (current === "google_profile" && googleQ.isSuccess && !googleQ.data?.configured) {
+      go("overview");
+    }
+  }, [current, googleQ.isSuccess, googleQ.data?.configured]);
   const ownerOverrides = cleanOverrides(biz?.tool_overrides);
   const categoryModuleIds = new Set<string>(CATEGORY_MODULE_TOOLS.map((t) => t.id));
+  const featureCtx = {
+    businessType: biz?.business_type,
+    industryCategory: biz?.industry_category,
+    industrySubcategory: biz?.industry_subcategory,
+    operatingStructures: biz?.operating_structures,
+    services: data?.services,
+    toolOverrides: biz?.tool_overrides,
+    capabilityOverrides: capsQ.data?.overrides,
+    industryCapabilityDefaults: capsQ.data?.defaults,
+    moduleAccess,
+    accountStatus: biz?.account_status,
+  };
   const nav = buildManageNav(NAV, {
     current,
     allowed: (id) =>
       !(viewing && hiddenInViewAs(id as Tab)) && !sectionHidden(id, moduleAccess) && capAllowed(id),
-    inMenu: (id) => toolVisible(biz?.business_type, id, biz?.tool_overrides),
+    inMenu: (id) => isToolVisibleForContext(featureCtx, id),
     // Completely hide tools the owner explicitly switched OFF and incompatible industry modules
     // (menu / orders / rooms / shoots) instead of dumping them into "More tools (not in your menu)".
     keepHidden: (id) => {
@@ -481,6 +506,30 @@ function ManagePage() {
                 public review and booking pages will go live once an admin approves your account.
               </div>
             )}
+            {(() => {
+              if (data.business.subscription_status !== "demo" || !data.business.demo_end_date) return null;
+              const daysLeft = Math.ceil((Date.parse(data.business.demo_end_date) - Date.now()) / 86_400_000);
+              if (!Number.isFinite(daysLeft) || daysLeft > 7) return null;
+              const expired = daysLeft <= 0;
+              return (
+                <div
+                  role="status"
+                  className={cn(
+                    "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-sm",
+                    expired ? "border-destructive/40 bg-destructive/10 text-destructive" : "alert-clear-warning",
+                  )}
+                >
+                  <span>
+                    {expired
+                      ? "Your free trial has ended. Upgrade now to keep all growth tools active."
+                      : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
+                  </span>
+                  <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => go("plan")}>
+                    View plans
+                  </Button>
+                </div>
+              );
+            })()}
             {viewing && viewAs?.mode === "assist" && (
               <AssistPanel session={viewAs} business={data.business} />
             )}
@@ -617,6 +666,9 @@ function ManagePage() {
                   <MenuToolsDialog
                     businessId={businessId}
                     businessType={data.business.business_type}
+                    industryCategory={data.business.industry_category}
+                    operatingStructures={data.business.operating_structures}
+                    services={data.services}
                     overrides={data.business.tool_overrides}
                     open={menuOpen}
                     onOpenChange={setMenuOpen}
@@ -646,7 +698,7 @@ function ManagePage() {
                 })()}
                 {sectionHidden(current, moduleAccess) ? (
                   <FeatureOffNotice />
-                ) : !capAllowed(current) ? (
+                ) : current === "google_profile" && !googleQ.data?.configured ? null : !capAllowed(current) ? (
                   <div className="alert-clear-warning space-y-3 rounded-2xl p-6">
                     <h2 className="text-lg font-bold">
                       Module not enabled for this business industry
@@ -666,7 +718,16 @@ function ManagePage() {
                 ) : (
                   <>
                     {current === "overview" && (
-                      <OverviewTab business={data.business} onGo={(t, tpl) => go(t as Tab, tpl)} />
+                      <div className="space-y-6">
+                        <LiveOpsDeskBanner
+                          businessId={businessId}
+                          allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
+                          onJump={(t) => go(t as Tab)}
+                          title="Live operations pulse"
+                          description="Real-time status across your kitchen/bar, waiter pass, dispatch, rooms, housekeeping, queue, and service jobs."
+                        />
+                        <OverviewTab business={data.business} onGo={(t, tpl) => go(t as Tab, tpl)} />
+                      </div>
                     )}
                     {current === "profile" && (
                       <div className="grid gap-5">
@@ -690,6 +751,7 @@ function ManagePage() {
                         business={data.business}
                         team={data.team}
                         services={data.services}
+                        onOpenTab={(t) => go(t as Tab)}
                       />
                     )}
                     {current === "qr" && <QrTab business={data.business} />}
@@ -817,9 +879,8 @@ function ManagePage() {
                       />
                     )}
                     {MODULE_IDS.has(current) &&
-                      (current !== "google_profile" ||
-                        isAdmin ||
-                        Boolean(googleQ.data?.configured)) && (
+                      !BASE_NAV_IDS.has(current) &&
+                      (current !== "google_profile" || Boolean(googleQ.data?.configured)) && (
                         <ModuleView
                           id={current}
                           businessId={businessId}

@@ -14,6 +14,7 @@ import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { limitState } from "@/lib/plan-limits";
 import { locationTypeLabel } from "@/lib/review-locations";
 import { UseMyLocationButton } from "@/components/people/ShiftsTab";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
 
 type Branch = Tables<"branches">;
 type Department = Tables<"departments">;
@@ -43,10 +44,10 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
     },
   });
   const refresh = () => {
-    qc.invalidateQueries({ queryKey: key });
-    qc.invalidateQueries({ queryKey: ["portfolio"] });
-    // A removed branch takes its own QR codes with it; re-read the location and QR screens too.
-    for (const k of ["locations", "review-qr-panel", "qr-codes", "review-qr-report", "main-review-qr"]) qc.invalidateQueries({ queryKey: [k, businessId] });
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["portfolio"] });
+    // A removed branch takes its own QR codes with it; re-read all dependent location/QR/review caches.
+    void invalidateBusinessConfig(qc, businessId, ["locations"]);
   };
 
   const [branchForm, setBranchForm] = useState<typeof emptyBranch | null>(null);

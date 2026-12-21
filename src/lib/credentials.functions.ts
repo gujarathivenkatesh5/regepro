@@ -37,9 +37,12 @@ async function loadRow(id: string) {
   return { admin: supabaseAdmin, row: data };
 }
 
+import { asUntypedDb } from "./untyped-db";
+
 async function logEvent(credentialId: string, actor: string, action: "created" | "updated" | "revealed" | "rotated" | "revoked" | "tested", detail: Record<string, unknown> = {}) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  await supabaseAdmin.from("integration_credential_events").insert({ credential_id: credentialId, actor_id: actor, action, detail: detail as never });
+  const { error } = await supabaseAdmin.from("integration_credential_events").insert({ credential_id: credentialId, actor_id: actor, action, detail: detail as never });
+  if (error) console.error("[credentials] failed to record credential event:", error.message);
 }
 
 const LIST_COLS = "id, scope, business_id, group_id, provider, label, environment, client_id, project_id, account_id, redirect_uri, endpoint, webhook_url, scopes, secret_hints, token_expires_at, status, last_test_at, last_success_at, last_error, usage_count, quota_limit, rotated_at, revoked_at, created_at, updated_at";
@@ -153,11 +156,15 @@ export const revokeCredential = createServerFn({ method: "POST" })
     if (error) throw new Error("Could not revoke the credential");
     await logEvent(data.id, context.userId, "revoked", { reason: data.reason });
     // Resolve any open API Control Tower errors for this revoked credential.
-    await (admin as unknown as { from: (t: string) => { update: (v: Record<string, unknown>) => { eq: (c: string, val: string) => { eq: (c: string, val: string) => PromiseLike<unknown> } } } })
+    const tower = asUntypedDb(admin);
+    const { error: resolveErr } = await tower
       .from("api_error_logs")
-      .update({ resolution_status: "resolved", resolved_at: new Date().toISOString(), resolved_by: context.userId })
+      .update({ resolution_status: "resolved", resolved_at: new Date().toISOString() })
       .eq("credential_id", data.id)
       .eq("resolution_status", "open");
+    if (resolveErr) {
+      console.error("[credentials] failed to resolve api error logs on revoke:", resolveErr.message);
+    }
     return { ok: true };
   });
 
@@ -170,52 +177,63 @@ export const testCredential = createServerFn({ method: "POST" })
     const { admin, row } = await loadRow(data.id);
     await assertScope(context as unknown as Ctx, row);
     if (row.revoked_at) throw new Error("This credential was revoked");
+    const startedAt = Date.now();
     const result = await testProvider(row, await openSecrets(row.secrets_ciphertext, row.secrets_iv));
+    const latencyMs = Math.max(0, Date.now() - startedAt);
     if (result.tested) {
+      const { classifyApiError, redactSecrets } = await import("./api-diagnostics");
+      const safeMsg = redactSecrets(result.message).slice(0, 500);
       const now = new Date().toISOString();
-      await admin.from("integration_credentials").update({
-        status: result.ok ? "ok" : "failed", last_test_at: now, last_error: result.ok ? "" : result.message.slice(0, 500),
+      const { error: updErr } = await admin.from("integration_credentials").update({
+        status: result.ok ? "ok" : "failed", last_test_at: now, last_error: result.ok ? "" : safeMsg,
         ...(result.ok ? { last_success_at: now } : {}),
       }).eq("id", data.id);
-      await logEvent(data.id, context.userId, "tested", { ok: result.ok, message: result.message.slice(0, 300) });
+      if (updErr) throw new Error("Could not save credential test status");
+      await logEvent(data.id, context.userId, "tested", { ok: result.ok, message: safeMsg.slice(0, 300) });
       // Sync probe outcome into API Control Tower health checks & error logs.
-      const { classifyApiError, redactSecrets } = await import("./api-diagnostics");
-      const tower = admin as unknown as {
-        from: (t: string) => {
-          insert: (v: Record<string, unknown>) => PromiseLike<unknown>;
-          update: (v: Record<string, unknown>) => { eq: (c: string, val: string) => { eq: (c: string, val: string) => PromiseLike<unknown> } };
-        };
-      };
-      const safeMsg = redactSecrets(result.message).slice(0, 500);
-      await tower.from("api_health_checks").insert({
+      const tower = asUntypedDb(admin);
+      const classified = result.ok ? null : classifyApiError(null, safeMsg);
+      const resultLabel = result.ok
+        ? "Connected successfully"
+        : classified!.category.replace(/_/g, " ");
+      const { error: hcErr } = await tower.from("api_health_checks").insert({
         credential_id: data.id,
-        provider: row.provider,
-        scope: row.scope,
         business_id: row.business_id,
-        status: result.ok ? "connected" : "invalid_credentials",
+        provider: row.provider,
+        ok: result.ok,
+        tested: true,
+        latency_ms: latencyMs,
+        result_label: resultLabel,
         message: safeMsg,
-        checks: { test_ran: true, ok: result.ok },
-        checked_by: context.userId,
         checked_at: now,
       });
+      if (hcErr) {
+        console.error("[credentials] failed to record health check:", hcErr.message);
+      }
       if (result.ok) {
-        await tower
+        const { error: resErr } = await tower
           .from("api_error_logs")
-          .update({ resolution_status: "resolved", resolved_at: now, resolved_by: context.userId })
+          .update({ resolution_status: "resolved", resolved_at: now })
           .eq("credential_id", data.id)
           .eq("resolution_status", "open");
+        if (resErr) {
+          console.error("[credentials] failed to resolve open api error logs:", resErr.message);
+        }
       } else {
-        const cls = classifyApiError(null, safeMsg);
-        await tower.from("api_error_logs").insert({
+        const { error: logErr } = await tower.from("api_error_logs").insert({
           credential_id: data.id,
+          business_id: row.business_id,
+          scope: row.scope,
           provider: row.provider,
           integration_name: row.label || row.provider,
-          business_id: row.business_id,
-          error_category: cls.category,
-          message: safeMsg,
-          recommended_action: cls.action,
+          error_category: classified!.category,
+          error_message: classified!.message,
+          recommended_action: classified!.action,
           resolution_status: "open",
         });
+        if (logErr) {
+          console.error("[credentials] failed to record api error log:", logErr.message);
+        }
       }
     }
     return result;

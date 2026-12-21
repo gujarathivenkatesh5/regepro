@@ -93,14 +93,13 @@ export function WorldwideOsHub({ businessId }: ModuleProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-xl font-bold">
-              <Globe2 className="size-5 text-primary" /> Worldwide Business OS
+              <Inbox className="size-5 text-primary" /> Inbox, portal &amp; billing
             </h2>
             <p className="text-sm text-muted-foreground">
-              Unified inbox, client portal e-signatures, recurring billing, automation playbooks,
-              website widgets, global tax regimes, and accounting exports.
+              Unified customer inbox, e-sign proposals &amp; contracts, recurring billing,
+              automation playbooks, embeddable widgets, tax regimes, and accounting exports.
             </p>
           </div>
-          <Badge variant="secondary">Global Ready</Badge>
         </div>
       </div>
 

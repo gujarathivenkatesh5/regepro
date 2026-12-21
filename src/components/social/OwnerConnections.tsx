@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { toast } from 'sonner';
 import { Link2, RefreshCw, Unplug, ExternalLink, Loader2 } from 'lucide-react';
@@ -20,16 +20,17 @@ function waitForConsent(popup:Window,origin:string,provider:SocialProvider):Prom
  });
 }
 export function OwnerConnections({businessId}:{businessId:string}) {
+ const qc=useQueryClient();
  const list=useServerFn(listOwnerConnections);const start=useServerFn(startOwnerOAuth);const complete=useServerFn(completeOwnerOAuth);const select=useServerFn(selectOwnerAccount);const disconnect=useServerFn(disconnectOwnerAccount);const refresh=useServerFn(refreshOwnerAccounts);
  const [busy,setBusy]=useState<string|null>(null);
  const query=useQuery({queryKey:['owner-social-connections',businessId],queryFn:()=>list({data:{businessId}})});
  async function connect(provider:SocialProvider){const popup=window.open('about:blank',`owner-oauth-${provider}`,'width=620,height=760');if(!popup){toast.error('Allow popups to connect your account.');return;}setBusy(provider);
-  try{const result=await start({data:{businessId,provider}});const waiting=waitForConsent(popup,result.callbackOrigin,provider);popup.location.href=result.authorizationUrl;const code=await waiting;await complete({data:{businessId,provider,...code}});await query.refetch();toast.success('Account authorized. Select its Page, channel or board.');}
+  try{const result=await start({data:{businessId,provider}});const waiting=waitForConsent(popup,result.callbackOrigin,provider);popup.location.href=result.authorizationUrl;const code=await waiting;await complete({data:{businessId,provider,...code}});await query.refetch();if(provider==='google_profile')await qc.invalidateQueries({queryKey:['google-status',businessId]});toast.success('Account authorized. Select its Page, channel or board.');}
   catch(error){popup.close();toast.error(error instanceof Error ? error.message:'Could not connect account.');}finally{setBusy(null);}
  }
  async function action(provider:SocialProvider,kind:'refresh'|'disconnect'|'select',accountId=''){
   if(kind==='disconnect' && !window.confirm('Disconnect this account from this business? Remove app access in the provider settings if you also want to revoke its provider grant.'))return;
-  setBusy(provider);try{if(kind==='refresh')await refresh({data:{businessId,provider}});else if(kind==='disconnect')await disconnect({data:{businessId,provider}});else await select({data:{businessId,provider,accountId}});await query.refetch();toast.success(kind==='disconnect' ? 'Disconnected from this business. Provider app access can be removed in its settings.' : kind==='refresh' ? 'Account list refreshed.':'Account selection saved.');}catch(error){toast.error(error instanceof Error ? error.message:'Account action failed.');}finally{setBusy(null);}
+  setBusy(provider);try{if(kind==='refresh')await refresh({data:{businessId,provider}});else if(kind==='disconnect')await disconnect({data:{businessId,provider}});else await select({data:{businessId,provider,accountId}});await query.refetch();if(provider==='google_profile')await qc.invalidateQueries({queryKey:['google-status',businessId]});toast.success(kind==='disconnect' ? 'Disconnected from this business. Provider app access can be removed in its settings.' : kind==='refresh' ? 'Account list refreshed.':'Account selection saved.');}catch(error){toast.error(error instanceof Error ? error.message:'Account action failed.');}finally{setBusy(null);}
  }
  if(query.isPending)return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading connected accounts…</p>;
  if(query.error)return <div className="space-y-2"><p role="alert" className="text-sm text-destructive">{query.error.message}</p><Button variant="outline" onClick={()=>void query.refetch()}><RefreshCw/>Retry</Button></div>;

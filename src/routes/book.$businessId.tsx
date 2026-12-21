@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
+import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { bookAppointment, getBookingBusy, getBookingLoad, getBookingPage } from "@/lib/ops-public.functions";
 import { guestsBooked, hoursFor, isBlocked, placesLeft, slotCapacity, usesGuestCapacity } from "@/lib/capacity-rules";
 import { Link } from "@tanstack/react-router";
@@ -93,6 +94,7 @@ function BookPage() {
       <div className="glass rounded-2xl p-6 text-center"><CalendarCheck className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 text-lg font-semibold">{p.require_confirmation ? "Request sent" : "You're booked"}</p>
         <p className="text-sm text-muted-foreground">Booking {done.number} · {date} at {slot}{guestMode ? ` · ${guests} guests` : ""}. {p.require_confirmation ? "The business will confirm with you." : ""}</p>{p.deposit_note && <p className="mt-2 text-sm">{p.deposit_note}</p>}
         <p className="mt-3 text-sm">Need to cancel? <Link className="underline" to="/booking/$token" params={{ token: done.cancel_token }}>Keep this link</Link> — it lets you cancel and frees the place.</p></div>
+      <NextVisitLoopCard businessId={businessId} hideBookLink />
     </PublicShell>
   );
   return (

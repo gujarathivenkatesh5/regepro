@@ -19,8 +19,15 @@ export async function encryptSecret(plain: string, secret: string): Promise<{ ci
 }
 
 export async function decryptSecret(ciphertext: string, iv: string, secret: string): Promise<string> {
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) as BufferSource }, await keyFrom(secret), unb64(ciphertext) as BufferSource);
-  return dec.decode(pt);
+  try {
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) as BufferSource }, await keyFrom(secret), unb64(ciphertext) as BufferSource);
+    return dec.decode(pt);
+  } catch (err) {
+    if (err instanceof Error && err.message === "Encryption secret is missing") throw err;
+    throw new Error(
+      "Could not decrypt this saved key with the current AI_KEYS_SECRET. If this database was restored from another environment/backup, set the original AI_KEYS_SECRET in your env and restart — or re-save the key here.",
+    );
+  }
 }
 
 /** Current month key used for per-key monthly limits, e.g. "2026-11". */

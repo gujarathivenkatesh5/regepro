@@ -9,7 +9,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { createPromotionOffer, listBusinessPromotions, redeemPromotion, reversePromotion, updatePromotionStatus } from "@/lib/promotion.functions";
 import { formatDiscountLabel, MODULE_PROMOTION_REGISTRY, promotionsToCsv, type DiscountType, type PromotionKind } from "@/lib/promotion-engine";
 import type { ModuleProps } from "./common";
-import { publicOrigin } from "@/lib/public-origin";
 import { PromotionShareActions } from "@/components/shared/PromotionShareActions";
 import { PromotionDetailsDialog } from "@/components/shared/PromotionDetailsDialog";
 import type { Tables } from "@/integrations/supabase/types";

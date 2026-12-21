@@ -40,6 +40,10 @@ export function AppreciationQrTab({ businessId, perms }: { businessId: string; p
         supabase.from("staff_qr_codes").select("staff_id, status, created_at").eq("business_id", businessId).limit(5000),
       ]);
       if (staff.error) throw staff.error;
+      if (stats.error) throw stats.error;
+      if (settings.error) throw settings.error;
+      if (biz.error) throw biz.error;
+      if (history.error) throw history.error;
       return {
         staff: staff.data, stats: stats.data ?? [], settings: (settings.data as Settings | null) ?? DEFAULTS,
         business: biz.data ?? { name: "", bid: "", logo_url: "" },

@@ -101,10 +101,11 @@ function Dashboard() {
         if (referral === "attached") toast.success("Partner referral applied");
         toast.success("Your business is registered — waiting for admin approval before going live");
         const p = pending.plan && pending.plan !== "free" ? pending.plan : null;
+        const m: 1 | 12 = pending.months === 12 ? 12 : 1;
         navigate({
           to: "/manage/$businessId",
           params: { businessId: id },
-          search: p ? { tab: "plan", plan: p, months: 1 } : { tab: "setup" },
+          search: p ? { tab: "plan", plan: p, months: m } : { tab: "setup" },
         });
       } catch (err) {
         finishing.current = false;

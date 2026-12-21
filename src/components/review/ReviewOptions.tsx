@@ -1,6 +1,7 @@
 import { Label } from "@/components/ui/label";
 import { languageLabel } from "@/lib/language-script";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { LENGTH_WORD_RANGE } from "@/lib/review-prompt";
 import {
   DEFAULT_REVIEW_SETTINGS,
   languagesFor,
@@ -11,6 +12,14 @@ import {
   type ReviewSettings,
   type ReviewTone,
 } from "@/lib/review-rules";
+
+export const LENGTH_HINT: Record<ReviewLength, string> = {
+  very_short: `${LENGTH_WORD_RANGE.very_short[0]}–${LENGTH_WORD_RANGE.very_short[1]} words`,
+  short: `${LENGTH_WORD_RANGE.short[0]}–${LENGTH_WORD_RANGE.short[1]} words`,
+  medium: `${LENGTH_WORD_RANGE.medium[0]}–${LENGTH_WORD_RANGE.medium[1]} words`,
+  long: `${LENGTH_WORD_RANGE.long[0]}–${LENGTH_WORD_RANGE.long[1]} words · 2 paragraphs`,
+  very_long: `${LENGTH_WORD_RANGE.very_long[0]}–${LENGTH_WORD_RANGE.very_long[1]} words · 3 paragraphs`,
+};
 
 export type WriterOptions = { language: string; tone: ReviewTone; length: ReviewLength };
 
@@ -38,12 +47,12 @@ export function ReviewOptions({
   const showTone = settings.allowToneChoice;
   if (!showLang && !showLength && !showTone) return null;
 
-  const topCols = showLang && showLength ? "grid-cols-2" : "grid-cols-1";
+  const topCols = showLang && showLength ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1";
 
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 gap-3">
       {(showLang || showLength) && (
-        <div className={`grid gap-3 ${topCols}`}>
+        <div className={`grid min-w-0 gap-3 ${topCols}`}>
           {showLang && (
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor={`${idPrefix}-lang`}>Language</Label>

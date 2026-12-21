@@ -13,6 +13,14 @@ export const reviewGenerationInputSchema = z.object({
   subServices: z.array(z.string().trim().max(100)).max(30),
   checklistIds: z.array(z.string().uuid()).max(30).default([]),
   staffName: z.string().trim().max(100).nullable(),
+  /** Optional multi-staff selection (e.g. Salesman + Valet Parking). Backwards compatible with staffName. */
+  staffNames: z.array(z.string().trim().max(100)).max(6).optional(),
+  /** Optional per-staff customer note (key = exact staff name) describing what each person helped with. */
+  staffNotes: z.record(z.string().max(100), z.string().trim().max(240)).optional(),
+  /** Optional per-staff service attribution (key = exact staff name, value = selected service UUIDs). */
+  staffServiceMap: z.record(z.string().max(100), z.array(z.string().uuid()).max(10)).optional(),
+  /** Optional dynamic experience aspect labels (whitelisted server-side against category + selected services). */
+  experienceAspects: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
   staffCode: z.string().max(40).nullable().optional(),
   experience: z.string().trim().max(1000),
   language: z.enum(REVIEW_LANGUAGES),

@@ -1,4 +1,6 @@
 import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
+import { ReadyFollowUpsPanel } from "@/components/crm/ReadyFollowUpsPanel";
+import { readAllPages } from "@/lib/complete-read";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -7,6 +9,7 @@ import {
   ExternalLink,
   Info,
   LayoutTemplate,
+  MessageCircle,
   QrCode,
   RefreshCw,
   SlidersHorizontal,
@@ -121,43 +124,58 @@ export function GrowthTab({ businessId }: { businessId: string }) {
     queryKey: ["growth", businessId, startIso, endIso],
     queryFn: async () => {
       const [events, leads, inbox, drafts, feedback, pages] = await Promise.all([
-        supabase
-          .from("growth_events")
-          .select("event, source, landing_page_id, created_at")
-          .eq("business_id", businessId)
-          .gte("created_at", startIso)
-          .lte("created_at", endIso)
-          .limit(20000),
-        supabase
-          .from("leads")
-          .select("status, landing_page_id, campaign, created_at")
-          .eq("business_id", businessId)
-          .gte("created_at", startIso)
-          .lte("created_at", endIso)
-          .limit(5000),
-        supabase
-          .from("review_inbox")
-          .select("rating, reply_status, review_date")
-          .eq("business_id", businessId)
-          .gte("review_date", start)
-          .lte("review_date", end)
-          .limit(5000),
-        supabase
-          .from("review_drafts")
-          .select("created_at")
-          .eq("business_id", businessId)
-          .gte("created_at", startIso)
-          .lte("created_at", endIso)
-          .limit(5000),
-        supabase
-          .from("feedback")
-          .select("created_at")
-          .eq("business_id", businessId)
-          .is("deleted_at", null)
-          .is("archived_at", null)
-          .gte("created_at", startIso)
-          .lte("created_at", endIso)
-          .limit(5000),
+        readAllPages((from, to) =>
+          supabase
+            .from("growth_events")
+            .select("event, source, landing_page_id, created_at")
+            .eq("business_id", businessId)
+            .gte("created_at", startIso)
+            .lte("created_at", endIso)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("leads")
+            .select("status, source, landing_page_id, campaign, created_at")
+            .eq("business_id", businessId)
+            .gte("created_at", startIso)
+            .lte("created_at", endIso)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("review_inbox")
+            .select("rating, reply_status, review_date")
+            .eq("business_id", businessId)
+            .gte("review_date", start)
+            .lte("review_date", end)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("review_drafts")
+            .select("created_at")
+            .eq("business_id", businessId)
+            .gte("created_at", startIso)
+            .lte("created_at", endIso)
+            .order("id")
+            .range(from, to),
+        ),
+        readAllPages((from, to) =>
+          supabase
+            .from("feedback")
+            .select("created_at")
+            .eq("business_id", businessId)
+            .is("deleted_at", null)
+            .is("archived_at", null)
+            .gte("created_at", startIso)
+            .lte("created_at", endIso)
+            .order("id")
+            .range(from, to),
+        ),
         supabase
           .from("landing_pages")
           .select("id, title, slug, status")
@@ -167,11 +185,11 @@ export function GrowthTab({ businessId }: { businessId: string }) {
           .neq("status", "archived"),
       ]);
       return {
-        events: events.data ?? [],
-        leads: leads.data ?? [],
-        inbox: inbox.data ?? [],
-        drafts: drafts.data ?? [],
-        feedback: feedback.data ?? [],
+        events,
+        leads,
+        inbox,
+        drafts,
+        feedback,
         pages: pages.data ?? [],
       };
     },
@@ -195,7 +213,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
       totalClicks: c("whatsapp_click") + c("phone_click") + c("directions_click") + c("cta_click"),
       leads: leads.length,
       won: leads.filter((l) => l.status === "won").length,
-      bookings: leads.filter((l) => l.landing_page_id).length,
+      bookings: leads.filter((l) => l.landing_page_id && l.source !== "business_profile").length,
       reviews: inbox.length,
       avg: inbox.length
         ? (inbox.reduce((a, r) => a + r.rating, 0) / inbox.length).toFixed(1)
@@ -214,7 +232,12 @@ export function GrowthTab({ businessId }: { businessId: string }) {
     const ev = data?.events ?? [];
     const visits = countByDay(
       ev
-        .filter((e) => e.event === "landing_view" || e.event === "review_page_view")
+        .filter(
+          (e) =>
+            e.event === "landing_view" ||
+            e.event === "review_page_view" ||
+            e.event === "card_view",
+        )
         .map((e) => e.created_at),
       keys,
     );
@@ -242,7 +265,9 @@ export function GrowthTab({ businessId }: { businessId: string }) {
     const views = (data?.events ?? []).filter(
       (e) => e.event === "landing_view" && e.landing_page_id === p.id,
     ).length;
-    const leads = (data?.leads ?? []).filter((l) => l.landing_page_id === p.id).length;
+    const leads = (data?.leads ?? []).filter(
+      (l) => l.landing_page_id === p.id && l.source !== "business_profile",
+    ).length;
     return { ...p, views, leads, rate: conversionRate(views, leads) };
   });
 
@@ -365,6 +390,9 @@ export function GrowthTab({ businessId }: { businessId: string }) {
             <TabsTrigger value="sources">
               <QrCode className="size-3.5" /> Campaigns &amp; QR ({sourceRows.length})
             </TabsTrigger>
+            <TabsTrigger value="followups">
+              <MessageCircle className="size-3.5" /> Ready Follow-Ups
+            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -476,7 +504,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         </TabsContent>
 
         <TabsContent value="pages" className="mt-0 grid gap-4">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <Stat label="Landing visits" value={v(m.landingViews)} />
             <Stat label="Landing leads" value={v(m.bookings)} />
             <Stat
@@ -596,6 +624,10 @@ export function GrowthTab({ businessId }: { businessId: string }) {
               )}
             </SectionCard>
           )}
+        </TabsContent>
+
+        <TabsContent value="followups" className="mt-0 grid gap-4">
+          <ReadyFollowUpsPanel businessId={businessId} />
         </TabsContent>
       </Tabs>
     </div>

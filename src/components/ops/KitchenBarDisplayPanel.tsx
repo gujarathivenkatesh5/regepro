@@ -1,19 +1,69 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, ChefHat, Clock, Printer, RefreshCw, Wine, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  BellRing,
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Columns3,
+  LayoutGrid,
+  Printer,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+  Wine,
+  XCircle,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import {
+  acknowledgeTableCall,
   advanceKotTicketStatus,
   getOpsWorkspace,
   rejectKotItem,
   reprintKotTicket,
+  type KotTicketRow,
 } from "@/lib/ops-suite.functions";
-import { isTicketDelayed, TICKET_NEXT_STATUS } from "@/lib/ops-suite-rules";
+import {
+  isTicketDelayed,
+  TICKET_NEXT_STATUS,
+  TICKET_STATUS_META,
+  type TicketStatus,
+} from "@/lib/ops-suite-rules";
 import type { ModuleScreenProps } from "./registry";
+
+const BOARD_LANES: { id: TicketStatus; label: string }[] = [
+  { id: "new", label: "New" },
+  { id: "accepted", label: "Accepted" },
+  { id: "preparing", label: "Preparing" },
+  { id: "ready", label: "Ready (Pass)" },
+];
+
+function playChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {
+    // Browser blocked autoplay audio
+  }
+}
 
 export function KitchenBarDisplayPanel({
   businessId,
@@ -24,13 +74,20 @@ export function KitchenBarDisplayPanel({
 }) {
   const qc = useQueryClient();
   const [kind, setKind] = useState<"kot" | "bot" | "all">(defaultKind);
+  const [stationFilter, setStationFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<TicketStatus | "active">("active");
+  const [viewMode, setViewMode] = useState<"board" | "grid">("board");
   const [showClosed, setShowClosed] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
+  const prevNewCountRef = useRef<number | null>(null);
 
   const loadFn = useServerFn(getOpsWorkspace);
   const advanceFn = useServerFn(advanceKotTicketStatus);
-  const rejectItemFn = useServerFn(rejectKotItem);
+  const itemFn = useServerFn(rejectKotItem);
   const reprintFn = useServerFn(reprintKotTicket);
+  const ackFn = useServerFn(acknowledgeTableCall);
 
   const q = useQuery({
     queryKey: ["ops-suite", businessId],
@@ -38,23 +95,294 @@ export function KitchenBarDisplayPanel({
     refetchInterval: 5000,
   });
 
-  const tickets = (q.data?.tickets ?? []).filter((t) => {
-    if (kind !== "all" && t.ticket_kind !== kind) return false;
-    if (!showClosed && (t.status === "served" || t.status === "cancelled")) return false;
-    return true;
-  });
+  // Live 15s elapsed timer
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const allTickets = useMemo(() => q.data?.tickets ?? [], [q.data?.tickets]);
+  const stations = useMemo(() => {
+    const names = new Set<string>();
+    for (const t of allTickets) {
+      if (kind !== "all" && t.ticket_kind !== kind) continue;
+      names.add(t.station_name);
+    }
+    return [...names].sort();
+  }, [allTickets, kind]);
+
+  const newTicketCount = useMemo(
+    () =>
+      allTickets.filter(
+        (t) => t.status === "new" && (kind === "all" || t.ticket_kind === kind),
+      ).length,
+    [allTickets, kind],
+  );
+
+  useEffect(() => {
+    if (
+      soundOn &&
+      prevNewCountRef.current !== null &&
+      newTicketCount > prevNewCountRef.current
+    ) {
+      playChime();
+    }
+    prevNewCountRef.current = newTicketCount;
+  }, [newTicketCount, soundOn]);
+
+  const tickets = useMemo(
+    () =>
+      allTickets.filter((t) => {
+        if (kind !== "all" && t.ticket_kind !== kind) return false;
+        if (stationFilter !== "all" && t.station_name !== stationFilter) return false;
+        if (viewMode === "grid" && statusFilter !== "active" && t.status !== statusFilter) {
+          return false;
+        }
+        if (!showClosed && (t.status === "served" || t.status === "cancelled")) return false;
+        return true;
+      }),
+    [allTickets, kind, stationFilter, viewMode, statusFilter, showClosed],
+  );
+
+  const waiterCalls = q.data?.waiterCalls ?? [];
+  const counts = useMemo(() => {
+    const relevant = allTickets.filter((t) => kind === "all" || t.ticket_kind === kind);
+    return {
+      new: relevant.filter((t) => t.status === "new").length,
+      accepted: relevant.filter((t) => t.status === "accepted").length,
+      preparing: relevant.filter((t) => t.status === "preparing").length,
+      ready: relevant.filter((t) => t.status === "ready").length,
+      delayed: relevant.filter((t) =>
+        isTicketDelayed(t.created_at, t.target_prep_min, t.status, nowMs),
+      ).length,
+    };
+  }, [allTickets, kind, nowMs]);
 
   async function act(key: string, fn: () => Promise<unknown>, okMsg: string) {
     setBusy(key);
     try {
       await fn();
       toast.success(okMsg);
-      await qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["staff-ops-pulse", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update ticket");
     } finally {
       setBusy(null);
     }
+  }
+
+  function renderTicketCard(t: KotTicketRow) {
+    const delayed = isTicketDelayed(t.created_at, t.target_prep_min, t.status, nowMs);
+    const elapsed = Math.max(
+      0,
+      Math.floor((nowMs - new Date(t.created_at).getTime()) / 60_000),
+    );
+    const next = TICKET_NEXT_STATUS[t.status];
+    const meta = TICKET_STATUS_META[t.status] ?? TICKET_STATUS_META.new;
+    return (
+      <article
+        key={t.id}
+        className={`flex flex-col gap-3 rounded-2xl border p-4 ${
+          delayed
+            ? "border-destructive bg-destructive/5"
+            : t.status === "ready"
+              ? "border-success/50 bg-success/5"
+              : t.ticket_kind === "bot"
+                ? "border-secondary/40 bg-card"
+                : "border-border bg-card"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-sm font-bold">{t.ticket_no}</span>
+              <Badge variant={t.ticket_kind === "bot" ? "secondary" : "outline"}>
+                {t.station_name}
+              </Badge>
+              {t.priority !== "normal" && (
+                <Badge variant="destructive" className="uppercase">
+                  {t.priority}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t.table_label ? `Table ${t.table_label}` : t.order_type.replace("_", " ")}
+              {t.waiter_name ? ` · ${t.waiter_name}` : ""}
+            </p>
+          </div>
+          <div className="text-right">
+            <Badge
+              variant={delayed ? "destructive" : "outline"}
+              className={delayed ? "" : meta.badgeClass}
+            >
+              {meta.label}
+            </Badge>
+            <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground tabular-nums">
+              {delayed && <AlertTriangle className="size-3 text-destructive" />}
+              <Clock className="size-3" /> {elapsed}m / {t.target_prep_min}m
+            </p>
+          </div>
+        </div>
+
+        <ul className="divide-y divide-border text-sm">
+          {t.items.map((it) => {
+            const done = it.status === "ready" || it.status === "served";
+            const bad = it.status === "rejected" || it.status === "cancelled";
+            const itemNext =
+              it.status === "new" ? "preparing" : it.status === "preparing" ? "ready" : null;
+            return (
+              <li key={it.id} className="flex items-start justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className={`font-medium ${bad ? "line-through opacity-50" : done ? "text-success" : ""}`}>
+                    {it.qty}× {it.item_name}
+                  </p>
+                  {(it.customizations || it.special_note) && (
+                    <p className="text-xs text-muted-foreground">
+                      {[it.customizations, it.special_note].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  {it.reject_reason && (
+                    <p className="text-xs text-destructive">Rejected: {it.reject_reason}</p>
+                  )}
+                </div>
+                {t.status !== "served" && t.status !== "cancelled" && !bad && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {itemNext && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px] capitalize"
+                        disabled={busy === it.id}
+                        onClick={() =>
+                          void act(
+                            it.id,
+                            () =>
+                              itemFn({
+                                data: {
+                                  businessId,
+                                  itemId: it.id,
+                                  status: itemNext,
+                                },
+                              }),
+                            `${it.item_name} → ${itemNext}`,
+                          )
+                        }
+                      >
+                        {itemNext === "ready" ? <CheckCircle2 className="size-3" /> : null}
+                        {itemNext}
+                      </Button>
+                    )}
+                    {!done && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-1.5 text-xs text-destructive"
+                        title="Reject item"
+                        onClick={() => {
+                          const reason = window.prompt(`Reason for rejecting ${it.item_name}?`);
+                          if (reason) {
+                            void act(
+                              it.id,
+                              () =>
+                                itemFn({
+                                  data: {
+                                    businessId,
+                                    itemId: it.id,
+                                    status: "rejected",
+                                    reason,
+                                  },
+                                }),
+                              "Item rejected & logged",
+                            );
+                          }
+                        }}
+                      >
+                        <XCircle className="size-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        {t.note && (
+          <p className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
+            Note: {t.note}
+          </p>
+        )}
+
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+          {next && (
+            <Button
+              size="sm"
+              variant="hero"
+              className="flex-1 capitalize"
+              disabled={busy === t.id}
+              onClick={() =>
+                void act(
+                  t.id,
+                  () => advanceFn({ data: { businessId, ticketId: t.id, status: next } }),
+                  `Ticket marked ${next}`,
+                )
+              }
+            >
+              Mark {next}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy === t.id}
+            onClick={() =>
+              void act(
+                t.id,
+                () =>
+                  reprintFn({ data: { businessId, ticketId: t.id } }).then(() => {
+                    window.print();
+                  }),
+                `Reprint logged (${t.reprint_count + 1})`,
+              )
+            }
+          >
+            <Printer className="size-3.5" />
+            {t.reprint_count > 0 ? ` (${t.reprint_count})` : ""}
+          </Button>
+          {t.status !== "served" && t.status !== "cancelled" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-destructive"
+              onClick={() => {
+                const reason = window.prompt(`Cancel ${t.ticket_no}? Enter reason:`);
+                if (reason) {
+                  void act(
+                    t.id,
+                    () =>
+                      advanceFn({
+                        data: {
+                          businessId,
+                          ticketId: t.id,
+                          status: "cancelled",
+                          reason,
+                        },
+                      }),
+                    "Cancellation ticket recorded",
+                  );
+                }
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </article>
+    );
   }
 
   return (
@@ -64,26 +392,154 @@ export function KitchenBarDisplayPanel({
           <Button
             size="sm"
             variant={kind === "kot" ? "hero" : "outline"}
-            onClick={() => setKind("kot")}
+            onClick={() => {
+              setKind("kot");
+              setStationFilter("all");
+            }}
           >
             <ChefHat className="size-4" /> Kitchen (KOT)
           </Button>
           <Button
             size="sm"
             variant={kind === "bot" ? "hero" : "outline"}
-            onClick={() => setKind("bot")}
+            onClick={() => {
+              setKind("bot");
+              setStationFilter("all");
+            }}
           >
             <Wine className="size-4" /> Bar &amp; Drinks (BOT)
           </Button>
           <Button
             size="sm"
             variant={kind === "all" ? "hero" : "outline"}
-            onClick={() => setKind("all")}
+            onClick={() => {
+              setKind("all");
+              setStationFilter("all");
+            }}
           >
             All Stations
           </Button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={viewMode === "board" ? "secondary" : "outline"}
+            onClick={() => setViewMode("board")}
+            title="Kanban status columns"
+          >
+            <Columns3 className="size-3.5" /> Board
+          </Button>
+          <Button
+            size="sm"
+            variant={viewMode === "grid" ? "secondary" : "outline"}
+            onClick={() => setViewMode("grid")}
+            title="Card grid"
+          >
+            <LayoutGrid className="size-3.5" /> Grid
+          </Button>
+          <Button
+            size="sm"
+            variant={soundOn ? "secondary" : "outline"}
+            onClick={() => setSoundOn((v) => !v)}
+            title="Chime when a new ticket arrives"
+          >
+            {soundOn ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+            <RefreshCw className="size-3.5" /> Refresh
+          </Button>
+        </div>
+      </div>
+
+      {waiterCalls.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">
+          <div className="flex items-center gap-2">
+            <BellRing className="size-4 text-warning" />
+            <span className="font-medium">
+              {waiterCalls.length} active guest call{waiterCalls.length > 1 ? "s" : ""}:{" "}
+              {waiterCalls
+                .slice(0, 3)
+                .map((c) => `${c.table_label ? `Table ${c.table_label}` : "Table"} (${c.kind === "bill_requested" ? "Bill" : "Help"})`)
+                .join(", ")}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy === waiterCalls[0]!.id}
+            onClick={() => {
+              const first = waiterCalls[0]!;
+              void act(
+                first.id,
+                () =>
+                  ackFn({
+                    data: {
+                      businessId,
+                      orderId: first.order_id,
+                      tableId: first.table_id,
+                      kind: first.kind,
+                    },
+                  }),
+                "Call acknowledged",
+              );
+            }}
+          >
+            Acknowledge first
+          </Button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">New</p>
+          <p className="text-2xl font-bold text-primary tabular-nums">{counts.new}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Accepted</p>
+          <p className="text-2xl font-bold tabular-nums">{counts.accepted}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Preparing</p>
+          <p className="text-2xl font-bold text-warning tabular-nums">{counts.preparing}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Ready (Pass)</p>
+          <p className="text-2xl font-bold text-success tabular-nums">{counts.ready}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Delayed now</p>
+          <p className="text-2xl font-bold text-destructive tabular-nums">{counts.delayed}</p>
+        </div>
+      </div>
+
+      {stations.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant={stationFilter === "all" ? "secondary" : "ghost"}
+            className="h-7 text-xs"
+            onClick={() => setStationFilter("all")}
+          >
+            All stations
+          </Button>
+          {stations.map((s) => (
+            <Button
+              key={s}
+              size="sm"
+              variant={stationFilter === s ? "secondary" : "ghost"}
+              className="h-7 text-xs"
+              onClick={() => setStationFilter(s)}
+            >
+              {s}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      <SectionCard
+        title={kind === "bot" ? "Bar Display System (BOT)" : "Live Kitchen Display System (KOT)"}
+        description="Auto-refreshes every 5 seconds. Item and ticket status sync across kitchen, bar, waiter pass, and customer orders."
+        actions={
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <input
               type="checkbox"
@@ -92,227 +548,58 @@ export function KitchenBarDisplayPanel({
             />
             Show served / cancelled
           </label>
-          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
-            <RefreshCw className="size-3.5" /> Refresh
-          </Button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Active KOTs</p>
-          <p className="text-2xl font-bold tabular-nums">{q.data?.analytics.activeKotCount ?? 0}</p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Active BOTs</p>
-          <p className="text-2xl font-bold tabular-nums">{q.data?.analytics.activeBotCount ?? 0}</p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Avg Prep Time</p>
-          <p className="text-2xl font-bold tabular-nums">
-            {q.data?.analytics.avgPrepMin ?? 0} <span className="text-sm font-normal">min</span>
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Delayed Now</p>
-          <p className="text-2xl font-bold text-destructive tabular-nums">
-            {
-              tickets.filter((t) => isTicketDelayed(t.created_at, t.target_prep_min, t.status))
-                .length
-            }
-          </p>
-        </div>
-      </div>
-
-      <SectionCard
-        title={kind === "bot" ? "Bar Display System (BOT)" : "Live Kitchen Display System (KOT)"}
-        description="Touch-ready station tickets auto-refresh every 5 seconds. Every accept, delay, rejection, and reprint is logged."
+        }
       >
+        {viewMode === "grid" && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {(["active", "new", "accepted", "preparing", "ready"] as const).map((st) => (
+              <Button
+                key={st}
+                size="sm"
+                variant={statusFilter === st ? "secondary" : "ghost"}
+                className="h-7 text-xs capitalize"
+                onClick={() => setStatusFilter(st)}
+              >
+                {st === "active" ? "All active" : TICKET_STATUS_META[st].label}
+              </Button>
+            ))}
+          </div>
+        )}
+
         {tickets.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             No {showClosed ? "" : "active "}tickets in this queue. Place a POS or QR table order to
             route items here automatically.
           </p>
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {tickets.map((t) => {
-              const delayed = isTicketDelayed(t.created_at, t.target_prep_min, t.status);
-              const elapsed = Math.max(
-                0,
-                Math.floor((Date.now() - new Date(t.created_at).getTime()) / 60_000),
-              );
-              const next = TICKET_NEXT_STATUS[t.status];
+        ) : viewMode === "board" ? (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {BOARD_LANES.map((lane) => {
+              const laneTickets = tickets.filter((t) => t.status === lane.id);
               return (
-                <article
-                  key={t.id}
-                  className={`flex flex-col gap-3 rounded-2xl border p-4 ${
-                    delayed
-                      ? "border-destructive bg-destructive/5"
-                      : t.ticket_kind === "bot"
-                        ? "border-secondary/40 bg-card"
-                        : "border-border bg-card"
-                  }`}
+                <div
+                  key={lane.id}
+                  className="space-y-3 rounded-2xl border border-border bg-muted/20 p-3"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-sm font-bold">{t.ticket_no}</span>
-                        <Badge variant={t.ticket_kind === "bot" ? "secondary" : "outline"}>
-                          {t.station_name}
-                        </Badge>
-                        {t.priority !== "normal" && (
-                          <Badge variant="destructive" className="uppercase">
-                            {t.priority}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {t.table_label ? `Table ${t.table_label}` : t.order_type.replace("_", " ")}
-                        {t.waiter_name ? ` · ${t.waiter_name}` : ""}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <Badge variant={delayed ? "destructive" : "default"} className="capitalize">
-                        {t.status}
-                      </Badge>
-                      <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground tabular-nums">
-                        {delayed && <AlertTriangle className="size-3 text-destructive" />}
-                        <Clock className="size-3" /> {elapsed}m / {t.target_prep_min}m
-                      </p>
-                    </div>
-                  </div>
-
-                  <ul className="divide-y divide-border text-sm">
-                    {t.items.map((it) => (
-                      <li key={it.id} className="flex items-start justify-between gap-2 py-2">
-                        <div className="min-w-0">
-                          <p
-                            className={`font-medium ${
-                              it.status === "rejected" || it.status === "cancelled"
-                                ? "line-through opacity-50"
-                                : ""
-                            }`}
-                          >
-                            {it.qty}× {it.item_name}
-                          </p>
-                          {(it.customizations || it.special_note) && (
-                            <p className="text-xs text-muted-foreground">
-                              {[it.customizations, it.special_note].filter(Boolean).join(" · ")}
-                            </p>
-                          )}
-                          {it.reject_reason && (
-                            <p className="text-xs text-destructive">Rejected: {it.reject_reason}</p>
-                          )}
-                        </div>
-                        {t.status !== "served" &&
-                          t.status !== "cancelled" &&
-                          it.status !== "ready" && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs text-destructive"
-                              title="Reject item"
-                              onClick={() => {
-                                const reason = window.prompt(
-                                  `Reason for rejecting ${it.item_name}?`,
-                                );
-                                if (reason) {
-                                  void act(
-                                    it.id,
-                                    () =>
-                                      rejectItemFn({
-                                        data: {
-                                          businessId,
-                                          itemId: it.id,
-                                          status: "rejected",
-                                          reason,
-                                        },
-                                      }),
-                                    "Item rejected & logged",
-                                  );
-                                }
-                              }}
-                            >
-                              <XCircle className="size-3.5" />
-                            </Button>
-                          )}
-                      </li>
-                    ))}
-                  </ul>
-
-                  {t.note && (
-                    <p className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs">
-                      Note: {t.note}
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {lane.label}
                     </p>
-                  )}
-
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                    {next && (
-                      <Button
-                        size="sm"
-                        variant="hero"
-                        className="flex-1 capitalize"
-                        disabled={busy === t.id}
-                        onClick={() =>
-                          void act(
-                            t.id,
-                            () => advanceFn({ data: { businessId, ticketId: t.id, status: next } }),
-                            `Ticket marked ${next}`,
-                          )
-                        }
-                      >
-                        Mark {next}
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy === t.id}
-                      onClick={() =>
-                        void act(
-                          t.id,
-                          () =>
-                            reprintFn({ data: { businessId, ticketId: t.id } }).then(() => {
-                              window.print();
-                            }),
-                          `Reprint logged (${t.reprint_count + 1})`,
-                        )
-                      }
-                    >
-                      <Printer className="size-3.5" />
-                      {t.reprint_count > 0 ? ` (${t.reprint_count})` : ""}
-                    </Button>
-                    {t.status !== "served" && t.status !== "cancelled" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive"
-                        onClick={() => {
-                          const reason = window.prompt(`Cancel ${t.ticket_no}? Enter reason:`);
-                          if (reason) {
-                            void act(
-                              t.id,
-                              () =>
-                                advanceFn({
-                                  data: {
-                                    businessId,
-                                    ticketId: t.id,
-                                    status: "cancelled",
-                                    reason,
-                                  },
-                                }),
-                              "Cancellation ticket recorded",
-                            );
-                          }
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    )}
+                    <Badge variant="outline" className="tabular-nums">
+                      {laneTickets.length}
+                    </Badge>
                   </div>
-                </article>
+                  {laneTickets.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-muted-foreground">Clear</p>
+                  ) : (
+                    <div className="space-y-3">{laneTickets.map(renderTicketCard)}</div>
+                  )}
+                </div>
               );
             })}
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {tickets.map(renderTicketCard)}
           </div>
         )}
       </SectionCard>

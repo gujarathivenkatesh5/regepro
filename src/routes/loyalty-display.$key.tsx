@@ -17,6 +17,7 @@ import {
   getLoyaltyCounterDisplay,
   type LoyaltyCounterDisplay,
 } from "@/lib/loyalty-counter-qr.functions";
+import { publicOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/loyalty-display/$key")({
   staticData: { sitemap: false },
@@ -110,7 +111,7 @@ function LoyaltyDisplayPage() {
       return;
     }
     let live = true;
-    const scanUrl = `${window.location.origin}/loyalty-checkin?c=${encodeURIComponent(code)}`;
+    const scanUrl = `${publicOrigin()}/loyalty-checkin?c=${encodeURIComponent(code)}`;
     void QRCode.toDataURL(scanUrl, { width: 720, margin: 2, errorCorrectionLevel: "M" }).then(
       (u) => {
         if (live) setQr(u);

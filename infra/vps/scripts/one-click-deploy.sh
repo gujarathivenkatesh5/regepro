@@ -214,7 +214,11 @@ echo "[7/10] Configuring Nginx loopback gateway and SSL..."
 cp "${REPO_DIR}/infra/vps/nginx/rgp-loopback.conf" /etc/nginx/conf.d/rgp-loopback.conf
 nginx -t && systemctl reload nginx
 if [[ "${SKIP_SSL}" == "false" ]]; then
-  bash "${REPO_DIR}/infra/vps/scripts/ssl-setup.sh" "${EMAIL}"
+  bash "${REPO_DIR}/infra/vps/scripts/ssl-setup.sh" "${EMAIL}" "${DOMAIN}"
+  if [[ -n "${SECONDARY_DOMAIN}" && "${SECONDARY_DOMAIN}" != "${DOMAIN}" ]]; then
+    bash "${REPO_DIR}/infra/vps/scripts/ssl-setup.sh" "${EMAIL}" "${SECONDARY_DOMAIN}" || \
+      echo "NOTE: Secondary SSL (${SECONDARY_DOMAIN}) skipped until its DNS points to this VPS."
+  fi
 else
   echo "Skipping SSL setup (--skip-ssl)."
 fi

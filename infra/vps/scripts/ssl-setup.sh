@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Let's Encrypt SSL Setup for reviewgeniepro.app & www.reviewgeniepro.app
+# Let's Encrypt SSL Setup for any ReviewGeniePro domain + www alias
 # Handles fresh-VPS bootstrap cleanly (temporary HTTP ACME webroot vhost first,
 # then swaps to full TLS virtual host with loopback gateway & security headers).
-# Prerequisite: DNS A records for reviewgeniepro.app and www.reviewgeniepro.app
-#               must already point to this VPS IP.
-# Usage: sudo bash infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.app
+# Prerequisite: DNS A records for <domain> and www.<domain> must already point to this VPS IP.
+# Usage:
+#   sudo bash infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.in
+#   sudo bash infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.app
 # =============================================================================
 set -euo pipefail
 
 EMAIL="${1:-}"
-DOMAIN="reviewgeniepro.app"
-WWW_DOMAIN="www.reviewgeniepro.app"
+DOMAIN="${2:-reviewgeniepro.in}"
+WWW_DOMAIN="www.${DOMAIN#www.}"
+DOMAIN="${DOMAIN#www.}"
 
 if [[ -z "${EMAIL}" ]]; then
-  echo "Usage: sudo bash ssl-setup.sh <letsencrypt-email>" >&2
+  echo "Usage: sudo bash ssl-setup.sh <letsencrypt-email> [domain]" >&2
   exit 1
 fi
 
@@ -51,7 +53,7 @@ certbot certonly --webroot \
   --agree-tos --non-interactive --keep-until-expiring
 
 echo "[ssl] 3/4 Installing production TLS Nginx virtual host (+ loopback :8080 gateway)..."
-cp "${REPO_ROOT}/infra/vps/nginx/reviewgeniepro.app.conf" "/etc/nginx/sites-available/${DOMAIN}"
+sed "s/reviewgeniepro\.app/${DOMAIN}/g" "${REPO_ROOT}/infra/vps/nginx/reviewgeniepro.app.conf" > "/etc/nginx/sites-available/${DOMAIN}"
 ln -sf "/etc/nginx/sites-available/${DOMAIN}" "/etc/nginx/sites-enabled/${DOMAIN}"
 rm -f "/etc/nginx/sites-available/${DOMAIN}.acme"
 

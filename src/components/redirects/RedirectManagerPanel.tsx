@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Copy,
   Download,
   Edit3,
   Globe,
@@ -410,28 +411,50 @@ export function RedirectManagerPanel(props: Props) {
   }
 
   const maxDayCount = Math.max(1, ...analytics.byDay.map((d) => d.count));
+  const hasActiveFilters = Boolean(search.trim() || statusFilter !== "all" || codeFilter !== "all" || matchFilter !== "all");
+  const selectCls =
+    "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-ring";
+
+  async function copyUrl(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success("Copied URL");
+    } catch {
+      toast.error("Couldn't copy URL");
+    }
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("all");
+    setCodeFilter("all");
+    setMatchFilter("all");
+    setPage(1);
+  }
 
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 gap-5">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-semibold">
-            <Link2 className="size-5 text-primary" />
-            URL Redirect Manager
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+              <Link2 className="size-4" />
+            </span>
+            <h2 className="truncate text-lg font-semibold sm:text-xl">URL Redirect Manager</h2>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
             {isPlatform
-              ? "Manage server-side HTTP 301/302/307/308 redirects, authorized domains, global limits, and privacy-safe analytics."
-              : `Manage server-side redirects inside your authorized namespace (e.g. /p/${businessId}/..., /r/${businessId}, /shop/${businessId}/...) or verified custom domains.`}
+              ? "Server-side HTTP 301/302/307/308 redirects, authorized domains, global limits, and privacy-safe analytics."
+              : `Manage redirects inside your authorized namespace (e.g. /p/${businessId}/..., /r/${businessId}, /shop/${businessId}/...) or verified custom domains.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="glass" size="sm" onClick={() => openTest()}>
-            <TestTube2 className="size-4" /> Test redirect
+            <TestTube2 className="size-4" /> Test
           </Button>
           <Button variant="glass" size="sm" onClick={handleExport}>
-            <Download className="size-4" /> Export CSV
+            <Download className="size-4" /> Export
           </Button>
           {canManage && (
             <>
@@ -447,90 +470,142 @@ export function RedirectManagerPanel(props: Props) {
       </div>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total redirects</p><p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.total}</p></CardContent></Card>
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Active</p><p className="mt-1 text-2xl font-semibold tabular-nums text-primary">{analytics.active}</p></CardContent></Card>
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Disabled</p><p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.disabled}</p></CardContent></Card>
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total visits</p><p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.totalVisits.toLocaleString()}</p></CardContent></Card>
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Errors</p><p className="mt-1 text-2xl font-semibold tabular-nums text-destructive">{analytics.totalErrors}</p></CardContent></Card>
-        <Card className="bg-card/70"><CardContent className="p-4"><p className="text-xs text-muted-foreground">Top old URL</p><p className="mt-1 truncate text-sm font-medium" title={analytics.topUrls[0]?.source ?? "—"}>{analytics.topUrls[0]?.source ?? "—"}</p></CardContent></Card>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Total redirects</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.total}</p>
+          </CardContent>
+        </Card>
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Active</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">{analytics.active}</p>
+          </CardContent>
+        </Card>
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Disabled</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.disabled}</p>
+          </CardContent>
+        </Card>
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Total visits</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums">{analytics.totalVisits.toLocaleString()}</p>
+          </CardContent>
+        </Card>
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Errors</p>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${analytics.totalErrors > 0 ? "text-destructive" : "text-foreground"}`}>
+              {analytics.totalErrors}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="min-w-0 border-border/70 bg-card/70">
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Top old URL</p>
+            <p
+              className="mt-2 truncate font-mono text-xs font-medium text-foreground"
+              title={analytics.topUrls[0]?.source ?? "—"}
+            >
+              {analytics.topUrls[0]?.source ?? "—"}
+            </p>
+          </CardContent>
+        </Card>
       </div>
 
       {query.error && (
-        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {(query.error as Error).message}
+        <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>{(query.error as Error).message}</span>
         </div>
       )}
 
-      <Tabs defaultValue="rules" className="grid gap-4">
-        <TabsList className="w-fit flex-wrap justify-start">
-          <TabsTrigger value="rules"><Link2 className="mr-1.5 size-3.5" /> Redirect rules ({rules.length})</TabsTrigger>
-          <TabsTrigger value="analytics"><Activity className="mr-1.5 size-3.5" /> Analytics</TabsTrigger>
-          {isPlatform && (
-            <>
-              <TabsTrigger value="domains"><Globe className="mr-1.5 size-3.5" /> Authorized domains ({domains.length})</TabsTrigger>
-              <TabsTrigger value="settings"><Settings2 className="mr-1.5 size-3.5" /> Settings</TabsTrigger>
-            </>
-          )}
-        </TabsList>
+      <Tabs defaultValue="rules" className="grid min-w-0 gap-4">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="w-fit justify-start">
+            <TabsTrigger value="rules"><Link2 className="mr-1.5 size-3.5" /> Rules ({rules.length})</TabsTrigger>
+            <TabsTrigger value="analytics"><Activity className="mr-1.5 size-3.5" /> Analytics</TabsTrigger>
+            {isPlatform && (
+              <>
+                <TabsTrigger value="domains"><Globe className="mr-1.5 size-3.5" /> Domains ({domains.length})</TabsTrigger>
+                <TabsTrigger value="settings"><Settings2 className="mr-1.5 size-3.5" /> Settings</TabsTrigger>
+              </>
+            )}
+          </TabsList>
+        </div>
 
         {/* RULES TAB */}
-        <TabsContent value="rules" className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1">
+        <TabsContent value="rules" className="grid min-w-0 gap-3">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 placeholder="Search source URL, destination, or notes…"
-                className="pl-9"
+                className="h-9 pl-9"
               />
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value as "all" | "active" | "disabled"); setPage(1); }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-            </select>
-            <select
-              value={codeFilter}
-              onChange={(e) => { setCodeFilter(e.target.value); setPage(1); }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="all">All HTTP codes</option>
-              {REDIRECT_STATUS_CODES.map((c) => (
-                <option key={c} value={String(c)}>{c}</option>
-              ))}
-            </select>
-            <select
-              value={matchFilter}
-              onChange={(e) => { setMatchFilter(e.target.value); setPage(1); }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="all">All matches</option>
-              {REDIRECT_MATCH_TYPES.map((m) => (
-                <option key={m} value={m}>{m[0]!.toUpperCase() + m.slice(1)}</option>
-              ))}
-            </select>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "newest" | "visits" | "source" | "status")}
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              <option value="newest">Sort: Newest</option>
-              <option value="visits">Sort: Most visits</option>
-              <option value="source">Sort: Source URL</option>
-              <option value="status">Sort: HTTP code</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value as "all" | "active" | "disabled"); setPage(1); }}
+                className={selectCls}
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="disabled">Disabled</option>
+              </select>
+              <select
+                aria-label="Filter by HTTP status code"
+                value={codeFilter}
+                onChange={(e) => { setCodeFilter(e.target.value); setPage(1); }}
+                className={selectCls}
+              >
+                <option value="all">All codes</option>
+                {REDIRECT_STATUS_CODES.map((c) => (
+                  <option key={c} value={String(c)}>{c}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by match type"
+                value={matchFilter}
+                onChange={(e) => { setMatchFilter(e.target.value); setPage(1); }}
+                className={selectCls}
+              >
+                <option value="all">All matches</option>
+                {REDIRECT_MATCH_TYPES.map((m) => (
+                  <option key={m} value={m}>{m[0]!.toUpperCase() + m.slice(1)}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Sort redirects"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "newest" | "visits" | "source" | "status")}
+                className={selectCls}
+              >
+                <option value="newest">Sort: Newest</option>
+                <option value="visits">Sort: Most visits</option>
+                <option value="source">Sort: Source URL</option>
+                <option value="status">Sort: HTTP code</option>
+              </select>
+              {hasActiveFilters && (
+                <Button size="sm" variant="ghost" onClick={clearFilters}>
+                  Clear
+                </Button>
+              )}
+            </div>
           </div>
 
-          <Card className="overflow-hidden border-border/70">
-            <div className="overflow-x-auto">
+          <Card className="min-w-0 overflow-hidden border-border/70">
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[780px] text-left text-sm">
-                <thead className="border-b border-border bg-secondary/40 text-xs uppercase tracking-wide text-muted-foreground">
+                <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3 font-medium">Source URL</th>
                     <th className="px-4 py-3 font-medium">Destination URL</th>
@@ -545,93 +620,197 @@ export function RedirectManagerPanel(props: Props) {
                 <tbody className="divide-y divide-border/60">
                   {query.isLoading ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                         <Loader2 className="mx-auto size-5 animate-spin" />
                       </td>
                     </tr>
                   ) : pagedRules.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                        No redirect rules match your filters. {canManage ? "Click “Add redirect” or “Bulk import” to create one." : ""}
+                      <td colSpan={8} className="px-4 py-12 text-center">
+                        <p className="text-sm font-medium text-foreground">
+                          {hasActiveFilters ? "No redirects match your filters" : "No URL redirects yet"}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {hasActiveFilters
+                            ? "Try adjusting your search or clearing filters."
+                            : canManage
+                              ? "Create your first redirect or import a CSV batch."
+                              : "Redirects will appear here once created."}
+                        </p>
+                        {!hasActiveFilters && canManage && (
+                          <Button size="sm" variant="hero" className="mt-3" onClick={openNew}>
+                            <Plus className="size-4" /> Add redirect
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ) : (
-                    pagedRules.map((r) => (
-                      <tr key={r.id} className="hover:bg-secondary/20">
-                        <td className="max-w-[220px] px-4 py-3">
-                          <p className="truncate font-mono text-xs text-foreground" title={`${r.source_domain ?? ""}${r.source_path}`}>
-                            {r.source_domain ? `${r.source_domain}` : ""}{r.source_path}
-                          </p>
-                          {r.notes && <p className="truncate text-[11px] text-muted-foreground">{r.notes}</p>}
-                        </td>
-                        <td className="max-w-[220px] px-4 py-3">
-                          <p className="truncate font-mono text-xs text-foreground" title={r.destination_url}>
-                            {r.destination_url}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant={r.status_code === 301 || r.status_code === 308 ? "default" : "secondary"}>
-                            {r.status_code}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 capitalize text-xs text-muted-foreground">{r.match_type}</td>
-                        <td className="px-4 py-3">
-                          <Badge variant={r.enabled ? "default" : "outline"}>
-                            {r.enabled ? "Active" : "Disabled"}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">{Number(r.visits_count || 0).toLocaleString()}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                          {new Date(r.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Test redirect"
-                              onClick={() => openTest(`${r.source_domain ? `https://${r.source_domain}` : activeOrigin}${r.source_path.replace(/\*/g, "sample")}`)}
-                            >
-                              <TestTube2 className="size-4" />
-                            </Button>
-                            {canManage && (
-                              <>
-                                <Button size="icon" variant="ghost" title="Edit" onClick={() => openEdit(r)}>
-                                  <Edit3 className="size-4" />
-                                </Button>
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  title={r.enabled ? "Disable" : "Enable"}
-                                  onClick={() => toggleMut.mutate({ id: r.id, enabled: !r.enabled })}
-                                >
-                                  {r.enabled ? <PauseCircle className="size-4" /> : <PlayCircle className="size-4 text-primary" />}
-                                </Button>
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  title="Delete"
-                                  className="text-destructive"
-                                  onClick={() => {
-                                    if (window.confirm(`Delete redirect "${r.source_path}"?`)) deleteMut.mutate(r.id);
-                                  }}
-                                >
-                                  <Trash2 className="size-4" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                    pagedRules.map((r) => {
+                      const srcFull = `${r.source_domain ? `https://${r.source_domain}` : activeOrigin}${r.source_path}`;
+                      return (
+                        <tr key={r.id} className="transition-colors hover:bg-secondary/20">
+                          <td className="max-w-[230px] px-4 py-3">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate font-mono text-xs font-medium text-foreground" title={`${r.source_domain ?? ""}${r.source_path}`}>
+                                {r.source_domain ? `${r.source_domain}` : ""}{r.source_path}
+                              </p>
+                              <button
+                                type="button"
+                                title="Copy source URL"
+                                onClick={() => copyUrl(srcFull)}
+                                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <Copy className="size-3" />
+                              </button>
+                            </div>
+                            {r.notes && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{r.notes}</p>}
+                          </td>
+                          <td className="max-w-[230px] px-4 py-3">
+                            <div className="flex items-center gap-1.5">
+                              <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
+                              <p className="truncate font-mono text-xs text-foreground" title={r.destination_url}>
+                                {r.destination_url}
+                              </p>
+                              <button
+                                type="button"
+                                title="Copy destination URL"
+                                onClick={() => copyUrl(r.destination_url)}
+                                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <Copy className="size-3" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant={r.status_code === 301 || r.status_code === 308 ? "default" : "secondary"}>
+                              {r.status_code}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 capitalize text-xs text-muted-foreground">{r.match_type}</td>
+                          <td className="px-4 py-3">
+                            <Badge variant={r.enabled ? "default" : "outline"} className="gap-1.5">
+                              <span className={`size-1.5 rounded-full ${r.enabled ? "bg-current" : "bg-muted-foreground"}`} />
+                              {r.enabled ? "Active" : "Disabled"}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-xs font-medium">{Number(r.visits_count || 0).toLocaleString()}</td>
+                          <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                            {new Date(r.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex justify-end gap-0.5">
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                title="Test redirect"
+                                onClick={() => openTest(`${r.source_domain ? `https://${r.source_domain}` : activeOrigin}${r.source_path.replace(/\*/g, "sample")}`)}
+                              >
+                                <TestTube2 className="size-4" />
+                              </Button>
+                              {canManage && (
+                                <>
+                                  <Button size="icon" variant="ghost" title="Edit" onClick={() => openEdit(r)}>
+                                    <Edit3 className="size-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    title={r.enabled ? "Disable" : "Enable"}
+                                    onClick={() => toggleMut.mutate({ id: r.id, enabled: !r.enabled })}
+                                  >
+                                    {r.enabled ? <PauseCircle className="size-4" /> : <PlayCircle className="size-4 text-primary" />}
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    title="Delete"
+                                    className="text-destructive"
+                                    onClick={() => {
+                                      if (window.confirm(`Delete redirect "${r.source_path}"?`)) deleteMut.mutate(r.id);
+                                    }}
+                                  >
+                                    <Trash2 className="size-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card List */}
+            <div className="grid divide-y divide-border/60 md:hidden">
+              {query.isLoading ? (
+                <div className="p-8 text-center text-muted-foreground">
+                  <Loader2 className="mx-auto size-5 animate-spin" />
+                </div>
+              ) : pagedRules.length === 0 ? (
+                <div className="p-8 text-center">
+                  <p className="text-sm font-medium">{hasActiveFilters ? "No redirects match your filters" : "No URL redirects yet"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {hasActiveFilters ? "Try clearing your search or filters." : canManage ? "Tap Add redirect to create your first rule." : ""}
+                  </p>
+                </div>
+              ) : (
+                pagedRules.map((r) => (
+                  <div key={`m-${r.id}`} className="grid gap-2 p-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={r.status_code === 301 || r.status_code === 308 ? "default" : "secondary"}>{r.status_code}</Badge>
+                      <Badge variant="outline" className="capitalize">{r.match_type}</Badge>
+                      <Badge variant={r.enabled ? "default" : "outline"}>{r.enabled ? "Active" : "Disabled"}</Badge>
+                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">{Number(r.visits_count || 0).toLocaleString()} visits</span>
+                    </div>
+                    <div className="min-w-0 rounded-lg bg-secondary/30 p-2.5 font-mono text-xs">
+                      <p className="truncate font-medium text-foreground">{r.source_domain ? `${r.source_domain}` : ""}{r.source_path}</p>
+                      <p className="mt-1 flex items-center gap-1 truncate text-muted-foreground">
+                        <ArrowRight className="size-3 shrink-0" />
+                        <span className="truncate">{r.destination_url}</span>
+                      </p>
+                    </div>
+                    {r.notes && <p className="text-xs text-muted-foreground">{r.notes}</p>}
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] text-muted-foreground">{new Date(r.created_at).toLocaleDateString()}</span>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => openTest(`${r.source_domain ? `https://${r.source_domain}` : activeOrigin}${r.source_path.replace(/\*/g, "sample")}`)}>
+                          <TestTube2 className="size-3.5" /> Test
+                        </Button>
+                        {canManage && (
+                          <>
+                            <Button size="icon" variant="ghost" title="Edit" onClick={() => openEdit(r)}>
+                              <Edit3 className="size-4" />
+                            </Button>
+                            <Button size="icon" variant="ghost" title={r.enabled ? "Disable" : "Enable"} onClick={() => toggleMut.mutate({ id: r.id, enabled: !r.enabled })}>
+                              {r.enabled ? <PauseCircle className="size-4" /> : <PlayCircle className="size-4 text-primary" />}
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title="Delete"
+                              className="text-destructive"
+                              onClick={() => {
+                                if (window.confirm(`Delete redirect "${r.source_path}"?`)) deleteMut.mutate(r.id);
+                              }}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
             {totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
                 <span>
-                  Page {safePage} of {totalPages} ({filteredRules.length} total)
+                  Page {safePage} of {totalPages} · {filteredRules.length} total
                 </span>
                 <div className="flex gap-2">
                   <Button size="sm" variant="glass" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>

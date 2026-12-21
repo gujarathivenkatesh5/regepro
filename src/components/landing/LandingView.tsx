@@ -1,7 +1,7 @@
-import { useRef, useState, type FormEvent } from "react";
+import { DynamicEnquiryForm } from "@/components/landing/DynamicEnquiryForm";
+import type { MappedLeadPayload } from "@/lib/enquiry-fields";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import {
-  CheckCircle2,
   Facebook,
   Instagram,
   Linkedin,
@@ -13,12 +13,7 @@ import {
   Twitter,
   Youtube,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Accordion,
   AccordionContent,
@@ -26,7 +21,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { ctaEvent, ctaHref, phoneDigits, type Cta } from "@/lib/growth-rules";
-import { safeImage, youtubeEmbed, type Section } from "@/lib/landing";
+import { safeExternalLink, safeImage, youtubeEmbed, type Section } from "@/lib/landing";
 import { getBusinessType } from "@/lib/business-types";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { ItemIcon } from "@/components/icons/ItemIcon";
@@ -57,18 +52,7 @@ export type LandingBusiness = {
   maps_direction_link: string;
 };
 
-export type LeadInput = {
-  name: string;
-  phone: string;
-  email: string;
-  interest: string;
-  message: string;
-  preferredContact: "" | "call" | "whatsapp" | "email";
-  preferredTime: string;
-  answer: string;
-  question: string;
-  consent: true;
-};
+export type LeadInput = MappedLeadPayload;
 
 type Props = {
   business: LandingBusiness;
@@ -154,25 +138,164 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       <p className="mt-3 whitespace-pre-line leading-relaxed">{s.body}</p>
     ) : null;
     switch (s.type) {
-      case "announcement":
-        return s.title ? (
-          <div className="rounded-xl bg-brand px-4 py-2 text-center text-sm font-semibold text-primary-foreground">
+      case "announcement": {
+        if (!s.title) return null;
+        const tone = s.settings["tone"] ?? "brand";
+        const toneClass =
+          tone === "success"
+            ? "bg-success text-primary-foreground"
+            : tone === "warning"
+              ? "bg-warning text-foreground"
+              : tone === "muted"
+                ? "bg-muted text-foreground border border-border"
+                : "bg-brand text-primary-foreground";
+        const href = safeExternalLink(s.settings["linkUrl"] ?? "");
+        const bar = (
+          <div className={`rounded-xl px-4 py-2 text-center text-sm font-semibold ${toneClass}`}>
             {s.title}
           </div>
-        ) : null;
-      case "hero":
+        );
+        return href && !preview ? (
+          <a
+            href={href}
+            target={href.startsWith("http") ? "_blank" : undefined}
+            rel={href.startsWith("http") ? "noopener noreferrer" : undefined}
+            className="block transition-opacity hover:opacity-90"
+          >
+            {bar}
+          </a>
+        ) : (
+          bar
+        );
+      }
+      case "hero": {
+        const bg = safeImage(s.settings["bgImage"] ?? "");
+        const left = s.settings["align"] === "left";
+        const overlay = s.settings["overlay"] ?? "soft";
+        const badge = (s.settings["badge"] ?? "").trim();
         return (
-          <div className="py-8 text-center md:py-14">
-            <HeroHeading className="text-4xl font-extrabold leading-tight md:text-5xl">
-              {s.title || business.name}
-            </HeroHeading>
-            {s.subtitle && (
-              <p className="mx-auto mt-4 max-w-2xl text-lg text-muted-foreground">{s.subtitle}</p>
+          <div
+            className={`relative overflow-hidden rounded-3xl px-5 py-10 md:px-10 md:py-16 ${
+              left ? "text-left" : "text-center"
+            } ${bg ? "text-white" : ""}`}
+            style={
+              bg
+                ? {
+                    backgroundImage: `url(${bg})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  }
+                : undefined
+            }
+          >
+            {bg && overlay !== "none" && (
+              <div
+                aria-hidden
+                className={`absolute inset-0 ${overlay === "strong" ? "bg-black/65" : "bg-black/45"}`}
+              />
             )}
-            {s.body && <p className="mx-auto mt-3 max-w-2xl">{s.body}</p>}
-            <div className="mt-6">{ctas}</div>
+            <div className={`relative z-10 ${left ? "max-w-2xl" : "mx-auto max-w-3xl"}`}>
+              {badge && (
+                <span
+                  className={`mb-4 inline-flex items-center rounded-full px-3.5 py-1 text-xs font-semibold ${
+                    bg
+                      ? "bg-white/20 text-white backdrop-blur-sm"
+                      : "bg-primary/12 text-primary ring-1 ring-primary/20"
+                  }`}
+                >
+                  {badge}
+                </span>
+              )}
+              <HeroHeading className="text-4xl font-extrabold leading-tight md:text-5xl">
+                {s.title || business.name}
+              </HeroHeading>
+              {s.subtitle && (
+                <p
+                  className={`mt-4 max-w-2xl text-lg ${left ? "" : "mx-auto"} ${
+                    bg ? "text-white/90" : "text-muted-foreground"
+                  }`}
+                >
+                  {s.subtitle}
+                </p>
+              )}
+              {s.body && (
+                <p className={`mt-3 max-w-2xl whitespace-pre-line ${left ? "" : "mx-auto"}`}>
+                  {s.body}
+                </p>
+              )}
+              <div className={`mt-6 ${left ? "flex flex-wrap justify-start gap-3" : ""}`}>
+                {left ? (
+                  <>
+                    <CtaButton
+                      cta={page.primary_cta}
+                      business={business}
+                      variant="hero"
+                      {...(onTrack ? { onTrack } : {})}
+                      {...(preview ? { preview } : {})}
+                    />
+                    <CtaButton
+                      cta={page.secondary_cta}
+                      business={business}
+                      variant="glass"
+                      {...(onTrack ? { onTrack } : {})}
+                      {...(preview ? { preview } : {})}
+                    />
+                  </>
+                ) : (
+                  ctas
+                )}
+              </div>
+            </div>
           </div>
         );
+      }
+      case "stats":
+        if (!s.items.length && !preview) return null;
+        return (
+          <div>
+            {heading}
+            {sub}
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {s.items.map((it, i) => (
+                <div
+                  key={i}
+                  className="glass rounded-2xl p-4 text-center"
+                >
+                  <p className="font-display text-2xl font-bold tracking-tight text-primary sm:text-3xl">
+                    {it.extra || "—"}
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-muted-foreground">{it.title}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      case "banner_cta": {
+        const customUrl = safeExternalLink(s.settings["buttonUrl"] ?? "");
+        const customLabel = (s.settings["buttonLabel"] ?? "").trim();
+        return (
+          <div className="rounded-3xl bg-brand px-6 py-10 text-center text-primary-foreground shadow-sm md:px-10">
+            {s.title && <h2 className="text-2xl font-bold md:text-3xl">{s.title}</h2>}
+            {s.subtitle && <p className="mx-auto mt-2 max-w-2xl opacity-90">{s.subtitle}</p>}
+            {s.body && <p className="mx-auto mt-2 max-w-2xl whitespace-pre-line opacity-90">{s.body}</p>}
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {customLabel && customUrl ? (
+                <Button asChild size="lg" variant="secondary">
+                  <a
+                    href={preview && !customUrl.startsWith("#") ? undefined : customUrl}
+                    target={customUrl.startsWith("http") ? "_blank" : undefined}
+                    rel={customUrl.startsWith("http") ? "noopener noreferrer" : undefined}
+                  >
+                    <Send /> {customLabel}
+                  </a>
+                </Button>
+              ) : (
+                ctas
+              )}
+            </div>
+          </div>
+        );
+      }
       case "about":
         if (!s.body && !s.subtitle && !preview) return null;
         return (
@@ -220,9 +343,14 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
           </div>
         );
       case "offer":
-        if (!s.body && !s.settings["code"] && !preview) return null;
+        if (!s.body && !s.settings["code"] && !s.settings["discount"] && !preview) return null;
         return (
           <div className="rounded-2xl border-2 border-dashed border-primary/60 p-6 text-center">
+            {s.settings["discount"] && (
+              <span className="mb-3 inline-block rounded-full bg-primary px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-primary-foreground">
+                {s.settings["discount"]}
+              </span>
+            )}
             {heading}
             {sub}
             {body}
@@ -424,7 +552,13 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       }
       case "lead_form":
         return (
-          <LeadForm section={s} {...(preview ? { preview } : {})} {...(onLead ? { onLead } : {})} />
+          <DynamicEnquiryForm
+            section={s}
+            whatsapp={business.whatsapp || business.phone}
+            businessName={business.name}
+            {...(preview ? { preview } : {})}
+            {...(onLead ? { onLead } : {})}
+          />
         );
       default:
         return null;
@@ -467,7 +601,25 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
       <main className="mx-auto grid max-w-5xl gap-12 px-4 pb-24">
         {visible.map((s) => {
           const node = render(s);
-          return node ? (
+          if (!node) return null;
+          const bgStyle = s.settings["bgStyle"] ?? "default";
+          const spacing = s.settings["spacing"] ?? "normal";
+          const align = s.settings["align"] ?? "inherit";
+          const wrapClass = [
+            "animate-rise scroll-mt-6",
+            bgStyle === "muted"
+              ? "rounded-3xl bg-muted/40 p-5 md:p-8"
+              : bgStyle === "card"
+                ? "rounded-3xl border border-border bg-card p-5 shadow-sm md:p-8"
+                : bgStyle === "primary"
+                  ? "rounded-3xl border border-primary/20 bg-primary/5 p-5 md:p-8"
+                  : "",
+            spacing === "compact" ? "py-2" : spacing === "spacious" ? "py-6 md:py-10" : "",
+            align === "center" ? "text-center" : align === "left" ? "text-left" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
             <section
               key={s.id}
               id={
@@ -477,11 +629,11 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
                     : `enquiry-${s.id}`
                   : undefined
               }
-              className="animate-rise scroll-mt-6"
+              className={wrapClass}
             >
               {node}
             </section>
-          ) : null;
+          );
         })}
         {customLinks.length > 0 && (
           <section className="mx-auto w-full max-w-2xl">
@@ -501,194 +653,5 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
         </a>
       </footer>
     </div>
-  );
-}
-
-function LeadForm({
-  section,
-  preview,
-  onLead,
-}: {
-  section: Section;
-  preview?: boolean;
-  onLead?: (v: LeadInput) => Promise<void>;
-}) {
-  const fieldId = (key: string) => `lf-${section.id}-${key}`;
-  const interests = (section.settings["interests"] ?? "")
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const askTime = /^y/i.test(section.settings["askTime"] ?? "");
-  const question = (section.settings["question"] ?? "").trim();
-  const [f, setF] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    interest: "",
-    message: "",
-    preferredContact: "" as LeadInput["preferredContact"],
-    preferredTime: "",
-    answer: "",
-  });
-  const [consent, setConsent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const sent = useRef(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (preview || !onLead || busy || sent.current) return;
-    if (!f.name.trim() || (!f.phone.trim() && !f.email.trim())) {
-      toast.error("Please add your name and a phone number or email.");
-      return;
-    }
-    if (!consent) {
-      toast.error("Please agree to be contacted about your enquiry.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await onLead({ ...f, question, consent: true });
-      sent.current = true;
-      setDone(true);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't send your enquiry");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (done) {
-    return (
-      <div className="glass rounded-2xl p-8 text-center">
-        <CheckCircle2 className="mx-auto size-10 text-success" />
-        <h2 className="mt-3 text-xl font-semibold">Thank you! Your enquiry was sent.</h2>
-        <p className="mt-1 text-sm text-muted-foreground">The business will contact you soon.</p>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={submit} className="glass mx-auto grid max-w-2xl gap-4 rounded-2xl p-6">
-      <div>
-        <h2 className="text-2xl font-bold">{section.title || "Send an enquiry"}</h2>
-        {section.subtitle && <p className="text-sm text-muted-foreground">{section.subtitle}</p>}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5 sm:col-span-2">
-          <Label htmlFor={fieldId("name")}>Name</Label>
-          <Input
-            id={fieldId("name")}
-            required
-            maxLength={120}
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor={fieldId("phone")}>Phone</Label>
-          <Input
-            id={fieldId("phone")}
-            type="tel"
-            maxLength={20}
-            value={f.phone}
-            onChange={(e) => setF({ ...f, phone: e.target.value })}
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor={fieldId("email")}>Email</Label>
-          <Input
-            id={fieldId("email")}
-            type="email"
-            maxLength={255}
-            value={f.email}
-            onChange={(e) => setF({ ...f, email: e.target.value })}
-          />
-        </div>
-        {interests.length > 0 && (
-          <div className="grid gap-1.5 sm:col-span-2">
-            <span className="text-sm font-medium">Interested in</span>
-            <div className="flex flex-wrap gap-2">
-              {interests.map((x) => (
-                <button
-                  key={x}
-                  type="button"
-                  aria-pressed={f.interest === x}
-                  onClick={() => setF({ ...f, interest: f.interest === x ? "" : x })}
-                  className={`rounded-full border px-3 py-1.5 text-sm ${f.interest === x ? "border-primary bg-primary/15" : "border-border bg-secondary/40 text-muted-foreground"}`}
-                >
-                  {x}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {askTime && (
-          <div className="grid gap-1.5">
-            <Label htmlFor={fieldId("time")}>Preferred date / time</Label>
-            <Input
-              id={fieldId("time")}
-              maxLength={80}
-              value={f.preferredTime}
-              onChange={(e) => setF({ ...f, preferredTime: e.target.value })}
-              placeholder="e.g. Saturday morning"
-            />
-          </div>
-        )}
-        <div className="grid gap-1.5">
-          <span className="text-sm font-medium">Contact me by</span>
-          <div className="flex gap-2">
-            {(["call", "whatsapp", "email"] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-pressed={f.preferredContact === c}
-                onClick={() => setF({ ...f, preferredContact: f.preferredContact === c ? "" : c })}
-                className={`rounded-full border px-3 py-1.5 text-sm capitalize ${f.preferredContact === c ? "border-primary bg-primary/15" : "border-border bg-secondary/40 text-muted-foreground"}`}
-              >
-                {c === "whatsapp" ? "WhatsApp" : c}
-              </button>
-            ))}
-          </div>
-        </div>
-        {question && (
-          <div className="grid gap-1.5 sm:col-span-2">
-            <Label htmlFor={fieldId("question")}>{question}</Label>
-            <Input
-              id={fieldId("question")}
-              maxLength={500}
-              value={f.answer}
-              onChange={(e) => setF({ ...f, answer: e.target.value })}
-            />
-          </div>
-        )}
-        <div className="grid gap-1.5 sm:col-span-2">
-          <Label htmlFor={fieldId("message")}>Message (optional)</Label>
-          <Textarea
-            id={fieldId("message")}
-            rows={3}
-            maxLength={2000}
-            value={f.message}
-            onChange={(e) => setF({ ...f, message: e.target.value })}
-          />
-        </div>
-      </div>
-      <label className="flex items-start gap-3 text-sm">
-        <Checkbox
-          checked={consent}
-          onCheckedChange={(v) => setConsent(v === true)}
-          className="mt-0.5"
-        />
-        <span>I agree that this business may contact me about my enquiry.</span>
-      </label>
-      <Button type="submit" variant="hero" size="lg" disabled={busy || preview}>
-        <Send /> {busy ? "Sending…" : section.settings["button"] || "Send enquiry"}
-      </Button>
-      {preview && (
-        <p className="text-center text-xs text-muted-foreground">
-          Preview — the form works on the published page.
-        </p>
-      )}
-    </form>
   );
 }

@@ -3,13 +3,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeft, CreditCard, Gauge, Loader2, ShieldCheck, Trash2, Users } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { BusinessIdentifiers } from "@/components/ids/BusinessIdentifiers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { BusinessAccountControl } from "@/components/admin/BusinessAccountControl";
@@ -161,13 +162,34 @@ function BusinessControlPage() {
           />
         </div>
 
-        <BusinessAccountControl businessId={businessId} onSaved={reload} />
+        <Tabs defaultValue="account" className="grid gap-4">
+          <div className="overflow-x-auto pb-1">
+            <TabsList className="min-w-full sm:min-w-0">
+              <TabsTrigger value="account">
+                <ShieldCheck className="size-3.5" /> Account &amp; Plan
+              </TabsTrigger>
+              <TabsTrigger value="limits">
+                <Gauge className="size-3.5" /> Usage &amp; Limits
+              </TabsTrigger>
+              <TabsTrigger value="billing">
+                <CreditCard className="size-3.5" /> Billing &amp; Payments ({data.payments.length})
+              </TabsTrigger>
+              <TabsTrigger value="staff">
+                <Users className="size-3.5" /> Staff &amp; Activity ({data.staff.length})
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
-        {ent && (
-          <SectionCard
-            title="Usage & access"
-            description="What this business can use right now, after overrides and plan."
-          >
+          <TabsContent value="account" className="mt-0 grid gap-4">
+            <BusinessAccountControl businessId={businessId} onSaved={reload} />
+          </TabsContent>
+
+          <TabsContent value="limits" className="mt-0 grid gap-4">
+            {ent && (
+              <SectionCard
+                title="Usage & access"
+                description="What this business can use right now, after overrides and plan."
+              >
             <div className="grid gap-3 sm:grid-cols-2">
               {LIMIT_KEYS.filter((l) => l.key in ent.usage).map((l) => {
                 const m = meter(ent.usage[l.key] ?? 0, ent.limits[l.key] ?? null);
@@ -357,9 +379,10 @@ function BusinessControlPage() {
               </tbody>
             </table>
           )}
-        </SectionCard>
+          </SectionCard>
+          </TabsContent>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+          <TabsContent value="billing" className="mt-0 grid gap-4 lg:grid-cols-2">
           <SectionCard title="Subscription history">
             {data.history.length ? (
               <ul className="grid gap-1 text-sm">
@@ -402,6 +425,9 @@ function BusinessControlPage() {
               <p className="text-sm text-muted-foreground">No payments.</p>
             )}
           </SectionCard>
+          </TabsContent>
+
+          <TabsContent value="staff" className="mt-0 grid gap-4 lg:grid-cols-2">
           <SectionCard title="Staff">
             {data.staff.length ? (
               <ul className="grid gap-1 text-sm">
@@ -435,7 +461,8 @@ function BusinessControlPage() {
               <p className="text-sm text-muted-foreground">No activity.</p>
             )}
           </SectionCard>
-        </div>
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   );

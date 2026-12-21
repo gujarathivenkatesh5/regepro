@@ -263,13 +263,29 @@ export function computeRecipeConsumption(
 export function reconcilePayments(
   grandTotal: number,
   payments: { amount: number; status: string }[],
-): { paidTotal: number; balance: number; paymentStatus: "unpaid" | "partial" | "paid" } {
-  const paidTotal = r2(
-    payments.filter((p) => p.status === "verified").reduce((s, p) => s + Math.max(0, p.amount), 0),
+): {
+  paidTotal: number;
+  refundedTotal: number;
+  balance: number;
+  paymentStatus: "unpaid" | "partial" | "paid" | "refunded";
+} {
+  const verifiedTotal = payments
+    .filter((p) => p.status === "verified")
+    .reduce((s, p) => s + Math.max(0, p.amount), 0);
+  const refundedTotal = r2(
+    payments.filter((p) => p.status === "refunded").reduce((s, p) => s + Math.max(0, p.amount), 0),
   );
+  const paidTotal = r2(Math.max(0, verifiedTotal - refundedTotal));
   const balance = r2(Math.max(0, grandTotal - paidTotal));
-  const paymentStatus = paidTotal <= 0 ? "unpaid" : balance <= 0.01 ? "paid" : "partial";
-  return { paidTotal, balance, paymentStatus };
+  const paymentStatus =
+    refundedTotal > 0 && paidTotal <= 0.01
+      ? "refunded"
+      : paidTotal <= 0
+        ? "unpaid"
+        : balance <= 0.01
+          ? "paid"
+          : "partial";
+  return { paidTotal, refundedTotal, balance, paymentStatus };
 }
 
 export function computeDrawerVariance(

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { listOAuthApplications, saveOAuthApplication } from "@/lib/social/functions";
+import { OAUTH_PROVIDER_FIELDS, socialProvider } from "@/lib/social/providers";
 
 type AppRow = Awaited<ReturnType<typeof listOAuthApplications>>[number];
 
@@ -79,6 +80,8 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
     }
   }
 
+  const fields = OAUTH_PROVIDER_FIELDS[app.provider];
+  const def = socialProvider(app.provider);
   const displayName =
     app.provider === "google_profile"
       ? "Google Business Profile (Google My Business / GBP)"
@@ -92,12 +95,27 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
         : "Setup needed";
 
   return (
-    <li className="min-w-0 space-y-3 rounded-md border border-border p-4">
+    <li className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="font-medium">{displayName}</h3>
         <Badge variant={app.ready ? "default" : "outline"}>{statusLabel}</Badge>
       </div>
       <p className="text-sm text-muted-foreground">{app.approval}</p>
+      <div className="space-y-1">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Approved OAuth scopes
+        </p>
+        <div className="flex flex-wrap gap-1">
+          {def.scopes.map((scope) => (
+            <code
+              key={scope}
+              className="break-all rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground"
+            >
+              {scope}
+            </code>
+          ))}
+        </div>
+      </div>
       <a
         href={app.docs}
         target="_blank"
@@ -114,16 +132,17 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
       ) : (
         <>
           <div className="space-y-1">
-            <Label htmlFor={`${app.provider}-client`}>Application ID</Label>
+            <Label htmlFor={`${app.provider}-client`}>{fields.idLabel}</Label>
             <Input
               id={`${app.provider}-client`}
               value={clientId}
+              placeholder={fields.idPlaceholder}
               onChange={(e) => setClientId(e.target.value)}
               maxLength={300}
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`${app.provider}-secret`}>Application secret</Label>
+            <Label htmlFor={`${app.provider}-secret`}>{fields.secretLabel}</Label>
             <Input
               id={`${app.provider}-secret`}
               type="password"
@@ -131,26 +150,29 @@ function Application({ app, changed }: { app: AppRow; changed: () => void }) {
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               placeholder={
-                app.hasSecret ? "Saved securely — leave blank to keep" : "Enter application secret"
+                app.hasSecret
+                  ? "Saved securely — leave blank to keep"
+                  : fields.secretPlaceholder
               }
               maxLength={4000}
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`${app.provider}-callback`}>Registered callback</Label>
+            <Label htmlFor={`${app.provider}-callback`}>{fields.callbackLabel}</Label>
             <Input
               id={`${app.provider}-callback`}
               value={app.redirectUri}
               readOnly
-              className="text-xs"
+              className="font-mono text-xs"
             />
           </div>
-          {(app.provider === "meta" || app.provider === "whatsapp") && (
+          {fields.supportsApiVersion && (
             <div className="space-y-1">
               <Label htmlFor={`${app.provider}-version`}>Graph API version</Label>
               <Input
                 id={`${app.provider}-version`}
                 value={version}
+                placeholder="v25.0"
                 onChange={(e) => setVersion(e.target.value)}
               />
             </div>

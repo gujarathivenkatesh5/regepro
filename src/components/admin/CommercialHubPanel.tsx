@@ -207,13 +207,15 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
         <Card><CardHeader className="pb-2"><CardDescription>Custom Deals</CardDescription><CardTitle className="text-2xl">{deals.filter((d) => d.status === "active").length}</CardTitle></CardHeader></Card>
       </div>
 
-      <Tabs defaultValue={section ?? "vouchers"}>
-        <TabsList className={section ? "hidden" : "flex-wrap h-auto"}>
-          <TabsTrigger value="vouchers"><Gift className="h-3.5 w-3.5 mr-1.5" />Vouchers & Credits</TabsTrigger>
-          <TabsTrigger value="discounts"><Percent className="h-3.5 w-3.5 mr-1.5" />Unified Discounts</TabsTrigger>
-          <TabsTrigger value="marketing"><Megaphone className="h-3.5 w-3.5 mr-1.5" />Marketing Plans</TabsTrigger>
-          <TabsTrigger value="deals"><Tag className="h-3.5 w-3.5 mr-1.5" />Custom Deals</TabsTrigger>
-        </TabsList>
+      <Tabs defaultValue={section ?? "vouchers"} className="space-y-4">
+        <div className={section ? "hidden" : "overflow-x-auto pb-1"}>
+          <TabsList className="min-w-full sm:min-w-0">
+            <TabsTrigger value="vouchers"><Gift className="size-3.5" />Vouchers &amp; Credits</TabsTrigger>
+            <TabsTrigger value="discounts"><Percent className="size-3.5" />Unified Discounts</TabsTrigger>
+            <TabsTrigger value="marketing"><Megaphone className="size-3.5" />Marketing Plans</TabsTrigger>
+            <TabsTrigger value="deals"><Tag className="size-3.5" />Custom Deals</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="vouchers" className="space-y-4 mt-4">
           <Card>

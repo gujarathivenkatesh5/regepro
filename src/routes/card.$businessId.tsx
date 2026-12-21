@@ -6,7 +6,8 @@ import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { submitLead, trackEvent } from "@/lib/growth-public.functions";
+import { getBusinessEnquiryForm, submitLead, trackEvent } from "@/lib/growth-public.functions";
+import { DynamicEnquiryForm } from "@/components/landing/DynamicEnquiryForm";
 import { leadPreferredContact } from "@/lib/growth-rules";
 import { Calendar, Contact, Globe, Mail, MapPin, MessageSquare, Phone, Send, Share2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,9 +27,12 @@ export const Route = createFileRoute("/card/$businessId")({
   loader: async ({ params }) => {
     const key = await routeBusinessKey(params.businessId);
     if (!key) throw notFound();
-    const data = await getPublicCardBusiness({ data: { id: key } });
+    const [data, customForm] = await Promise.all([
+      getPublicCardBusiness({ data: { id: key } }),
+      getBusinessEnquiryForm({ data: { businessId: key } }),
+    ]);
     if (!data.business) throw notFound();
-    return data;
+    return { ...data, customForm };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -59,7 +63,7 @@ function vcardEscape(v: string) {
 }
 
 function CardPage() {
-  const { business, services, customLinks, bookingEnabled } = Route.useLoaderData();
+  const { business, services, customLinks, bookingEnabled, customForm } = Route.useLoaderData();
   const { businessId: pageAddress } = Route.useParams();
   useBusinessPageTheme(pageAddress);
   if (!business) throw new Error("Business not found");
@@ -195,8 +199,29 @@ function CardPage() {
 
         {inquiryOpen && (
           <section className="rounded-2xl border border-border bg-secondary/25 p-4 text-left">
-            <h2 className="text-base font-semibold">Send an inquiry</h2>
-            {leadSent ? (
+            <h2 className="text-base font-semibold">
+              {customForm?.section.title || "Send an inquiry"}
+            </h2>
+            {customForm ? (
+              <DynamicEnquiryForm
+                section={customForm.section}
+                whatsapp={b.whatsapp || b.phone}
+                businessName={b.name}
+                compact
+                onLead={async (payload) => {
+                  await sendLead({
+                    data: {
+                      businessId: b.id,
+                      pageId: customForm.pageId,
+                      source: "business_profile",
+                      campaign: "",
+                      ...payload,
+                    },
+                  });
+                  toast.success("Inquiry sent!");
+                }}
+              />
+            ) : leadSent ? (
               <p className="mt-2 text-sm text-primary">Thank you for contacting {b.name}. We have received your inquiry and will contact you shortly.</p>
             ) : (
               <form onSubmit={onSubmitInquiry} className="mt-3 grid gap-3">

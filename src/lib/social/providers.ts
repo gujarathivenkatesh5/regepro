@@ -13,6 +13,90 @@ export const SOCIAL_PROVIDERS: ProviderDefinition[] = [
  { id: 'pinterest', name: 'Pinterest', transport: 'direct', scopes: ['user_accounts:read','boards:read'], approval: 'Pinterest developer application and approved access for customer accounts.', docs: 'https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/' },
  { id: 'whatsapp', name: 'WhatsApp Business', transport: 'direct', scopes: ['whatsapp_business_management','whatsapp_business_messaging'], approval: 'Meta Developer App with WhatsApp Business API product, approved messaging permissions, and signed webhooks.', docs: 'https://developers.facebook.com/docs/whatsapp/embedded-signup' },
 ];
+export type ProviderFieldLabels = {
+  idLabel: string;
+  idPlaceholder: string;
+  secretLabel: string;
+  secretPlaceholder: string;
+  callbackLabel: string;
+  supportsApiVersion?: boolean;
+};
+
+export const OAUTH_PROVIDER_FIELDS: Record<SocialProvider, ProviderFieldLabels> = {
+  google_profile: {
+    idLabel: "Google OAuth Client ID",
+    idPlaceholder: "123456789-xxxx.apps.googleusercontent.com",
+    secretLabel: "Google Client Secret",
+    secretPlaceholder: "GOCSPX-...",
+    callbackLabel: "Authorized redirect URI (add in Google Cloud Console)",
+  },
+  youtube: {
+    idLabel: "Google OAuth Client ID",
+    idPlaceholder: "123456789-xxxx.apps.googleusercontent.com",
+    secretLabel: "Google Client Secret",
+    secretPlaceholder: "GOCSPX-...",
+    callbackLabel: "Authorized redirect URI (add in Google Cloud Console)",
+  },
+  meta: {
+    idLabel: "Meta App ID",
+    idPlaceholder: "15-digit App ID from Meta Developers",
+    secretLabel: "Meta App Secret",
+    secretPlaceholder: "32-character App Secret",
+    callbackLabel: "Valid OAuth Redirect URI (Facebook Login settings)",
+    supportsApiVersion: true,
+  },
+  instagram: {
+    idLabel: "Instagram App ID",
+    idPlaceholder: "App ID from Instagram API with Instagram Login",
+    secretLabel: "Instagram App Secret",
+    secretPlaceholder: "Instagram App Secret",
+    callbackLabel: "OAuth Redirect URI (Instagram Business Login)",
+  },
+  threads: {
+    idLabel: "Threads App ID",
+    idPlaceholder: "Threads App ID from Meta Developers",
+    secretLabel: "Threads App Secret",
+    secretPlaceholder: "Threads App Secret",
+    callbackLabel: "Redirect Callback URL (Threads use case settings)",
+  },
+  linkedin: {
+    idLabel: "LinkedIn Client ID",
+    idPlaceholder: "From LinkedIn Developers → Auth tab",
+    secretLabel: "Primary Client Secret",
+    secretPlaceholder: "From LinkedIn Developers → Auth tab",
+    callbackLabel: "Authorized Redirect URL (OAuth 2.0 settings)",
+  },
+  tiktok: {
+    idLabel: "TikTok Client Key",
+    idPlaceholder: "From TikTok Developer Portal → Manage apps",
+    secretLabel: "TikTok Client Secret",
+    secretPlaceholder: "From TikTok Developer Portal → Manage apps",
+    callbackLabel: "Redirect URI (Login Kit settings)",
+  },
+  x: {
+    idLabel: "X OAuth 2.0 Client ID",
+    idPlaceholder: "From X Developer Portal → User authentication settings",
+    secretLabel: "X OAuth 2.0 Client Secret",
+    secretPlaceholder: "From X Developer Portal → Keys and tokens",
+    callbackLabel: "Callback URI / Redirect URL (OAuth 2.0)",
+  },
+  pinterest: {
+    idLabel: "Pinterest App ID",
+    idPlaceholder: "Numeric App ID from Pinterest Developers",
+    secretLabel: "Pinterest App Secret Key",
+    secretPlaceholder: "App Secret Key",
+    callbackLabel: "Redirect link (Pinterest App settings)",
+  },
+  whatsapp: {
+    idLabel: "Meta App ID",
+    idPlaceholder: "Meta App ID with WhatsApp product enabled",
+    secretLabel: "Meta App Secret",
+    secretPlaceholder: "32-character App Secret",
+    callbackLabel: "Embedded Signup / OAuth Redirect URI",
+    supportsApiVersion: true,
+  },
+};
+
 export function socialProvider(id: SocialProvider): ProviderDefinition {
  const provider = SOCIAL_PROVIDERS.find(p => p.id === id);
  if (!provider) throw new Error('Unknown social provider');

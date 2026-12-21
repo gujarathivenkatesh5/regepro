@@ -3,12 +3,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, Download, Loader2, Share2 } from "lucide-react";
+import { Copy, Download, LayoutDashboard, Loader2, Share2, Tag, Users, Wallet } from "lucide-react";
 import QRCode from "qrcode";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
@@ -99,40 +100,73 @@ function Dashboard({ data }: { data: Data }) {
       <p className="text-sm text-muted-foreground">{a.status === "pending" ? "We're reviewing your application. You'll get a notice here once it's decided." : `Your affiliate account isn't active.${a.rejection_reason ? ` Reason: ${a.rejection_reason}` : ""} Please contact support.`}</p>
     </SectionCard>;
   }
-  return <>
-    <SectionCard title={a.name} actions={<StatusBadge value="active" label="Approved" />}
-      description={`Commission: ${a.commission_type === "percent" ? `${a.commission_value}% of the amount paid` : formatInr(Number(a.commission_value) * 100)}${a.recurring ? " on every payment" : " on the first payment"}. Referred businesses must register within 30 days of opening your link.`}>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="grid gap-2">
-          <Label htmlFor="af-link">Your referral link</Label>
-          <div className="flex gap-2"><Input id="af-link" readOnly value={link} className="text-xs" />
-            <Button size="icon" variant="glass" aria-label="Copy link" disabled={!link} onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
-            <Button size="icon" variant="glass" aria-label="Share on WhatsApp" disabled={!link} asChild><a href={`https://wa.me/?text=${encodeURIComponent(`Get more Google reviews with ReviewGeniePro: ${link}`)}`} target="_blank" rel="noreferrer"><Share2 /></a></Button>
-          </div>
-          <p className="text-xs text-muted-foreground">Referral code: <span className="font-mono">{data.code}</span></p>
-        </div>
-        {link && <ReferralQr link={link} code={data.code ?? "referral"} />}
+  return (
+    <Tabs defaultValue="overview" className="grid gap-4">
+      <div className="overflow-x-auto pb-1">
+        <TabsList className="min-w-full sm:min-w-0">
+          <TabsTrigger value="overview">
+            <LayoutDashboard className="size-3.5" /> Overview
+          </TabsTrigger>
+          <TabsTrigger value="referrals">
+            <Users className="size-3.5" /> Referrals &amp; Leads ({data.businesses.length})
+          </TabsTrigger>
+          <TabsTrigger value="coupons">
+            <Tag className="size-3.5" /> Coupons ({data.coupons.length})
+          </TabsTrigger>
+          <TabsTrigger value="payouts">
+            <Wallet className="size-3.5" /> Commissions &amp; Payouts
+          </TabsTrigger>
+        </TabsList>
       </div>
-    </SectionCard>
-    <AffiliateMetrics data={data} />
 
-    <PayoutRequest data={data} approved={t.approved} />
-    <SectionCard title="Businesses you referred" description="Registered through your link or code. Contact details stay private.">
-      {data.businesses.length === 0 ? <p className="text-sm text-muted-foreground">No registered businesses yet.</p> :
-      <ul className="grid gap-1 text-sm">{data.businesses.map((b) => <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
-        <span className="min-w-0 truncate"><span className="font-semibold">{b.name}</span>{b.city ? ` · ${b.city}` : ""} · {new Date(b.registered_at).toLocaleDateString()}</span>
-        <span className="text-muted-foreground">{b.paying ? `Paying${b.plan ? ` · ${b.plan}` : ""} · ${formatInr(b.revenue_paise)}` : b.status === "demo" ? "Trial" : b.status || "Registered"}</span></li>)}</ul>}
-    </SectionCard>
-    <AffiliateLeads />
-    {data.coupons.length > 0 && <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
-      <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
-        <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>
-        <span className="text-muted-foreground">{c.used_count}{c.total_limit ? ` / ${c.total_limit}` : ""} uses · {c.status}</span></li>)}</ul>
-    </SectionCard>}
-    <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
-      : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
-    {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
-  </>;
+      <TabsContent value="overview" className="mt-0 grid gap-4">
+        <SectionCard title={a.name} actions={<StatusBadge value="active" label="Approved" />}
+          description={`Commission: ${a.commission_type === "percent" ? `${a.commission_value}% of the amount paid` : formatInr(Number(a.commission_value) * 100)}${a.recurring ? " on every payment" : " on the first payment"}. Referred businesses must register within 30 days of opening your link.`}>
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="grid gap-2">
+              <Label htmlFor="af-link">Your referral link</Label>
+              <div className="flex gap-2"><Input id="af-link" readOnly value={link} className="text-xs" />
+                <Button size="icon" variant="glass" aria-label="Copy link" disabled={!link} onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
+                <Button size="icon" variant="glass" aria-label="Share on WhatsApp" disabled={!link} asChild><a href={`https://wa.me/?text=${encodeURIComponent(`Get more Google reviews with ReviewGeniePro: ${link}`)}`} target="_blank" rel="noreferrer"><Share2 /></a></Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Referral code: <span className="font-mono">{data.code}</span></p>
+            </div>
+            {link && <ReferralQr link={link} code={data.code ?? "referral"} />}
+          </div>
+        </SectionCard>
+        <AffiliateMetrics data={data} />
+      </TabsContent>
+
+      <TabsContent value="referrals" className="mt-0 grid gap-4">
+        <SectionCard title="Businesses you referred" description="Registered through your link or code. Contact details stay private.">
+          {data.businesses.length === 0 ? <p className="text-sm text-muted-foreground">No registered businesses yet.</p> :
+          <ul className="grid gap-1 text-sm">{data.businesses.map((b) => <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+            <span className="min-w-0 truncate"><span className="font-semibold">{b.name}</span>{b.city ? ` · ${b.city}` : ""} · {new Date(b.registered_at).toLocaleDateString()}</span>
+            <span className="text-muted-foreground">{b.paying ? `Paying${b.plan ? ` · ${b.plan}` : ""} · ${formatInr(b.revenue_paise)}` : b.status === "demo" ? "Trial" : b.status || "Registered"}</span></li>)}</ul>}
+        </SectionCard>
+        <AffiliateLeads />
+      </TabsContent>
+
+      <TabsContent value="coupons" className="mt-0 grid gap-4">
+        <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
+          {data.coupons.length > 0 ? (
+            <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+              <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>
+              <span className="text-muted-foreground">{c.used_count}{c.total_limit ? ` / ${c.total_limit}` : ""} uses · {c.status}</span></li>)}</ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No coupons assigned to your affiliate account yet.</p>
+          )}
+        </SectionCard>
+      </TabsContent>
+
+      <TabsContent value="payouts" className="mt-0 grid gap-4">
+        <PayoutRequest data={data} approved={t.approved} />
+        <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
+          : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
+        {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
+      </TabsContent>
+    </Tabs>
+  );
 }
 
 function ReferralQr({ link, code }: { link: string; code: string }) {

@@ -10,12 +10,16 @@ import {
   Copy,
   Eye,
   EyeOff,
+  FileText,
   Globe,
   GripVertical,
+  LayoutGrid,
   Loader2,
   Monitor,
+  Palette,
   Plus,
   Save,
+  Search,
   Smartphone,
   Sparkles,
   Tablet,
@@ -28,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { CTA_KINDS, slugify, SLUG_RE, type Cta, type CtaKind } from "@/lib/growth-rules";
@@ -44,6 +49,20 @@ import {
   type Section,
   type SectionType,
 } from "@/lib/landing";
+import {
+  encodeEnquiryField,
+  ENQUIRY_FIELD_TYPES,
+  ENQUIRY_FIELD_TYPE_LABELS,
+  ENQUIRY_MAP_LABELS,
+  ENQUIRY_MAP_TARGETS,
+  ENQUIRY_PRESETS,
+  fieldUsesOptions,
+  newEnquiryField,
+  resolveEnquiryFields,
+  type EnquiryField,
+  type EnquiryFieldType,
+  type EnquiryMapTarget,
+} from "@/lib/enquiry-fields";
 import { generateLandingContent, type LandingContent } from "@/lib/growth.functions";
 import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 import { LandingView } from "@/components/landing/LandingView";
@@ -250,240 +269,472 @@ export function LandingEditor({
       </div>
 
       <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 grid-cols-1 content-start gap-4">
-          <AiAssistant businessId={business.id} language={language} onApply={applyAi} />
+        <Tabs defaultValue="sections" className="grid min-w-0 grid-cols-1 content-start gap-4">
+          <div className="overflow-x-auto pb-1">
+            <TabsList className="min-w-full sm:min-w-0">
+              <TabsTrigger value="sections">
+                <LayoutGrid className="size-3.5" /> Sections ({sections.length})
+              </TabsTrigger>
+              <TabsTrigger value="form">
+                <FileText className="size-3.5" /> Form Builder
+              </TabsTrigger>
+              <TabsTrigger value="style">
+                <Palette className="size-3.5" /> Header &amp; Style
+              </TabsTrigger>
+              <TabsTrigger value="seo">
+                <Search className="size-3.5" /> SEO &amp; Share
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
-          <SectionCard title="Page settings">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor="le-title">Page name</Label>
-                <Input
-                  id="le-title"
-                  maxLength={120}
-                  value={title}
-                  onChange={(e) => touch(setTitle)(e.target.value)}
+          <TabsContent value="sections" className="mt-0 grid min-w-0 gap-4">
+            <AiAssistant businessId={business.id} language={language} onApply={applyAi} />
+            <SectionCard
+              title="Sections"
+              description="Add, drag to reorder, duplicate, hide or customize each section's style."
+            >
+              <div className="mb-3 flex gap-2">
+                <SimpleSelect
+                  id="le-add"
+                  value={addType}
+                  onChange={(v) => setAddType(v as SectionType)}
+                  options={SECTION_TYPES.map((t) => ({ value: t, label: SECTION_META[t].label }))}
+                  className="flex-1"
                 />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="le-slug">Web address</Label>
-                <Input
-                  id="le-slug"
-                  maxLength={60}
-                  value={slug}
-                  onChange={(e) => touch(setSlug)(slugify(e.target.value))}
-                />
-                <p className="break-all font-mono text-[11px] text-muted-foreground">
-                  /p/{business.id}/{slug}
-                </p>
-              </div>
-              <SimpleSelect
-                id="le-lang"
-                label="Page language"
-                value={language}
-                onChange={touch(setLanguage)}
-                options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
-              />
-              <div />
-              <CtaEditor
-                id="le-cta1"
-                label="Main button"
-                value={primary}
-                onChange={touch(setPrimary)}
-              />
-              <CtaEditor
-                id="le-cta2"
-                label="Second button"
-                value={secondary}
-                onChange={touch(setSecondary)}
-              />
-            </div>
-          </SectionCard>
-
-          <SectionCard
-            title="Sections"
-            description="Add, reorder, hide or edit. Header and footer come from your business profile."
-          >
-            <div className="mb-3 flex gap-2">
-              <SimpleSelect
-                id="le-add"
-                value={addType}
-                onChange={(v) => setAddType(v as SectionType)}
-                options={SECTION_TYPES.map((t) => ({ value: t, label: SECTION_META[t].label }))}
-                className="flex-1"
-              />
-              <Button
-                variant="glass"
-                disabled={sections.length >= 30}
-                onClick={() => {
-                  const s = newSection(addType);
-                  setSections((l) => [...l, s]);
-                  setOpenId(s.id);
-                  setDirty(true);
-                }}
-              >
-                <Plus /> Add
-              </Button>
-            </div>
-            <ul className="grid min-w-0 grid-cols-1 gap-2">
-              {sections.map((s, i) => (
-                <li
-                  key={s.id}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setSections((list) =>
-                      moveSectionTo(list, event.dataTransfer.getData("text/plain"), s.id),
-                    );
+                <Button
+                  variant="glass"
+                  disabled={sections.length >= 30}
+                  onClick={() => {
+                    const s = newSection(addType);
+                    setSections((l) => [...l, s]);
+                    setOpenId(s.id);
                     setDirty(true);
                   }}
-                  className={cn(
-                    "min-w-0 rounded-xl border",
-                    openId === s.id ? "border-primary/60" : "border-border",
-                  )}
                 >
-                  <div className="flex items-center gap-1 p-2">
+                  <Plus /> Add
+                </Button>
+              </div>
+              <ul className="grid min-w-0 grid-cols-1 gap-2">
+                {sections.map((s, i) => (
+                  <li
+                    key={s.id}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setSections((list) =>
+                        moveSectionTo(list, event.dataTransfer.getData("text/plain"), s.id),
+                      );
+                      setDirty(true);
+                    }}
+                    className={cn(
+                      "min-w-0 rounded-xl border",
+                      openId === s.id ? "border-primary/60" : "border-border",
+                    )}
+                  >
+                    <div className="flex items-center gap-1 p-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        draggable
+                        title="Drag to reorder"
+                        aria-label="Drag section to reorder"
+                        className="cursor-grab shrink-0"
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", s.id);
+                          event.dataTransfer.effectAllowed = "move";
+                        }}
+                      >
+                        <GripVertical />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-w-0 flex-1 justify-start truncate px-1 text-left text-sm"
+                        onClick={() => setOpenId(openId === s.id ? null : s.id)}
+                        aria-expanded={openId === s.id}
+                      >
+                        <span className="text-xs text-muted-foreground">
+                          {SECTION_META[s.type].label} ·{" "}
+                        </span>
+                        {s.title || "(no title)"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Move up"
+                        disabled={i === 0}
+                        onClick={() => {
+                          setSections((l) => moveSection(l, s.id, -1));
+                          setDirty(true);
+                        }}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Move down"
+                        disabled={i === sections.length - 1}
+                        onClick={() => {
+                          setSections((l) => moveSection(l, s.id, 1));
+                          setDirty(true);
+                        }}
+                      >
+                        <ArrowDown />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={s.visible ? "Hide section" : "Show section"}
+                        onClick={() => updateSection(s.id, { visible: !s.visible })}
+                      >
+                        {s.visible ? <Eye /> : <EyeOff />}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Duplicate section"
+                        title="Duplicate section"
+                        disabled={sections.length >= 30}
+                        onClick={() => {
+                          setSections((list) => duplicateSection(list, s.id));
+                          setDirty(true);
+                        }}
+                      >
+                        <Copy />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove section"
+                        onClick={() => {
+                          setSections((l) => l.filter((x) => x.id !== s.id));
+                          setDirty(true);
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                    {openId === s.id && (
+                      <SectionFields
+                        businessId={business.id}
+                        section={s}
+                        onChange={(p) => updateSection(s.id, p)}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
+          </TabsContent>
+
+          <TabsContent value="form" className="mt-0 grid min-w-0 gap-4">
+            {(() => {
+              const formSection = sections.find((s) => s.type === "lead_form");
+              if (!formSection) {
+                return (
+                  <SectionCard
+                    title="Enquiry Form Builder"
+                    description="This page doesn't have an enquiry form yet. Add one to capture leads straight into your CRM."
+                  >
                     <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      draggable
-                      title="Drag to reorder"
-                      aria-label="Drag section to reorder"
-                      className="cursor-grab shrink-0"
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData("text/plain", s.id);
-                        event.dataTransfer.effectAllowed = "move";
-                      }}
-                    >
-                      <GripVertical />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-w-0 flex-1 justify-start truncate px-1 text-left text-sm"
-                      onClick={() => setOpenId(openId === s.id ? null : s.id)}
-                      aria-expanded={openId === s.id}
-                    >
-                      <span className="text-xs text-muted-foreground">
-                        {SECTION_META[s.type].label} ·{" "}
-                      </span>
-                      {s.title || "(no title)"}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Move up"
-                      disabled={i === 0}
-                      onClick={() => {
-                        setSections((l) => moveSection(l, s.id, -1));
-                        setDirty(true);
-                      }}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Move down"
-                      disabled={i === sections.length - 1}
-                      onClick={() => {
-                        setSections((l) => moveSection(l, s.id, 1));
-                        setDirty(true);
-                      }}
-                    >
-                      <ArrowDown />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={s.visible ? "Hide section" : "Show section"}
-                      onClick={() => updateSection(s.id, { visible: !s.visible })}
-                    >
-                      {s.visible ? <Eye /> : <EyeOff />}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Duplicate section"
-                      title="Duplicate section"
+                      variant="hero"
                       disabled={sections.length >= 30}
                       onClick={() => {
-                        setSections((list) => duplicateSection(list, s.id));
+                        const created = newSection("lead_form", {
+                          title: "Send an enquiry",
+                          subtitle: "Share your details and we will reply shortly.",
+                          items: ENQUIRY_PRESETS["general"]!.fields().map(encodeEnquiryField),
+                        });
+                        setSections((list) => [...list, created]);
                         setDirty(true);
                       }}
                     >
-                      <Copy />
+                      <Plus /> Add Enquiry Form
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Remove section"
-                      onClick={() => {
-                        setSections((l) => l.filter((x) => x.id !== s.id));
-                        setDirty(true);
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                  {openId === s.id && (
-                    <SectionFields
-                      businessId={business.id}
-                      section={s}
-                      onChange={(p) => updateSection(s.id, p)}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </SectionCard>
+                  </SectionCard>
+                );
+              }
+              const st = formSection.settings;
+              const setS = (k: string, v: string) =>
+                updateSection(formSection.id, { settings: { ...st, [k]: v } });
+              const isNo = (k: string) => /^n/i.test(st[k] ?? "");
+              const isYes = (k: string) => /^y/i.test(st[k] ?? "");
+              return (
+                <>
+                  <SectionCard
+                    title="Form heading & visibility"
+                    description="Changes appear instantly in the live preview."
+                  >
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm sm:col-span-2">
+                        Show form on page
+                        <Switch
+                          checked={formSection.visible}
+                          onCheckedChange={(v) => updateSection(formSection.id, { visible: v })}
+                        />
+                      </label>
+                      <div className="grid gap-1.5 sm:col-span-2">
+                        <Label htmlFor="fb-title">Form title</Label>
+                        <Input
+                          id="fb-title"
+                          value={formSection.title}
+                          onChange={(e) => updateSection(formSection.id, { title: e.target.value })}
+                        />
+                      </div>
+                      <div className="grid gap-1.5 sm:col-span-2">
+                        <Label htmlFor="fb-sub">Subtitle</Label>
+                        <Input
+                          id="fb-sub"
+                          value={formSection.subtitle}
+                          onChange={(e) =>
+                            updateSection(formSection.id, { subtitle: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </SectionCard>
 
-          <SectionCard title="Search & sharing (SEO)">
-            <div className="grid gap-3">
-              <div className="grid gap-1.5">
-                <Label htmlFor="le-seo">SEO title ({seoTitle.length}/70)</Label>
-                <Input
-                  id="le-seo"
-                  maxLength={70}
-                  value={seoTitle}
-                  onChange={(e) => touch(setSeoTitle)(e.target.value)}
+                  <FormFieldsBuilder
+                    section={formSection}
+                    onUpdate={(items) => updateSection(formSection.id, { items })}
+                  />
+
+                  <SectionCard title="Button, consent & after submit">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="fb-btn">Submit button text</Label>
+                        <Input
+                          id="fb-btn"
+                          placeholder="Send enquiry"
+                          value={st["button"] ?? ""}
+                          onChange={(e) => setS("button", e.target.value)}
+                        />
+                      </div>
+                      <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+                        WhatsApp button after submit
+                        <Switch
+                          checked={isYes("whatsappFollowup")}
+                          onCheckedChange={(v) => setS("whatsappFollowup", v ? "yes" : "no")}
+                        />
+                      </label>
+                      <div className="grid gap-1.5 sm:col-span-2">
+                        <Label htmlFor="fb-consent">Consent checkbox text</Label>
+                        <Input
+                          id="fb-consent"
+                          placeholder="I agree that this business may contact me about my enquiry."
+                          value={st["consentText"] ?? ""}
+                          onChange={(e) => setS("consentText", e.target.value)}
+                        />
+                      </div>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="fb-ty-t">Thank-you heading</Label>
+                        <Input
+                          id="fb-ty-t"
+                          placeholder="Thank you! Your enquiry was sent."
+                          value={st["thankYouTitle"] ?? ""}
+                          onChange={(e) => setS("thankYouTitle", e.target.value)}
+                        />
+                      </div>
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="fb-ty-b">Thank-you message</Label>
+                        <Input
+                          id="fb-ty-b"
+                          placeholder="The business will contact you soon."
+                          value={st["thankYouBody"] ?? ""}
+                          onChange={(e) => setS("thankYouBody", e.target.value)}
+                        />
+                      </div>
+                      <div className="grid gap-1.5 sm:col-span-2">
+                        <Label htmlFor="fb-redir">Redirect URL after submit (optional https://)</Label>
+                        <Input
+                          id="fb-redir"
+                          placeholder="https://yourdomain.com/thank-you"
+                          value={st["redirectUrl"] ?? ""}
+                          onChange={(e) => setS("redirectUrl", e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </SectionCard>
+                </>
+              );
+            })()}
+          </TabsContent>
+
+          <TabsContent value="style" className="mt-0 grid min-w-0 gap-4">
+            <SectionCard title="Page settings & action buttons">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="le-title">Page name</Label>
+                  <Input
+                    id="le-title"
+                    maxLength={120}
+                    value={title}
+                    onChange={(e) => touch(setTitle)(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="le-slug">Web address</Label>
+                  <Input
+                    id="le-slug"
+                    maxLength={60}
+                    value={slug}
+                    onChange={(e) => touch(setSlug)(slugify(e.target.value))}
+                  />
+                  <p className="break-all font-mono text-[11px] text-muted-foreground">
+                    /p/{business.id}/{slug}
+                  </p>
+                </div>
+                <SimpleSelect
+                  id="le-lang"
+                  label="Page language"
+                  value={language}
+                  onChange={touch(setLanguage)}
+                  options={REVIEW_LANGUAGES.map((l) => ({ value: l, label: languageLabel(l) }))}
+                />
+                <div />
+                <CtaEditor
+                  id="le-cta1"
+                  label="Main button"
+                  value={primary}
+                  onChange={touch(setPrimary)}
+                />
+                <CtaEditor
+                  id="le-cta2"
+                  label="Second button"
+                  value={secondary}
+                  onChange={touch(setSecondary)}
                 />
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="le-desc">Meta description ({seoDesc.length}/170)</Label>
-                <Textarea
-                  id="le-desc"
-                  rows={2}
-                  maxLength={170}
-                  value={seoDesc}
-                  onChange={(e) => touch(setSeoDesc)(e.target.value)}
-                />
+            </SectionCard>
+
+            {(() => {
+              const hero = sections.find((s) => s.type === "hero");
+              if (!hero) return null;
+              const setH = (k: string, v: string) =>
+                updateSection(hero.id, { settings: { ...hero.settings, [k]: v } });
+              return (
+                <SectionCard
+                  title="Hero banner design"
+                  description="Upload a cover image, add an eyebrow badge, and choose alignment."
+                >
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5 sm:col-span-2">
+                      <Label htmlFor="hb-badge">Eyebrow badge</Label>
+                      <Input
+                        id="hb-badge"
+                        placeholder="e.g. ⭐ Trusted by 2,500+ families"
+                        value={hero.settings["badge"] ?? ""}
+                        onChange={(e) => setH("badge", e.target.value)}
+                      />
+                    </div>
+                    <SimpleSelect
+                      id="hb-align"
+                      label="Hero alignment"
+                      value={hero.settings["align"] || "center"}
+                      onChange={(v) => setH("align", v)}
+                      options={[
+                        { value: "center", label: "Centered" },
+                        { value: "left", label: "Left aligned" },
+                      ]}
+                    />
+                    <SimpleSelect
+                      id="hb-overlay"
+                      label="Cover image overlay"
+                      value={hero.settings["overlay"] || "soft"}
+                      onChange={(v) => setH("overlay", v)}
+                      options={[
+                        { value: "soft", label: "Soft dark tint" },
+                        { value: "strong", label: "Strong dark tint" },
+                        { value: "none", label: "No tint" },
+                      ]}
+                    />
+                    <div className="grid gap-2 sm:col-span-2">
+                      <Label htmlFor="hb-bg">Hero cover image</Label>
+                      <MediaUploader
+                        businessId={business.id}
+                        category="campaign"
+                        label="Upload cover image"
+                        value={hero.settings["bgImage"] || ""}
+                        onUploaded={(a) => setH("bgImage", a.url)}
+                        onClear={() => setH("bgImage", "")}
+                      />
+                      <Input
+                        id="hb-bg"
+                        placeholder="Or paste https://…"
+                        value={hero.settings["bgImage"] ?? ""}
+                        onChange={(e) => setH("bgImage", e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </SectionCard>
+              );
+            })()}
+          </TabsContent>
+
+          <TabsContent value="seo" className="mt-0 grid min-w-0 gap-4">
+            <SectionCard title="Search & sharing (SEO)">
+              <div className="grid gap-3">
+                <div className="rounded-xl border border-border bg-muted/30 p-3.5 text-sm">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Google Search Preview
+                  </p>
+                  <p className="mt-1 truncate font-medium text-primary">
+                    {seoTitle || `${title} — ${business.name}`}
+                  </p>
+                  <p className="truncate font-mono text-xs text-success">
+                    /p/{business.id}/{slug}
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                    {seoDesc || business.description || `Explore ${title} by ${business.name}.`}
+                  </p>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="le-seo">SEO title ({seoTitle.length}/70)</Label>
+                  <Input
+                    id="le-seo"
+                    maxLength={70}
+                    value={seoTitle}
+                    onChange={(e) => touch(setSeoTitle)(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="le-desc">Meta description ({seoDesc.length}/170)</Label>
+                  <Textarea
+                    id="le-desc"
+                    rows={2}
+                    maxLength={170}
+                    value={seoDesc}
+                    onChange={(e) => touch(setSeoDesc)(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="le-og">Share image (optional)</Label>
+                  <MediaUploader
+                    businessId={business.id}
+                    category="campaign"
+                    label="Upload share image"
+                    value={ogImage || ""}
+                    onUploaded={(a) => touch(setOgImage)(a.url)}
+                    onClear={() => touch(setOgImage)("")}
+                  />
+                  <Input
+                    id="le-og"
+                    maxLength={500}
+                    value={ogImage}
+                    onChange={(e) => touch(setOgImage)(e.target.value)}
+                    placeholder="Or paste https://…"
+                  />
+                </div>
+                <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+                  Hide from Google search (noindex){" "}
+                  <Switch checked={noindex} onCheckedChange={touch(setNoindex)} />
+                </label>
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="le-og">Share image (optional)</Label>
-                <MediaUploader
-                  businessId={business.id}
-                  category="campaign"
-                  label="Upload share image"
-                  value={ogImage || ""}
-                  onUploaded={(a) => touch(setOgImage)(a.url)}
-                  onClear={() => touch(setOgImage)("")}
-                />
-                <Input
-                  id="le-og"
-                  maxLength={500}
-                  value={ogImage}
-                  onChange={(e) => touch(setOgImage)(e.target.value)}
-                  placeholder="Or paste https://…"
-                />
-              </div>
-              <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
-                Hide from Google search (noindex){" "}
-                <Switch checked={noindex} onCheckedChange={touch(setNoindex)} />
-              </label>
-            </div>
-          </SectionCard>
-        </div>
+            </SectionCard>
+          </TabsContent>
+        </Tabs>
 
         <div className="min-w-0 2xl:sticky 2xl:top-20 2xl:self-start">
           <div className="mb-2 flex items-center justify-between">
@@ -530,6 +781,270 @@ export function LandingEditor({
         </div>
       </div>
     </div>
+  );
+}
+
+function FormFieldsBuilder({
+  section,
+  onUpdate,
+}: {
+  section: Section;
+  onUpdate: (items: Section["items"]) => void;
+}) {
+  const fields = resolveEnquiryFields(section);
+  const [openFieldId, setOpenFieldId] = useState<string | null>(fields[0]?.id ?? null);
+  const [newType, setNewType] = useState<EnquiryFieldType>("text");
+
+  const commit = (next: EnquiryField[]) => onUpdate(next.map(encodeEnquiryField));
+  const patch = (id: string, p: Partial<EnquiryField>) =>
+    commit(fields.map((f) => (f.id === id ? { ...f, ...p } : f)));
+  const move = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= fields.length) return;
+    const next = [...fields];
+    const a = next[index];
+    const b = next[target];
+    if (!a || !b) return;
+    next[index] = b;
+    next[target] = a;
+    commit(next);
+  };
+  const duplicate = (field: EnquiryField, index: number) => {
+    if (fields.length >= 40) return;
+    const copy = newEnquiryField({
+      ...field,
+      id: "",
+      label: `${field.label} (copy)`.slice(0, 200),
+      mapTo: field.mapTo === "name" || field.mapTo === "phone" || field.mapTo === "email" ? "answer" : field.mapTo,
+    });
+    const next = [...fields];
+    next.splice(index + 1, 0, copy);
+    commit(next);
+    setOpenFieldId(copy.id);
+  };
+  const addField = () => {
+    if (fields.length >= 40) return;
+    const f = newEnquiryField({
+      label: ENQUIRY_FIELD_TYPE_LABELS[newType],
+      type: newType,
+      options: fieldUsesOptions(newType) ? ["Option 1", "Option 2"] : [],
+      mapTo: newType === "phone" ? "phone" : newType === "email" ? "email" : "answer",
+    });
+    commit([...fields, f]);
+    setOpenFieldId(f.id);
+  };
+
+  return (
+    <SectionCard
+      title={`Custom fields (${fields.length}/40)`}
+      description="Add, rename, reorder or delete any field. Include at least a Name field and a Phone or Email field so leads save cleanly to CRM. This form is also reused on your public digital business card."
+    >
+      <div className="mb-3 space-y-2">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Load a starter preset
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(ENQUIRY_PRESETS).map(([key, preset]) => (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (
+                  section.items.length > 0 &&
+                  !window.confirm(`Replace current custom fields with "${preset.label}"?`)
+                ) {
+                  return;
+                }
+                const list = preset.fields();
+                commit(list);
+                setOpenFieldId(list[0]?.id ?? null);
+              }}
+            >
+              {preset.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mb-3 flex gap-2">
+        <SimpleSelect
+          id="fb-add-type"
+          value={newType}
+          onChange={(v) => setNewType(v as EnquiryFieldType)}
+          options={ENQUIRY_FIELD_TYPES.map((t) => ({ value: t, label: ENQUIRY_FIELD_TYPE_LABELS[t] }))}
+          className="flex-1"
+        />
+        <Button type="button" variant="hero" size="sm" disabled={fields.length >= 40} onClick={addField}>
+          <Plus className="size-4" /> Add field
+        </Button>
+      </div>
+
+      <ul className="grid gap-2">
+        {fields.map((field, index) => {
+          const isOpen = openFieldId === field.id;
+          return (
+            <li
+              key={field.id}
+              className={cn(
+                "rounded-xl border transition-colors",
+                isOpen ? "border-primary/60 bg-card" : "border-border",
+              )}
+            >
+              <div className="flex items-center gap-1 p-2">
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate px-2 text-left text-sm font-medium"
+                  onClick={() => setOpenFieldId(isOpen ? null : field.id)}
+                >
+                  <span>{field.label}</span>
+                  {field.required && <span className="ml-0.5 text-destructive">*</span>}
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    {ENQUIRY_FIELD_TYPE_LABELS[field.type]} · {field.width === "half" ? "½" : "Full"}
+                  </span>
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Move field up"
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  <ArrowUp className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Move field down"
+                  disabled={index === fields.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  <ArrowDown className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Duplicate field"
+                  disabled={fields.length >= 40}
+                  onClick={() => duplicate(field, index)}
+                >
+                  <Copy className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Delete field"
+                  onClick={() => commit(fields.filter((f) => f.id !== field.id))}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+              {isOpen && (
+                <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2">
+                  <div className="grid gap-1.5 sm:col-span-2">
+                    <Label htmlFor={`ef-lbl-${field.id}`}>Field label</Label>
+                    <Input
+                      id={`ef-lbl-${field.id}`}
+                      maxLength={200}
+                      value={field.label}
+                      onChange={(e) => patch(field.id, { label: e.target.value })}
+                    />
+                  </div>
+                  <SimpleSelect
+                    id={`ef-type-${field.id}`}
+                    label="Input type"
+                    value={field.type}
+                    onChange={(v) => {
+                      const nextType = v as EnquiryFieldType;
+                      patch(field.id, {
+                        type: nextType,
+                        options:
+                          fieldUsesOptions(nextType) && field.options.length === 0
+                            ? ["Option 1", "Option 2"]
+                            : field.options,
+                      });
+                    }}
+                    options={ENQUIRY_FIELD_TYPES.map((t) => ({
+                      value: t,
+                      label: ENQUIRY_FIELD_TYPE_LABELS[t],
+                    }))}
+                  />
+                  <SimpleSelect
+                    id={`ef-width-${field.id}`}
+                    label="Width"
+                    value={field.width}
+                    onChange={(v) => patch(field.id, { width: v === "half" ? "half" : "full" })}
+                    options={[
+                      { value: "full", label: "Full width" },
+                      { value: "half", label: "Half width (2 per row)" },
+                    ]}
+                  />
+                  <SimpleSelect
+                    id={`ef-map-${field.id}`}
+                    label="Save into CRM field"
+                    value={field.mapTo}
+                    onChange={(v) => patch(field.id, { mapTo: v as EnquiryMapTarget })}
+                    options={ENQUIRY_MAP_TARGETS.map((m) => ({
+                      value: m,
+                      label: ENQUIRY_MAP_LABELS[m],
+                    }))}
+                  />
+                  <label className="flex items-center justify-between self-end rounded-xl border border-border px-3 py-2 text-sm">
+                    Required
+                    <Switch
+                      checked={field.required}
+                      onCheckedChange={(v) => patch(field.id, { required: v })}
+                    />
+                  </label>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`ef-ph-${field.id}`}>Placeholder (optional)</Label>
+                    <Input
+                      id={`ef-ph-${field.id}`}
+                      maxLength={120}
+                      value={field.placeholder}
+                      onChange={(e) => patch(field.id, { placeholder: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`ef-ht-${field.id}`}>Help text (optional)</Label>
+                    <Input
+                      id={`ef-ht-${field.id}`}
+                      maxLength={180}
+                      value={field.helpText}
+                      onChange={(e) => patch(field.id, { helpText: e.target.value })}
+                    />
+                  </div>
+                  {fieldUsesOptions(field.type) && (
+                    <div className="grid gap-1.5 sm:col-span-2">
+                      <Label htmlFor={`ef-opt-${field.id}`}>Options (one per line)</Label>
+                      <Textarea
+                        id={`ef-opt-${field.id}`}
+                        rows={4}
+                        maxLength={1500}
+                        placeholder={"Option 1\nOption 2\nOption 3"}
+                        value={field.options.join("\n")}
+                        onChange={(e) =>
+                          patch(field.id, {
+                            options: e.target.value
+                              .split("\n")
+                              .map((x) => x.trimStart()),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </SectionCard>
   );
 }
 
@@ -742,6 +1257,42 @@ function SectionFields({
           </Button>
         </div>
       )}
+      <div className="grid gap-2 border-t border-border/70 pt-3 sm:grid-cols-3">
+        <SimpleSelect
+          id={id("bgStyle")}
+          label="Section background"
+          value={s.settings["bgStyle"] || "default"}
+          onChange={(v) => onChange({ settings: { ...s.settings, bgStyle: v } })}
+          options={[
+            { value: "default", label: "Transparent" },
+            { value: "card", label: "Bordered card" },
+            { value: "muted", label: "Soft muted band" },
+            { value: "primary", label: "Accent tint" },
+          ]}
+        />
+        <SimpleSelect
+          id={id("spacing")}
+          label="Vertical padding"
+          value={s.settings["spacing"] || "normal"}
+          onChange={(v) => onChange({ settings: { ...s.settings, spacing: v } })}
+          options={[
+            { value: "normal", label: "Normal" },
+            { value: "compact", label: "Compact" },
+            { value: "spacious", label: "Spacious" },
+          ]}
+        />
+        <SimpleSelect
+          id={id("align")}
+          label="Text alignment"
+          value={s.settings["align"] || "inherit"}
+          onChange={(v) => onChange({ settings: { ...s.settings, align: v } })}
+          options={[
+            { value: "inherit", label: "Default" },
+            { value: "left", label: "Left" },
+            { value: "center", label: "Center" },
+          ]}
+        />
+      </div>
     </div>
   );
 }

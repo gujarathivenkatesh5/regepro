@@ -1409,16 +1409,35 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         .eq("id", ord.id);
     }
 
-    // Create linked tax invoice once on full payment if none exists yet
+    // Create linked tax invoice once on full payment if none exists yet, and mirror payments into invoice_payments
     let invoiceId = ord.invoice_id;
+    const taxRes = await db
+      .from<TaxConfigRow & { default_tax_rate?: number | null }>("tax_configurations")
+      .select("invoice_prefix, interstate_mode, default_tax_rate")
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    const defaultTaxRate = Number(taxRes.data?.default_tax_rate ?? 5);
+    const serviceChargeAmt = Number(
+      (ord as { service_charge?: number | null }).service_charge ?? 0,
+    );
+
     if (rec.paymentStatus === "paid" && !invoiceId) {
-      const taxRes = await db
-        .from<TaxConfigRow>("tax_configurations")
-        .select("invoice_prefix, interstate_mode")
-        .eq("business_id", data.businessId)
-        .maybeSingle();
       const prefix = taxRes.data?.invoice_prefix || "INV";
       const invNumber = `${prefix}-${ord.order_no}-${String(Date.now()).slice(-4)}`;
+      const invoiceItems = (ord.items ?? []).map((i) => ({
+        name: i.name,
+        qty: i.qty,
+        rate: i.price,
+        tax_rate: i.taxRate ?? defaultTaxRate,
+      }));
+      if (serviceChargeAmt > 0) {
+        invoiceItems.push({
+          name: "Service charge",
+          qty: 1,
+          rate: serviceChargeAmt,
+          tax_rate: defaultTaxRate,
+        });
+      }
       const { data: inv } = await db
         .from<{ id: string }>("invoices")
         .insert({
@@ -1428,12 +1447,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           customer_id: ord.customer_id,
           customer_name: ord.customer_name || "Walk-in Customer",
           branch_id: ord.branch_id,
-          items: (ord.items ?? []).map((i) => ({
-            name: i.name,
-            qty: i.qty,
-            rate: i.price,
-            tax_rate: i.taxRate ?? 5,
-          })),
+          items: invoiceItems,
           interstate: Boolean(taxRes.data?.interstate_mode),
           discount: ord.discount,
           status: "paid",
@@ -1449,8 +1463,60 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       }
     }
 
-    // Mark loyalty awarded once (prevents double points on retries/refunds)
+    // Mirror POS payment/refund into invoice_payments and keep invoice totals synced
+    if (invoiceId) {
+      const signedAmount = data.status === "refunded" ? -Math.abs(data.amount) : data.amount;
+      await db.from("invoice_payments").insert({
+        business_id: data.businessId,
+        invoice_id: invoiceId,
+        amount: signedAmount,
+        method: data.method,
+        reference: data.referenceNo || `POS-${ord.order_no}`,
+        note:
+          data.status === "refunded"
+            ? `POS refund for order ${ord.order_no}`
+            : `POS payment for order ${ord.order_no}`,
+        paid_on: new Date().toISOString().slice(0, 10),
+        created_by: userId,
+      });
+      await db
+        .from("invoices")
+        .update({
+          amount_paid: rec.paidTotal,
+          status:
+            rec.paymentStatus === "refunded"
+              ? "void"
+              : rec.paymentStatus === "paid"
+                ? "paid"
+                : rec.paymentStatus === "partial"
+                  ? "partial"
+                  : "sent",
+        })
+        .eq("id", invoiceId)
+        .eq("business_id", data.businessId);
+    }
+
+    // Award real loyalty points once (if loyalty is enabled) before stamping loyalty_awarded_at
     if (rec.paymentStatus === "paid" && !ord.loyalty_awarded_at && ord.customer_id) {
+      const { data: ls } = await db
+        .from<{ enabled?: boolean; points_per_100?: number }>("loyalty_settings")
+        .select("enabled, points_per_100")
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (ls?.enabled && Number(ls.points_per_100 ?? 0) > 0) {
+        const pts = Math.floor((rec.paidTotal / 100) * Number(ls.points_per_100));
+        if (pts > 0) {
+          await db.from("loyalty_ledger").insert({
+            business_id: data.businessId,
+            customer_id: ord.customer_id,
+            points: pts,
+            reason: "earn",
+            reference: `POS-${ord.order_no}`,
+            note: `Auto points for POS order ${ord.order_no}`,
+            created_by: userId,
+          });
+        }
+      }
       await db
         .from("customer_orders")
         .update({ loyalty_awarded_at: new Date().toISOString() })

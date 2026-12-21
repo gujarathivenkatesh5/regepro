@@ -107,14 +107,16 @@ export function JourneyTab({ businessId }: { businessId: string }) {
         </section>
 
         <section className="glass rounded-2xl p-5">
-          <Tabs defaultValue="5">
-            <TabsList className="flex-wrap">
-              {[...STARS].reverse().map((s) => (
-                <TabsTrigger key={s} value={String(s)} aria-label={`${s} star settings`}>
-                  {s} <Star className="ml-1 size-3.5 fill-star text-star" />
-                </TabsTrigger>
-              ))}
-            </TabsList>
+          <Tabs defaultValue="5" className="space-y-4">
+            <div className="overflow-x-auto pb-1">
+              <TabsList className="min-w-full sm:min-w-0">
+                {[...STARS].reverse().map((s) => (
+                  <TabsTrigger key={s} value={String(s)} aria-label={`${s} star settings`}>
+                    {s} <Star className="size-3.5 fill-star text-star" />
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
             {STARS.map((s) => {
               const st = f.stars[s];
               const id = (k: string) => `j${s}-${k}`;

@@ -672,7 +672,13 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
     },
   });
   const [open, setOpen] = useState<Po | "new" | null>(null);
-  const reload = () => qc.invalidateQueries({ queryKey: key });
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["stock", businessId] });
+    void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
+    void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+  };
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const sn = new Map(data.sup.map((s) => [s.id, s.name]));
   return (

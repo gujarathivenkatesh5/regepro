@@ -50,6 +50,244 @@ export const CREDENTIAL_PROVIDERS: { id: string; label: string; testable: boolea
 export const SECRET_FIELDS = ["api_key", "client_secret", "access_token", "refresh_token"] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
 
+export const META_FIELDS = [
+  "client_id",
+  "project_id",
+  "account_id",
+  "redirect_uri",
+  "endpoint",
+  "webhook_url",
+  "scopes",
+  "token_expires_at",
+  "quota_limit",
+] as const;
+export type MetaField = (typeof META_FIELDS)[number];
+
+export type FieldSpec<K extends string = string> = {
+  key: K;
+  label: string;
+  placeholder?: string;
+  hint?: string;
+  required?: boolean;
+  fullWidth?: boolean;
+};
+
+export type ProviderFormSpec = {
+  note: string;
+  secrets: FieldSpec<SecretField>[];
+  fields: FieldSpec<MetaField>[];
+};
+
+/**
+ * Approved per-provider input fields so every provider shows only the real credentials
+ * and settings it actually uses (never one generic form for every provider).
+ */
+export const PROVIDER_FORM_SPECS: Record<string, ProviderFormSpec> = {
+  google_places: {
+    note: "Requires a Google Cloud API key with Places API (New) enabled. Used for Place ID lookup and connection testing.",
+    secrets: [
+      { key: "api_key", label: "Places / Maps API Key", placeholder: "AIzaSy...", required: true, fullWidth: true },
+    ],
+    fields: [
+      { key: "project_id", label: "Google Cloud Project ID", placeholder: "my-gcp-project" },
+      { key: "quota_limit", label: "Usage quota (optional)", placeholder: "No limit" },
+    ],
+  },
+  google_oauth: {
+    note: "OAuth 2.0 Web Application credentials from Google Cloud Console. Use Developer applications for platform GBP/YouTube consent.",
+    secrets: [
+      { key: "client_secret", label: "Client Secret", placeholder: "GOCSPX-...", required: true, fullWidth: true },
+    ],
+    fields: [
+      { key: "client_id", label: "Client ID", placeholder: "123456.apps.googleusercontent.com", required: true, fullWidth: true },
+      { key: "project_id", label: "Google Cloud Project ID", placeholder: "my-gcp-project" },
+      { key: "redirect_uri", label: "Authorized Redirect URI", placeholder: "https://yourdomain.com/api/public/oauth/..." },
+      { key: "scopes", label: "OAuth Scopes (comma separated)", placeholder: "openid, email, profile", fullWidth: true },
+    ],
+  },
+  google_analytics: {
+    note: "Configure your GA4 Measurement ID / Property ID and Measurement Protocol secret or OAuth tokens.",
+    secrets: [
+      { key: "api_key", label: "Measurement Protocol API Secret", placeholder: "Optional for server events" },
+      { key: "access_token", label: "OAuth Access Token", placeholder: "Optional" },
+      { key: "refresh_token", label: "OAuth Refresh Token", placeholder: "Optional" },
+    ],
+    fields: [
+      { key: "account_id", label: "GA4 Measurement / Property ID", placeholder: "G-XXXXXXXXXX or 123456789", required: true },
+      { key: "client_id", label: "OAuth Client ID (optional)", placeholder: "...apps.googleusercontent.com" },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  google_search_console: {
+    note: "Provide the verified Search Console property URL and OAuth credentials.",
+    secrets: [
+      { key: "client_secret", label: "OAuth Client Secret", placeholder: "GOCSPX-..." },
+      { key: "access_token", label: "Access Token", placeholder: "Optional" },
+      { key: "refresh_token", label: "Refresh Token", placeholder: "Optional" },
+    ],
+    fields: [
+      { key: "account_id", label: "Verified Site Property", placeholder: "sc-domain:example.com", required: true, fullWidth: true },
+      { key: "client_id", label: "OAuth Client ID", placeholder: "...apps.googleusercontent.com" },
+      { key: "redirect_uri", label: "Authorized Redirect URI", placeholder: "https://" },
+      { key: "scopes", label: "Scopes (comma separated)", placeholder: "https://www.googleapis.com/auth/webmasters.readonly", fullWidth: true },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  meta: {
+    note: "Meta App credentials for Facebook Pages & Instagram. For owner OAuth sign-in, prefer Developer applications.",
+    secrets: [
+      { key: "client_secret", label: "App Secret", required: true },
+      { key: "access_token", label: "System User / Page Access Token", placeholder: "Optional" },
+    ],
+    fields: [
+      { key: "client_id", label: "App ID", placeholder: "Numeric Meta App ID", required: true },
+      { key: "account_id", label: "Business Manager / Page ID", placeholder: "Optional" },
+      { key: "redirect_uri", label: "Valid OAuth Redirect URI", placeholder: "https://" },
+      { key: "webhook_url", label: "Webhook Callback URL", placeholder: "https://" },
+      { key: "scopes", label: "Permissions (comma separated)", placeholder: "pages_show_list, pages_read_engagement", fullWidth: true },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  whatsapp: {
+    note: "Meta WhatsApp Business Cloud API settings. Enter your permanent System User token, Phone Number ID, and WABA ID.",
+    secrets: [
+      { key: "access_token", label: "Permanent System User Access Token", placeholder: "EAAG...", required: true, fullWidth: true },
+      { key: "client_secret", label: "App Secret (for webhook HMAC verification)", placeholder: "Optional" },
+    ],
+    fields: [
+      { key: "account_id", label: "Phone Number ID", placeholder: "e.g. 105954558954427", required: true },
+      { key: "project_id", label: "WhatsApp Business Account ID (WABA)", placeholder: "e.g. 102290129340398", required: true },
+      { key: "client_id", label: "Meta App ID (optional)" },
+      { key: "webhook_url", label: "Webhook Callback URL", placeholder: "https://" },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  linkedin: {
+    note: "LinkedIn Developer App credentials. For owner OAuth sign-in, use Developer applications.",
+    secrets: [
+      { key: "client_secret", label: "Primary Client Secret", required: true },
+      { key: "access_token", label: "Access Token (optional)" },
+      { key: "refresh_token", label: "Refresh Token (optional)" },
+    ],
+    fields: [
+      { key: "client_id", label: "Client ID", required: true },
+      { key: "account_id", label: "Organization ID / URN", placeholder: "urn:li:organization:..." },
+      { key: "redirect_uri", label: "Authorized Redirect URL", placeholder: "https://" },
+      { key: "scopes", label: "OAuth Scopes (comma separated)", placeholder: "openid, profile", fullWidth: true },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  youtube: {
+    note: "Use an API key for public YouTube Data API v3 reads, or OAuth credentials for channel-scoped access.",
+    secrets: [
+      { key: "api_key", label: "YouTube API Key", placeholder: "AIzaSy..." },
+      { key: "client_secret", label: "OAuth Client Secret (optional)", placeholder: "GOCSPX-..." },
+      { key: "refresh_token", label: "OAuth Refresh Token (optional)" },
+    ],
+    fields: [
+      { key: "client_id", label: "OAuth Client ID (optional)", placeholder: "...apps.googleusercontent.com" },
+      { key: "account_id", label: "Channel ID (optional)", placeholder: "UC..." },
+      { key: "redirect_uri", label: "Authorized Redirect URI", placeholder: "https://" },
+      { key: "scopes", label: "OAuth Scopes (comma separated)", placeholder: "https://www.googleapis.com/auth/youtube.readonly", fullWidth: true },
+      { key: "quota_limit", label: "Daily quota limit (optional)", placeholder: "10000" },
+    ],
+  },
+  stripe: {
+    note: "Enter your Stripe Secret Key and Publishable Key. Add the Webhook Signing Secret if receiving Stripe events.",
+    secrets: [
+      { key: "api_key", label: "Secret Key", placeholder: "sk_live_... or sk_test_...", required: true },
+      { key: "client_secret", label: "Webhook Signing Secret", placeholder: "whsec_..." },
+    ],
+    fields: [
+      { key: "client_id", label: "Publishable Key", placeholder: "pk_live_... or pk_test_...", required: true },
+      { key: "account_id", label: "Connected Account ID (optional)", placeholder: "acct_..." },
+      { key: "webhook_url", label: "Webhook Endpoint URL", placeholder: "https://", fullWidth: true },
+    ],
+  },
+  razorpay: {
+    note: "Merchant Razorpay API keys. Platform-wide Razorpay billing stays managed via server environment variables.",
+    secrets: [
+      { key: "api_key", label: "Key Secret", required: true },
+      { key: "client_secret", label: "Webhook Secret (optional)" },
+    ],
+    fields: [
+      { key: "client_id", label: "Key ID", placeholder: "rzp_live_... or rzp_test_...", required: true },
+      { key: "account_id", label: "Merchant ID (optional)" },
+      { key: "webhook_url", label: "Webhook URL (optional)", placeholder: "https://", fullWidth: true },
+    ],
+  },
+  smtp: {
+    note: "Outgoing email API key or SMTP password, plus sender email address and optional API/host endpoint.",
+    secrets: [
+      { key: "api_key", label: "API Key / SMTP Password", placeholder: "re_... or app password", required: true, fullWidth: true },
+    ],
+    fields: [
+      { key: "account_id", label: "From Email Address", placeholder: "noreply@yourdomain.com", required: true },
+      { key: "client_id", label: "SMTP Username / Sender Name", placeholder: "Optional" },
+      { key: "endpoint", label: "API Endpoint (HTTPS, optional)", placeholder: "https://api.resend.com" },
+      { key: "quota_limit", label: "Daily send limit (optional)" },
+    ],
+  },
+  sms: {
+    note: "SMS gateway credentials (e.g. Twilio, MSG91, or compatible HTTPS gateway).",
+    secrets: [
+      { key: "api_key", label: "Auth Token / API Key", required: true, fullWidth: true },
+    ],
+    fields: [
+      { key: "account_id", label: "Account SID / Sender ID", required: true },
+      { key: "client_id", label: "From Number / DLT Template ID", placeholder: "Optional" },
+      { key: "endpoint", label: "SMS API Endpoint (HTTPS)", placeholder: "https://api.twilio.com/..." },
+      { key: "webhook_url", label: "Delivery Status Webhook", placeholder: "https://" },
+      { key: "quota_limit", label: "Monthly SMS limit (optional)" },
+    ],
+  },
+  crm: {
+    note: "Connect an external CRM using its HTTPS base URL and API key or OAuth token.",
+    secrets: [
+      { key: "api_key", label: "API Key (optional)" },
+      { key: "access_token", label: "OAuth Access Token (optional)" },
+      { key: "refresh_token", label: "OAuth Refresh Token (optional)" },
+    ],
+    fields: [
+      { key: "endpoint", label: "CRM API Base URL (HTTPS)", placeholder: "https://api.yourcrm.com/v1", required: true, fullWidth: true },
+      { key: "account_id", label: "Account / Portal ID (optional)" },
+      { key: "webhook_url", label: "Webhook URL (optional)", placeholder: "https://" },
+      { key: "scopes", label: "Scopes (comma separated)", fullWidth: true },
+      { key: "token_expires_at", label: "Token expires (optional)" },
+    ],
+  },
+  custom: {
+    note: "Custom HTTPS REST integration. Automatic server requests are disabled for custom addresses.",
+    secrets: [
+      { key: "api_key", label: "API Key (optional)" },
+      { key: "access_token", label: "Bearer Access Token (optional)" },
+      { key: "client_secret", label: "Signing / Client Secret (optional)" },
+    ],
+    fields: [
+      { key: "endpoint", label: "HTTPS Base Endpoint", placeholder: "https://api.example.com/v1", required: true, fullWidth: true },
+      { key: "webhook_url", label: "Webhook URL (optional)", placeholder: "https://" },
+      { key: "scopes", label: "Permission Scopes (comma separated)", fullWidth: true },
+      { key: "quota_limit", label: "Usage quota (optional)" },
+    ],
+  },
+};
+
+export function providerFormSpec(provider: string): ProviderFormSpec {
+  return (
+    PROVIDER_FORM_SPECS[provider] ?? {
+      note: "Configure the approved credentials for this provider.",
+      secrets: [
+        { key: "api_key", label: "API key" },
+        { key: "client_secret", label: "Client secret" },
+      ],
+      fields: [
+        { key: "endpoint", label: "API endpoint", placeholder: "https://" },
+        { key: "quota_limit", label: "Usage quota (optional)" },
+      ],
+    }
+  );
+}
+
 const OFFICIAL_HOSTS = [
   "google.com", "googleapis.com", "cloud.google.com", "facebook.com", "linkedin.com", "stripe.com", "razorpay.com",
   "microsoft.com", "twilio.com", "resend.com", "openai.com", "zapier.com", "mozilla.org", "wikipedia.org",

@@ -410,11 +410,11 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
       <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
         <Tabs defaultValue="card" className="min-w-0">
           <TabsList className="grid w-full grid-cols-5">
-            <TabsTrigger value="card">Card</TabsTrigger>
-            <TabsTrigger value="design">Design</TabsTrigger>
-            <TabsTrigger value="colours">Colours</TabsTrigger>
-            <TabsTrigger value="nfc">NFC</TabsTrigger>
-            <TabsTrigger value="export">Export</TabsTrigger>
+            <TabsTrigger value="card" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Card</TabsTrigger>
+            <TabsTrigger value="design" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Design</TabsTrigger>
+            <TabsTrigger value="colours" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Colours</TabsTrigger>
+            <TabsTrigger value="nfc" className="px-1.5 py-1.5 text-[11px] sm:text-xs">NFC</TabsTrigger>
+            <TabsTrigger value="export" className="px-1.5 py-1.5 text-[11px] sm:text-xs">Export</TabsTrigger>
           </TabsList>
 
           <TabsContent value="card" className="glass space-y-4 rounded-2xl p-4">

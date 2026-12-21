@@ -152,6 +152,12 @@ export const revokeCredential = createServerFn({ method: "POST" })
     const { error } = await admin.from("integration_credentials").update({ status: "revoked", revoked_at: new Date().toISOString(), secrets_ciphertext: null, secrets_iv: null, updated_at: new Date().toISOString() }).eq("id", data.id);
     if (error) throw new Error("Could not revoke the credential");
     await logEvent(data.id, context.userId, "revoked", { reason: data.reason });
+    // Resolve any open API Control Tower errors for this revoked credential.
+    await (admin as unknown as { from: (t: string) => { update: (v: Record<string, unknown>) => { eq: (c: string, val: string) => { eq: (c: string, val: string) => PromiseLike<unknown> } } } })
+      .from("api_error_logs")
+      .update({ resolution_status: "resolved", resolved_at: new Date().toISOString(), resolved_by: context.userId })
+      .eq("credential_id", data.id)
+      .eq("resolution_status", "open");
     return { ok: true };
   });
 
@@ -172,6 +178,45 @@ export const testCredential = createServerFn({ method: "POST" })
         ...(result.ok ? { last_success_at: now } : {}),
       }).eq("id", data.id);
       await logEvent(data.id, context.userId, "tested", { ok: result.ok, message: result.message.slice(0, 300) });
+      // Sync probe outcome into API Control Tower health checks & error logs.
+      const { classifyApiError, redactSecrets } = await import("./api-diagnostics");
+      const tower = admin as unknown as {
+        from: (t: string) => {
+          insert: (v: Record<string, unknown>) => PromiseLike<unknown>;
+          update: (v: Record<string, unknown>) => { eq: (c: string, val: string) => { eq: (c: string, val: string) => PromiseLike<unknown> } };
+        };
+      };
+      const safeMsg = redactSecrets(result.message).slice(0, 500);
+      await tower.from("api_health_checks").insert({
+        credential_id: data.id,
+        provider: row.provider,
+        scope: row.scope,
+        business_id: row.business_id,
+        status: result.ok ? "connected" : "invalid_credentials",
+        message: safeMsg,
+        checks: { test_ran: true, ok: result.ok },
+        checked_by: context.userId,
+        checked_at: now,
+      });
+      if (result.ok) {
+        await tower
+          .from("api_error_logs")
+          .update({ resolution_status: "resolved", resolved_at: now, resolved_by: context.userId })
+          .eq("credential_id", data.id)
+          .eq("resolution_status", "open");
+      } else {
+        const cls = classifyApiError(null, safeMsg);
+        await tower.from("api_error_logs").insert({
+          credential_id: data.id,
+          provider: row.provider,
+          integration_name: row.label || row.provider,
+          business_id: row.business_id,
+          error_category: cls.category,
+          message: safeMsg,
+          recommended_action: cls.action,
+          resolution_status: "open",
+        });
+      }
     }
     return result;
   });

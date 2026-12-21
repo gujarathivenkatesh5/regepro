@@ -155,7 +155,16 @@ export function RestaurantFloorPosPanel({
     try {
       await fn();
       toast.success(okMsg);
-      await qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["ops-suite", businessId] }),
+        qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+        qc.invalidateQueries({ queryKey: ["invoices", businessId] }),
+        qc.invalidateQueries({ queryKey: ["finance-dash", businessId] }),
+        qc.invalidateQueries({ queryKey: ["stock", businessId] }),
+        qc.invalidateQueries({ queryKey: ["records", "products", businessId] }),
+        qc.invalidateQueries({ queryKey: ["product-options", businessId] }),
+        qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Operation failed");
     } finally {

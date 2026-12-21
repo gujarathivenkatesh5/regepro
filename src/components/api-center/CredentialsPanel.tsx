@@ -26,6 +26,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -43,9 +44,10 @@ import {
 import { RecordIdBadge, copyText } from "@/components/ids/RecordIdBadge";
 import {
   CREDENTIAL_PROVIDERS,
-  SECRET_FIELDS,
   credentialHealth,
   maskSecret,
+  providerFormSpec,
+  type MetaField,
   type SecretField,
 } from "@/lib/dev-shortcuts";
 import {
@@ -92,6 +94,7 @@ export function CredentialsPanel({
   orgs,
   isAdmin,
   credentials,
+  initialProvider,
   onChanged,
 }: {
   businessId: string | null;
@@ -99,6 +102,7 @@ export function CredentialsPanel({
   orgs: CenterOrg[];
   isAdmin: boolean;
   credentials: CredentialSummary[];
+  initialProvider?: string | undefined;
   onChanged: () => void;
 }) {
   const save = useServerFn(saveCredential);
@@ -109,11 +113,15 @@ export function CredentialsPanel({
   const adminOrgs = orgs.filter(
     (o) => o.access_level === "owner" || o.access_level === "admin" || isAdmin,
   );
+  const defaultProvider =
+    initialProvider && CREDENTIAL_PROVIDERS.some((p) => p.id === initialProvider)
+      ? initialProvider
+      : "google_places";
   const blank: Form = {
     scope: isAdmin && !businessId ? "platform" : businessId ? "business" : "agency",
     targetBusinessId: businessId ?? businesses[0]?.id ?? "",
     groupId: adminOrgs[0]?.group_id ?? "",
-    provider: "google_places",
+    provider: defaultProvider,
     label: "",
     environment: "production",
     client_id: "",
@@ -453,224 +461,261 @@ export function CredentialsPanel({
 
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>
-              {form?.rotate ? "Rotate credential" : form?.id ? "Edit credential" : "Add credential"}
-            </DialogTitle>
-          </DialogHeader>
+          {(() => {
+            const activeProvider = form
+              ? CREDENTIAL_PROVIDERS.find((p) => p.id === form.provider)
+              : undefined;
+            const activeSpec = form ? providerFormSpec(form.provider) : undefined;
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {form?.rotate
+                      ? `Rotate ${activeProvider?.label ?? "credential"}`
+                      : form?.id
+                        ? `Edit ${activeProvider?.label ?? "credential"}`
+                        : `Add ${activeProvider?.label ?? "credential"}`}
+                  </DialogTitle>
+                  {activeSpec && (
+                    <DialogDescription>{activeSpec.note}</DialogDescription>
+                  )}
+                </DialogHeader>
+              </>
+            );
+          })()}
           {form && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {!form.id && (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {!form.id && (
+                  <div>
+                    <Label>Owned by</Label>
+                    <Select
+                      value={form.scope}
+                      onValueChange={(v) => setForm({ ...form, scope: v as Form["scope"] })}
+                    >
+                      <SelectTrigger aria-label="Owned by">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {isAdmin && (
+                          <SelectItem value="platform">
+                            Platform (shared across businesses)
+                          </SelectItem>
+                        )}
+                        {(businessId || (isAdmin && businesses.length > 0)) && (
+                          <SelectItem value="business">
+                            {businessId
+                              ? `Individual business (${bizName(businessId)})`
+                              : "Individual business"}
+                          </SelectItem>
+                        )}
+                        {adminOrgs.length > 0 && (
+                          <SelectItem value="agency">An agency / organization</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {!form.id && form.scope === "business" && isAdmin && businesses.length > 0 && (
+                  <div>
+                    <Label>Business</Label>
+                    <Select
+                      value={form.targetBusinessId}
+                      onValueChange={(v) => setForm({ ...form, targetBusinessId: v })}
+                    >
+                      <SelectTrigger aria-label="Business">
+                        <SelectValue placeholder="Choose business" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {businesses.map((b) => (
+                          <SelectItem key={b.id} value={b.id}>
+                            {b.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {!form.id && form.scope === "agency" && (
+                  <div>
+                    <Label>Agency</Label>
+                    <Select
+                      value={form.groupId}
+                      onValueChange={(v) => setForm({ ...form, groupId: v })}
+                    >
+                      <SelectTrigger aria-label="Agency">
+                        <SelectValue placeholder="Choose" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {adminOrgs.map((o) => (
+                          <SelectItem key={o.group_id} value={o.group_id}>
+                            {o.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <div>
-                  <Label>Owned by</Label>
+                  <Label>Provider</Label>
                   <Select
-                    value={form.scope}
-                    onValueChange={(v) => setForm({ ...form, scope: v as Form["scope"] })}
+                    value={form.provider}
+                    onValueChange={(v) =>
+                      setForm({
+                        ...form,
+                        provider: v,
+                        client_id: "",
+                        project_id: "",
+                        account_id: "",
+                        redirect_uri: "",
+                        endpoint: "",
+                        webhook_url: "",
+                        scopes: "",
+                        token_expires_at: "",
+                        quota_limit: "",
+                        secrets: {},
+                      })
+                    }
+                    disabled={!!form.id}
                   >
-                    <SelectTrigger aria-label="Owned by">
+                    <SelectTrigger aria-label="Provider">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {isAdmin && (
-                        <SelectItem value="platform">
-                          Platform (shared across businesses)
-                        </SelectItem>
-                      )}
-                      {(businessId || (isAdmin && businesses.length > 0)) && (
-                        <SelectItem value="business">
-                          {businessId
-                            ? `Individual business (${bizName(businessId)})`
-                            : "Individual business"}
-                        </SelectItem>
-                      )}
-                      {adminOrgs.length > 0 && (
-                        <SelectItem value="agency">An agency / organization</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              {!form.id && form.scope === "business" && isAdmin && businesses.length > 0 && (
-                <div>
-                  <Label>Business</Label>
-                  <Select
-                    value={form.targetBusinessId}
-                    onValueChange={(v) => setForm({ ...form, targetBusinessId: v })}
-                  >
-                    <SelectTrigger aria-label="Business">
-                      <SelectValue placeholder="Choose business" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {businesses.map((b) => (
-                        <SelectItem key={b.id} value={b.id}>
-                          {b.name}
+                      {CREDENTIAL_PROVIDERS.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-              )}
-              {!form.id && form.scope === "agency" && (
                 <div>
-                  <Label>Agency</Label>
-                  <Select
-                    value={form.groupId}
-                    onValueChange={(v) => setForm({ ...form, groupId: v })}
-                  >
-                    <SelectTrigger aria-label="Agency">
-                      <SelectValue placeholder="Choose" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {adminOrgs.map((o) => (
-                        <SelectItem key={o.group_id} value={o.group_id}>
-                          {o.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <div>
-                <Label>Provider</Label>
-                <Select
-                  value={form.provider}
-                  onValueChange={(v) => setForm({ ...form, provider: v })}
-                  disabled={!!form.id}
-                >
-                  <SelectTrigger aria-label="Provider">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CREDENTIAL_PROVIDERS.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="c-label">Name</Label>
-                <Input
-                  id="c-label"
-                  value={form.label}
-                  onChange={(e) => setForm({ ...form, label: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label>Environment</Label>
-                <Select
-                  value={form.environment}
-                  onValueChange={(v) => setForm({ ...form, environment: v as Form["environment"] })}
-                >
-                  <SelectTrigger aria-label="Environment">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="production">Production</SelectItem>
-                    <SelectItem value="sandbox">Sandbox / test</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="sm:col-span-2">
-                <SmartConfigHelper provider={form.provider} />
-              </div>
-              {SECRET_FIELDS.map((f) => (
-                <div key={f}>
-                  <Label htmlFor={`s-${f}`}>{SECRET_LABEL[f]}</Label>
+                  <Label htmlFor="c-label">Display name</Label>
                   <Input
-                    id={`s-${f}`}
-                    type="password"
-                    autoComplete="off"
-                    value={form.secrets[f] ?? ""}
-                    placeholder={form.id && !form.rotate ? "Leave empty to keep current" : ""}
-                    onChange={(e) =>
-                      setForm({ ...form, secrets: { ...form.secrets, [f]: e.target.value } })
-                    }
+                    id="c-label"
+                    placeholder="e.g. Production key"
+                    value={form.label}
+                    onChange={(e) => setForm({ ...form, label: e.target.value })}
                   />
                 </div>
-              ))}
-              <div>
-                <Label htmlFor="c-client">Client ID</Label>
-                <Input
-                  id="c-client"
-                  value={form.client_id}
-                  onChange={(e) => setForm({ ...form, client_id: e.target.value })}
-                />
+                <div>
+                  <Label>Environment</Label>
+                  <Select
+                    value={form.environment}
+                    onValueChange={(v) => setForm({ ...form, environment: v as Form["environment"] })}
+                  >
+                    <SelectTrigger aria-label="Environment">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="production">Production</SelectItem>
+                      <SelectItem value="sandbox">Sandbox / test</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div>
-                <Label htmlFor="c-project">Project ID</Label>
-                <Input
-                  id="c-project"
-                  value={form.project_id}
-                  onChange={(e) => setForm({ ...form, project_id: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-account">Account ID</Label>
-                <Input
-                  id="c-account"
-                  value={form.account_id}
-                  onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-redirect">Redirect URI</Label>
-                <Input
-                  id="c-redirect"
-                  value={form.redirect_uri}
-                  onChange={(e) => setForm({ ...form, redirect_uri: e.target.value })}
-                  placeholder="https://"
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-endpoint">API endpoint</Label>
-                <Input
-                  id="c-endpoint"
-                  value={form.endpoint}
-                  onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
-                  placeholder="https://"
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-webhook">Webhook URL</Label>
-                <Input
-                  id="c-webhook"
-                  value={form.webhook_url}
-                  onChange={(e) => setForm({ ...form, webhook_url: e.target.value })}
-                  placeholder="https://"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Label htmlFor="c-scopes">Permission scopes (comma separated)</Label>
-                <Input
-                  id="c-scopes"
-                  value={form.scopes}
-                  onChange={(e) => setForm({ ...form, scopes: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-exp">Token expires</Label>
-                <Input
-                  id="c-exp"
-                  type="datetime-local"
-                  value={form.token_expires_at}
-                  onChange={(e) => setForm({ ...form, token_expires_at: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="c-quota">Usage quota</Label>
-                <Input
-                  id="c-quota"
-                  type="number"
-                  min={1}
-                  value={form.quota_limit}
-                  onChange={(e) => setForm({ ...form, quota_limit: e.target.value })}
-                  placeholder="No limit"
-                />
-              </div>
+
+              {(() => {
+                const spec = providerFormSpec(form.provider);
+                const providerLabel =
+                  CREDENTIAL_PROVIDERS.find((p) => p.id === form.provider)?.label ?? form.provider;
+                const metaValue = (key: MetaField) => form[key];
+                const setMeta = (key: MetaField, value: string) =>
+                  setForm({ ...form, [key]: value });
+                return (
+                  <div
+                    key={form.provider}
+                    className="space-y-4 rounded-xl border border-border bg-muted/25 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold">
+                          Approved fields for {providerLabel}
+                        </h3>
+                        <p className="text-[11px] text-muted-foreground">
+                          {spec.secrets.length} secret{spec.secrets.length === 1 ? "" : "s"} ·{" "}
+                          {spec.fields.length} setting{spec.fields.length === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                      <SmartConfigHelper provider={form.provider} />
+                    </div>
+
+                    {spec.secrets.length > 0 && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {spec.secrets.map((field) => (
+                          <div
+                            key={`${form.provider}-${field.key}`}
+                            className={field.fullWidth ? "sm:col-span-2" : undefined}
+                          >
+                            <Label htmlFor={`s-${form.provider}-${field.key}`}>
+                              {field.label}
+                              {field.required && <span className="ml-0.5 text-destructive">*</span>}
+                            </Label>
+                            <Input
+                              id={`s-${form.provider}-${field.key}`}
+                              type="password"
+                              autoComplete="off"
+                              value={form.secrets[field.key] ?? ""}
+                              placeholder={
+                                form.id && !form.rotate
+                                  ? "Leave empty to keep current"
+                                  : (field.placeholder ?? "")
+                              }
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  secrets: { ...form.secrets, [field.key]: e.target.value },
+                                })
+                              }
+                            />
+                            {field.hint && (
+                              <p className="mt-1 text-[11px] text-muted-foreground">{field.hint}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {spec.fields.length > 0 && (
+                      <div className="grid gap-3 border-t border-border/70 pt-3 sm:grid-cols-2">
+                        {spec.fields.map((field) => {
+                          const inputType =
+                            field.key === "token_expires_at"
+                              ? "datetime-local"
+                              : field.key === "quota_limit"
+                                ? "number"
+                                : "text";
+                          return (
+                            <div
+                              key={`${form.provider}-${field.key}`}
+                              className={field.fullWidth ? "sm:col-span-2" : undefined}
+                            >
+                              <Label htmlFor={`m-${form.provider}-${field.key}`}>
+                                {field.label}
+                                {field.required && <span className="ml-0.5 text-destructive">*</span>}
+                              </Label>
+                              <Input
+                                id={`m-${form.provider}-${field.key}`}
+                                type={inputType}
+                                min={field.key === "quota_limit" ? 1 : undefined}
+                                value={metaValue(field.key)}
+                                placeholder={field.placeholder ?? ""}
+                                onChange={(e) => setMeta(field.key, e.target.value)}
+                              />
+                              {field.hint && (
+                                <p className="mt-1 text-[11px] text-muted-foreground">{field.hint}</p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {form.rotate && (
-                <p className="text-xs text-muted-foreground sm:col-span-2">
+                <p className="text-xs text-muted-foreground">
                   Rotation replaces all saved secret values with the ones entered here. Empty fields
                   are cleared.
                 </p>

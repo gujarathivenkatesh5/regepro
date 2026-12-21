@@ -5,7 +5,21 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, RefreshCw, Search, XCircle } from "lucide-react";
+import {
+  Activity,
+  Building2,
+  CheckCircle2,
+  KeyRound,
+  LayoutDashboard,
+  Library,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
@@ -93,24 +107,45 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
   if (info.data && tabs.length <= 2) return <BlockedNotice businessId={businessId} permKey="ai.own_keys" title="Missing permission: AI hub access" message="The administrator hasn't granted any AI hub capabilities to this business yet. Request own AI keys and the administrator can approve it from the Permissions Center." canRequest fix={{ label: "See all permissions", href: `/manage/${businessId}?tab=access` }} />;
   return (
     <Tabs value={activeTab} onValueChange={setRequestedTab} className="grid min-w-0 gap-4">
-      <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-border p-2"><p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">AI Hub</p>
-          <TabsList className="flex h-auto flex-wrap justify-start bg-transparent p-0">
-            {can("usage") && <TabsTrigger value="overview">Overview</TabsTrigger>}
-            <TabsTrigger value="workspace">Workspace & tools</TabsTrigger>
-          </TabsList></div>
-        <div className="rounded-xl border border-border p-2 sm:col-span-2"><p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">AI Provider Hub</p>
-          <TabsList className="flex h-auto flex-wrap justify-start bg-transparent p-0">
-            {can("providers") && <TabsTrigger value="providers">Provider directory</TabsTrigger>}
-            {(can("keys") || can("tasks") || can("routes") || can("limits")) && <TabsTrigger value="keys">API keys, gateways & routing</TabsTrigger>}
-            {can("models") && can("keys") && <TabsTrigger value="models">Model library</TabsTrigger>}
-            {can("models") && can("keys") && <TabsTrigger value="playground">API Playground</TabsTrigger>}
-          </TabsList></div>
-        <div className="rounded-xl border border-border p-2"><p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Control</p>
-          <TabsList className="flex h-auto flex-wrap justify-start bg-transparent p-0">
-            {can("logs") && <TabsTrigger value="logs">Usage & logs</TabsTrigger>}
-            <TabsTrigger value="permissions">Permissions</TabsTrigger>
-          </TabsList></div>
+      <div className="overflow-x-auto pb-1">
+        <TabsList className="min-w-full sm:min-w-0">
+          {can("usage") && (
+            <TabsTrigger value="overview">
+              <LayoutDashboard className="size-3.5" /> Overview
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="workspace">
+            <Sparkles className="size-3.5" /> Workspace &amp; tools
+          </TabsTrigger>
+          {can("providers") && (
+            <TabsTrigger value="providers">
+              <Building2 className="size-3.5" /> Providers
+            </TabsTrigger>
+          )}
+          {(can("keys") || can("tasks") || can("routes") || can("limits")) && (
+            <TabsTrigger value="keys">
+              <KeyRound className="size-3.5" /> Keys &amp; routing
+            </TabsTrigger>
+          )}
+          {can("models") && can("keys") && (
+            <TabsTrigger value="models">
+              <Library className="size-3.5" /> Model library
+            </TabsTrigger>
+          )}
+          {can("models") && can("keys") && (
+            <TabsTrigger value="playground">
+              <Terminal className="size-3.5" /> Playground
+            </TabsTrigger>
+          )}
+          {can("logs") && (
+            <TabsTrigger value="logs">
+              <Activity className="size-3.5" /> Usage &amp; logs
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="permissions">
+            <ShieldCheck className="size-3.5" /> Permissions
+          </TabsTrigger>
+        </TabsList>
       </div>
 
       <TabsContent value="workspace">

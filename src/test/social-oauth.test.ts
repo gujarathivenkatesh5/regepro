@@ -1,5 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {canUseOwnerConnection,providerReady,validCallback,oauthHash,pkceChallenge,SOCIAL_PROVIDERS} from '@/lib/social/providers';
+import {canUseOwnerConnection,providerReady,validCallback,oauthHash,pkceChallenge,SOCIAL_PROVIDERS,OAUTH_PROVIDER_FIELDS} from '@/lib/social/providers';
+import {CREDENTIAL_PROVIDERS,PROVIDER_FORM_SPECS} from '@/lib/dev-shortcuts';
 import {authorizationUrl,discoverAssets,exchangeToken} from '@/lib/social/transport.server';
 import {gbpFetch,googleConnected} from '@/lib/google.server';
 afterEach(()=>vi.unstubAllGlobals());
@@ -42,5 +43,25 @@ describe('business-owner OAuth rules',()=>{
   expect(await discoverAssets('instagram',{access_token:'t'},'v25.0')).toEqual([{id:'ig-1',name:'acmeig',kind:'instagram'}]);
   expect(await discoverAssets('threads',{access_token:'t'},'v25.0')).toEqual([{id:'th-1',name:'acmeth',kind:'threads'}]);
   expect(await discoverAssets('whatsapp',{access_token:'t'},'v25.0')).toEqual([{id:'waba-1',name:'Acme WA',kind:'whatsapp_business',parentId:'biz-1'}]);
+ });
+ it('defines approved per-provider input fields for every credential and OAuth provider',()=>{
+  for(const p of SOCIAL_PROVIDERS){
+   const f=OAUTH_PROVIDER_FIELDS[p.id];
+   expect(f.idLabel.length).toBeGreaterThan(0);
+   expect(f.secretLabel.length).toBeGreaterThan(0);
+   expect(f.callbackLabel.length).toBeGreaterThan(0);
+  }
+  expect(OAUTH_PROVIDER_FIELDS.tiktok.idLabel).toContain('Client Key');
+  expect(OAUTH_PROVIDER_FIELDS.meta.supportsApiVersion).toBe(true);
+  expect(OAUTH_PROVIDER_FIELDS.whatsapp.supportsApiVersion).toBe(true);
+  for(const p of CREDENTIAL_PROVIDERS){
+   const spec=PROVIDER_FORM_SPECS[p.id];
+   expect(spec,p.id).toBeDefined();
+   expect(spec!.secrets.length + spec!.fields.length).toBeGreaterThan(0);
+  }
+  expect(PROVIDER_FORM_SPECS['google_places']!.secrets.map(s=>s.key)).toEqual(['api_key']);
+  expect(PROVIDER_FORM_SPECS['stripe']!.fields.map(f=>f.key)).toContain('client_id');
+  expect(PROVIDER_FORM_SPECS['whatsapp']!.fields.map(f=>f.key)).toContain('account_id');
+  expect(PROVIDER_FORM_SPECS['whatsapp']!.fields.map(f=>f.key)).toContain('project_id');
  });
 });

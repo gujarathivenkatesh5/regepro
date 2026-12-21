@@ -3,7 +3,18 @@ import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Copy, Loader2, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Building2,
+  Copy,
+  Handshake,
+  Loader2,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -193,15 +204,28 @@ function OrgPage() {
         </div>
 
         <Tabs defaultValue="businesses" className="grid gap-4">
-          <TabsList className="w-fit flex-wrap">
-            <TabsTrigger value="businesses">Businesses ({portfolio.length})</TabsTrigger>
-            <TabsTrigger value="team">
-              People & {org.kind === "enterprise" ? "Departments" : "Teams"} ({members.length})
-            </TabsTrigger>
-            <TabsTrigger value="ai">AI providers</TabsTrigger>
-            <TabsTrigger value="reseller">Reseller &amp; White-Label</TabsTrigger>
-            {admin && <TabsTrigger value="policies">Policies & Referral</TabsTrigger>}
-          </TabsList>
+          <div className="overflow-x-auto pb-1">
+            <TabsList className="min-w-full sm:min-w-0">
+              <TabsTrigger value="businesses">
+                <Building2 className="size-3.5" /> Businesses ({portfolio.length})
+              </TabsTrigger>
+              <TabsTrigger value="team">
+                <Users className="size-3.5" /> People &amp;{" "}
+                {org.kind === "enterprise" ? "Departments" : "Teams"} ({members.length})
+              </TabsTrigger>
+              <TabsTrigger value="ai">
+                <Sparkles className="size-3.5" /> AI providers
+              </TabsTrigger>
+              <TabsTrigger value="reseller">
+                <Handshake className="size-3.5" /> Reseller &amp; White-Label
+              </TabsTrigger>
+              {admin && (
+                <TabsTrigger value="policies">
+                  <ShieldCheck className="size-3.5" /> Policies &amp; Referral
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </div>
           <TabsContent value="reseller">
             <ResellerPortalPanel groupId={orgId} isAdmin={admin} />
           </TabsContent>

@@ -94,15 +94,23 @@ describe("ops-suite-rules", () => {
     expect(out.estimatedCostPerServing).toBe(83.6);
   });
 
-  it("reconciles split & partial payments cleanly", () => {
+  it("reconciles split, partial, and refunded payments cleanly", () => {
     expect(reconcilePayments(1000, []).paymentStatus).toBe("unpaid");
     const partial = reconcilePayments(1000, [
       { amount: 400, status: "verified" },
       { amount: 100, status: "refunded" },
     ]);
-    expect(partial.paidTotal).toBe(400);
-    expect(partial.balance).toBe(600);
+    expect(partial.paidTotal).toBe(300);
+    expect(partial.refundedTotal).toBe(100);
+    expect(partial.balance).toBe(700);
     expect(partial.paymentStatus).toBe("partial");
+    const fullRefund = reconcilePayments(1000, [
+      { amount: 400, status: "verified" },
+      { amount: 400, status: "refunded" },
+    ]);
+    expect(fullRefund.paidTotal).toBe(0);
+    expect(fullRefund.refundedTotal).toBe(400);
+    expect(fullRefund.paymentStatus).toBe("refunded");
     const paid = reconcilePayments(1000, [
       { amount: 600, status: "verified" },
       { amount: 400, status: "verified" },

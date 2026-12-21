@@ -38,8 +38,8 @@ export function PromotionSuitePanel({
       className="space-y-4"
     >
       <h2 className="text-xl font-semibold">Growth &amp; Revenue</h2>
-      <div className="overflow-x-auto">
-        <TabsList className="h-auto flex-wrap justify-start">
+      <div className="overflow-x-auto pb-1">
+        <TabsList className="min-w-full sm:min-w-0">
           {available.map((item) => (
             <TabsTrigger key={item.id} value={item.id}>
               {item.label}

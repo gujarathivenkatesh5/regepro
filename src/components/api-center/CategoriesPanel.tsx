@@ -145,6 +145,7 @@ export function CategoriesPanel({
                         to="/api-center"
                         search={{
                           tab: "credentials",
+                          ...(c.provider ? { provider: c.provider } : {}),
                           ...(businessId ? { business: businessId } : {}),
                         }}
                       >

@@ -137,15 +137,15 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
         qc.invalidateQueries({ queryKey: ["loyalty", businessId] }),
         qc.invalidateQueries({ queryKey: ["loyalty-counter-terminals", businessId] }),
         qc.invalidateQueries({ queryKey: ["stamppass-suite", businessId] }),
-        qc.invalidateQueries({ queryKey: ["footfall-workspace", businessId] }),
+        qc.invalidateQueries({ queryKey: ["footfall-engine", businessId] }),
         qc.invalidateQueries({ queryKey: ["stamp-cards", businessId] }),
         qc.invalidateQueries({ queryKey: ["loyalty-accounts", businessId] }),
         qc.invalidateQueries({ queryKey: ["visit-packs", businessId] }),
         qc.invalidateQueries({ queryKey: ["customer-vouchers", businessId] }),
-        qc.invalidateQueries({ queryKey: ["business-promotions", businessId] }),
+        qc.invalidateQueries({ queryKey: ["biz-promotions", businessId] }),
         qc.invalidateQueries({ queryKey: ["business-wallet-passes", businessId] }),
-        qc.invalidateQueries({ queryKey: ["records", businessId, "referrals"] }),
-        qc.invalidateQueries({ queryKey: ["records", businessId, "vouchers"] }),
+        qc.invalidateQueries({ queryKey: ["records", "referrals", businessId] }),
+        qc.invalidateQueries({ queryKey: ["records", "vouchers", businessId] }),
       ]);
       toast.success("All loyalty modules synced");
     } finally {

@@ -91,7 +91,14 @@ export function StaffTab({
   const [secret, setSecret] = useState<{ name: string; login: string; password: string } | null>(
     null,
   );
-  const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["staff-options", businessId] });
+    void qc.invalidateQueries({ queryKey: ["people-refs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-refs", businessId] });
+    void qc.invalidateQueries({ queryKey: ["attendance", businessId] });
+    void qc.invalidateQueries({ queryKey: ["pay-profiles", businessId] });
+  };
   const r = refs.data;
 
   function open(s: Staff | null) {

@@ -131,6 +131,12 @@ export const loadApiControlTower = createServerFn({ method: "POST" })
           .limit(500),
       ]);
 
+      if (errs.error) throw new Error(`Could not load API error logs: ${errs.error.message}`);
+      if (limits.error) throw new Error(`Could not load API rate limits: ${limits.error.message}`);
+      if (checks.error) throw new Error(`Could not load API health checks: ${checks.error.message}`);
+      if (retries.error) throw new Error(`Could not load API retry queue: ${retries.error.message}`);
+      if (hooks.error) throw new Error(`Could not load webhook deliveries: ${hooks.error.message}`);
+
       const hookRows = (hooks.data ?? []) as { ok?: boolean }[];
       const okCount = hookRows.filter((h) => h.ok === true).length;
 

@@ -181,3 +181,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/17-loyalty-
   echo "[migrate] Applying Loyalty Counter Live Rotating QR schema..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/17-loyalty-counter-live-qr.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/18-fix-role-grants-and-sync.sql" ]]; then
+  echo "[migrate] Applying role grants, RLS & trigger sync patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/18-fix-role-grants-and-sync.sql" >/dev/null
+fi

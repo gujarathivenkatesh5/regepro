@@ -33,7 +33,10 @@ export function OrdersTab({ businessId }: { businessId: string }) {
       const { error } = await supabase.from("customer_orders").update({ status: p.status }).eq("id", p.id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["ops", "orders", businessId] });
+      void qc.invalidateQueries({ queryKey: ["ops-suite", businessId] });
+    },
     onError: (e) => toast.error(errMsg(e)),
   });
   const done = orders.filter((o) => o.status !== "cancelled");

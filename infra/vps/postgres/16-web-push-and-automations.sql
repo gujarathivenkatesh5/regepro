@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS public.loyalty_automation_executions (
   UNIQUE (business_id, idempotency_key)
 );
 
+ALTER TABLE public.loyalty_automation_executions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.loyalty_automation_executions FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.loyalty_automation_executions TO service_role;
+GRANT SELECT ON TABLE public.loyalty_automation_executions TO authenticated;
+DROP POLICY IF EXISTS "loyalty_auto_exec_read" ON public.loyalty_automation_executions;
+CREATE POLICY "loyalty_auto_exec_read" ON public.loyalty_automation_executions
+  FOR SELECT TO authenticated
+  USING (public.can_manage_business(business_id) OR public.has_role(auth.uid(), 'admin'::public.app_role));
+
 DO $$
 BEGIN
   IF to_regclass('public.loyalty_automation_executions') IS NOT NULL THEN

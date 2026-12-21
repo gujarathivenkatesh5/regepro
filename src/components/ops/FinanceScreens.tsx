@@ -259,8 +259,12 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
   const [open, setOpen] = useState<Invoice | "new" | null>(null);
   const [pay, setPay] = useState<Invoice | null>(null);
   const reload = () => {
-    qc.invalidateQueries({ queryKey: key });
-    qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+    void qc.invalidateQueries({ queryKey: ["quotations", businessId] });
+    void qc.invalidateQueries({ queryKey: ["stock", businessId] });
+    void qc.invalidateQueries({ queryKey: ["records", "products", businessId] });
+    void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
   };
   const rows = useMemo(
     () =>

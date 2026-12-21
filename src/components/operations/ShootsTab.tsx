@@ -50,8 +50,13 @@ export function ShootsTab({ businessId }: { businessId: string }) {
   return (
     <div className="space-y-4">
       <div><h2 className="text-2xl font-bold">Shoots, packages &amp; payments</h2><p className="text-muted-foreground">Track every shoot from enquiry to delivery, money received and still due, and share galleries privately.</p></div>
-      <Tabs defaultValue="shoots">
-        <TabsList><TabsTrigger value="shoots">Shoots</TabsTrigger><TabsTrigger value="packages">Packages</TabsTrigger></TabsList>
+      <Tabs defaultValue="shoots" className="space-y-4">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="min-w-full sm:min-w-0">
+            <TabsTrigger value="shoots">Shoots</TabsTrigger>
+            <TabsTrigger value="packages">Packages</TabsTrigger>
+          </TabsList>
+        </div>
         <TabsContent value="shoots" className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-2">

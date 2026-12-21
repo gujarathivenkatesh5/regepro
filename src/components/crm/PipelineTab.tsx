@@ -56,7 +56,14 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const leads = data?.leads ?? [];
   const team = refs.data?.team ?? [];
   const currency = refs.data?.currency ?? "INR";
-  const refresh = () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["crm-activities", businessId] }); };
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["crm-activities", businessId] });
+    void qc.invalidateQueries({ queryKey: ["customers", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-dup-customers", businessId] });
+    void qc.invalidateQueries({ queryKey: ["crm-followups", businessId] });
+    void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+  };
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();

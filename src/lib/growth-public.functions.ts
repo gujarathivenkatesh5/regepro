@@ -123,6 +123,29 @@ export const getLandingPage = createServerFn({ method: "GET" })
 
 export type PublicLanding = NonNullable<Awaited<ReturnType<typeof getLandingPage>>>;
 
+export const getBusinessEnquiryForm = createServerFn({ method: "GET" })
+  .inputValidator((d: { businessId: string }) => ({ businessId: businessId.parse(d.businessId) }))
+  .handler(async ({ data }) => {
+    const sb = createPublicClient();
+    const { data: pages, error } = await sb
+      .from("landing_pages")
+      .select("id, sections")
+      .eq("business_id", data.businessId)
+      .eq("status", "published")
+      .is("deleted_at", null)
+      .is("archived_at", null)
+      .order("updated_at", { ascending: false })
+      .limit(10);
+    if (error || !pages?.length) return null;
+    for (const p of pages) {
+      const formSection = parseSections(p.sections).find(
+        (s) => s.type === "lead_form" && s.visible && s.items.length > 0,
+      );
+      if (formSection) return { pageId: p.id, section: formSection };
+    }
+    return null;
+  });
+
 export const submitLead = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
@@ -140,6 +163,7 @@ export const submitLead = createServerFn({ method: "POST" })
         preferredTime: z.string().trim().max(80).default(""),
         answer: z.string().trim().max(500).default(""),
         question: z.string().trim().max(200).default(""),
+        answers: z.record(z.string().max(200), z.string().trim().max(500)).optional(),
         consent: z.literal(true, { errorMap: () => ({ message: "Please agree to be contacted about your enquiry." }) }),
       })
       .refine((v) => (v.phone && PHONE_RE.test(v.phone)) || (v.email && EMAIL_RE.test(v.email)), {
@@ -151,6 +175,17 @@ export const submitLead = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const sb = createPublicClient();
+    const mergedAnswers: Record<string, string> = {};
+    if (data.question && data.answer) {
+      mergedAnswers[data.question.slice(0, 200)] = data.answer;
+    }
+    if (data.answers) {
+      for (const [k, v] of Object.entries(data.answers).slice(0, 40)) {
+        const key = k.trim().slice(0, 200);
+        if (!key || key === "__proto__" || key === "constructor" || key === "prototype") continue;
+        if (v) mergedAnswers[key] = v.slice(0, 500);
+      }
+    }
     const { data: result, error } = await sb.rpc("submit_lead", {
       _business_id: data.businessId,
       // null = enquiry not tied to a landing page (allowed by the database function)
@@ -164,7 +199,7 @@ export const submitLead = createServerFn({ method: "POST" })
       _message: data.message,
       _preferred_contact: data.preferredContact,
       _preferred_time: data.preferredTime,
-      _answers: data.question && data.answer ? { [data.question.slice(0, 200)]: data.answer } : {},
+      _answers: mergedAnswers,
       _consent: true,
       _visitor_hash: await visitorHash(data.businessId),
     });

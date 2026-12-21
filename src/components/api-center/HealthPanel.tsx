@@ -138,9 +138,12 @@ export function HealthPanel({
           ...(effectiveScope === "business" && businessId ? { businessId } : {}),
           daily_limit: limitForm.daily_limit.trim() ? Number(limitForm.daily_limit) : null,
           monthly_limit: limitForm.monthly_limit.trim() ? Number(limitForm.monthly_limit) : null,
-          warning_threshold_pct: Number(limitForm.warning_threshold_pct) || 80,
+          warning_threshold_pct:
+            limitForm.warning_threshold_pct.trim() !== ""
+              ? Number(limitForm.warning_threshold_pct)
+              : 80,
           timeout_ms: Number(limitForm.timeout_ms) || 15000,
-          max_retries: Number(limitForm.max_retries) || 2,
+          max_retries: limitForm.max_retries.trim() !== "" ? Number(limitForm.max_retries) : 2,
           auto_disable_on_failure: limitForm.auto_disable_on_failure,
           cost_per_1k_usd: limitForm.cost_per_1k_usd.trim()
             ? Number(limitForm.cost_per_1k_usd)

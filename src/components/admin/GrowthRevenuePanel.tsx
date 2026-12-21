@@ -43,11 +43,23 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   const o = data.overview;
   return (
     <Tabs {...(section ? { value: section } : { defaultValue: "overview" })} className="grid gap-4">
-      <div className={section ? "hidden" : "overflow-x-auto"}><TabsList>
-        <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="campaigns">Campaigns</TabsTrigger><TabsTrigger value="coupons">Coupons</TabsTrigger><TabsTrigger value="vouchers">Vouchers</TabsTrigger>
-        <TabsTrigger value="referrals">Referrals & loyalty</TabsTrigger><TabsTrigger value="wallet">Wallet credits</TabsTrigger><TabsTrigger value="affiliates">Affiliates & payouts</TabsTrigger><TabsTrigger value="disputes">Referral disputes</TabsTrigger><TabsTrigger value="attribution">Attribution</TabsTrigger><TabsTrigger value="commission-rules">Commission rules</TabsTrigger><TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger><TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
-        <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
-      </TabsList></div>
+      <div className={section ? "hidden" : "overflow-x-auto pb-1"}>
+        <TabsList className="min-w-full sm:min-w-0">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
+          <TabsTrigger value="coupons">Coupons</TabsTrigger>
+          <TabsTrigger value="vouchers">Vouchers</TabsTrigger>
+          <TabsTrigger value="referrals">Referrals &amp; loyalty</TabsTrigger>
+          <TabsTrigger value="wallet">Wallet credits</TabsTrigger>
+          <TabsTrigger value="affiliates">Affiliates &amp; payouts</TabsTrigger>
+          <TabsTrigger value="disputes">Referral disputes</TabsTrigger>
+          <TabsTrigger value="attribution">Attribution</TabsTrigger>
+          <TabsTrigger value="commission-rules">Commission rules</TabsTrigger>
+          <TabsTrigger value="affiliate-leads">Affiliate leads</TabsTrigger>
+          <TabsTrigger value="coupon-report">Coupon report</TabsTrigger>
+          <TabsTrigger value="fraud">Fraud review{o.fraud_open ? ` (${o.fraud_open})` : ""}</TabsTrigger>
+        </TabsList>
+      </div>
 
       <TabsContent value="overview" className="grid gap-4">
         <div className="flex flex-wrap items-end gap-2 text-sm"><div className="grid gap-1"><Label htmlFor="gr-from">From</Label><Input id="gr-from" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></div><div className="grid gap-1"><Label htmlFor="gr-to">To</Label><Input id="gr-to" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></div></div>

@@ -166,3 +166,18 @@ describe("industry-relevant tools", () => {
     expect(recommendedTools("custom")[0]?.tool).toBe("responses");
   });
 });
+
+describe("landing customization helpers", () => {
+  it("allows only safe https links or anchor jumps and supports stats/banner_cta sections", async () => {
+    const { safeExternalLink, SECTION_TYPES, newSection } = await import("@/lib/landing");
+    expect(safeExternalLink("https://example.com/offer")).toBe("https://example.com/offer");
+    expect(safeExternalLink("#enquiry")).toBe("#enquiry");
+    expect(safeExternalLink("javascript:alert(1)")).toBe("");
+    expect(safeExternalLink("http://insecure.example")).toBe("");
+    expect(SECTION_TYPES).toContain("stats");
+    expect(SECTION_TYPES).toContain("banner_cta");
+    const stat = newSection("stats");
+    expect(stat.type).toBe("stats");
+    expect(stat.visible).toBe(true);
+  });
+});

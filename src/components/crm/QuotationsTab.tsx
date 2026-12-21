@@ -101,7 +101,12 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
         )}
       </SectionCard>
       {open && <QuoteEditor businessId={businessId} quote={open === "new" ? null : open} customers={data.customers} leads={data.leads} currency={currency} canDelete={acc.manage}
-        onClose={() => setOpen(null)} onSaved={() => qc.invalidateQueries({ queryKey: key })} />}
+        onClose={() => setOpen(null)} onSaved={() => {
+          void qc.invalidateQueries({ queryKey: key });
+          void qc.invalidateQueries({ queryKey: ["invoices", businessId] });
+          void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
+          void qc.invalidateQueries({ queryKey: ["sales-report", businessId] });
+        }} />}
     </div>
   );
 }

@@ -4,6 +4,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  Activity,
+  AppWindow,
+  Bookmark,
+  Hash,
+  KeyRound,
+  Link2,
+  MapPin,
+  Plug,
+} from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -50,6 +60,7 @@ export const Route = createFileRoute("/_authenticated/api-center")({
   validateSearch: z.object({
     tab: z.enum(TABS).optional().catch(undefined),
     business: z.string().regex(BUSINESS_ID_RE).optional().catch(undefined),
+    provider: z.string().max(40).optional().catch(undefined),
   }),
   head: () => ({
     meta: [
@@ -74,7 +85,7 @@ export const Route = createFileRoute("/_authenticated/api-center")({
 });
 
 function ApiCenterPage() {
-  const { tab, business } = Route.useSearch();
+  const { tab, business, provider } = Route.useSearch();
   const navigate = useNavigate({ from: "/api-center" });
   const qc = useQueryClient();
   const { user } = useSession();
@@ -125,7 +136,8 @@ function ApiCenterPage() {
     queryFn: () => list({ data: businessId ? { businessId } : {} }),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["credentials"] });
-  const active: Tab = tab ?? (isAdmin && !businessId ? "oauth" : "categories");
+  const rawActive: Tab = tab ?? (isAdmin && !businessId ? "oauth" : "categories");
+  const active: Tab = isAdmin && rawActive === "accounts" ? "oauth" : rawActive;
 
   return (
     <div className="min-h-screen bg-background">
@@ -197,17 +209,40 @@ function ApiCenterPage() {
         <Tabs
           value={active}
           onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}
+          className="space-y-4"
         >
-          <TabsList className="flex h-auto flex-wrap justify-start">
-            <TabsTrigger value="categories">Integrations</TabsTrigger>
-            {!isAdmin && <TabsTrigger value="accounts">Connected accounts</TabsTrigger>}
-            {isAdmin && <TabsTrigger value="oauth">Developer applications</TabsTrigger>}
-            <TabsTrigger value="shortcuts">Developer shortcuts</TabsTrigger>
-            <TabsTrigger value="places">Place IDs</TabsTrigger>
-            <TabsTrigger value="credentials">API credentials</TabsTrigger>
-            <TabsTrigger value="health">Health</TabsTrigger>
-            <TabsTrigger value="tools">ID lookup & routes</TabsTrigger>
-          </TabsList>
+          <div className="overflow-x-auto pb-1">
+            <TabsList className="min-w-full sm:min-w-0">
+              <TabsTrigger value="categories">
+                <Plug className="size-3.5" /> Integrations
+              </TabsTrigger>
+              {!isAdmin && (
+                <TabsTrigger value="accounts">
+                  <Link2 className="size-3.5" /> Connected accounts
+                </TabsTrigger>
+              )}
+              {isAdmin && (
+                <TabsTrigger value="oauth">
+                  <AppWindow className="size-3.5" /> Developer applications
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="shortcuts">
+                <Bookmark className="size-3.5" /> Developer shortcuts
+              </TabsTrigger>
+              <TabsTrigger value="places">
+                <MapPin className="size-3.5" /> Place IDs
+              </TabsTrigger>
+              <TabsTrigger value="credentials">
+                <KeyRound className="size-3.5" /> API credentials
+              </TabsTrigger>
+              <TabsTrigger value="health">
+                <Activity className="size-3.5" /> Health
+              </TabsTrigger>
+              <TabsTrigger value="tools">
+                <Hash className="size-3.5" /> ID lookup &amp; routes
+              </TabsTrigger>
+            </TabsList>
+          </div>
           <TabsContent value="categories">
             <CategoriesPanel
               businessId={businessId}
@@ -259,6 +294,7 @@ function ApiCenterPage() {
               orgs={orgs}
               isAdmin={isAdmin}
               credentials={credentials}
+              initialProvider={provider}
               onChanged={refresh}
             />
           </TabsContent>

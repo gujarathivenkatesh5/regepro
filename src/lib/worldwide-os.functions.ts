@@ -162,6 +162,16 @@ export const saveGlobalSettings = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
+    // Keep CRM currency and POS default tax rate aligned when those tables exist.
+    await db.from("crm_settings").upsert({
+      business_id: businessId,
+      currency: rest.currency.toUpperCase(),
+    });
+    await db.from("tax_configurations").upsert({
+      business_id: businessId,
+      default_tax_rate: rest.tax_rate,
+      updated_at: new Date().toISOString(),
+    });
     return { ok: true };
   });
 
@@ -368,12 +378,55 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await assertManage(context.supabase, data.businessId);
-    const { error } = await db
+    const paidAt = new Date().toISOString();
+    const { data: doc, error } = await db
       .from("client_portal_documents")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .update({ status: "paid", paid_at: paidAt })
       .eq("id", data.id)
-      .eq("business_id", data.businessId);
+      .eq("business_id", data.businessId)
+      .select("id, title, customer_name, amount")
+      .single();
     if (error) throw new Error(error.message);
+    const d = doc as { id: string; title: string; customer_name: string; amount: number };
+    if (Number(d.amount) > 0) {
+      const ref = `PORTAL-${d.id.slice(0, 8).toUpperCase()}`;
+      const { data: existing } = await db
+        .from("invoices")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("number", ref)
+        .maybeSingle();
+      if (!existing) {
+        const { data: inv } = await db
+          .from("invoices")
+          .insert({
+            business_id: data.businessId,
+            number: ref,
+            kind: "invoice",
+            customer_name: d.customer_name || "Portal Client",
+            items: [{ name: d.title, qty: 1, rate: Number(d.amount), tax_rate: 0 }],
+            status: "paid",
+            amount_paid: Number(d.amount),
+            issue_date: paidAt.slice(0, 10),
+            created_by: context.userId,
+          })
+          .select("id")
+          .single();
+        const invId = (inv as { id?: string } | null)?.id;
+        if (invId) {
+          await db.from("invoice_payments").insert({
+            business_id: data.businessId,
+            invoice_id: invId,
+            amount: Number(d.amount),
+            method: "other",
+            reference: ref,
+            note: `Paid from client portal: ${d.title}`,
+            paid_on: paidAt.slice(0, 10),
+            created_by: context.userId,
+          });
+        }
+      }
+    }
     return { ok: true };
   });
 
@@ -506,18 +559,46 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
       .single();
     if (error || !plan) throw new Error(error?.message ?? "Plan not found");
     const p = plan as RecurringPlanRow;
+    const cycleNumber = p.cycles_completed + 1;
     const nextDate = nextBillingDate(p.next_bill_date, p.cadence);
+    const nowIso = new Date().toISOString();
+    const invNumber = `REC-${p.id.slice(0, 6).toUpperCase()}-C${cycleNumber}`;
+    const { data: existingInv } = await db
+      .from("invoices")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .eq("number", invNumber)
+      .maybeSingle();
+    let invoiceId = (existingInv as { id?: string } | null)?.id ?? null;
+    if (!invoiceId) {
+      const { data: createdInv } = await db
+        .from("invoices")
+        .insert({
+          business_id: data.businessId,
+          number: invNumber,
+          kind: "invoice",
+          customer_name: p.customer_name || "Recurring Client",
+          items: [{ name: `${p.title} (Cycle ${cycleNumber})`, qty: 1, rate: Number(p.amount), tax_rate: 0 }],
+          status: "draft",
+          amount_paid: 0,
+          issue_date: nowIso.slice(0, 10),
+          created_by: context.userId,
+        })
+        .select("id")
+        .single();
+      invoiceId = (createdInv as { id?: string } | null)?.id ?? null;
+    }
     const upd = await db
       .from("recurring_billing_plans")
       .update({
-        cycles_completed: p.cycles_completed + 1,
+        cycles_completed: cycleNumber,
         next_bill_date: nextDate,
-        last_billed_at: new Date().toISOString(),
+        last_billed_at: nowIso,
       })
       .eq("id", data.id)
       .eq("business_id", data.businessId);
     if (upd.error) throw new Error(upd.error.message);
-    return { nextDate, cycles: p.cycles_completed + 1 };
+    return { nextDate, cycles: cycleNumber, invoiceId };
   });
 
 export const setRecurringStatus = createServerFn({ method: "POST" })

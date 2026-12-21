@@ -6,11 +6,13 @@ import type { Cta } from "./growth-rules";
 export const SECTION_TYPES = [
   "announcement",
   "hero",
+  "stats",
   "about",
   "services",
   "products",
   "pricing",
   "offer",
+  "banner_cta",
   "gallery",
   "video",
   "testimonials",
@@ -47,12 +49,36 @@ type Meta = {
 export const SECTION_META: Record<SectionType, Meta> = {
   announcement: {
     label: "Announcement bar",
-    hint: "One short line at the very top.",
+    hint: "One short line at the very top with optional tone and link.",
+    settings: [
+      { key: "tone", label: "Style (brand/success/warning/muted)", placeholder: "brand" },
+      { key: "linkUrl", label: "Optional link (https://…)", placeholder: "https://" },
+    ],
     noBody: true,
   },
   hero: {
     label: "Hero (headline)",
-    hint: "Big headline, a short line under it, and your main buttons.",
+    hint: "Big headline, optional eyebrow badge, cover image, short line under it, and main buttons.",
+    settings: [
+      { key: "badge", label: "Eyebrow badge (optional)", placeholder: "Rated #1 in your city" },
+      { key: "align", label: "Alignment (center/left)", placeholder: "center" },
+      { key: "overlay", label: "Cover overlay (soft/strong/none)", placeholder: "soft" },
+      { key: "bgImage", label: "Cover image URL (optional)", placeholder: "https://…" },
+    ],
+  },
+  stats: {
+    label: "Stats & highlights",
+    hint: "Key numbers and trust badges (e.g. 10+ yrs, 4.9★, 5,000+ Clients).",
+    items: { title: "Label (e.g. Happy clients)", extra: "Value (e.g. 5,000+)", max: 8 },
+    noBody: true,
+  },
+  banner_cta: {
+    label: "Call-to-action banner",
+    hint: "Bold mid-page conversion band with headline, note and your main action buttons.",
+    settings: [
+      { key: "buttonLabel", label: "Button text (optional)", placeholder: "Get started" },
+      { key: "buttonUrl", label: "Button link (https:// or #enquiry)", placeholder: "#enquiry" },
+    ],
   },
   about: { label: "About the business", hint: "A short introduction." },
   services: {
@@ -72,8 +98,9 @@ export const SECTION_META: Record<SectionType, Meta> = {
   },
   offer: {
     label: "Offer / coupon",
-    hint: "A special offer with validity and terms.",
+    hint: "A special offer with discount pill, validity and terms.",
     settings: [
+      { key: "discount", label: "Highlight pill (optional)", placeholder: "20% OFF" },
       { key: "code", label: "Coupon code (optional)", placeholder: "DIWALI10" },
       { key: "validity", label: "Valid until", placeholder: "31 Dec 2026" },
       { key: "terms", label: "Terms", placeholder: "One per customer" },
@@ -119,16 +146,46 @@ export const SECTION_META: Record<SectionType, Meta> = {
   },
   lead_form: {
     label: "Enquiry form",
-    hint: "Collects enquiries into your Leads list.",
+    hint: "Collects enquiries straight into your Leads list. Customize fields, button and thank-you message in the Form Builder tab.",
     settings: [
+      { key: "nameLabel", label: "Name field label", placeholder: "Name" },
+      { key: "namePlaceholder", label: "Name placeholder", placeholder: "Your full name" },
+      { key: "phoneLabel", label: "Phone field label", placeholder: "Phone" },
+      { key: "phoneRequired", label: "Require phone? (yes/no)", placeholder: "no" },
+      { key: "showEmail", label: "Show email field? (yes/no)", placeholder: "yes" },
+      { key: "emailLabel", label: "Email field label", placeholder: "Email" },
+      { key: "interestsLabel", label: "Interest heading", placeholder: "Interested in" },
       {
         key: "interests",
         label: "Interest options (comma separated)",
         placeholder: "Wedding, Pre-wedding, Event",
       },
       { key: "askTime", label: "Ask preferred date/time? (yes/no)", placeholder: "yes" },
-      { key: "question", label: "Extra question (optional)", placeholder: "How many guests?" },
+      { key: "timeLabel", label: "Date/time field label", placeholder: "Preferred date / time" },
+      { key: "askContact", label: "Ask contact method? (yes/no)", placeholder: "yes" },
+      { key: "question", label: "Extra question 1 (optional)", placeholder: "How many guests?" },
+      { key: "questionRequired", label: "Require question 1? (yes/no)", placeholder: "no" },
+      { key: "question2", label: "Extra question 2 (optional)", placeholder: "Event city / venue?" },
+      { key: "showMessage", label: "Show message box? (yes/no)", placeholder: "yes" },
+      { key: "messageLabel", label: "Message box label", placeholder: "Message (optional)" },
       { key: "button", label: "Button text", placeholder: "Send enquiry" },
+      {
+        key: "consentText",
+        label: "Consent text",
+        placeholder: "I agree that this business may contact me about my enquiry.",
+      },
+      {
+        key: "thankYouTitle",
+        label: "Thank-you heading",
+        placeholder: "Thank you! Your enquiry was sent.",
+      },
+      {
+        key: "thankYouBody",
+        label: "Thank-you message",
+        placeholder: "The business will contact you soon.",
+      },
+      { key: "whatsappFollowup", label: "Show WhatsApp button after submit? (yes/no)", placeholder: "yes" },
+      { key: "redirectUrl", label: "Redirect URL after submit (https://…)", placeholder: "https://" },
     ],
   },
   map: { label: "Google Map", hint: "A map of your address from the profile.", noBody: true },
@@ -232,6 +289,18 @@ export function safeImage(url: string): string {
     )
     ? v
     : "";
+}
+
+/** Allows safe https:// URLs or internal #anchor jumps only (blocks javascript: and data:). */
+export function safeExternalLink(url: string): string {
+  const v = url.trim();
+  if (/^#[a-z0-9_-]{1,60}$/i.test(v)) return v;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && !u.username && !u.password ? u.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 // ---------- Templates ----------

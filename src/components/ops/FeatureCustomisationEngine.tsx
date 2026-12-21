@@ -84,18 +84,18 @@ export function FeatureCustomisationEngine({ businessId }: ModuleProps) {
       </div>
 
       <Tabs defaultValue="packages" className="space-y-4">
-        <div className="overflow-x-auto">
-          <TabsList className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="packages" className="gap-1.5">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="min-w-full sm:min-w-0">
+            <TabsTrigger value="packages">
               <PackageCheck className="size-3.5" /> Packages &amp; Dashboard
             </TabsTrigger>
-            <TabsTrigger value="sessions" className="gap-1.5">
+            <TabsTrigger value="sessions">
               <CalendarDays className="size-3.5" /> Multi-Day &amp; Sessions
             </TabsTrigger>
-            <TabsTrigger value="categories" className="gap-1.5">
+            <TabsTrigger value="categories">
               <Tag className="size-3.5" /> Categories &amp; Subcategories
             </TabsTrigger>
-            <TabsTrigger value="workflows" className="gap-1.5">
+            <TabsTrigger value="workflows">
               <GitBranch className="size-3.5" /> Workflows
             </TabsTrigger>
           </TabsList>
@@ -379,7 +379,10 @@ function MultiDaySessionsPanel({ businessId }: { businessId: string }) {
       const res = await createProjFn({ data: { businessId, name: projName.trim() } });
       setProjName("");
       setSelectedProj(res.id);
-      await qc.invalidateQueries({ queryKey: ["uni-projects", businessId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["uni-projects", businessId] }),
+        qc.invalidateQueries({ queryKey: ["records", "projects", businessId] }),
+      ]);
       toast.success("Project created");
     } catch (err) {
       toast.error(errorMessage(err));

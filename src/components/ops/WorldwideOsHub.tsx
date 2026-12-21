@@ -105,21 +105,21 @@ export function WorldwideOsHub({ businessId }: ModuleProps) {
       </div>
 
       <Tabs defaultValue="inbox" className="space-y-4">
-        <div className="overflow-x-auto">
-          <TabsList className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="inbox" className="gap-1.5">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="min-w-full sm:min-w-0">
+            <TabsTrigger value="inbox">
               <Inbox className="size-3.5" /> Unified Inbox
             </TabsTrigger>
-            <TabsTrigger value="portal" className="gap-1.5">
+            <TabsTrigger value="portal">
               <FileSignature className="size-3.5" /> Client Portal &amp; E-Sign
             </TabsTrigger>
-            <TabsTrigger value="recurring" className="gap-1.5">
+            <TabsTrigger value="recurring">
               <Repeat className="size-3.5" /> Recurring Billing
             </TabsTrigger>
-            <TabsTrigger value="automations" className="gap-1.5">
+            <TabsTrigger value="automations">
               <Zap className="size-3.5" /> Automations &amp; Widgets
             </TabsTrigger>
-            <TabsTrigger value="global" className="gap-1.5">
+            <TabsTrigger value="global">
               <Globe2 className="size-3.5" /> Tax &amp; Accounting
             </TabsTrigger>
           </TabsList>

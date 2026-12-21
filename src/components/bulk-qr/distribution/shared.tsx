@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { getDistributionData } from "@/lib/bulk-qr/distribution.functions";
 import { getBulkShareLinks } from "@/lib/bulk-qr/functions";
 import { chunk, type BulkOutcome } from "@/lib/bulk-qr/distribution";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 export const DIST_KEY = ["bulk-distribution"] as const;
 export function useDistribution() {
@@ -23,7 +23,7 @@ export function useShareLinks() {
   const links = useServerFn(getBulkShareLinks);
   return async (ids: string[]) => {
     const out: { id: string; qrId: string; url: string }[] = [];
-    for (const part of chunk(ids, 100)) for (const r of await links({ data: { ids: part } })) out.push({ id: r.id, qrId: r.qrId, url: `${publicOrigin()}/activate/${r.qrId}?token=${r.token}` });
+    for (const part of chunk(ids, 100)) for (const r of await links({ data: { ids: part } })) out.push({ id: r.id, qrId: r.qrId, url: `${invitationOrigin()}/activate/${r.qrId}?token=${r.token}` });
     return out;
   };
 }

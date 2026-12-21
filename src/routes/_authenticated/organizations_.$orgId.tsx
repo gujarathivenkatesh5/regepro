@@ -26,7 +26,7 @@ import { ResellerPortalPanel } from "@/components/reseller/ResellerPortalPanel";
 import { supabase } from "@/integrations/supabase/client";
 import { errorMessage } from "@/lib/db";
 import { canInviteRole, type OrgRole } from "@/lib/access-control";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/_authenticated/organizations_/$orgId")({
   staticData: { sitemap: false },
@@ -655,7 +655,7 @@ function OrgPage() {
                           readOnly
                           aria-label="Referral link"
                           className="w-80 text-xs"
-                          value={`${publicOrigin()}/?ref=${code}`}
+                          value={`${invitationOrigin()}/?ref=${code}`}
                         />
                         <Button
                           size="icon"
@@ -663,7 +663,7 @@ function OrgPage() {
                           aria-label="Copy"
                           onClick={() =>
                             void navigator.clipboard
-                              .writeText(`${publicOrigin()}/?ref=${code}`)
+                              .writeText(`${invitationOrigin()}/?ref=${code}`)
                               .then(() => toast.success("Copied"))
                           }
                         >

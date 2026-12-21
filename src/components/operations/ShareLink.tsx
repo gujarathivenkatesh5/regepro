@@ -4,12 +4,12 @@ import { toast } from "sonner";
 import { Copy, Download, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/components/review/copy-text";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 /** A customer link with copy, open and QR download — used by every industry tool. */
 export function ShareLink({ path, label, fileName }: { path: string; label: string; fileName: string }) {
   const [url, setUrl] = useState(path);
-  useEffect(() => { setUrl(`${publicOrigin()}${path}`); }, [path]);
+  useEffect(() => { setUrl(`${invitationOrigin()}${path}`); }, [path]);
   async function qr() {
     const data = await QRCode.toDataURL(url, { width: 1000, margin: 2, errorCorrectionLevel: "M" });
     const a = document.createElement("a");

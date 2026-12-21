@@ -16,7 +16,7 @@ import type { PermissionSet } from "@/lib/people-rules";
 import { formatMoney, quoteTotals, type QuoteItem } from "@/lib/crm-rules";
 import { crmAccess, useCrmRefs } from "./useCrmRefs";
 import { buildPriceList, canConvertToInvoice, discountAmount, findPrice, quoteShareUrl, type PriceItem } from "@/lib/quote-rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 type Quote = Tables<"quotations">;
 const NONE = "__none__";
@@ -171,7 +171,7 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
       if (error) { toast.error(error.message); return; }
       onSaved();
     }
-    const url = quoteShareUrl(publicOrigin(), quote.share_token);
+    const url = quoteShareUrl(invitationOrigin(), quote.share_token);
     try { await navigator.clipboard.writeText(url); toast.success("Customer link copied. The quote is marked as sent."); } catch { toast.message(url); }
   }
   async function convert() {

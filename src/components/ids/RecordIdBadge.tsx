@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tooltip as BaseTooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ComponentProps } from "react";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 // Self-contained: the app has no global TooltipProvider.
 function Tooltip(props: ComponentProps<typeof BaseTooltip>) {
@@ -38,7 +38,7 @@ export function RecordIdBadge({ publicId, showOpen = true }: { publicId: string;
   const [copied, setCopied] = useState(false);
   const type = entityTypeOf(publicId);
   if (!type) return null;
-  const url = typeof window !== "undefined" ? absoluteUrl(publicOrigin(), recordPath(type, publicId)) : recordPath(type, publicId);
+  const url = typeof window !== "undefined" ? absoluteUrl(invitationOrigin(), recordPath(type, publicId)) : recordPath(type, publicId);
   return (
     <span className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted/50 py-0.5 pl-2 pr-0.5 font-mono text-xs">
       <span title="Permanent ID">{formatPublicId(publicId)}</span>

@@ -4,14 +4,14 @@ import { Copy, Download, MessageCircle } from "lucide-react";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { recordPromotionShare } from "@/lib/promotion-sharing.functions";
 
 export function PromotionShareActions({ offer }: { offer: { id: string; code: string; title: string } }) {
   const record = useServerFn(recordPromotionShare);
   const [busy, setBusy] = useState(false);
   async function share(source: "copy_link" | "copy_code" | "qr_download" | "whatsapp") {
-    const url = `${publicOrigin()}/offer/${encodeURIComponent(offer.code)}?src=${source}`;
+    const url = `${invitationOrigin()}/offer/${encodeURIComponent(offer.code)}?src=${source}`;
     const popup = source === "whatsapp" ? window.open("about:blank", "_blank") : null;
     if (popup) popup.opener = null;
     setBusy(true);

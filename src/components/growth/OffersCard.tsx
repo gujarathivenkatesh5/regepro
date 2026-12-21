@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
 import { myGrowth, redeemBenefitCode } from "@/lib/growth-owner.functions";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 /** Owner view: wallet credit, loyalty tier, refer & earn link and benefit codes. */
 export function OffersCard({ businessId }: { businessId: string }) {
@@ -19,7 +19,7 @@ export function OffersCard({ businessId }: { businessId: string }) {
   const [code, setCode] = useState(""); const [busy, setBusy] = useState(false);
   if (!data) return null;
   const s = data.summary;
-  const link = data.code && typeof window !== "undefined" ? `${publicOrigin()}/?ref=${data.code}` : "";
+  const link = data.code && typeof window !== "undefined" ? `${invitationOrigin()}/?ref=${data.code}` : "";
   async function submit() {
     setBusy(true);
     try {

@@ -32,7 +32,7 @@ import { SectionCard } from "@/components/manage/shared";
 import { GlobalTaxCalculatorPanel } from "./GlobalTaxCalculatorPanel";
 import { type ModuleProps } from "./common";
 import { errorMessage } from "@/lib/db";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import {
   formatGlobalMoney,
   getTaxPreset,
@@ -469,7 +469,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
           expires_at: f.expires_at || null,
         },
       });
-      const url = `${publicOrigin()}/portal/${res.token}`;
+      const url = `${invitationOrigin()}/portal/${res.token}`;
       void navigator.clipboard?.writeText(url);
       toast.success("Document created & share link copied!");
       setF({
@@ -569,7 +569,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
         ) : (
           <div className="space-y-2">
             {q.data!.map((d) => {
-              const link = `${publicOrigin()}/portal/${d.token}`;
+              const link = `${invitationOrigin()}/portal/${d.token}`;
               return (
                 <div
                   key={d.id}
@@ -834,7 +834,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const listFn = useServerFn(listAutomationPlaybooks);
   const toggleFn = useServerFn(toggleAutomationPlaybook);
-  const widgets = buildEmbedWidgets(publicOrigin(), businessId);
+  const widgets = buildEmbedWidgets(invitationOrigin(), businessId);
 
   const q = useQuery({
     queryKey: ["auto-playbooks", businessId],

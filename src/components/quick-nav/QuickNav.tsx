@@ -12,7 +12,7 @@ import { copyText } from "@/components/ids/RecordIdBadge";
 import { searchRecords, type SearchHit } from "@/lib/quick-nav.functions";
 import { entityLabel, formatPublicId, type EntityType } from "@/lib/public-ids";
 import { absoluteUrl, recordPath } from "@/lib/route-builder";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 type Recent = { public_id: string; entity_type: string; label: string; at: number; hits?: number };
 const RECENT_KEY = "qnav.recent.v1";
@@ -105,7 +105,7 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
           <div className="truncate text-xs text-muted-foreground">{entityLabel(h.entity_type)} · <span className="font-mono">{formatPublicId(h.public_id)}</span>{h.sublabel ? ` · ${h.sublabel}` : ""}</div>
         </div>
         <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Copy ID" onClick={(e) => { e.stopPropagation(); void copyText(h.public_id, "ID copied"); }}><Copy className="h-3.5 w-3.5" /></Button>
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Copy link" onClick={(e) => { e.stopPropagation(); void copyText(absoluteUrl(publicOrigin(), path), "Link copied"); }}><Link2 className="h-3.5 w-3.5" /></Button>
+        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="Copy link" onClick={(e) => { e.stopPropagation(); void copyText(absoluteUrl(invitationOrigin(), path), "Link copied"); }}><Link2 className="h-3.5 w-3.5" /></Button>
         <Button asChild variant="ghost" size="icon" className="h-7 w-7"><a href={path} target="_blank" rel="noopener" aria-label="Open in new tab" onClick={(e) => { e.stopPropagation(); remember(h); }}><ExternalLink className="h-3.5 w-3.5" /></a></Button>
       </CommandPrimitive.Item>
     );

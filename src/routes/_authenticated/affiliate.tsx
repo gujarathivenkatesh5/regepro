@@ -16,7 +16,7 @@ import { StatusBadge } from "@/components/ops/common";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
 import { applyAffiliate, myAffiliate, requestAffiliatePayout } from "@/lib/growth-owner.functions";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { AFFILIATE_STATUS_LABEL, affiliateLink, affiliateTotals, canRequestPayout } from "@/lib/affiliate-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AffiliateLeads } from "@/components/affiliate/AffiliateLeads";
@@ -92,7 +92,7 @@ function ApplyForm({ data }: { data: Data | undefined }) {
 function Dashboard({ data }: { data: Data }) {
   const a = data.affiliate!;
   const [origin, setOrigin] = useState("");
-  useEffect(() => { setOrigin(publicOrigin()); }, []);
+  useEffect(() => { setOrigin(invitationOrigin()); }, []);
   const link = data.code && origin ? affiliateLink(origin, data.code) : "";
   const t = affiliateTotals(data.commissions, data.referrals, data.clicks);
   if (a.status !== "approved") {

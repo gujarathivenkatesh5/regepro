@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { TERMINAL_STATE_LABEL, terminalError, terminalState } from "@/lib/attendance-qr";
 
 type Terminal = { id: string; name: string; branch_id: string | null; is_active: boolean; archived_at: string | null; last_seen_at: string | null; credentials_changed_at: string };
@@ -77,7 +77,7 @@ export function AttendanceTerminals({ businessId, canManage, branchId = null }: 
   async function copy(t: Terminal) {
     const k = await act(t, "link");
     if (!k) return;
-    try { await navigator.clipboard.writeText(`${publicOrigin()}/attendance-display/${k}`); toast.success("Display link copied. Open it on the tablet or TV."); }
+    try { await navigator.clipboard.writeText(`${invitationOrigin()}/attendance-display/${k}`); toast.success("Display link copied. Open it on the tablet or TV."); }
     catch { toast.error("Couldn't copy. Use Open display instead."); }
   }
 

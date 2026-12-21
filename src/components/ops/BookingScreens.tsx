@@ -12,7 +12,7 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, useCurrency, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { WEEKDAYS } from "@/lib/people-rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 const APPT_STATUS = opts([["requested", "Requested"], ["confirmed", "Confirmed"], ["checked_in", "Checked in"], ["completed", "Completed"], ["cancelled", "Cancelled"], ["no_show", "No-show"], ["waitlist", "Waitlist"]]);
 const dayStr = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -140,7 +140,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
     setBusy(false);
     if (error) toast.error(errorMessage(error)); else { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["booking-settings", businessId] }); }
   }
-  const link = typeof window !== "undefined" ? `${publicOrigin()}/book/${businessId}` : `/book/${businessId}`;
+  const link = typeof window !== "undefined" ? `${invitationOrigin()}/book/${businessId}` : `/book/${businessId}`;
   return (
     <SectionCard title="Online booking page" description="Customers pick a service and a free time. They only ever see free and busy times, never other people's names."
       actions={<Button asChild size="sm" variant="glass"><a href={`/book/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Open page</a></Button>}>

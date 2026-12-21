@@ -28,7 +28,7 @@ import {
 import { catalogueWord } from "@/lib/operations";
 import { ShareLink, errMsg } from "./ShareLink";
 import { inr } from "./PublicShell";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { MediaUploader } from "@/components/media/MediaUploader";
 
 type Item = Database["public"]["Tables"]["catalog_items"]["Row"] & { image_url?: string };
@@ -459,7 +459,7 @@ function TablesSection({ businessId }: { businessId: string }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ops", "tables", businessId] }),
     onError: (e) => toast.error(errMsg(e)),
   });
-  const link = (token: string) => `${publicOrigin()}/order/${businessId}?table=${token}`;
+  const link = (token: string) => `${invitationOrigin()}/order/${businessId}?table=${token}`;
   async function printAll() {
     const active = tables.filter((t) => t.is_active);
     const svgs = await Promise.all(

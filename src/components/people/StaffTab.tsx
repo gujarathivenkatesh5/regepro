@@ -26,7 +26,7 @@ import { limitState } from "@/lib/plan-limits";
 import { errorText, nameOf, usePeopleRefs } from "./usePeopleRefs";
 import { Switch } from "@/components/ui/switch";
 import { DESIGNATIONS } from "@/lib/appreciation-rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { MediaUploader } from "@/components/media/MediaUploader";
 
 type Staff = Tables<"staff_members">;
@@ -594,7 +594,7 @@ export function StaffTab({
                 className="justify-self-start font-sans"
                 onClick={() => {
                   navigator.clipboard.writeText(
-                    `Login: ${secret.login}\nTemporary password: ${secret.password}\nSign in at ${publicOrigin()}/auth`,
+                    `Login: ${secret.login}\nTemporary password: ${secret.password}\nSign in at ${invitationOrigin()}/auth`,
                   );
                   toast.success("Copied");
                 }}

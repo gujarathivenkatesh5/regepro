@@ -12,7 +12,7 @@ import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { getBulkBrand, getManagedQr, revokeManageLink, rotateManageLink, saveManagedBusiness, type ManagedQr } from "@/lib/bulk-qr/functions";
 import { destinationPayload, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { downloadQrSet } from "@/lib/bulk-qr/downloads";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { BulkIdentity } from "./Branding";
 import { QrPreview } from "./CustomerDashboard";
 
@@ -37,7 +37,7 @@ function Managed({ keyValue, data, brand, onKey, onRevoked }: { keyValue: string
   const save = useServerFn(saveManagedBusiness), rotate = useServerFn(rotateManageLink), revoke = useServerFn(revokeManageLink);
   const b = data.business;
   const [d, setD] = useState({ name: b.name, description: b.description, phone: b.phone, address: b.address, website: b.website, whatsapp: whatsappFieldValue(b.whatsapp) });
-  const url = destinationPayload({ qrId: data.qrId, destination: data.destination, googleUrl: data.googleUrl }, publicOrigin());
+  const url = destinationPayload({ qrId: data.qrId, destination: data.destination, googleUrl: data.googleUrl }, invitationOrigin());
   const saveMut = useMutation({ mutationFn: () => { const wa = parseWhatsAppNumber(d.whatsapp); if (!wa.ok) throw new Error(wa.error); return save({ data: { key: keyValue, ...d, whatsapp: wa.value } }); }, onSuccess: () => { toast.success("Business webpage updated"); void qc.invalidateQueries({ queryKey: ["bulk-manage", keyValue] }); }, onError: (e: Error) => toast.error(e.message) });
   const rotateMut = useMutation({ mutationFn: () => rotate({ data: { key: keyValue } }), onSuccess: (r) => { onKey(r.key); toast.success("New link created. The old link no longer works — save this page's new address."); }, onError: (e: Error) => toast.error(e.message) });
   const revokeMut = useMutation({ mutationFn: () => revoke({ data: { key: keyValue } }), onSuccess: () => { toast.success("This management link is switched off"); onRevoked(); }, onError: (e: Error) => toast.error(e.message) });

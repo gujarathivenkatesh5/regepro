@@ -113,7 +113,7 @@ import {
 } from "@/lib/review-rules";
 import { isMobileLoginEmail, isValidMobile } from "@/lib/account-rules";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   staticData: { sitemap: false },
@@ -1152,12 +1152,12 @@ function CreateBusinessDialog({
               <p className="rounded-xl border border-border p-3 text-sm">{ownerNote}</p>
             )}
             <div className="flex gap-2">
-              <Input readOnly value={`${publicOrigin()}/r/${created}`} />
+              <Input readOnly value={`${invitationOrigin()}/r/${created}`} />
               <Button
                 variant="glass"
                 onClick={() =>
                   navigator.clipboard
-                    ?.writeText(`${publicOrigin()}/r/${created}`)
+                    ?.writeText(`${invitationOrigin()}/r/${created}`)
                     .then(() => toast.success("Copied"))
                 }
               >

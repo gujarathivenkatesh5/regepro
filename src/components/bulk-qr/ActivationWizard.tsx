@@ -13,7 +13,7 @@ import { FEATURE_KEYS } from "@/lib/entitlements";
 import { registrationSchema, type Registration, type Invitation, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { activateBulkQrPublic, findBulkLocation, recordBulkVisit, bulkFeatureCatalog, recordBulkStart, captureBulkLead, type PublicActivation } from "@/lib/bulk-qr/functions";
 import { destinationPayload } from "@/lib/bulk-qr/rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { QrPreview } from "./CustomerDashboard";
 import { BulkIdentity } from "./Branding";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
@@ -46,7 +46,7 @@ export function ActivationWizard({qrId,token,invitation,brand}:{qrId:string;toke
 }
 
 function ActivationSuccess({result,brand,businessName}:{result:PublicActivation;brand:BulkBrand;businessName:string}){
-  const origin=publicOrigin();const manageUrl=`${origin}/qr-manage#k=${result.manageKey}`;const qrUrl=destinationPayload({qrId:result.qrId,destination:result.destination,googleUrl:result.googleUrl},origin);
+  const origin=invitationOrigin();const manageUrl=`${origin}/qr-manage#k=${result.manageKey}`;const qrUrl=destinationPayload({qrId:result.qrId,destination:result.destination,googleUrl:result.googleUrl},origin);
   async function copy(){try{await navigator.clipboard.writeText(manageUrl);toast.success("Management link copied");}catch{toast.error("Copy failed — select the link and copy it manually");}}
   return <main className="mx-auto max-w-3xl px-5 py-8"><BulkIdentity brand={brand}/><div className="mt-8 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-full bg-primary text-primary-foreground"><Check/></span><h1 className="text-3xl font-semibold">Your QR is active</h1></div>
     <dl className="mt-6 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Business</dt><dd className="font-semibold">{businessName}</dd></div><div><dt className="text-muted-foreground">Business ID</dt><dd className="font-mono">{result.businessBid}</dd></div><div><dt className="text-muted-foreground">QR ID</dt><dd className="font-mono">{result.qrId}</dd></div><div><dt className="text-muted-foreground">Product</dt><dd>{result.product==="basic"?"Free Basic Business QR · free forever":"Smart AI Review QR"}</dd></div><div className="sm:col-span-2"><dt className="text-muted-foreground">Destination</dt><dd className="break-all">{result.destination==="google"?"Opens your Google Review page directly":"Your ReviewGeniePro webpage"} · <a className="text-primary underline" href={qrUrl} target="_blank" rel="noopener noreferrer">{qrUrl}</a></dd></div>{result.product==="smart"&&<div className="sm:col-span-2"><dt className="text-muted-foreground">Smart AI</dt><dd>{result.trial?`Free trial until ${result.trialEnds}. It ends on its own — you are never charged automatically.`:"Paid features are locked until you choose a plan and pay, or our team activates them."}</dd></div>}</dl>

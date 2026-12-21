@@ -11,7 +11,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { businessLink, reviewLink } from "@/lib/bid";
 import { qrColourScannable } from "@/lib/plan-limits";
 import { buildQrSvg, drawQrPng, type QrDesign } from "@/lib/qr-art";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { buildWhatsAppShareUrl, copyCanvasImage, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
 
 function fileBase(name: string, bid: string) {
@@ -33,7 +33,7 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
   const [showLogo, setShowLogo] = useState(!!business.logo_url);
   const preview = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => setOrigin(publicOrigin()), []);
+  useEffect(() => setOrigin(invitationOrigin()), []);
   const reviewUrl = origin ? reviewLink(origin, business.bid) : "";
   const qrUrl = origin ? reviewLink(origin, business.bid, "qr") : "";
   const profileUrl = origin ? businessLink(origin, business.bid) : "";

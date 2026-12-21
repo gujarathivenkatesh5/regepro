@@ -20,7 +20,7 @@ import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invi
 import { prepareReviewInvitation, recordReviewInvitationHandoff } from "@/lib/review-invitations.functions";
 import { copyText } from "@/components/review/copy-text";
 import { SectionCard, SimpleSelect } from "./shared";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { getDefaultDepartments } from "@/lib/business-types";
 import { buildWhatsAppShareUrl, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
 import { DeletedQrCodes } from "./DeletedQrCodes";
@@ -33,7 +33,7 @@ type TeamMember = { id?: string; name: string };
 
 export function InviteTab({ business, team, services }: { business: Tables<"businesses">; team: TeamMember[]; services: Named[] }) {
   const [origin, setOrigin] = useState("");
-  useEffect(() => setOrigin(publicOrigin()), []);
+  useEffect(() => setOrigin(invitationOrigin()), []);
   return (
     <div className="grid gap-4">
       <QrCodes businessId={business.id} businessBid={business.bid} businessName={business.name} businessType={business.business_type} origin={origin} team={team} services={services} />

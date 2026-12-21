@@ -16,7 +16,7 @@ import { copyText } from "@/components/review/copy-text";
 import { LandingEditor } from "./LandingEditor";
 import { SectionCard } from "./shared";
 import { cn } from "@/lib/utils";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 type Page = Tables<"landing_pages">;
 type Named = { name: string; description?: string };
@@ -35,7 +35,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
   const [creating, setCreating] = useState(!!initialTemplate);
   const [editId, setEditId] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
-  useEffect(() => setOrigin(publicOrigin()), []);
+  useEffect(() => setOrigin(invitationOrigin()), []);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
   const editing = pages.find((p) => p.id === editId);

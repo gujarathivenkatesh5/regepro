@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, SimpleSelect } from "@/components/manage/shared";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import {
   COUNTER_KIND_LABEL,
   COUNTER_STATE_LABEL,
@@ -166,7 +166,7 @@ export function LoyaltyCounterTerminals({
   async function copyLink(t: LoyaltyCounterTerminal) {
     const k = await act(t, "link");
     if (!k) return;
-    const url = `${publicOrigin()}/loyalty-display/${k}`;
+    const url = `${invitationOrigin()}/loyalty-display/${k}`;
     try {
       await navigator.clipboard.writeText(url);
       toast.success("Counter Live QR link copied. Open it on your counter tablet or TV.");

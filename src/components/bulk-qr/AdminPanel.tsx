@@ -51,7 +51,7 @@ import { invitationMessage, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { downloadQrSet, csvDownload } from "@/lib/bulk-qr/downloads";
 import { useBulkPrintColors } from "@/lib/bulk-qr/print-colors";
 import { BulkPrintColorsPanel } from "./PrintColors";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { BulkIdentity } from "./Branding";
 import { ContactImport } from "./ContactImport";
 import { DistributionHub, type HubFocus } from "./distribution/DistributionHub";
@@ -197,7 +197,7 @@ export function BulkQrAdmin({
         result.push({
           id: r.id,
           qrId: r.qrId,
-          url: `${publicOrigin()}/activate/${r.qrId}?token=${r.token}`,
+          url: `${invitationOrigin()}/activate/${r.qrId}?token=${r.token}`,
         });
     }
     return result;
@@ -234,7 +234,7 @@ export function BulkQrAdmin({
       return;
     try {
       const r = await manageLink({ data: { id, issue: true } });
-      const url = `${publicOrigin()}/qr-manage#k=${r.key}`;
+      const url = `${invitationOrigin()}/qr-manage#k=${r.key}`;
       try {
         await navigator.clipboard.writeText(url);
         toast.success("New management link copied — send it only to the verified owner");

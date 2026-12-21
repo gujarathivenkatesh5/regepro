@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { amountDue, SHOOT_LABELS, type ShootStatus } from "@/lib/operations";
 import { errMsg } from "./ShareLink";
 import { inr } from "./PublicShell";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 type Shoot = Database["public"]["Tables"]["studio_shoots"]["Row"];
 type Pkg = Database["public"]["Tables"]["studio_packages"]["Row"];
@@ -175,7 +175,7 @@ function ShootDialog({ businessId, shoot, packages, payments, onClose, onChange 
     onError: (e) => toast.error(errMsg(e)),
   });
   const due = amountDue(Number(f.amount_total) || 0, payments.map((p) => ({ amount: Number(p.amount) })));
-  const galleryLink = shoot ? `${publicOrigin()}/gallery/${shoot.gallery_token}` : "";
+  const galleryLink = shoot ? `${invitationOrigin()}/gallery/${shoot.gallery_token}` : "";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">

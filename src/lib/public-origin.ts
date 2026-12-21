@@ -19,3 +19,22 @@ export function publicOriginFor(currentOrigin: string): string {
 export function publicOrigin(): string {
   return typeof window === "undefined" ? PUBLISHED_ORIGIN : publicOriginFor(window.location.origin);
 }
+
+/**
+ * Address for Bulk QR activation & management links.
+ * Preserves local origin (`localhost` / `127.0.0.1`) so links created on a local server
+ * hit the local database that owns those tokens instead of returning "Invitation unavailable"
+ * on the live production domain.
+ */
+export function invitationOrigin(): string {
+  if (typeof window === "undefined") return PUBLISHED_ORIGIN;
+  try {
+    const host = new URL(window.location.origin).hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return window.location.origin.replace(/\/$/, "");
+    }
+  } catch {
+    // fall through
+  }
+  return publicOriginFor(window.location.origin);
+}

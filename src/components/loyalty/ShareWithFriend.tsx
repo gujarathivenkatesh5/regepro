@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Copy, Mail, MessageCircle, MessageSquare, Share2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/components/review/copy-text";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 import { referralJoinUrl, referralMessage } from "@/lib/loyalty-stamps";
 
 /** "Share with a friend" for one stamp card: link, QR, WhatsApp, SMS, email, copy and the phone's own share menu. */
@@ -15,7 +15,7 @@ export function ShareWithFriend({ programId, refCode, businessName, programName,
   const [qr, setQr] = useState("");
   const [canShare, setCanShare] = useState(false);
   useEffect(() => {
-    const u = referralJoinUrl(publicOrigin(), programId, refCode);
+    const u = referralJoinUrl(invitationOrigin(), programId, refCode);
     setUrl(u);
     setCanShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
     void QRCode.toDataURL(u, { width: 360, margin: 1, errorCorrectionLevel: "M" }).then(setQr);

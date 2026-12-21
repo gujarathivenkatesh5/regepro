@@ -14,7 +14,7 @@ import { PRESET_PLATFORMS, reviewDestinationTrackingCounts, validateReviewDestin
 import { readAllPages } from "@/lib/complete-read";
 import { errorMessage } from "@/lib/db";
 import { copyText } from "@/components/review/copy-text";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 type PlatformRow = Tables<"review_platforms">;
 type BranchOption = { id: string; name: string };
@@ -116,7 +116,7 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
 
   async function copyPublicLink() {
     if (!business?.bid) return;
-    const url = `${publicOrigin()}/review-destinations/${encodeURIComponent(business.bid)}`;
+    const url = `${invitationOrigin()}/review-destinations/${encodeURIComponent(business.bid)}`;
     if (await copyText(url)) toast.success("Review page link copied");
   }
 

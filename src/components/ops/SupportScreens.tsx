@@ -14,7 +14,7 @@ import { RecordTable, opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
 import { DEFAULT_SLA, ticketOverdue, type SlaSettings } from "@/lib/ops-rules";
-import { publicOrigin } from "@/lib/public-origin";
+import { invitationOrigin } from "@/lib/public-origin";
 
 const PRIORITY = opts([["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]]);
 const STATUS = opts([["open", "Open"], ["pending", "Waiting on customer"], ["resolved", "Resolved"], ["closed", "Closed"]]);
@@ -118,7 +118,7 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
     const { error } = await db.from("support_tickets").update(patch).eq("id", ticket.id);
     if (error) toast.error(errorMessage(error)); else { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["records", "support_tickets", businessId] }); }
   }
-  const link = typeof window !== "undefined" ? `${publicOrigin()}/ticket/${String(t["portal_token"])}` : "";
+  const link = typeof window !== "undefined" ? `${invitationOrigin()}/ticket/${String(t["portal_token"])}` : "";
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="font-display text-xl font-bold">{String(t["number"])} · {String(t["subject"])}</h2><StatusBadge value={String(t["status"])} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>

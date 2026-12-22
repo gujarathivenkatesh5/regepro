@@ -389,6 +389,28 @@ export const REVIEW_LANGUAGES = [
   "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili",
 ] as const;
 
+export const INTERNATIONAL_LANGUAGES = [
+  "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
+  "Russian", "Arabic", "Turkish", "Indonesian", "Malay", "Vietnamese",
+  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili",
+] as const;
+
+export const INDIAN_REVIEW_LANGUAGES = [
+  "English", "Indian English",
+  "Telugu", "Telugu (Roman script)", "Telugu + English",
+  "Hindi", "Hindi (Roman script)", "Hinglish (Hindi + English)",
+  "Tamil", "Tamil (Roman script)", "Tanglish (Tamil + English)",
+  "Kannada", "Kannada (Roman script)", "Kannada + English",
+  "Malayalam", "Malayalam (Roman script)", "Malayalam + English",
+  "Bengali", "Marathi", "Gujarati", "Punjabi", "Odia", "Assamese", "Urdu", "Konkani", "Sanskrit", "Nepali",
+] as const;
+
+const INTERNATIONAL_SET = new Set<string>(INTERNATIONAL_LANGUAGES);
+
+export function isInternationalLanguage(language: string): boolean {
+  return INTERNATIONAL_SET.has(language);
+}
+
 /** Mixed-language and Romanized styles can be switched off by the owner as one group. */
 export function isMixedLanguage(language: string): boolean {
   const mode = languageMode(language);
@@ -417,11 +439,25 @@ export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = {
   angles: [],
 };
 
-/** Languages a customer may pick: the owner's list (empty = all), minus mixed styles if switched off. Never empty. */
-export function languagesFor(s: Pick<ReviewSettings, "allowedLanguages" | "allowMixed" | "defaultLanguage">): string[] {
-  let list: string[] = [...REVIEW_LANGUAGES];
-  if (s.allowedLanguages.length) list = list.filter((l) => s.allowedLanguages.includes(l));
+/**
+ * Languages a customer may pick:
+ * - If the owner configured `allowedLanguages`, use that exact opt-in list (so owners can manually enable international languages).
+ * - Otherwise (empty = default), show only Indian languages unless `includeInternational: true` is passed for non-Indian businesses.
+ * - Minus mixed/Romanized styles if switched off. Never empty.
+ */
+export function languagesFor(
+  s: Pick<ReviewSettings, "allowedLanguages" | "allowMixed" | "defaultLanguage">,
+  opts?: { includeInternational?: boolean },
+): string[] {
+  let list: string[] = s.allowedLanguages.length
+    ? REVIEW_LANGUAGES.filter((l) => s.allowedLanguages.includes(l))
+    : opts?.includeInternational
+      ? [...REVIEW_LANGUAGES]
+      : [...INDIAN_REVIEW_LANGUAGES];
   if (!s.allowMixed) list = list.filter((l) => !isMixedLanguage(l));
+  if (isInternationalLanguage(s.defaultLanguage) && !list.includes(s.defaultLanguage)) {
+    list = [s.defaultLanguage, ...list];
+  }
   if (!list.length) list = ["English"];
   if (list.includes(s.defaultLanguage)) list = [s.defaultLanguage, ...list.filter((l) => l !== s.defaultLanguage)];
   return list;

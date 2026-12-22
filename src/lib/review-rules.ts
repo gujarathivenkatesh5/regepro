@@ -386,13 +386,13 @@ export const REVIEW_LANGUAGES = [
   // Worldwide languages — follow the exact same spoken-register, diversity & clusivity standards as India.
   "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
   "Russian", "Arabic", "Turkish", "Indonesian", "Malay", "Vietnamese",
-  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili",
+  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili", "Sinhala",
 ] as const;
 
 export const INTERNATIONAL_LANGUAGES = [
   "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
   "Russian", "Arabic", "Turkish", "Indonesian", "Malay", "Vietnamese",
-  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili",
+  "Thai", "Japanese", "Korean", "Chinese (Simplified)", "Filipino", "Swahili", "Sinhala",
 ] as const;
 
 export const INDIAN_REVIEW_LANGUAGES = [

@@ -413,6 +413,7 @@ const NATIVE_NAMES: Record<string, string> = {
   Korean: "한국어",
   "Chinese (Simplified)": "简体中文",
   Thai: "ไทย",
+  Sinhala: "සිංහල",
 };
 
 /** The name people see for a stored language ID — native script alongside English for native languages. */

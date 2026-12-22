@@ -82,3 +82,35 @@ export const GENERAL_FAQ: { q: string; a: string }[] = [
   { q: "How does ReviewGeniePro help with local SEO?", a: "Every business gets search-friendly landing pages, directory listings, SEO audits, and optional service/location keywords so customers and search engines clearly understand what you offer and where you serve." },
   { q: "How can I reach support or WhatsApp your team?", a: "Call or WhatsApp the ReviewGeniePro team anytime on +91 88852 88817 for onboarding, consultation, or technical support." },
 ];
+
+/** Pure LocalBusiness JSON-LD builder for public cards, booking, and landing pages (additive, no side effects). */
+export function buildLocalBusinessLd(b: {
+  name: string;
+  url: string;
+  phone?: string;
+  address?: string;
+  areaServed?: string[];
+  services?: string[];
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "LocalBusiness",
+    name: b.name,
+    url: b.url,
+    ...(b.phone ? { telephone: b.phone } : {}),
+    ...(b.address ? { address: { "@type": "PostalAddress", streetAddress: b.address } } : {}),
+    ...(b.areaServed?.length ? { areaServed: b.areaServed } : {}),
+    ...(b.services?.length
+      ? {
+          hasOfferCatalog: {
+            "@type": "OfferCatalog",
+            name: `${b.name} Services`,
+            itemListElement: b.services.map((s) => ({
+              "@type": "Offer",
+              itemOffered: { "@type": "Service", name: s },
+            })),
+          },
+        }
+      : {}),
+  };
+}

@@ -44,15 +44,27 @@ describe("review replies", () => {
     expect(staffForResponse(staff, "Great food, quick service", "")).toBeNull();
     expect(staffForResponse(staff, "Visited Sitapur branch", "")).toBeNull();
     expect(staffForResponse(staff, "Good", "Sita")?.name).toBe("Sita");
+    expect(staffForResponse([{ name: "Dr. Ramesh Kumar", role: "Dentist" }], "Ramesh was very calm", "")?.name).toBe("Dr. Ramesh Kumar");
+    expect(staffForResponse([{ name: "Dr. Ramesh Kumar", role: "Dentist" }], "Great care", "Ramesh")?.name).toBe("Dr. Ramesh Kumar");
   });
   it("tells the AI not to name anyone when no staff is mentioned", () => {
     const p = buildResponsePrompt({
-      businessName: "A", businessCategory: "Food", location: "", services: [], reviewerName: "", rating: 2,
+      businessName: "A", businessCategory: "Food", location: "Kurnool", services: [], reviewerName: "", rating: 2,
       reviewText: "Cold food", staff: null, tone: "empathetic", length: "short", language: "match", brandVoice: "",
       instructions: "", signature: "", examples: [], action: "generate", currentText: "", count: 1,
     });
     expect(p).toContain("Do NOT name any staff member");
     expect(p).toContain("Never claim the review is fake");
+    expect(p).toContain("Geographic context:");
+
+    const withDoctor = buildResponsePrompt({
+      businessName: "Smile Clinic", businessCategory: "Dental", location: "Kurnool", services: [], reviewerName: "", rating: 5,
+      reviewText: "Dr. Ramesh explained everything", staff: { name: "Dr. Ramesh", role: "Dentist", gender: "Male" },
+      tone: "warm", length: "short", language: "English", brandVoice: "",
+      instructions: "", signature: "", examples: [], action: "generate", currentText: "", count: 1,
+    });
+    expect(withDoctor).toContain("respectful name");
+    expect(withDoctor).not.toContain("by first name");
   });
   it("customer rewrite never allows new facts", () => {
     expect(buildRefinePrompt({ businessName: "A", text: "Good food", action: "detailed", language: "Telugu", rating: 5 })).toContain("Do NOT add any new facts");

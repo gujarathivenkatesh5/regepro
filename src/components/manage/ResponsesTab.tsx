@@ -132,7 +132,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
 
       <SectionCard
         title="Reviews inbox"
-        description="Copy reviews here from Google or other sites, then write and approve replies. Google publishing isn't connected, so you post the approved reply yourself."
+        description="Copy reviews here from Google or other sites, then write and approve replies. Publish directly when Google is connected, or post approved replies yourself."
         actions={
           <>
             <Button variant="glass" size="sm" onClick={exportCsv} disabled={!filtered.length}><Download /> CSV</Button>
@@ -348,21 +348,22 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
     }
   }
 
-  async function update(status: "draft" | "approved" | "posted") {
-    if (!text.trim()) { toast.error("Write or generate a reply first."); return; }
+  async function update(status: "draft" | "approved" | "posted"): Promise<boolean> {
+    if (!text.trim()) { toast.error("Write or generate a reply first."); return false; }
     const { data: u } = await supabase.auth.getUser();
     const now = new Date().toISOString();
     const patch: Partial<Review> = { reply_text: text.trim(), reply_status: status, notes, escalated };
     if (status === "approved") { patch.approved_at = now; patch.approved_by = u.user?.id ?? null; }
     if (status === "posted") { patch.posted_at = now; patch.published_via = "manual"; if (!review.approved_at) { patch.approved_at = now; patch.approved_by = u.user?.id ?? null; } }
     const { error } = await supabase.from("review_inbox").update(patch).eq("id", review.id);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error(error.message); return false; }
     const kind = status === "draft" ? "edited" : status;
     const { error: historyError } = await supabase.from("review_response_history").insert({ review_id: review.id, business_id: review.business_id, kind, response_text: text.trim(), tone, length, language, created_by: u.user?.id ?? null });
     if (historyError) toast.error(`Reply saved, but history could not be recorded: ${historyError.message}`);
     else toast.success(status === "draft" ? "Draft saved" : status === "approved" ? "Reply approved" : "Marked as posted");
     onChanged();
     void history.refetch();
+    return true;
   }
 
   const publish = useServerFn(publishGoogleReply);
@@ -376,7 +377,9 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   const canPublishOnGoogle = fromGoogle && Boolean(googleStatusQ.data?.configured);
   async function publishNow() {
     if (!text.trim()) { toast.error("Write or generate a reply first."); return; }
-    if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) await update("approved");
+    if (text.trim() !== review.reply_text.trim() || (review.reply_status !== "approved" && review.reply_status !== "posted")) {
+      if (!(await update("approved"))) return;
+    }
     const bad = canPublishToGoogle({ ...review, reply_text: text, reply_status: "approved" });
     if (bad) { toast.error(bad); return; }
     if (!window.confirm(`Publish this reply on Google?\n\n${text.trim()}`)) return;

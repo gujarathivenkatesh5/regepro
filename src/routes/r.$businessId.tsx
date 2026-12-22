@@ -565,7 +565,8 @@ function ReviewPage() {
                 requestAnimationFrame(() => {
                   const target =
                     document.getElementById("review-location-title") ??
-                    document.getElementById("review-writer");
+                    document.getElementById("review-writer") ??
+                    document.getElementById("fb-comments");
                   target?.scrollIntoView({ behavior: "smooth", block: "start" });
                 });
               }}
@@ -581,8 +582,8 @@ function ReviewPage() {
         </section>
       )}
 
-      {rating > 0 && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} error={placeError} />}
-      {qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
+      {rating > 0 && active !== "private_feedback" && !qrLocked && pickerMode(locations) === "choose" && <LocationPicker data={locations} value={place} onChange={setPlace} error={placeError} />}
+      {rating > 0 && active !== "private_feedback" && qrLocked?.kind === "location" && pickerMode(locations) === "choose" && (() => {
         const here = locations.locations.find((l) => l.id === qrLocked.id);
         return here ? <p className="mt-4 text-center text-sm text-muted-foreground" data-testid="qr-location">Your review is for <span className="font-medium text-foreground">{locationLine(here)}</span></p> : null;
       })()}
@@ -616,7 +617,7 @@ function ReviewPage() {
           step={step}
           services={visibleServices}
           onSubmit={async (v) => {
-            if (!placeOk() || !answersOk()) throw new Error("");
+            if (!answersOk()) throw new Error("");
             const loc = chosenLocation(locations, place);
             const locationLabel = loc ? locationLine(loc) : place.kind === "other" ? place.note.trim() : "";
             const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null, ...(locationLabel ? { locationLabel } : {}) } });
@@ -643,7 +644,7 @@ function ReviewPage() {
       {rating > 0 && actions && (
         <section className="glass mt-4 grid gap-3 rounded-3xl border border-border/70 p-4 text-center sm:p-5">
           <p className="text-sm text-muted-foreground">
-            {needsLocationChoice(locations, place)
+            {active !== "private_feedback" && needsLocationChoice(locations, place)
               ? "Choose your location above to see where you can post your review."
               : !platforms.length
               ? "This business hasn't added a public review link yet."
@@ -658,6 +659,11 @@ function ReviewPage() {
             {actions.privateFeedback && active !== "private_feedback" && (
               <Button variant="glass" onClick={() => setChosenAction("private_feedback")}>
                 <MessageSquareLock /> Send private feedback
+              </Button>
+            )}
+            {active === "private_feedback" && needsLocationChoice(locations, place) && !actions.aiWriter && (
+              <Button variant="glass" onClick={() => setChosenAction("google")}>
+                <ExternalLink /> Post a public review
               </Button>
             )}
             {!needsLocationChoice(locations, place) && platforms.map((p, i) => (

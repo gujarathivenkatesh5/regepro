@@ -73,10 +73,21 @@ export function verifyQrStaff(
   };
 }
 
-/** Staff list for the review writer: the scanned staff member first, without duplicating a matching team entry. */
+/**
+ * Staff list for the review writer: the scanned staff member first, preserving any recorded gender/role
+ * from the matching team row (case-insensitive) without duplicating them.
+ */
 export function withQrStaff(team: StaffMember[], qr: QrStaff | null): StaffMember[] {
   if (!qr) return team;
-  return [{ name: qr.name, gender: "", role: qr.designation }, ...team.filter((m) => m.name !== qr.name)];
+  const qrName = qr.name.trim();
+  const qrKey = qrName.toLowerCase();
+  const existing = team.find((m) => m.name.trim().toLowerCase() === qrKey);
+  const merged: StaffMember = {
+    name: existing?.name.trim() || qrName,
+    gender: existing?.gender.trim() || "",
+    role: qr.designation.trim() || existing?.role.trim() || "",
+  };
+  return [merged, ...team.filter((m) => m.name.trim().toLowerCase() !== qrKey)];
 }
 
 /**

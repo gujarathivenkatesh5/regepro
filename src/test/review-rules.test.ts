@@ -183,10 +183,13 @@ describe("services in the review", () => {
   it("drops items that don't belong to a chosen service", () => {
     expect(describeSelection([biryani], ["Paneer Tikka"]).subServices).toEqual([]);
   });
-  it("needs a chosen service or at least 10 characters of the customer's own words", () => {
+  it("needs a chosen service or at least 10 characters of the customer's own words or staff note", () => {
     expect(hasEnoughToWrite(0, "good")).toBe(false);
     expect(hasEnoughToWrite(0, "Tasty and quick")).toBe(true);
     expect(hasEnoughToWrite(1, "")).toBe(true);
+    expect(hasEnoughToWrite(0, "", 0, "explained purity patiently")).toBe(true);
+    expect(hasEnoughToWrite(0, "nice", 0, "polite")).toBe(true);
+    expect(hasEnoughToWrite(0, "good", 0, "ok")).toBe(false);
   });
 });
 
@@ -310,6 +313,17 @@ describe("owner role & multi-staff selection & specialty auto-matching", () => {
       { name: "Ravi", gender: "Male", role: "Owner" },
       ...team,
     ]);
+    // Inherits ownerGender when the matching team row left gender blank, and deduplicates team rows case-insensitively.
+    const merged = buildStaffList("Dr. Rao", "Male", [
+      { name: "  dr. rao ", gender: "", role: "Chief Dentist" },
+      { name: "Anita", gender: "", role: "Receptionist" },
+      { name: "anita ", gender: "Female", role: "" },
+    ]);
+    expect(merged).toEqual([
+      { name: "dr. rao", gender: "Male", role: "Chief Dentist" },
+      { name: "Anita", gender: "Female", role: "Receptionist" },
+    ]);
+    expect(confirmedStaffList(merged, ["  DR. RAO ", "anita"]).map((m) => m.name)).toEqual(["dr. rao", "Anita"]);
   });
 
   const clinicTeam = [
@@ -324,6 +338,8 @@ describe("owner role & multi-staff selection & specialty auto-matching", () => {
     expect(respectfulTitle(clinicTeam[0]!)).toBe("Dr.");
     expect(respectfulTitle(clinicTeam[2]!)).toBe("Dr.");
     expect(respectfulTitle({ name: "Dr. Anu", gender: "Female", role: "Cardiologist" })).toBe("Dr.");
+    expect(respectfulTitle({ name: "Dr. Rao", gender: "Male", role: "MBBS, MD" })).toBe("Dr.");
+    expect(respectfulTitle({ name: "Rajesh", gender: "Male", role: "MD & CEO" })).toBe("Mr.");
     expect(respectfulTitle(clinicTeam[4]!)).toBe("Ms.");
   });
 
@@ -386,5 +402,34 @@ describe("owner role & multi-staff selection & specialty auto-matching", () => {
     expect(prompt).toContain("Explained variants patiently");
     expect(prompt).toContain("Parked safely and brought the car quickly");
     expect(prompt).toContain("never swap or blend two people's duties");
+    expect(prompt).toContain("Specific Customer Notes About Staff (HIGHEST PRIORITY");
+  });
+
+  it("elevates staff notes (case-insensitive) and Journey answers into prompt context", () => {
+    const prompt = buildReviewPrompt({
+      businessName: "Sri Balaji Gold",
+      location: "Kurnool",
+      businessType: "retail_shopping",
+      isGenderSpecific: false,
+      reviewerGender: "",
+      rating: 5,
+      serviceName: "Gold Appraisal",
+      combinedServices: "Gold Appraisal",
+      serviceType: "one-time",
+      serviceCategory: "General",
+      staff: { name: "Dr. Ramesh", gender: "Male", role: "Valuer" },
+      staffNotes: { "  dr. ramesh ": "checked karat purity right in front of us" },
+      journeyAnswers: [{ question: "What stood out?", answer: "Transparent weighing machine" }],
+      experience: "",
+      language: "English",
+      tone: "natural",
+      length: "medium",
+      random: () => 0,
+    });
+    expect(prompt).toContain("Specific Customer Notes About Staff (HIGHEST PRIORITY");
+    expect(prompt).toContain("About Dr. Ramesh: \"checked karat purity right in front of us\"");
+    expect(prompt).toContain("Customer's note about Dr. Ramesh");
+    expect(prompt).toContain("Customer's Additional Answers");
+    expect(prompt).toContain("Transparent weighing machine");
   });
 });

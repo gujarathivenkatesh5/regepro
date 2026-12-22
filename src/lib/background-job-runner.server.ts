@@ -147,7 +147,8 @@ async function automations(): Promise<Work> {
           const reviewBody = fullReview?.review_text ?? p.review_text ?? "";
           const reviewRating = Number(fullReview?.rating ?? p.rating ?? 5);
           const resolvedLanguage = resolveEffectiveReplyLanguage("match", reviewBody);
-          const output = assertSafeContent(repairReviewText(cleanReply(text), resolvedLanguage).text, "review_reply_auto");
+          const repaired = repairReviewText(cleanReply(text), resolvedLanguage);
+          const output = assertSafeContent(repaired.text, "review_reply_auto");
           if (!output || Array.from(output).length > 4000) throw new Error("The generated reply was empty or exceeded 4,000 characters; nothing was saved.");
           const classification = classifyReviewReply(reviewRating, reviewBody, prep.staffList);
           const qCheck = assessReplyQuality({
@@ -155,6 +156,8 @@ async function automations(): Promise<Work> {
             rating: reviewRating,
             hasCriticism: classification.hasCriticism,
             mentionedStaff: prep.staffList,
+            scriptProblem: repaired.scriptProblem,
+            language: resolvedLanguage,
           });
           if (qCheck.warnings.length > 0) {
             console.warn("reply_quality_check", JSON.stringify(buildSafeReplyTelemetry({

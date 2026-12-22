@@ -69,7 +69,8 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
               const { classifyReviewReply } = await import("@/lib/business-context");
               const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("@/lib/reply-integration");
               const resolvedLanguage = resolveEffectiveReplyLanguage(input.language, prep.review.review_text);
-              const reply = repairReviewText(cleanReply(raw), resolvedLanguage).text;
+              const repaired = repairReviewText(cleanReply(raw), resolvedLanguage);
+              const reply = repaired.text;
               if (!reply || Array.from(reply).length > 4000) throw new Error("The reply must be between 1 and 4,000 characters. Please try again.");
               const { assertSafeContent } = await import("@/lib/review-safety");
               assertSafeContent(reply, "review_reply_stream");
@@ -79,6 +80,8 @@ export const Route = createFileRoute("/api/ai/review-reply-stream")({
                 rating: prep.review.rating,
                 hasCriticism: classification.hasCriticism,
                 mentionedStaff: prep.staffList,
+                scriptProblem: repaired.scriptProblem,
+                language: resolvedLanguage,
               });
               if (q.warnings.length > 0) {
                 console.warn("reply_quality_check", JSON.stringify(buildSafeReplyTelemetry({

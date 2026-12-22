@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 function BotBubble({ children }: { children: React.ReactNode }) {
@@ -129,6 +129,9 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
                 );
               })}
             </div>
+            {s.selectedStaffObjects.length > 0 && (
+              <div className="mt-2.5"><SelectedStaffDetails s={s} idPrefix="chat" /></div>
+            )}
           </BotBubble>
         )}
 
@@ -163,6 +166,9 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
                 );
               })}
             </div>
+            {s.selectedStaffObjects.length > 0 && (
+              <div className="mt-2.5"><SelectedStaffDetails s={s} idPrefix="chat" /></div>
+            )}
           </BotBubble>
         )}
 

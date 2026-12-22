@@ -7,7 +7,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
@@ -171,6 +171,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
                 );
               })}
               </div>
+              <SelectedStaffDetails s={s} idPrefix="qr" />
             </div>
           )}
         </div>

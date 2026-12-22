@@ -35,6 +35,20 @@ describe("staff QR review link", () => {
     const list = withQrStaff([{ name: "Owner", gender: "", role: "Owner" }, { name: "Staff A", gender: "", role: "" }], { code: A, name: "Staff A", designation: "Waiter", photo: "" });
     expect(list.map((m) => m.name)).toEqual(["Staff A", "Owner"]);
   });
+
+  it("preserves recorded gender and role from matching team entry (case-insensitive) when scanning QR", () => {
+    const list = withQrStaff(
+      [
+        { name: "Owner", gender: "Male", role: "Owner" },
+        { name: "Dr. Priya", gender: "Female", role: "Orthodontist" },
+      ],
+      { code: A, name: "dr. priya ", designation: "", photo: "" },
+    );
+    expect(list).toEqual([
+      { name: "Dr. Priya", gender: "Female", role: "Orthodontist" },
+      { name: "Owner", gender: "Male", role: "Owner" },
+    ]);
+  });
 });
 
 import { teamQrStaff } from "@/lib/staff-review-link";

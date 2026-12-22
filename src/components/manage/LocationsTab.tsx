@@ -54,7 +54,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
       const [branches, platforms, business, usage] = await Promise.all([
         readAllPages<Branch>((from, to) => supabase.from("branches").select("*").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position").order("created_at").order("id").range(from, to)),
         readAllPages<PlatformRow>((from, to) => supabase.from("review_platforms").select("*").eq("business_id", businessId).order("sort_order").order("id").range(from, to)),
-        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed, facebook, instagram, youtube, twitter, linkedin, whatsapp, default_social").eq("id", businessId).maybeSingle(),
+        supabase.from("businesses").select("name, location, google_place_id, manual_review_url, review_location_other, setup_completed, facebook, instagram, youtube, twitter, linkedin, whatsapp").eq("id", businessId).maybeSingle(),
         supabase.rpc("business_usage", { _business_id: businessId }),
       ]);
       if (business.error) throw business.error;
@@ -149,10 +149,6 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     if (err) toast.error(saveError(err)); else refresh();
   }
 
-  async function setDefaultSocial(key: string) {
-    const { error: err } = await supabase.from("businesses").update({ default_social: key }).eq("id", businessId);
-    if (err) toast.error(saveError(err)); else { toast.success(key ? "Default social link set" : "Default social link cleared"); refresh(); }
-  }
   const businessSocial = (k: SocialKey) => data.business?.[k] ?? "";
   const mode = form ? addressMode(form.location_type) : "optional";
   const set = (patchForm: Partial<LocationForm>) => form && setForm({ ...form, ...patchForm });
@@ -219,11 +215,6 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           <Switch checked={data.business?.review_location_other ?? false} onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
           <span><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
         </label>
-        <div className="mt-4 grid gap-1.5 sm:max-w-sm">
-          <SimpleSelect id="loc-default-social" label="Default social link (optional)" value={data.business?.default_social || "none"} onChange={(v) => void setDefaultSocial(v === "none" ? "" : v)}
-            options={[{ value: "none", label: "None" }, ...SOCIAL_KEYS.map((k) => ({ value: k, label: SOCIAL_LABEL[k] }))]} />
-          <p className="text-xs text-muted-foreground">Shown first to customers wherever that link exists. Add your social links in Business Setup; every location uses them unless you give it its own.</p>
-        </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
           <SimpleSelect id="loc-filter" label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "visible", label: "Shown to customers" }, { value: "hidden", label: "Hidden from customers" }]} />

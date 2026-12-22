@@ -124,6 +124,8 @@ export type PromptInput = {
   length: ReviewLength;
   /** Labels of experience checklist options the customer ticked. */
   checklist?: string[];
+  /** Answers given to owner-configured Journey questions (context only, never dumped as Q&A). */
+  journeyAnswers?: { question: string; answer: string }[];
   /** Owner's style notes; lower priority than every rule below. */
   customInstructions?: string;
   /** Angle ids the owner allows (empty = all). */
@@ -199,11 +201,13 @@ export function buildReviewPrompt(p: PromptInput): string {
       : p.staff
         ? [p.staff]
         : [];
+  const journeyAnswers = (p.journeyAnswers ?? []).filter((a) => a.question.trim() && a.answer.trim());
   const facts = [
     p.combinedServices,
     p.experience,
     ...checklist,
     ...Object.values(p.staffNotes ?? {}),
+    ...journeyAnswers.map((a) => `${a.question} ${a.answer}`),
   ].join(" ");
   const angles = eligibleAngles({ hasStaff: confirmedList.length > 0, facts, allowed: p.allowedAngles ?? [] });
   const angle = angles[Math.floor(random() * angles.length) % angles.length]!;
@@ -215,7 +219,7 @@ export function buildReviewPrompt(p: PromptInput): string {
   const hasIssue =
     p.rating <= 3 ||
     /\b(late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|fix|resolved|concern|unhappy)\b/i.test(
-      `${p.experience} ${checklist.join(" ")}`,
+      `${p.experience} ${checklist.join(" ")} ${Object.values(p.staffNotes ?? {}).join(" ")} ${journeyAnswers.map((a) => a.answer).join(" ")}`,
     );
   const plan =
     p.diversity ??
@@ -231,6 +235,14 @@ export function buildReviewPrompt(p: PromptInput): string {
   const clusiveExample = clusivityPromptNote(p.language);
   const indicBlock = indicNaturalnessBlock(p.language);
 
+  const staffNoteFor = (name: string): string => {
+    const target = name.trim().toLowerCase();
+    for (const [k, v] of Object.entries(p.staffNotes ?? {})) {
+      if (k.trim().toLowerCase() === target) return v.replace(/"""/g, "'''").trim();
+    }
+    return "";
+  };
+
   let praise = "Do NOT mention any staff member by name. You may speak about the service or team in general.";
   let pronouns = "Do not name or describe any individual staff member.";
   let ownerNote = "";
@@ -238,7 +250,7 @@ export function buildReviewPrompt(p: PromptInput): string {
     const m = confirmedList[0]!;
     const title = respectfulTitle(m);
     const display = `${title} ${m.name}`.trim();
-    const note = (p.staffNotes?.[m.name] ?? "").replace(/"""/g, "'''").trim();
+    const note = staffNoteFor(m.name);
     const roleLabel = m.role.trim() ? ` (${m.role.trim()})` : "";
     praise = isIndianStyle
       ? `The customer confirmed '${m.name}'${roleLabel} served them. Praise ${m.name} naturally for their actual role using ONE honorific only — either "${display}" OR "${m.name} ${langHonorific}" (appropriate to the language), NEVER stack two honorifics together like "Mr. ${m.name} ${langHonorific}".${note ? ` Customer's note about ${m.name}: """${note}""".` : ""} Do not invent other names or actions.`
@@ -261,7 +273,7 @@ export function buildReviewPrompt(p: PromptInput): string {
       const g = m.gender.toLowerCase();
       const pr = g === "male" ? "he/him" : g === "female" ? "she/her" : "neutral/name only";
       const roleLabel = m.role.trim() || "Team member";
-      const note = (p.staffNotes?.[m.name] ?? "").replace(/"""/g, "'''").trim();
+      const note = staffNoteFor(m.name);
       return `  • ${display} — Role: "${roleLabel}" — Pronouns: ${pr}${note ? ` — Customer's experience with ${m.name}: """${note}"""` : ""}`;
     });
     const sampleDisplay = `${respectfulTitle(confirmedList[0]!)} ${confirmedList[0]!.name}`.trim();
@@ -335,6 +347,30 @@ export function buildReviewPrompt(p: PromptInput): string {
   context.push(`**${geoContextPromptRule(p.location, p.experienceLocation)}**`);
   if (p.reviewerGender) context.push(`**Reviewer Gender (chosen by customer):** "${p.reviewerGender}"`);
   if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
+  if (journeyAnswers.length) {
+    const qaLines = journeyAnswers
+      .map((a) => `${a.question.replace(/"/g, "'")}: "${a.answer.replace(/"/g, "'")}"`)
+      .join(" | ");
+    context.push(`**Customer's Additional Answers (weave relevant details naturally, never write as Q&A):** ${qaLines}`);
+  }
+  const canonicalStaffName = new Map(
+    confirmedList.map((m) => [m.name.trim().toLowerCase(), m.name.trim()]),
+  );
+  const staffNoteEntries = Object.entries(p.staffNotes ?? {})
+    .map(([staffName, rawNote]) => {
+      const trimmed = staffName.trim();
+      const displayName = canonicalStaffName.get(trimmed.toLowerCase()) ?? trimmed;
+      return [displayName, rawNote.replace(/"""/g, "'''").trim()] as const;
+    })
+    .filter(([staffName, cleanNote]) => Boolean(staffName && cleanNote));
+  if (staffNoteEntries.length) {
+    const noteLines = staffNoteEntries
+      .map(([staffName, cleanNote]) => `  • About ${staffName}: "${cleanNote}"`)
+      .join("\n");
+    context.push(
+      `**Specific Customer Notes About Staff (HIGHEST PRIORITY — MUST clearly reflect EVERY point below for that exact person in the chosen language; never skip or ignore what the customer wrote):**\n${noteLines}`,
+    );
+  }
   const experience = p.experience.trim();
   if (experience) context.push(`**Customer's Own Words (highest priority source):** "${experience.replace(/"/g, "'")}"`);
 
@@ -377,7 +413,7 @@ ${ownerNote ? `- ${ownerNote}\n` : ""}
 **UNIVERSAL NARRATIVE FLOW (strict — applies identically to English AND every other language):**
 - **Beat 1 — Why they chose (Opening — follow the randomized Writing Plan, not a fixed formula):** Let the **Opening style** and **Sentence-1 shape** below dictate HOW sentence 1 begins (e.g. outcome-first, quality-first, timing/coordination-first, calm verdict, standout detail, conversational line, or mid-thought observation). Include the real **Context / Purpose / Occasion** naturally in sentence 1 OR sentence 2 — never force sentence 1 to repeat a canned "<Service> for/kosam/ke liye/ku... booked" pattern, never replace a known occasion with vague filler like "an important event" or "a special day", and do **NOT** dump or comma-list all selected sub-items in sentence 1.
 - **Beat 2 — Weave the selected sub-services / sub-menu naturally (Body):** ${p.length === "very_short" ? "Because Very short is 1 sentence, blend the main experience tightly without creating a dry list." : "Cover EVERY chosen sub-service, item, dish, treatment, or package following the **Item blending style** in the Writing Plan below — sometimes merging multiple items into ONE unified combined experience sentence, sometimes pairing them, sometimes spotlighting one and merging the rest, and only sometimes giving each item its own short moment. NEVER chain 3 or more raw service names with commas in a single sentence (like 'A, B, C came out well, and D, E, F were also done well')."}
-- **Beat 3 — People & takeaway (Closing):** Add confirmed staff appreciation naturally (if any) and close according to repeat vs one-time in the exact chosen language.
+- **Beat 3 — People & takeaway (Closing):** Add confirmed staff appreciation naturally (if any) and MUST accurately reflect EVERY customer-written note about each selected person, then close according to repeat vs one-time in the exact chosen language.
 
 **Writing Plan (randomized across 12 independent axes for unique, unmistakably human variety):**
 - Writing approach: ${plan.approach.label} — ${plan.approach.instruction}

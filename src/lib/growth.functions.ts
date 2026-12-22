@@ -40,15 +40,18 @@ async function loadContext(sb: Sb, id: string) {
   const [b, services, team] = await Promise.all([
     sb.from("businesses").select("id, name, location, business_type, custom_business_type_name, description, owner_name, owner_gender").eq("id", id).maybeSingle(),
     sb.from("business_services").select("name").eq("business_id", id).order("position"),
-    sb.from("business_team").select("name, role").eq("business_id", id).order("position"),
+    sb.from("business_team").select("name, role, gender").eq("business_id", id).order("position"),
   ]);
+  if (b.error) throw b.error;
+  if (services.error) throw services.error;
+  if (team.error) throw team.error;
   if (!b.data) throw new Error("Business not found");
   const business = b.data;
   return {
     business,
     category: business.custom_business_type_name || getBusinessType(business.business_type).label,
     services: (services.data ?? []).map((s) => s.name),
-    team: (team.data ?? []).map((t) => ({ name: t.name, role: t.role })),
+    team: (team.data ?? []).map((t) => ({ name: t.name, role: t.role, gender: t.gender ?? "" })),
   };
 }
 
@@ -62,25 +65,29 @@ export const generateReviewReply = createServerFn({ method: "POST" })
     const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("./reply-integration");
     const resolvedLanguage = resolveEffectiveReplyLanguage(data.language, prep.review.review_text);
     const raw = await generateText(prep.prompt, "low", "default", { businessId: prep.review.business_id, feature: "review_reply", taskSettings: prep.taskSettings });
-    let replies: string[];
+    let repairedItems: { text: string; scriptProblem: string | null }[];
     if (prep.count > 1) {
       const parsed = parseStructuredAiOutput(raw, z.object({ replies: draftAiTextList(prep.count, prep.count, 4000) }));
-      replies = parsed.replies.map((r) => repairReviewText(cleanReply(r), resolvedLanguage).text);
-      if (hasDuplicateAiText(replies)) throw new Error("The AI answer included duplicate reply options. Please try again.");
+      repairedItems = parsed.replies.map((r) => repairReviewText(cleanReply(r), resolvedLanguage));
+      if (hasDuplicateAiText(repairedItems.map((i) => i.text))) throw new Error("The AI answer included duplicate reply options. Please try again.");
     } else {
-      replies = [z.string().trim().min(1).max(4000).parse(repairReviewText(cleanReply(raw), resolvedLanguage).text)];
+      const one = repairReviewText(cleanReply(raw), resolvedLanguage);
+      repairedItems = [{ text: z.string().trim().min(1).max(4000).parse(one.text), scriptProblem: one.scriptProblem }];
     }
+    const replies = repairedItems.map((i) => i.text);
     const { assertSafeContent } = await import("./review-safety");
     const { classifyReviewReply } = await import("./business-context");
     const { assessReplyQuality } = await import("./review-quality");
     const classification = classifyReviewReply(prep.review.rating, prep.review.review_text, prep.staffList);
-    replies.forEach((r) => {
-      assertSafeContent(r, "review_reply");
+    repairedItems.forEach((item) => {
+      assertSafeContent(item.text, "review_reply");
       const q = assessReplyQuality({
-        reply: r,
+        reply: item.text,
         rating: prep.review.rating,
         hasCriticism: classification.hasCriticism,
         mentionedStaff: prep.staffList,
+        scriptProblem: item.scriptProblem,
+        language: resolvedLanguage,
       });
       if (q.warnings.length > 0) {
         console.warn("reply_quality_check", JSON.stringify(buildSafeReplyTelemetry({

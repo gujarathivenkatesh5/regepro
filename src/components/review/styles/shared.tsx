@@ -157,6 +157,9 @@ export function SelectedStaffDetails({
   if (!s.selectedStaffObjects.length) return null;
   return (
     <div className="grid min-w-0 gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 animate-rise motion-reduce:animate-none">
+      <p className="text-[11px] font-medium text-muted-foreground">
+        Optional note — anything you write here about them will be included in your review.
+      </p>
       {s.selectedStaffObjects.map((m) => (
         <div key={m.name} className="grid min-w-0 gap-1.5">
           <div className="flex min-w-0 items-center gap-2">

@@ -6,6 +6,7 @@ import { RESPONSE_LENGTHS, responseGuidance, sentimentFor, type ResponseAction, 
 import { buildBusinessContext, classifyReviewReply, replyStrategyLines } from "./business-context";
 import { parseAiJson } from "./ai-output";
 import { pickReplyDiversity, type ReplyDiversityPlan } from "./review-diversity";
+import { geoContextPromptRule } from "./review-locations";
 
 const quote = (s: string) => quoteData(s, 4000);
 
@@ -131,7 +132,7 @@ export function buildResponsePrompt(p: ResponsePromptInput): string {
     mentionedStaff.length > 1
       ? `The review mentions ALL ${mentionedStaff.length} verified team members below — acknowledge EACH person accurately for their OWN role (never swap duties or mix pronouns):\n${mentionedStaff.map((s) => `  • ${s.name}${s.role ? ` (${s.role})` : ""}: ${staffGenderRule(s)}`).join("\n")}`
       : mentionedStaff.length === 1
-        ? `The review mentions ${mentionedStaff[0]!.name}${mentionedStaff[0]!.role ? ` (${mentionedStaff[0]!.role})` : ""}. You may thank or mention them once by first name. ${staffGenderRule(mentionedStaff[0]!)}`
+        ? `The review mentions ${mentionedStaff[0]!.name}${mentionedStaff[0]!.role ? ` (${mentionedStaff[0]!.role})` : ""}. You may thank or mention them once using their respectful name (never drop a name to just an honorific like "Dr."). ${staffGenderRule(mentionedStaff[0]!)}`
         : "Do NOT name any staff member or the owner.";
   const editing = p.action !== "generate" && p.action !== "alternatives" && p.currentText.trim();
   const task = editing
@@ -182,6 +183,7 @@ Rules:
 - If there is a complaint, acknowledge it specifically and invite the customer to contact the business privately (do not invent a phone number or email).
 - Keep ONE consistent exclusive business voice ("we/our") — never confuse the business with the customer or mix inclusive/exclusive pronouns in languages that distinguish them.
 - ${DATA_FENCE_RULE}
+- ${geoContextPromptRule(p.location)}
 - Tone: ${TONE_TEXT[p.tone]}.${p.brandVoice ? ` Brand voice: ${quote(p.brandVoice)}.` : ""}
 - Length: ${len}
 - Language & wording: ${p.language === "match" ? `Write strictly in ${lang}. Use real, everyday, correctly spelled spoken words with accurate vowel marks, diacritics, double consonants, and respectful forms — never textbook/newsreader words, never SMS shorthand, never paste full English sentences into a non-English or Romanized reply, and never invent or garble words.${sharedScriptNote ? ` ${sharedScriptNote}` : ""}${matchedLang ? clusivityPromptNote(matchedLang) : ""}` : `${languageInstruction(p.language)}${clusivityPromptNote(p.language)}`}

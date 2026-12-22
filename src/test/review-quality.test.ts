@@ -107,4 +107,26 @@ describe("universal deterministic review quality engine", () => {
     expect(out.text).toContain("recommend chestamu.");
     expect(out.repairs).toEqual(expect.arrayContaining(["preamble_or_markup", "roman_telugu_spelling"]));
   });
+
+  it("flags omitted selected staff and staff notes, while handling honorifics cleanly", () => {
+    const missing = assessReviewQuality({
+      text: "Great clinic and timely checkup. The process was smooth and clear from start to finish.",
+      language: "English",
+      length: "very_short",
+      expectedStaff: ["Dr. Ramesh"],
+      staffNotes: { "Dr. Ramesh": "explained every scan patiently" },
+    });
+    expect(missing.warnings).toContain("missing_selected_staff");
+    expect(missing.warnings).toContain("missing_staff_note");
+
+    const present = assessReviewQuality({
+      text: "Ramesh explained every scan clearly and answered our questions without rushing the appointment.",
+      language: "English",
+      length: "very_short",
+      expectedStaff: ["Dr. Ramesh"],
+      staffNotes: { "Dr. Ramesh": "explained every scan patiently" },
+    });
+    expect(present.warnings).not.toContain("missing_selected_staff");
+    expect(present.warnings).not.toContain("missing_staff_note");
+  });
 });

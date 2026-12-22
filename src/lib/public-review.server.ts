@@ -10,7 +10,7 @@ import { classificationLabel } from "./industry-directory";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
 import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
-import { cleanStaffCode, teamQrStaff, verifyQrStaff, type StaffLookup } from "./staff-review-link";
+import { cleanStaffCode, teamQrStaff, verifyQrStaff, withQrStaff, type StaffLookup } from "./staff-review-link";
 import { evaluateDraftUniqueness, extractClosingPhrases, extractOpeningPhrases, extractRecurringPhrases, pickDiversity } from "./review-diversity";
 import {
   aiGatePassed,
@@ -46,7 +46,7 @@ import { savedReviewSchema } from "./review-job";
 import type { ReviewGenerationInput } from "./review-generation-schema";
 
 const PUBLIC_BUSINESS_COLUMNS =
-  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, default_social, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code, suggest_edit_enabled";
+  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code, suggest_edit_enabled";
 
 async function loadReviewContext(id: string) {
   const sb = createPublicClient();
@@ -297,11 +297,13 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
 
   try {
     const preparationStarted = Date.now();
+    const rawStaffNotesText = Object.values(data.staffNotes ?? {}).join(" ").trim();
     if (
       !hasEnoughToWrite(
         data.serviceIds.length,
         data.experience,
         data.checklistIds.length + (data.experienceAspects?.length ?? 0),
+        rawStaffNotesText,
       )
     ) {
       throw new Error("Pick a service or tell us a little about your visit first.");
@@ -329,10 +331,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       if (data.locationId || data.locationOther) throw lookupError;
       return NO_LOCATIONS;
     });
-    const [quotaResult, limitResult, qr] = await Promise.all([
+    const [quotaResult, limitResult, qr, bizMeta] = await Promise.all([
       sb.rpc("ai_quota_ok", { _business_id: business.id }),
       sb.rpc("allow_ai_request", { _business_id: business.id, _visitor_hash: visitor }),
       resolveScannedStaff(business.id, data.staffCode, data.source),
+      loadBusinessSkillMeta(business.id),
     ]);
     // A QR tied to one location decides the location on the server too: whatever the browser sends, the review is
     // written for that QR's own location, and it is refused when that location can't be used.
@@ -368,7 +371,11 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     }
 
     const gender = data.gender as Gender;
-    const staffDepartmentId = qr.state === "ok" && data.staffName === qr.staff.name ? qr.staff.departmentId : undefined;
+    const scannedNameKey = qr.state === "ok" ? qr.staff.name.trim().toLowerCase() : "";
+    const staffDepartmentId =
+      qr.state === "ok" && (data.staffName ?? "").trim().toLowerCase() === scannedNameKey
+        ? qr.staff.departmentId
+        : undefined;
     const eligibleServices = filterServicesForGender(
       filterServicesForDepartment(services, staffDepartmentId),
       gender,
@@ -387,34 +394,32 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ? "one-time"
       : main?.service_type ?? "";
     const staffList = buildStaffList(business.owner_name, business.owner_gender, team);
+    const effectiveStaffList = qr.state === "ok" ? withQrStaff(staffList, qr.staff) : staffList;
     const requestedStaffNames =
       data.staffNames && data.staffNames.length > 0
         ? data.staffNames
         : data.staffName
           ? [data.staffName]
           : [];
-    const verifiedStaffMembers = confirmedStaffList(staffList, requestedStaffNames);
-    // Include QR-scanned staff if selected and not already in business_team.
-    if (
-      qr.state === "ok" &&
-      requestedStaffNames.includes(qr.staff.name) &&
-      !verifiedStaffMembers.some((m) => m.name.toLowerCase() === qr.staff.name.toLowerCase())
-    ) {
-      verifiedStaffMembers.unshift({ name: qr.staff.name, gender: "", role: qr.staff.designation });
-    }
-    const staff = verifiedStaffMembers[0] ?? (qr.state === "ok" && data.staffName === qr.staff.name
-      ? { name: qr.staff.name, gender: "", role: qr.staff.designation }
-      : confirmedStaff(staffList, data.staffName));
+    const verifiedStaffMembers = confirmedStaffList(effectiveStaffList, requestedStaffNames);
+    const staff = verifiedStaffMembers[0] ?? confirmedStaff(effectiveStaffList, data.staffName);
     const verifiedStaffNotes = mergeStaffServiceAttribution({
       verifiedStaff: verifiedStaffMembers,
       pickedServices: picked,
       staffServiceMap: data.staffServiceMap,
       existingNotes: data.staffNotes,
     });
+    const verifiedRawStaffNotes: Record<string, string> = {};
+    for (const m of verifiedStaffMembers) {
+      const clean = Object.entries(data.staffNotes ?? {}).find(
+        ([k]) => k.trim().toLowerCase() === m.name.trim().toLowerCase(),
+      )?.[1]?.trim();
+      if (clean) verifiedRawStaffNotes[m.name] = clean;
+    }
     const dbTicked = pickedChecklistLabels(checklist, data.checklistIds, picked.map((service) => service.id));
     const allowedDynamic = resolveDynamicAspects({
       businessType: business.business_type,
-      industryCategory: business.industry_category,
+      industryCategory: bizMeta.industryCategory || business.industry_category,
       selectedServices: picked,
       selectedSubServices: subServices,
       ownerChecklist: checklist.filter(
@@ -424,6 +429,10 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     });
     const dynamicTicked = verifiedDynamicAspects(data.experienceAspects, allowedDynamic);
     const ticked = [...new Set([...dbTicked, ...dynamicTicked])];
+    const verifiedStaffNotesText = Object.values(verifiedRawStaffNotes).join(" ").trim();
+    if (!hasEnoughToWrite(picked.length, data.experience, ticked.length, verifiedStaffNotesText)) {
+      throw new Error("Pick a service or tell us a little about your visit first.");
+    }
     const choice = resolveWriterChoice(settings, data);
     const input: PromptInput = {
       businessName: business.name,
@@ -448,6 +457,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       tone: choice.tone,
       length: choice.length,
       checklist: ticked,
+      ...(checked.answers.length > 0 ? { journeyAnswers: checked.answers } : {}),
       customInstructions,
       allowedAngles: settings.angles,
       experienceLocation,
@@ -465,10 +475,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ...(stream?.signal ? { signal: stream.signal } : {}),
       onRoute: (info) => { provider = info.provider; model = info.model; stream?.onRoute?.(info); },
     };
-    const [recentDiversity, bizMeta] = await Promise.all([
-      loadRecentDraftDiversity(business.id, choice.language),
-      loadBusinessSkillMeta(business.id),
-    ]);
+    const recentDiversity = await loadRecentDraftDiversity(business.id, choice.language);
     configVersion = buildReviewPageConfig({
       businessId: business.id,
       businessType: business.business_type,
@@ -480,7 +487,15 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       checklist,
     }).configVersion;
     const isMultiService = selectedGroups.reduce((n, g) => n + (g.items.length || 1), 0) > 1;
-    const hasIssue = data.rating <= 3 || /\b(late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|fix|resolved|concern|unhappy)\b/i.test(`${data.experience} ${ticked.join(" ")}`);
+    const issueSourceText = [
+      data.experience,
+      ticked.join(" "),
+      verifiedStaffNotesText,
+      checked.answers.map((a) => a.answer).join(" "),
+    ].join(" ");
+    const hasIssue =
+      data.rating <= 3 ||
+      /\b(late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|fix|resolved|concern|unhappy)\b/i.test(issueSourceText);
     const plan = pickDiversity(Math.random, undefined, {
       hasStaff: verifiedStaffMembers.length > 0 || Boolean(staff),
       isMultiService,
@@ -497,11 +512,21 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     });
     const draftId = crypto.randomUUID();
     const token = crypto.randomUUID();
+    const staffNoteSummary = verifiedStaffMembers
+      .map((m) => {
+        const clean = verifiedRawStaffNotes[m.name];
+        return clean && !data.experience.toLowerCase().includes(clean.toLowerCase())
+          ? `About ${m.name}: ${clean}`
+          : "";
+      })
+      .filter(Boolean)
+      .join(" | ");
+    const savedExperience = [data.experience.trim(), staffNoteSummary].filter(Boolean).join(" — ").slice(0, 1000);
     const payload = {
       id: draftId, client_token: token, business_id: business.id, rating: data.rating,
       services: picked.map(service => service.name), sub_services: subServices,
       staff_name: formatStaffNames(verifiedStaffMembers.length > 0 ? verifiedStaffMembers : staff ? [staff] : []), language: choice.language, tone: choice.tone,
-      length: choice.length, experience: data.experience, checklist: ticked,
+      length: choice.length, experience: savedExperience, checklist: ticked,
       similarity: 0, draft: "", source: cleanSource(data.source), answers: checked.answers,
       // Snapshot kept with the draft so reports survive a renamed or removed location; the note is unverified customer text.
       location_id: place?.id ?? "", location_name: place?.name ?? "", location_type: place ? place.type : otherPlace ? "other" : "",
@@ -523,11 +548,14 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const repaired = repairReviewText(rawWritten, choice.language);
     const review = repaired.text;
     const expectedItems = subServices.length > 0 ? subServices : picked.map((s) => s.name);
+    const expectedStaff = verifiedStaffMembers.map((m) => m.name);
     const report = assessReviewQuality({
       text: review,
       language: choice.language,
       length: choice.length,
       expectedItems,
+      expectedStaff,
+      staffNotes: verifiedRawStaffNotes,
       scriptProblem: repaired.scriptProblem,
     });
     const uniqueness = evaluateDraftUniqueness(review, recentDiversity.recentTexts);

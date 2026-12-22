@@ -532,9 +532,11 @@ export function assessReviewQuality(input: {
   language: string;
   length: ReviewLength;
   expectedItems?: string[];
+  expectedStaff?: string[];
+  staffNotes?: Record<string, string>;
   scriptProblem?: string | null;
 }): QualityReport {
-  const { text, language, length, expectedItems = [], scriptProblem = null } = input;
+  const { text, language, length, expectedItems = [], expectedStaff = [], staffNotes = {}, scriptProblem = null } = input;
   const wordCount = countWords(text);
   const paragraphCount = countParagraphs(text);
   const [minWords, maxWords] = LENGTH_WORD_RANGE[length];
@@ -600,6 +602,41 @@ export function assessReviewQuality(input: {
     score -= Math.min(25, missingItems.length * 10);
   }
 
+  if (mode !== "native") {
+    const HONORIFICS = new Set(["dr", "mr", "ms", "mrs", "sr", "jr", "prof", "shri", "smt", "km"]);
+    const missingStaff = expectedStaff
+      .map((n) => n.trim())
+      .filter((name) => {
+        if (!name) return false;
+        const lowerName = name.toLowerCase();
+        if (lowerText.includes(lowerName)) return false;
+        const tokens = lowerName
+          .replace(/[^a-z0-9\s]+/g, " ")
+          .split(/\s+/)
+          .filter((t) => t.length >= 3 && !HONORIFICS.has(t));
+        const keyToken = tokens[0];
+        return Boolean(keyToken && !lowerText.includes(keyToken));
+      });
+    if (missingStaff.length > 0) {
+      warnings.push("missing_selected_staff");
+      score -= Math.min(20, missingStaff.length * 10);
+    }
+
+    const STOP = new Set(["with", "that", "this", "from", "were", "have", "been", "very", "good", "nice", "they", "them", "their", "helped", "about", "when", "also", "made", "gave", "really", "well"]);
+    for (const rawNote of Object.values(staffNotes)) {
+      const keywords = (rawNote ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !STOP.has(w));
+      if (keywords.length > 0 && !keywords.some((w) => lowerText.includes(w.slice(0, 4)))) {
+        warnings.push("missing_staff_note");
+        score -= 10;
+        break;
+      }
+    }
+  }
+
   const natural = analyzeHumanNaturalness(text);
   warnings.push(...natural.warnings);
 
@@ -636,20 +673,24 @@ export function assessReplyQuality(input: {
   hasCriticism: boolean;
   mentionedStaff?: ReadonlyArray<{ name: string }>;
   scriptProblem?: string | null;
+  language?: string;
 }): ReplyQualityReport {
-  const { reply, rating, hasCriticism, mentionedStaff = [], scriptProblem = null } = input;
+  const { reply, rating, hasCriticism, mentionedStaff = [], scriptProblem = null, language = "English" } = input;
   const warnings: string[] = [];
   let score = 100;
+  const mode = languageMode(language);
+  const base = baseLanguage(language);
+  const isNonLatinNative = mode === "native" && !GLOBAL_LATIN_NATIVE_SET.has(base) && base !== "English" && base !== "Indian English";
 
-  if (DEFENSIVE_BLAME_RE.test(reply)) {
+  if (!isNonLatinNative && DEFENSIVE_BLAME_RE.test(reply)) {
     warnings.push("defensive_or_blaming_language");
     score -= 35;
   }
-  if (UNAUTHORIZED_PROMISE_RE.test(reply)) {
+  if (!isNonLatinNative && UNAUTHORIZED_PROMISE_RE.test(reply)) {
     warnings.push("unauthorized_promise");
     score -= 25;
   }
-  if ((rating <= 2 || hasCriticism) && !EMPATHY_ACK_RE.test(reply)) {
+  if (!isNonLatinNative && (rating <= 2 || hasCriticism) && !EMPATHY_ACK_RE.test(reply)) {
     warnings.push("missing_complaint_acknowledgment");
     score -= 25;
   }
@@ -666,17 +707,27 @@ export function assessReplyQuality(input: {
     score -= 10;
   }
 
-  const lower = reply.toLowerCase();
-  const missingStaff = mentionedStaff
-    .map((m) => m.name.trim())
-    .filter((name) => {
-      if (!name) return false;
-      const first = name.split(/\s+/)[0]?.toLowerCase() ?? name.toLowerCase();
-      return !lower.includes(name.toLowerCase()) && (first.length < 3 || !lower.includes(first));
-    });
-  if (missingStaff.length > 0) {
-    warnings.push("missing_mentioned_staff");
-    score -= Math.min(20, missingStaff.length * 10);
+  let missingStaff: string[] = [];
+  if (!isNonLatinNative) {
+    const HONORIFICS = new Set(["dr", "mr", "ms", "mrs", "sr", "jr", "prof", "shri", "smt", "km"]);
+    const lower = reply.toLowerCase();
+    missingStaff = mentionedStaff
+      .map((m) => m.name.trim())
+      .filter((name) => {
+        if (!name) return false;
+        if (lower.includes(name.toLowerCase())) return false;
+        const tokens = name
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]+/g, " ")
+          .split(/\s+/)
+          .filter((t) => t.length >= 3 && !HONORIFICS.has(t));
+        const keyToken = tokens[0];
+        return Boolean(keyToken && !lower.includes(keyToken));
+      });
+    if (missingStaff.length > 0) {
+      warnings.push("missing_mentioned_staff");
+      score -= Math.min(20, missingStaff.length * 10);
+    }
   }
 
   return { score: Math.max(0, score), warnings, missingStaff };

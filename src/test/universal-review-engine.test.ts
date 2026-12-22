@@ -198,5 +198,26 @@ describe("Universal AI Review Intelligence & Reply Engine (acceptance suite)", (
     });
     expect(good.warnings).toEqual([]);
     expect(good.score).toBe(100);
+
+    // Native non-Latin replies shouldn't trigger English-only complaint/staff regex penalties.
+    const teluguReply = assessReplyQuality({
+      reply: "మీ అభిప్రాయానికి ధన్యవాదాలు. జరిగిన అసౌకర్యానికి చింతిస్తున్నాము, దయచేసి మాతో నేరుగా సంప్రదించండి.",
+      rating: 1,
+      hasCriticism: true,
+      mentionedStaff: [{ name: "Dr. Ramesh" }],
+      language: "Telugu",
+    });
+    expect(teluguReply.warnings).not.toContain("missing_complaint_acknowledgment");
+    expect(teluguReply.warnings).not.toContain("missing_mentioned_staff");
+
+    // Honorific-safe matching for English replies mentioning "Ramesh" instead of "Dr. Ramesh".
+    const docReply = assessReplyQuality({
+      reply: "Glad to hear Ramesh made your visit comfortable and clear.",
+      rating: 5,
+      hasCriticism: false,
+      mentionedStaff: [{ name: "Dr. Ramesh" }],
+      language: "English",
+    });
+    expect(docReply.warnings).not.toContain("missing_mentioned_staff");
   });
 });

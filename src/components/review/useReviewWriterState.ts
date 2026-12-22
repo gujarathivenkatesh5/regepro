@@ -207,9 +207,17 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     [pickedAspects, dynamicAspects],
   );
 
-  const hasWords = experience.trim().length >= MIN_EXPERIENCE_LENGTH;
+  const staffNotesText = useMemo(
+    () =>
+      selectedStaff
+        .map((name) => (staffNotes[name] ?? "").trim())
+        .filter(Boolean)
+        .join(" "),
+    [selectedStaff, staffNotes],
+  );
+  const hasWords = experience.trim().length >= MIN_EXPERIENCE_LENGTH || staffNotesText.length >= MIN_EXPERIENCE_LENGTH;
   const highlightCount = tickedVisible.length + activeAspects.length;
-  const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount);
+  const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount, staffNotesText);
 
   const staffMatch = useMemo(
     () => filterStaffForServices(staff, chosen, subs),
@@ -361,6 +369,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     subs,
     selectedStaff,
     staffNotes,
+    staffNotesText,
     staffServiceMap,
     showAllStaff,
     setShowAllStaff,

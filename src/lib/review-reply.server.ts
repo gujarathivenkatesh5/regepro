@@ -42,16 +42,25 @@ export async function buildReplyPromptFromDb(
   const [b, services, team, settings, examples] = await Promise.all([
     sb
       .from("businesses")
-      .select("id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, operating_structures, owner_name")
+      .select("id, name, location, city, state, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, operating_structures, owner_name")
       .eq("id", businessId)
       .maybeSingle(),
     sb.from("business_services").select("name, sub_services").eq("business_id", businessId).order("position"),
     sb.from("business_team").select("name, role, gender").eq("business_id", businessId).order("position"),
     sb.from("business_review_settings").select("response_instructions, brand_voice, response_signature").eq("business_id", businessId).maybeSingle(),
-    sb.from("review_inbox").select("reply_text").eq("business_id", businessId).in("reply_status", ["approved", "posted"]).neq("id", review.id).order("updated_at", { ascending: false }).limit(3),
+    sb.from("review_inbox").select("reply_text").eq("business_id", businessId).in("reply_status", ["approved", "posted"]).neq("id", review.id).order("updated_at", { ascending: false }).limit(8),
   ]);
+  if (b.error) throw b.error;
+  if (services.error) throw services.error;
+  if (team.error) throw team.error;
+  if (settings.error) throw settings.error;
+  if (examples.error) throw examples.error;
   if (!b.data) throw new Error("Business not found");
   const business = b.data;
+  const geoLocation = [business.location, business.city, business.state]
+    .map((x) => (typeof x === "string" ? x.trim() : ""))
+    .filter((x, i, arr) => x && arr.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i)
+    .join(", ");
   const ownerKey = (business.owner_name ?? "").trim().toLowerCase();
   const nonOwnerTeam = (team.data ?? [])
     .filter((t) => {
@@ -59,7 +68,7 @@ export async function buildReplyPromptFromDb(
       const name = t.name.trim().toLowerCase();
       return role !== "owner" && (!ownerKey || name !== ownerKey);
     })
-    .map((t) => ({ name: t.name, role: t.role, gender: t.gender ?? "" }));
+    .map((t) => ({ name: t.name.trim(), role: t.role.trim(), gender: (t.gender ?? "").trim() }));
   const staffList = staffListForResponse(nonOwnerTeam, review.review_text, review.staff_mentioned);
   const staff = staffList[0] ?? null;
   const serviceNames = [
@@ -72,6 +81,7 @@ export async function buildReplyPromptFromDb(
         .filter(Boolean),
     ),
   ];
+  const recentReplies = (examples.data ?? []).map((e) => e.reply_text).filter(Boolean);
   const taskSettings = await loadReplyTaskSettings(sb, businessId);
   const prompt = buildResponsePrompt({
     businessName: business.name,
@@ -83,7 +93,7 @@ export async function buildReplyPromptFromDb(
     ...(Array.isArray(business.operating_structures) && business.operating_structures.length
       ? { operatingStructures: business.operating_structures }
       : {}),
-    location: business.location,
+    location: geoLocation || business.location,
     services: serviceNames,
     reviewerName: review.reviewer_name,
     rating: review.rating,
@@ -96,10 +106,10 @@ export async function buildReplyPromptFromDb(
     brandVoice: settings.data?.brand_voice ?? "",
     instructions: settings.data?.response_instructions ?? "",
     signature: settings.data?.response_signature ?? "",
-    examples: (examples.data ?? []).map((e) => e.reply_text).filter(Boolean),
-    avoidOpenings: extractOpeningPhrases((examples.data ?? []).map((e) => e.reply_text).filter(Boolean), 8),
-    avoidClosings: extractClosingPhrases((examples.data ?? []).map((e) => e.reply_text).filter(Boolean), 6),
-    avoidPhrases: extractRecurringPhrases((examples.data ?? []).map((e) => e.reply_text).filter(Boolean), 6),
+    examples: recentReplies.slice(0, 3),
+    avoidOpenings: extractOpeningPhrases(recentReplies, 8),
+    avoidClosings: extractClosingPhrases(recentReplies, 6),
+    avoidPhrases: extractRecurringPhrases(recentReplies, 6),
     replyPlan: pickReplyDiversity(),
     action: opts.action,
     currentText: opts.currentText,

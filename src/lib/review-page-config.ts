@@ -517,7 +517,8 @@ export function verifiedDynamicAspects(
 
 /**
  * Formats optional per-staff service attribution (e.g. Ravi → Valet Parking, Suresh → Vehicle Purchase)
- * into clean note lines so the AI writer keeps every employee strictly scoped to what they helped with.
+ * alongside any customer-typed note for that person. Always preserves the customer's note first
+ * and matches staff names case-insensitively after trimming whitespace so nothing is silently dropped.
  */
 export function mergeStaffServiceAttribution(input: {
   verifiedStaff: readonly StaffMember[];
@@ -527,19 +528,35 @@ export function mergeStaffServiceAttribution(input: {
 }): Record<string, string> {
   const out: Record<string, string> = {};
   const serviceNameById = new Map(input.pickedServices.map((s) => [s.id, s.name]));
-  const allowedStaff = new Set(input.verifiedStaff.map((m) => m.name));
 
-  for (const name of allowedStaff) {
+  const notesByKey = new Map<string, string>();
+  for (const [k, v] of Object.entries(input.existingNotes ?? {})) {
+    const cleanKey = k.trim().toLowerCase();
+    const cleanVal = (v ?? "").trim();
+    if (cleanKey && cleanVal) notesByKey.set(cleanKey, cleanVal);
+  }
+
+  const mapByKey = new Map<string, string[]>();
+  for (const [k, v] of Object.entries(input.staffServiceMap ?? {})) {
+    const cleanKey = k.trim().toLowerCase();
+    if (cleanKey && Array.isArray(v) && v.length > 0) mapByKey.set(cleanKey, v);
+  }
+
+  for (const member of input.verifiedStaff) {
+    const name = member.name;
+    const key = name.trim().toLowerCase();
     const parts: string[] = [];
-    const mappedIds = input.staffServiceMap?.[name];
-    if (Array.isArray(mappedIds) && mappedIds.length > 0) {
-      const names = [...new Set(mappedIds.map((id) => serviceNameById.get(id)).filter((x): x is string => Boolean(x)))];
+    const note = notesByKey.get(key);
+    if (note) parts.push(note);
+    const mappedIds = mapByKey.get(key);
+    if (mappedIds && mappedIds.length > 0) {
+      const names = [
+        ...new Set(mappedIds.map((id) => serviceNameById.get(id)).filter((x): x is string => Boolean(x))),
+      ];
       if (names.length > 0) parts.push(`Helped specifically with: ${names.join(", ")}`);
     }
-    const note = input.existingNotes?.[name]?.trim();
-    if (note) parts.push(note);
     if (parts.length > 0) {
-      out[name] = parts.join(". ").slice(0, 240);
+      out[name] = parts.join(". ").slice(0, 420);
     }
   }
   return out;

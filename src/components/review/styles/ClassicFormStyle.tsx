@@ -1,5 +1,5 @@
 // Style 1: Classic Form — clean, familiar single-scroll page with all relevant fields together.
-import { Check, Plus, Search, Sparkles, Users, X } from "lucide-react";
+import { Check, Plus, Search, Sparkles, Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
@@ -222,51 +222,7 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
               );
             })}
           </div>
-          {s.selectedStaffObjects.length > 0 && (
-            <div className="grid gap-2 rounded-2xl border border-border/60 bg-secondary/20 p-3">
-              {s.selectedStaffObjects.map((m) => (
-                <div key={m.name} className="grid gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <Label htmlFor={`cf-note-${m.name}`} className="sr-only">Note for {m.name}</Label>
-                    <Input
-                      id={`cf-note-${m.name}`}
-                      maxLength={240}
-                      placeholder={`${m.name} — optional note`}
-                      value={s.staffNotes[m.name] ?? ""}
-                      onChange={(e) => s.setStaffNote(m.name, e.target.value)}
-                      className="h-9 text-sm"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Remove ${m.name}`}
-                      onClick={() => s.toggleStaffMember(m.name)}
-                      className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  </div>
-                  {s.chosen.length > 1 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {s.chosen.map((svc) => {
-                        const mapped = (s.staffServiceMap[m.name] ?? []).includes(svc.id);
-                        return (
-                          <button
-                            key={`${m.name}-${svc.id}`}
-                            type="button"
-                            aria-pressed={mapped}
-                            onClick={() => s.toggleStaffService(m.name, svc.id)}
-                            className={cn("rounded-full border px-2.5 py-0.5 text-[11px] font-medium", mapped ? chipOn : "border-border bg-background text-muted-foreground")}
-                          >
-                            {svc.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          <SelectedStaffDetails s={s} idPrefix="cf" />
         </fieldset>
       )}
 

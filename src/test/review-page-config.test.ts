@@ -125,6 +125,23 @@ describe("universal review page configuration engine", () => {
     expect(notes["Hacker"]).toBeUndefined();
   });
 
+  it("prioritizes customer-typed staff notes first, matches keys case-insensitively, and allows up to 420 chars", () => {
+    const staff: StaffMember[] = [{ name: "Ravi Kumar", gender: "Male", role: "Advisor" }];
+    const longServices = [
+      svc("s1", "Comprehensive Bridal Diamond Necklace Appraisal And Exchange"),
+      svc("s2", "Custom Temple Gold Jewellery Design And Hallmarking Service"),
+    ];
+    const notes = mergeStaffServiceAttribution({
+      verifiedStaff: staff,
+      pickedServices: longServices,
+      staffServiceMap: { "  ravi kumar ": ["s1", "s2"] },
+      existingNotes: { "RAVI KUMAR  ": "Explained 22K hallmark purity patiently without rushing us" },
+    });
+    expect(notes["Ravi Kumar"]?.startsWith("Explained 22K hallmark purity patiently without rushing us")).toBe(true);
+    expect(notes["Ravi Kumar"]).toContain("Helped specifically with:");
+    expect((notes["Ravi Kumar"] ?? "").length).toBeLessThanOrEqual(420);
+  });
+
   it("produces deterministic config versions that change when offerings change", () => {
     const base = {
       businessId: "BIZ1",

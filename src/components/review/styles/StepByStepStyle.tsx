@@ -483,11 +483,15 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                       <Check className="size-3 text-primary" aria-hidden /> {s.highlightCount} highlight{s.highlightCount > 1 ? "s" : ""}
                     </button>
                   )}
-                  {s.selectedStaff.map((name) => (
-                    <button key={name} type="button" onClick={() => goToStep("team")} className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground">
-                      <Users className="size-3 text-primary" aria-hidden /> {name}
-                    </button>
-                  ))}
+                  {s.selectedStaff.map((name) => {
+                    const note = (s.staffNotes[name] ?? "").trim();
+                    return (
+                      <button key={name} type="button" onClick={() => goToStep("team")} className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground">
+                        <Users className="size-3 shrink-0 text-primary" aria-hidden />
+                        <span className="truncate">{note ? `${name}: "${note.slice(0, 32)}${note.length > 32 ? "…" : ""}"` : name}</span>
+                      </button>
+                    );
+                  })}
                   {s.hasWords && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/12 px-2.5 py-1 text-xs font-medium text-foreground">
                       <Check className="size-3 text-success" aria-hidden /> Your words

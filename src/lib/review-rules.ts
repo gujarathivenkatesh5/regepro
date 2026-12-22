@@ -127,14 +127,40 @@ export function buildStaffList(
   ownerGender: string | null | undefined,
   team: StaffMember[],
 ): StaffMember[] {
-  const cleanTeam = team.filter((m) => m.name.trim());
+  const cleanTeam: StaffMember[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const raw of team) {
+    const name = raw.name.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const gender = raw.gender.trim();
+    const role = raw.role.trim();
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx !== undefined) {
+      const existing = cleanTeam[existingIdx]!;
+      cleanTeam[existingIdx] = {
+        name: existing.name,
+        gender: existing.gender || gender,
+        role: existing.role || role,
+      };
+      continue;
+    }
+    indexByKey.set(key, cleanTeam.length);
+    cleanTeam.push({ name, gender, role });
+  }
   const owner = (ownerName ?? "").trim();
   if (!owner) return cleanTeam;
   const ownerKey = owner.toLowerCase();
-  if (cleanTeam.some((m) => m.name.trim().toLowerCase() === ownerKey)) {
+  const cleanOwnerGender = (ownerGender ?? "").trim();
+  const ownerIdx = indexByKey.get(ownerKey);
+  if (ownerIdx !== undefined) {
+    const match = cleanTeam[ownerIdx]!;
+    if (!match.gender && cleanOwnerGender) {
+      cleanTeam[ownerIdx] = { ...match, gender: cleanOwnerGender };
+    }
     return cleanTeam;
   }
-  return [{ name: owner, gender: ownerGender ?? "", role: "Owner" }, ...cleanTeam];
+  return [{ name: owner, gender: cleanOwnerGender, role: "Owner" }, ...cleanTeam];
 }
 
 /**
@@ -142,8 +168,9 @@ export function buildStaffList(
  * business's own team list (so the name and configured gender are real), or null.
  */
 export function confirmedStaff(staff: StaffMember[], confirmedName: string | null | undefined): StaffMember | null {
-  if (!confirmedName) return null;
-  return staff.find((m) => m.name.trim() && m.name === confirmedName) ?? null;
+  const target = (confirmedName ?? "").trim().toLowerCase();
+  if (!target) return null;
+  return staff.find((m) => m.name.trim().toLowerCase() === target) ?? null;
 }
 
 /** Maximum staff members a customer may credit in one review draft. */
@@ -158,9 +185,9 @@ export function confirmedStaffList(
   const out: StaffMember[] = [];
   const seen = new Set<string>();
   for (const raw of confirmedNames) {
-    const clean = (raw ?? "").trim();
+    const clean = (raw ?? "").trim().toLowerCase();
     if (!clean) continue;
-    const hit = staff.find((m) => m.name.trim() && m.name === clean);
+    const hit = staff.find((m) => m.name.trim().toLowerCase() === clean);
     if (!hit) continue;
     const key = hit.name.trim().toLowerCase();
     if (seen.has(key)) continue;
@@ -178,11 +205,20 @@ export function formatStaffNames(members: ReadonlyArray<Pick<StaffMember, "name"
 }
 
 const DOCTOR_ROLE_RE =
-  /\b(dr\.?|doctor|dentist|orthodontist|endodontist|periodontist|prosthodontist|pedodontist|implantologist|oral\s+surgeon|bds|mds|mbbs|md|ms|dnb|surgeon|physician|pediatrician|gynecologist|dermatologist|cardiologist|neurologist|orthopedic|ophthalmologist|psychiatrist|radiologist|pathologist|ent\s+specialist|ayurvedic|homeopathy|veterinarian)\b/i;
+  /\b(dr\.?|doctor|dentist|orthodontist|endodontist|periodontist|prosthodontist|pedodontist|implantologist|oral\s+surgeon|bds|mds|mbbs|dnb|surgeon|physician|pediatrician|gynecologist|dermatologist|cardiologist|neurologist|orthopedic|ophthalmologist|psychiatrist|radiologist|pathologist|ent\s+specialist|ayurvedic|homeopathy|veterinarian)\b/i;
+const CLINICAL_DEGREE_RE =
+  /\b(mbbs|bds|mds|dnb|surgeon|doctor|clinic|hospital|dental|ortho\w*|endo\w*|perio\w*|prostho\w*|physician|dentist|pediatr\w*|gynec\w*|cardio\w*|derma\w*)\b/i;
+const STANDALONE_MD_MS_RE = /\b(md|ms)\b/i;
+const CORPORATE_MD_RE = /\b(managing\s+director|ceo|founder|director|executive|partner|chairman|proprietor|manager)\b/i;
 
 export function respectfulTitle(m: StaffMember): string {
   const role = m.role.toLowerCase();
-  if (DOCTOR_ROLE_RE.test(role)) return "Dr.";
+  if (
+    DOCTOR_ROLE_RE.test(role) ||
+    (STANDALONE_MD_MS_RE.test(role) && CLINICAL_DEGREE_RE.test(role) && !CORPORATE_MD_RE.test(role))
+  ) {
+    return "Dr.";
+  }
   if (m.gender.toLowerCase() === "male") return "Mr.";
   if (m.gender.toLowerCase() === "female") return "Ms.";
   return "";
@@ -524,10 +560,16 @@ export const REVIEW_LENGTHS_OPTIONS = [
 export type ReviewLength = (typeof REVIEW_LENGTHS_OPTIONS)[number]["id"];
 export type ReviewTone = (typeof REVIEW_TONES)[number]["id"];
 
-/** A draft needs something real to go on: at least one chosen service or the customer's own words. */
+/** A draft needs something real to go on: a chosen service, highlight/checklist, experience text, or a staff note. */
 export const MIN_EXPERIENCE_LENGTH = 10;
-export function hasEnoughToWrite(serviceCount: number, experience: string, checklistCount = 0): boolean {
-  return serviceCount > 0 || checklistCount > 0 || experience.trim().length >= MIN_EXPERIENCE_LENGTH;
+export function hasEnoughToWrite(
+  serviceCount: number,
+  experience: string,
+  checklistCount = 0,
+  staffNotesText = "",
+): boolean {
+  const combinedWords = [experience.trim(), staffNotesText.trim()].filter(Boolean).join(" ");
+  return serviceCount > 0 || checklistCount > 0 || combinedWords.length >= MIN_EXPERIENCE_LENGTH;
 }
 
 /** Private feedback contact details are optional, but required (one valid email or phone) when the customer asks to be contacted. */

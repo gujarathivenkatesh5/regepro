@@ -124,23 +124,40 @@ export function staffListForResponse(
   };
 
   // 1. Honor explicit comma-separated staff tags first (matches formatStaffNames()).
+  const HONORIFICS = new Set(["dr", "mr", "ms", "mrs", "sr", "jr", "prof", "shri", "smt", "km"]);
+  const keyTokenOf = (full: string): string => {
+    const tokens = full
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !HONORIFICS.has(t));
+    return tokens[0] ?? "";
+  };
   const tags = (tagged ?? "")
     .split(",")
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean);
   for (const tag of tags) {
-    const hit = staff.find((s) => s.name.trim().toLowerCase() === tag);
-    if (hit) add(hit);
+    const exact = staff.find((s) => s.name.trim().toLowerCase() === tag);
+    if (exact) {
+      add(exact);
+      continue;
+    }
+    const tagKey = keyTokenOf(tag);
+    if (tagKey) {
+      const byKey = staff.filter((s) => keyTokenOf(s.name) === tagKey);
+      if (byKey.length === 1) add(byKey[0]!);
+    }
   }
 
-  // 2. Scan review text for verified full or first names as whole words.
+  // 2. Scan review text for verified full or key first names as whole words (ignoring honorific prefixes like "Dr.").
   const text = ` ${(reviewText ?? "").toLowerCase()} `;
   for (const s of staff) {
     const full = s.name.trim().toLowerCase();
     if (full.length < 2) continue;
-    const first = full.split(/\s+/)[0] ?? full;
+    const keyToken = keyTokenOf(full);
     const re = (w: string) => new RegExp(`[^\\p{L}]${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^\\p{L}]`, "u");
-    if (re(full).test(text) || (first.length >= 3 && re(first).test(text))) add(s);
+    if (re(full).test(text) || (keyToken.length >= 3 && re(keyToken).test(text))) add(s);
   }
   return out;
 }

@@ -307,42 +307,57 @@ export function ReviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent ref={contentRef} className="glass max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-x-hidden overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{loading ? "Writing your draft…" : "Your review draft"}</DialogTitle>
-          <DialogDescription>
-            {loading
-              ? "Your draft appears here as it is written."
-              : "This is your review: read it, change anything that isn't right, then copy it and post it yourself. Nothing is posted for you."}
-          </DialogDescription>
+      <DialogContent ref={contentRef} className="glass max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl p-4 sm:w-full sm:p-6">
+        <DialogHeader className="text-left">
+          <div className="flex items-start gap-3 pr-6">
+            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm" aria-hidden>
+              <Sparkles className={loading ? "size-5 animate-pulse motion-reduce:animate-none" : "size-5"} />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <DialogTitle className="text-lg font-semibold leading-tight">
+                {loading ? "Crafting your review…" : "Your review draft"}
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed sm:text-sm">
+                {loading
+                  ? "Your draft streams in live — built only from what you picked or said."
+                  : "Read it over, tweak any word you like, then copy and post it yourself. Nothing is posted for you."}
+              </DialogDescription>
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="flex gap-1" aria-label={`${rating} out of 5 stars`}>
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Star key={i} className={i <= rating ? "size-5 fill-star text-star" : "size-5 text-muted-foreground/40"} />
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-secondary/25 px-3 py-2">
+          <div className="flex items-center gap-1" aria-label={`${rating} out of 5 stars`}>
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Star key={i} className={i <= rating ? "size-4 fill-star text-star" : "size-4 text-muted-foreground/35"} />
+            ))}
+            <span className="ml-1 text-xs font-semibold text-foreground">{rating}/5</span>
+          </div>
+          <Badge variant="outline" className="rounded-full bg-card text-[11px] font-medium">
+            {languageLabel(options.language)}
+          </Badge>
         </div>
 
         {loading && (
-          <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5" aria-live="polite">
+          <div className="space-y-3 rounded-2xl border border-primary/30 bg-gradient-to-b from-primary/[0.08] via-primary/[0.04] to-card p-4 shadow-xs" aria-live="polite">
             {live.text ? (
               <>
                 <div className="flex items-center justify-between gap-2">
                   <p className="flex items-center gap-2 text-sm font-medium text-primary">
-                    <Sparkles className="size-4" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
+                    <Sparkles className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
                   </p>
-                  <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
+                  <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
                     <X className="size-3.5" /> Stop
                   </Button>
                 </div>
-                <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-secondary/30 px-3 py-2 text-sm leading-relaxed" aria-live="polite">
+                <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/70 bg-card/85 px-3.5 py-3 text-sm leading-relaxed" aria-live="polite">
                   {live.text.slice(0, liveShown)}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
                 </div>
               </>
             ) : (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} />
-                <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => live.stop()}>
+                <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
                   <X className="size-3.5" /> Stop
                 </Button>
               </div>
@@ -390,14 +405,14 @@ export function ReviewDialog({
               <Textarea
                 id="review-draft"
                 dir={textDir}
-                rows={8}
+                rows={7}
                 maxLength={MAX_REVIEW_CHARS}
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
                   setCopied(false);
                 }}
-                className="leading-relaxed"
+                className="rounded-2xl border-border/80 bg-card/90 px-3.5 py-3 text-[15px] leading-relaxed shadow-xs focus-visible:ring-primary/40"
               />
             )}
             <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -429,12 +444,22 @@ export function ReviewDialog({
         )}
 
         {data && data.review.trim() && !loading && onRefine && (
-          <div className="grid gap-2">
-            <p className="flex items-center gap-1.5 text-sm font-medium"><Wand2 className="size-4 text-primary" /> Polish your words (nothing new is added)</p>
+          <div className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/20 p-3">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Wand2 className="size-3.5 text-primary" aria-hidden /> Quick polish (keeps only your facts)
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {REFINE_ACTIONS.map((a) => (
-                <Button key={a.id} type="button" variant="glass" size="sm" disabled={!!refining || !text.trim()} onClick={() => runRefine(a.id)}>
-                  {refining === a.id && <Loader2 className="animate-spin" />}
+                <Button
+                  key={a.id}
+                  type="button"
+                  variant="glass"
+                  size="sm"
+                  className="h-8 rounded-full px-3 text-xs"
+                  disabled={!!refining || !text.trim()}
+                  onClick={() => runRefine(a.id)}
+                >
+                  {refining === a.id && <Loader2 className="size-3.5 animate-spin" />}
                   {a.id === "translate" ? `Translate to ${languageLabel(options.language)}` : a.label}
                 </Button>
               ))}
@@ -443,8 +468,8 @@ export function ReviewDialog({
         )}
 
         {!loading && (
-          <details className="rounded-xl border border-border p-3">
-            <summary className="cursor-pointer text-sm font-medium">Change language, style or length</summary>
+          <details className="rounded-2xl border border-border/70 bg-secondary/15 p-3">
+            <summary className="cursor-pointer text-xs font-semibold text-foreground sm:text-sm">Change language, style or length</summary>
             <div className="mt-3">
               <ReviewOptions value={options} onChange={onOptionsChange} idPrefix="dlg" {...(settings ? { settings } : {})} />
             </div>

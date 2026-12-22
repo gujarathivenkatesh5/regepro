@@ -9,7 +9,7 @@ import { z } from "zod";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, ExternalLink, Link2, Lock, MessageSquareLock, PenLine, Send } from "lucide-react";
+import { AlertTriangle, ExternalLink, Link2, Lock, MapPin, MessageSquareLock, PenLine, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -455,8 +455,8 @@ function ReviewPage() {
 
   if (!availability.available) {
     return (
-      <Shell business={business}>
-        <div className="glass rounded-2xl p-6 text-center">
+      <Shell business={business} categoryLabel={categoryDisplay}>
+        <div className="glass rounded-3xl p-6 text-center">
           <Lock className="mx-auto size-8 text-muted-foreground" />
           <h2 className="mt-3 text-xl font-semibold">Reviews are paused</h2>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -491,16 +491,16 @@ function ReviewPage() {
   const platformNames = platforms.map((p) => p.name).filter((n, i, all) => all.indexOf(n) === i).join(", ");
 
   return (
-    <Shell business={business}>
+    <Shell business={business} categoryLabel={categoryDisplay}>
       {availability.demoDaysLeft !== null && availability.demoDaysLeft <= 7 && (
-        <p className="mb-4 flex items-center justify-center gap-2 rounded-xl bg-warning/15 px-3 py-2 text-xs text-warning">
+        <p className="mb-4 flex items-center justify-center gap-2 rounded-2xl bg-warning/15 px-3 py-2 text-xs font-medium text-warning">
           <AlertTriangle className="size-4" /> Demo page · {availability.demoDaysLeft} day
           {availability.demoDaysLeft === 1 ? "" : "s"} left
         </p>
       )}
 
       {askGender && (
-        <section className="glass mb-4 animate-rise rounded-2xl p-5 text-center">
+        <section className="glass mb-4 animate-rise rounded-3xl p-5 text-center motion-reduce:animate-none">
           <h2 className="text-lg font-semibold">Which services should we show?</h2>
           <p className="mt-1 text-sm text-muted-foreground">Optional — this only filters the list.</p>
           <div className="mt-4 grid grid-cols-3 gap-2">
@@ -528,8 +528,8 @@ function ReviewPage() {
       {qrStaff.state !== "none" && <StaffQrCard lookup={qrStaff} />}
 
       {showRating && (
-        <section className="glass animate-rise rounded-2xl p-5 text-center">
-          <h2 className="text-lg font-semibold">{journey.ratingTitle}</h2>
+        <section className="glass animate-rise rounded-3xl border border-border/70 p-5 text-center shadow-sm motion-reduce:animate-none sm:p-6">
+          <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{journey.ratingTitle}</h2>
           {journey.ratingSubtitle && <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>}
           <div className="mt-4">
             <StarPicker
@@ -776,28 +776,53 @@ function PrivateFeedbackForm({
 
 function Shell({
   business,
+  categoryLabel,
   children,
 }: {
   business: { name: string; location: string; logo_url: string; business_type: string; description?: string };
+  categoryLabel?: string;
   children: ReactNode;
 }) {
   const t = getBusinessType(business.business_type);
   return (
-    <div className="min-h-screen px-4 py-8">
-      <div className="mx-auto max-w-xl">
-        <header className="mb-6 animate-rise text-center">
+    <div className="relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-b from-primary/[0.08] via-primary/[0.02] to-transparent"
+      />
+      <div className="mx-auto max-w-xl min-w-0">
+        <header className="mb-6 animate-rise text-center motion-reduce:animate-none">
           {business.logo_url ? (
             <img
               src={business.logo_url}
               alt={`${business.name} logo`}
-              className="mx-auto size-20 rounded-2xl border border-border object-cover shadow-glow"
+              className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 sm:size-24"
             />
           ) : (
-            <div className="mx-auto grid size-20 place-items-center rounded-2xl bg-brand text-4xl shadow-glow"><CategoryIcon id={t.id} className="size-10 text-primary-foreground" /></div>
+            <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 sm:size-24">
+              <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />
+            </div>
           )}
-          <h1 className="mt-4 text-3xl font-extrabold">{business.name || "Our Business"}</h1>
-          {business.location && <p className="text-muted-foreground">{business.location}</p>}
-          {business.description && <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{business.description}</p>}
+          <div className="mt-4 flex flex-col items-center gap-1.5">
+            {categoryLabel && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary/[0.07] px-3 py-0.5 text-xs font-medium text-foreground">
+                <CategoryIcon id={t.id} className="size-3.5 shrink-0 text-primary" />
+                <span className="truncate">{categoryLabel}</span>
+              </span>
+            )}
+            <h1 className="break-words text-2xl font-extrabold tracking-tight sm:text-3xl">
+              {business.name || "Our Business"}
+            </h1>
+            {business.location && (
+              <p className="inline-flex max-w-full items-center justify-center gap-1 text-sm text-muted-foreground">
+                <MapPin className="size-3.5 shrink-0 text-primary/70" aria-hidden />
+                <span className="truncate">{business.location}</span>
+              </p>
+            )}
+          </div>
+          {business.description && (
+            <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-muted-foreground">{business.description}</p>
+          )}
         </header>
         {children}
         <PlatformSupportCta />

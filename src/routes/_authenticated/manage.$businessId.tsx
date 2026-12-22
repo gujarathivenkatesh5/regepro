@@ -721,13 +721,13 @@ function ManagePage() {
                 ) : (
                   <>
                     {current === "overview" && (
-                      <div className="space-y-6">
+                      <div className="min-w-0 space-y-6">
                         <LiveOpsDeskBanner
                           businessId={businessId}
                           allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
                           onJump={(t) => go(t as Tab)}
                           title="Live operations pulse"
-                          description="Real-time status across your kitchen/bar, waiter pass, dispatch, rooms, housekeeping, queue, and service jobs."
+                          description="Real-time status for the active operations enabled on your business."
                         />
                         <OverviewTab business={data.business} onGo={(t, tpl) => go(t as Tab, tpl)} />
                       </div>

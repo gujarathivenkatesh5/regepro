@@ -20,15 +20,28 @@ export type OwnerAccountRow = {
 } | null;
 
 /** Shows a password exactly once, right after it was created or reset. */
-export function PasswordOnce({ password, login }: { password: string; login: string }) {
+export function PasswordOnce({ password, login, businessId }: { password: string; login: string; businessId?: string }) {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const loginUrl = origin ? `${origin}/auth` : "/auth";
+  const reviewUrl = businessId ? (origin ? `${origin}/r/${businessId}` : `/r/${businessId}`) : "";
+  const copyText = [
+    `Login URL: ${loginUrl}`,
+    ...(reviewUrl ? [`Review Page: ${reviewUrl}`] : []),
+    `Login: ${login}`,
+    `Temporary password: ${password}`,
+  ].join("\n");
   return (
     <div className="grid gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
       <p className="font-medium">Give these to the owner now — the password is not shown again.</p>
+      <p className="break-all text-xs text-muted-foreground">Login URL: <span className="font-mono text-foreground">{loginUrl}</span></p>
+      {reviewUrl && (
+        <p className="break-all text-xs text-muted-foreground">Review Page: <span className="font-mono text-foreground">{reviewUrl}</span></p>
+      )}
       <p>Login: <span className="font-mono">{login}</span></p>
       <div className="flex gap-2">
         <Input readOnly value={password} className="font-mono" aria-label="Temporary password" />
-        <Button variant="glass" onClick={() => navigator.clipboard?.writeText(`Login: ${login}\nTemporary password: ${password}`).then(() => toast.success("Copied"))}>
-          <Copy /> Copy
+        <Button variant="glass" onClick={() => navigator.clipboard?.writeText(copyText).then(() => toast.success("Copied all login & review details"))}>
+          <Copy /> Copy all
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">The owner must choose a new password at first sign-in. It expires in 7 days.</p>
@@ -68,7 +81,7 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
           </DialogDescription>
         </DialogHeader>
 
-        {shown && <PasswordOnce {...shown} />}
+        {shown && <PasswordOnce {...shown} businessId={businessId} />}
 
         <div className="grid gap-3">
           <div className="grid gap-1.5"><Label htmlFor="ow-name">Owner full name</Label><Input id="ow-name" maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} /></div>

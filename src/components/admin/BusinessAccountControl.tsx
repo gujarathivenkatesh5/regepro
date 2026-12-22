@@ -426,7 +426,7 @@ export function BusinessAccountControl({
             : "Create an owner login (email or mobile number) or link an existing email."
         }
       >
-        {shown && <PasswordOnce {...shown} />}
+        {shown && <PasswordOnce {...shown} businessId={businessId} />}
         {isMasterAdmin ? (
           <div className="grid gap-3">
             <div className="grid gap-3 sm:grid-cols-3">

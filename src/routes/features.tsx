@@ -25,6 +25,7 @@ const GROUPS = [
   {
     title: "Reputation management", items: [
       { icon: Star, name: "AI review writer (Indian + global)", text: "Indian businesses get English, Indian English, and Indian languages by default — plus 18 optional international languages owners can enable anytime." },
+      { icon: Globe, name: "Multi-platform review destinations", text: "Send customers to Google, Justdial, Zomato, Swiggy, Practo, Tripadvisor, Facebook, Booking.com, MakeMyTrip, Goibibo, IndiaMART, Sulekha, G2, Capterra, WeddingWire, and 30+ custom review platforms." },
       { icon: MessageSquareLock, name: "Private feedback", text: "Customers can also send feedback straight to the owner, with consent, duplicate checks and an inbox." },
       { icon: Reply, name: "Review reply studio", text: "Draft polite replies by rating, edit and approve them, and keep a full history." },
       { icon: BarChart3, name: "Review insights", text: "See what customers mention most, by service and staff, with suggestions clearly labelled as AI." },

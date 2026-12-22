@@ -42,7 +42,7 @@ export function writerDefaults(settings: ReviewSettings = DEFAULT_REVIEW_SETTING
 }
 
 const pill =
-  "inline-flex min-h-9 min-w-0 items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex min-h-9 min-w-0 items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 hover:-translate-y-[1px] active:scale-[0.96] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const pillOn = "border-primary bg-primary/14 text-foreground shadow-xs ring-1 ring-primary/35";
 const pillOff =
   "border-border/75 bg-card/85 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
@@ -116,7 +116,7 @@ export function ReviewOptions({
               Length
             </legend>
             {activeLengthHint && (
-              <span className="text-[11px] text-muted-foreground" aria-live="polite">
+              <span key={value.length} className="animate-pop-in text-[11px] text-muted-foreground motion-reduce:animate-none" aria-live="polite">
                 {activeLengthHint}
               </span>
             )}

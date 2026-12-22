@@ -35,6 +35,8 @@ import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { parseJourney } from "@/lib/review-journey";
 import {
   ALLOWED_REVIEW_FONTS,
+  ANIMATION_PRESETS,
+  ANIMATION_SPEEDS,
   BACKGROUND_MODES,
   BUTTON_STYLES,
   CARD_STYLES,
@@ -45,11 +47,16 @@ import {
   parsePageDesign,
   REVIEW_PAGE_STYLES,
   reviewDesignCssVars,
+  reviewMotionAttrs,
+  TRANSITION_STYLES,
+  type AnimationPreset,
+  type AnimationSpeed,
   type BackgroundMode,
   type ButtonStyle,
   type CardStyle,
   type ReviewPageDesignConfig,
   type ReviewPageStyleId,
+  type TransitionStyle,
 } from "@/lib/review-page-styles";
 import { contrastRatio } from "@/lib/theme";
 import { DEFAULT_REVIEW_SETTINGS, type ChecklistItem, type ReviewSettings, type ServiceItem, type StaffMember } from "@/lib/review-rules";
@@ -199,6 +206,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [previewStyle, setPreviewStyle] = useState<ReviewPageStyleId | null>(null);
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "tablet" | "desktop">("mobile");
   const [previewOpts, setPreviewOpts] = useState<WriterOptions>(DEFAULT_WRITER_OPTIONS);
+  const [previewReplay, setPreviewReplay] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const q = useQuery({
@@ -664,6 +672,108 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           </label>
         </div>
 
+        {/* Owner-customizable Animations & Transitions */}
+        <div className="grid min-w-0 gap-4 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Sparkles className="size-4 text-primary" aria-hidden />
+                Animations &amp; transitions
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Customize how energetic your public review page feels. Customers who prefer reduced motion still get instant static rendering automatically.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPreviewReplay((n) => n + 1);
+                setPreviewStyle(design.style);
+              }}
+            >
+              <RotateCcw className="size-3.5" aria-hidden /> Replay preview
+            </Button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-anim-preset">Animation feel</Label>
+              <Select
+                value={design.custom.animationPreset}
+                onValueChange={(v) => updateCustom("animationPreset", v as AnimationPreset)}
+              >
+                <SelectTrigger id="pd-anim-preset" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {ANIMATION_PRESETS.map((p) => (
+                    <SelectItem key={p} value={p}>{p[0]!.toUpperCase() + p.slice(1)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-anim-trans">Step &amp; card transition</Label>
+              <Select
+                value={design.custom.transitionStyle}
+                onValueChange={(v) => updateCustom("transitionStyle", v as TransitionStyle)}
+              >
+                <SelectTrigger id="pd-anim-trans" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TRANSITION_STYLES.map((t) => (
+                    <SelectItem key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pd-anim-speed">Speed</Label>
+              <Select
+                value={design.custom.animationSpeed}
+                onValueChange={(v) => updateCustom("animationSpeed", v as AnimationSpeed)}
+              >
+                <SelectTrigger id="pd-anim-speed" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {ANIMATION_SPEEDS.map((sp) => (
+                    <SelectItem key={sp} value={sp}>{sp[0]!.toUpperCase() + sp.slice(1)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.custom.starAnimation}
+                onCheckedChange={(v) => updateCustom("starAnimation", v)}
+              />
+              <span>Star tap bounce</span>
+            </label>
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.custom.staggerItems}
+                onCheckedChange={(v) => updateCustom("staggerItems", v)}
+              />
+              <span>Cascade cards</span>
+            </label>
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.custom.buttonShimmer}
+                onCheckedChange={(v) => updateCustom("buttonShimmer", v)}
+              />
+              <span>Button shimmer</span>
+            </label>
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.custom.ambientGlow}
+                onCheckedChange={(v) => updateCustom("ambientGlow", v)}
+              />
+              <span>Ambient glow</span>
+            </label>
+          </div>
+        </div>
+
         {lowContrastWarning && (
           <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
             {lowContrastWarning}
@@ -753,6 +863,8 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           {previewStyle && (
             <div className="grid gap-4">
               <div
+                key={`${previewStyle}-${previewReplay}-${design.custom.animationPreset}-${design.custom.transitionStyle}-${design.custom.animationSpeed}`}
+                {...reviewMotionAttrs(design.custom)}
                 style={previewStyleVars}
                 className={cn(
                   "mx-auto w-full rounded-3xl border border-border p-4 transition-all",
@@ -766,16 +878,19 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   <img
                     src={design.custom.coverImageUrl}
                     alt="Preview cover"
-                    className="mb-4 h-28 w-full rounded-2xl object-cover"
+                    className="mb-4 h-28 w-full animate-float-in rounded-2xl object-cover"
                   />
                 )}
-                <div className="mb-3 text-center">
+                <div className="mb-3 animate-float-in text-center">
                   {design.custom.showLogo && q.data?.business?.logo_url && (
-                    <img
-                      src={q.data.business.logo_url}
-                      alt="Business logo"
-                      className="mx-auto mb-2 size-14 rounded-2xl border object-cover"
-                    />
+                    <div className="relative mx-auto mb-2 w-fit">
+                      <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1.5 -z-10 rounded-2xl bg-primary/20 blur-sm" />
+                      <img
+                        src={q.data.business.logo_url}
+                        alt="Business logo"
+                        className="mx-auto size-14 rounded-2xl border object-cover"
+                      />
+                    </div>
                   )}
                   <h3 className="text-lg font-extrabold">
                     {design.custom.welcomeTitle || q.data?.business?.name || "Your Business"}
@@ -806,22 +921,27 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Button variant="outline" onClick={() => setPreviewStyle(null)}>Close preview</Button>
-                {design.style !== previewStyle && (
-                  <Button
-                    variant="hero"
-                    disabled={busy}
-                    onClick={() => {
-                      const next = { ...design, style: previewStyle };
-                      setDesign(next);
-                      void saveDesign(next, `Activated "${getStyleMeta(previewStyle).name}"`);
-                      setPreviewStyle(null);
-                    }}
-                  >
-                    <Check className="size-4" aria-hidden /> Activate {getStyleMeta(previewStyle).name}
-                  </Button>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setPreviewReplay((n) => n + 1)}>
+                  <RotateCcw className="size-3.5" aria-hidden /> Replay animation
+                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" onClick={() => setPreviewStyle(null)}>Close preview</Button>
+                  {design.style !== previewStyle && (
+                    <Button
+                      variant="hero"
+                      disabled={busy}
+                      onClick={() => {
+                        const next = { ...design, style: previewStyle };
+                        setDesign(next);
+                        void saveDesign(next, `Activated "${getStyleMeta(previewStyle).name}"`);
+                        setPreviewStyle(null);
+                      }}
+                    >
+                      <Check className="size-4" aria-hidden /> Activate {getStyleMeta(previewStyle).name}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           )}

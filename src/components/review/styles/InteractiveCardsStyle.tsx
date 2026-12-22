@@ -18,7 +18,7 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -35,7 +35,7 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
         <div className="flex shrink-0 items-center gap-1.5">
           <LanguagePillSelect s={s} />
           {(s.serviceIds.length + s.highlightCount + s.selectedStaff.length) > 0 && (
-            <span className="hidden shrink-0 rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground sm:inline-flex">
+            <span className="hidden shrink-0 animate-pop-in rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground motion-reduce:animate-none sm:inline-flex">
               {s.serviceIds.length + s.highlightCount + s.selectedStaff.length} picked
             </span>
           )}
@@ -60,7 +60,7 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
             </div>
           )}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {s.matchingServices.map((svc) => {
+            {s.matchingServices.map((svc, idx) => {
               const on = s.serviceIds.includes(svc.id);
               return (
                 <button
@@ -68,15 +68,16 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => s.toggleService(svc.id)}
+                  style={{ "--stagger-i": idx } as React.CSSProperties}
                   className={cn(
-                    "relative flex min-h-[6.5rem] flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-all duration-150 active:scale-[0.97] motion-reduce:transition-none",
+                    "animate-stagger relative flex min-h-[6.5rem] flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-[color,background-color,border-color,transform,box-shadow] duration-150 active:scale-[0.96] motion-reduce:animate-none motion-reduce:transition-none",
                     on
                       ? "border-primary bg-primary/14 shadow-md ring-2 ring-primary/25"
-                      : "border-border/75 bg-card/85 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-sm motion-reduce:hover:translate-y-0",
+                      : "border-border/75 bg-card/85 hover:-translate-y-1 hover:border-primary/45 hover:shadow-md motion-reduce:hover:translate-y-0",
                   )}
                 >
                   {on && (
-                    <span className="absolute right-2 top-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground" aria-hidden>
+                    <span className="absolute right-2 top-2 grid size-5 animate-pop-in place-items-center rounded-full bg-primary text-primary-foreground motion-reduce:animate-none" aria-hidden>
                       <Check className="size-3" strokeWidth={3} />
                     </span>
                   )}

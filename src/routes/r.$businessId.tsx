@@ -44,6 +44,7 @@ import {
   detectCustomerLanguage,
   resolveActiveStyle,
   reviewDesignCssVars,
+  reviewMotionAttrs,
   type ReviewPageDesignConfig,
 } from "@/lib/review-page-styles";
 import {
@@ -548,7 +549,8 @@ function ReviewPage() {
 
       {showRating && (
         <section
-          className={`glass animate-rise rounded-3xl border border-border/70 text-center shadow-sm transition-[padding] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
+          style={{ animationDelay: "60ms" }}
+          className={`glass animate-float-in rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
             rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
           }`}
         >
@@ -642,7 +644,7 @@ function ReviewPage() {
       )}
 
       {rating > 0 && actions && (
-        <section className="glass mt-4 grid gap-3 rounded-3xl border border-border/70 p-4 text-center sm:p-5">
+        <section className="glass mt-4 grid animate-pop-in gap-3 rounded-3xl border border-border/70 p-4 text-center motion-reduce:animate-none sm:p-5">
           <p className="text-sm text-muted-foreground">
             {active !== "private_feedback" && needsLocationChoice(locations, place)
               ? "Choose your location above to see where you can post your review."
@@ -846,7 +848,7 @@ function Shell({
   const heading = custom.welcomeTitle.trim() || business.name || "Our Business";
   const subtitle = custom.welcomeSubtitle.trim() || business.description || "";
   return (
-    <div style={shellStyle} className={`relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
+    <div {...reviewMotionAttrs(custom)} style={shellStyle} className={`relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-b from-primary/[0.08] via-primary/[0.02] to-transparent"
@@ -856,22 +858,28 @@ function Shell({
           <img
             src={custom.coverImageUrl}
             alt=""
-            className="mb-5 h-32 w-full rounded-3xl border border-border/70 object-cover shadow-sm sm:h-40"
+            className="mb-5 h-32 w-full animate-float-in rounded-3xl border border-border/70 object-cover shadow-sm motion-reduce:animate-none sm:h-40"
           />
         )}
-        <header className="mb-6 animate-rise text-center motion-reduce:animate-none">
+        <header className="mb-6 animate-float-in text-center motion-reduce:animate-none">
           {custom.showLogo !== false && (
-            business.logo_url ? (
-              <img
-                src={business.logo_url}
-                alt={`${business.name} logo`}
-                className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 sm:size-24"
+            <div className="relative mx-auto w-fit">
+              <span
+                aria-hidden
+                className="animate-breathe pointer-events-none absolute -inset-2 -z-10 rounded-[1.75rem] bg-primary/20 blur-md motion-reduce:hidden"
               />
-            ) : (
-              <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 sm:size-24">
-                <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />
-              </div>
-            )
+              {business.logo_url ? (
+                <img
+                  src={business.logo_url}
+                  alt={`${business.name} logo`}
+                  className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 transition-transform duration-300 hover:scale-[1.04] motion-reduce:transition-none sm:size-24"
+                />
+              ) : (
+                <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 transition-transform duration-300 hover:scale-[1.04] motion-reduce:transition-none sm:size-24">
+                  <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />
+                </div>
+              )}
+            </div>
           )}
           <div className="mt-4 flex flex-col items-center gap-1.5">
             {categoryLabel && (

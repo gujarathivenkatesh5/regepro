@@ -31,6 +31,15 @@ export type ButtonStyle = (typeof BUTTON_STYLES)[number];
 export const CARD_STYLES = ["glass", "solid", "outlined", "soft"] as const;
 export type CardStyle = (typeof CARD_STYLES)[number];
 
+export const ANIMATION_PRESETS = ["none", "subtle", "smooth", "lively", "playful"] as const;
+export type AnimationPreset = (typeof ANIMATION_PRESETS)[number];
+
+export const TRANSITION_STYLES = ["fade", "slide", "zoom", "bounce"] as const;
+export type TransitionStyle = (typeof TRANSITION_STYLES)[number];
+
+export const ANIMATION_SPEEDS = ["fast", "normal", "relaxed"] as const;
+export type AnimationSpeed = (typeof ANIMATION_SPEEDS)[number];
+
 export type ReviewPageStyleMeta = {
   id: ReviewPageStyleId;
   name: string;
@@ -155,6 +164,14 @@ export const customDesignSchema = z.object({
   showLogo: z.boolean().catch(true),
   /** True by default (matches existing businesses): auto-detect pre-selects, customers can switch inside owner's allowed list. */
   allowCustomerLanguageChoice: z.boolean().catch(true),
+  /** Owner-customizable review page animation & transition settings (zero migration; safe defaults). */
+  animationPreset: z.enum(ANIMATION_PRESETS).catch("smooth"),
+  transitionStyle: z.enum(TRANSITION_STYLES).catch("slide"),
+  animationSpeed: z.enum(ANIMATION_SPEEDS).catch("normal"),
+  starAnimation: z.boolean().catch(true),
+  staggerItems: z.boolean().catch(true),
+  buttonShimmer: z.boolean().catch(true),
+  ambientGlow: z.boolean().catch(true),
 });
 
 export type ReviewPageCustomDesign = z.infer<typeof customDesignSchema>;
@@ -171,6 +188,13 @@ export const DEFAULT_CUSTOM_DESIGN: ReviewPageCustomDesign = {
   coverImageUrl: "",
   showLogo: true,
   allowCustomerLanguageChoice: true,
+  animationPreset: "smooth",
+  transitionStyle: "slide",
+  animationSpeed: "normal",
+  starAnimation: true,
+  staggerItems: true,
+  buttonShimmer: true,
+  ambientGlow: true,
 };
 
 export type ReviewPageDesignConfig = {
@@ -336,6 +360,19 @@ export function buttonAppearanceClass(style: ButtonStyle): string {
     default:
       return "rounded-2xl";
   }
+}
+
+/** Scoped DOM data attributes driving owner-customized review page animations & transitions. */
+export function reviewMotionAttrs(custom: ReviewPageCustomDesign) {
+  return {
+    "data-rgp-motion": custom.animationPreset,
+    "data-rgp-transition": custom.transitionStyle,
+    "data-rgp-speed": custom.animationSpeed,
+    "data-rgp-stars": custom.starAnimation ? "on" : "off",
+    "data-rgp-stagger": custom.staggerItems ? "on" : "off",
+    "data-rgp-shimmer": custom.buttonShimmer ? "on" : "off",
+    "data-rgp-glow": custom.ambientGlow ? "on" : "off",
+  } as const;
 }
 
 export type AdaptiveStageMode = "reaction" | "cards" | "voice" | "chat" | "quick";

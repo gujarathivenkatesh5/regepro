@@ -21,7 +21,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-5",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
         surface,
       )}
     >
@@ -38,7 +38,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
         <div className="flex shrink-0 items-center gap-1.5">
           <LanguagePillSelect s={s} />
           {s.ready && (
-            <span className="hidden shrink-0 rounded-full border border-success/40 bg-success/12 px-2.5 py-0.5 text-[11px] font-semibold text-foreground sm:inline-flex">
+            <span className="hidden shrink-0 animate-pop-in rounded-full border border-success/40 bg-success/12 px-2.5 py-0.5 text-[11px] font-semibold text-foreground motion-reduce:animate-none sm:inline-flex">
               Ready
             </span>
           )}
@@ -47,7 +47,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
 
       {topServices.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {topServices.map((svc) => {
+          {topServices.map((svc, idx) => {
             const on = s.serviceIds.includes(svc.id);
             return (
               <button
@@ -55,7 +55,8 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => s.toggleService(svc.id)}
-                className={cn(chipBase, "min-h-9 px-3 text-xs sm:text-sm", on ? chipOn : chipOff)}
+                style={{ "--stagger-i": idx } as React.CSSProperties}
+                className={cn(chipBase, "animate-stagger min-h-9 px-3 text-xs motion-reduce:animate-none sm:text-sm", on ? chipOn : chipOff)}
               >
                 {on ? <Check className="size-3.5 text-primary" aria-hidden /> : <ServiceIcon name={svc.name} className="size-3.5" />}
                 <span>{svc.name}</span>
@@ -115,7 +116,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
       )}
 
       {moreOpen && (
-        <div className="grid gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-3 animate-rise motion-reduce:animate-none">
+        <div className="grid gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-3 animate-pop-in motion-reduce:animate-none">
           {services.length > 6 && (
             <div className="flex flex-wrap gap-1.5">
               {services.slice(6).map((svc) => {

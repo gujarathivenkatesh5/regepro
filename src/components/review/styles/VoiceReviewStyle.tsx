@@ -24,7 +24,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -32,9 +32,12 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         <div className="self-end">
           <LanguagePillSelect s={s} />
         </div>
-        <span className="grid size-16 place-items-center rounded-full bg-brand text-primary-foreground shadow-glow ring-4 ring-primary/15" aria-hidden>
-          {micAvailable ? <Mic className="size-8" /> : <Keyboard className="size-8" />}
-        </span>
+        <div className="relative">
+          <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-2 rounded-full bg-primary/25 blur-sm motion-reduce:hidden" />
+          <span className="relative grid size-16 place-items-center rounded-full bg-brand text-primary-foreground shadow-glow ring-4 ring-primary/15 transition-transform duration-200 hover:scale-105" aria-hidden>
+            {micAvailable ? <Mic className="size-8" /> : <Keyboard className="size-8" />}
+          </span>
+        </div>
         <div className="space-y-1">
           <h2 className="text-xl font-bold tracking-tight">
             {micAvailable ? "Just speak your experience!" : "Tell us in your own words"}
@@ -93,10 +96,10 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         <fieldset className="grid gap-2">
           <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tag what it was for (optional)</legend>
           <div className="flex flex-wrap gap-1.5">
-            {services.slice(0, 10).map((svc) => {
+            {services.slice(0, 10).map((svc, idx) => {
               const on = s.serviceIds.includes(svc.id);
               return (
-                <button key={svc.id} type="button" aria-pressed={on} onClick={() => s.toggleService(svc.id)} className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}>
+                <button key={svc.id} type="button" aria-pressed={on} onClick={() => s.toggleService(svc.id)} style={{ "--stagger-i": idx } as React.CSSProperties} className={cn(chipBase, "animate-stagger min-h-9 px-3 text-xs motion-reduce:animate-none", on ? chipOn : chipOff)}>
                   {on ? <Check className="size-3 text-primary" aria-hidden /> : <ServiceIcon name={svc.name} className="size-3" />}
                   <span>{svc.name}</span>
                 </button>

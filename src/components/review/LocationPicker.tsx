@@ -36,7 +36,7 @@ export function LocationPicker({
   const areas = shown.filter((l) => locationGroup(l.type) === "service_area");
   const grouped = places.length > 0 && areas.length > 0;
 
-  const option = (l: PublicLocation) => {
+  const option = (l: PublicLocation, idx: number) => {
     const on = value.kind === "location" && value.id === l.id;
     const Icon = iconFor(l.type);
     return (
@@ -46,17 +46,18 @@ export function LocationPicker({
         role="radio"
         aria-checked={on}
         onClick={() => onChange({ kind: "location", id: l.id })}
+        style={{ "--stagger-i": idx } as React.CSSProperties}
         className={cn(
-          "grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-          on ? "border-primary bg-primary/10" : "border-border bg-surface-alt hover:border-primary/50",
+          "animate-stagger grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2 text-left transition-[color,background-color,border-color,transform,box-shadow] duration-150 active:scale-[0.985] motion-reduce:animate-none motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          on ? "border-primary bg-primary/10 shadow-xs ring-1 ring-primary/25" : "border-border bg-surface-alt hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-xs motion-reduce:hover:translate-y-0",
         )}
       >
-        <Icon className={cn("size-5 shrink-0", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+        <Icon className={cn("size-5 shrink-0 transition-transform duration-150", on ? "scale-110 text-primary" : "text-muted-foreground")} aria-hidden />
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium">{locationLine(l)}</span>
           <span className="block truncate text-xs text-muted-foreground">{locationTypeLabel(l.type, l.typeLabel)}</span>
         </span>
-        {on && <Check className="size-4 shrink-0 text-primary" aria-hidden />}
+        {on && <Check className="size-4 shrink-0 animate-pop-in text-primary motion-reduce:animate-none" aria-hidden />}
       </button>
     );
   };
@@ -64,7 +65,7 @@ export function LocationPicker({
   return (
     <section
       className={cn(
-        "glass mt-4 animate-rise rounded-3xl border border-primary/20 p-4 motion-reduce:animate-none sm:p-5",
+        "glass mt-4 animate-float-in rounded-3xl border border-primary/20 p-4 motion-reduce:animate-none sm:p-5",
         error && value.kind === "none" && "ring-2 ring-destructive/70",
       )}
       aria-labelledby="review-location-title"
@@ -95,13 +96,13 @@ export function LocationPicker({
         {places.length > 0 && (
           <div className="grid gap-2">
             {grouped && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Locations</p>}
-            {places.map(option)}
+            {places.map((l, i) => option(l, i))}
           </div>
         )}
         {areas.length > 0 && (
           <div className="grid gap-2">
             {grouped && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Service areas</p>}
-            {areas.map(option)}
+            {areas.map((l, i) => option(l, places.length + i))}
           </div>
         )}
         {!shown.length && <p className="text-center text-sm text-muted-foreground">No location matches “{query.trim()}”.</p>}
@@ -122,7 +123,7 @@ export function LocationPicker({
         )}
       </div>
       {value.kind === "other" && (
-        <div className="mt-3 grid gap-1.5">
+        <div className="mt-3 grid gap-1.5 animate-pop-in motion-reduce:animate-none">
           <Label htmlFor="review-location-note">Where was it? (optional)</Label>
           <Input id="review-location-note" maxLength={120} value={value.note} onChange={(e) => onChange({ kind: "other", note: e.target.value })} placeholder="For example: at my home, at an exhibition" />
         </div>

@@ -57,12 +57,12 @@ export function AdaptiveAiStyle({ s }: { s: ReviewWriterState }) {
 
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full border border-primary/25 bg-primary/[0.07] px-3.5 py-1.5 text-center text-xs text-foreground">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full border border-primary/25 bg-primary/[0.07] px-3.5 py-1.5 text-center text-xs text-foreground animate-pop-in motion-reduce:animate-none">
         <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
         <span className="font-semibold">Adaptive AI · {label}</span>
         <span className="hidden text-muted-foreground sm:inline">— {plan.reason}</span>
       </div>
-      <div className="[&>section]:mt-1">
+      <div key={plan.leadMode} className="animate-step-in motion-reduce:animate-none [&>section]:mt-1">
         {plan.leadMode === "voice" && <VoiceReviewStyle s={s} />}
         {plan.leadMode === "chat" && <ConversationalAiStyle s={s} />}
         {plan.leadMode === "reaction" && <EmojiReactionStyle s={s} />}

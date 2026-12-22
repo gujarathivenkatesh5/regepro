@@ -53,6 +53,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
   }, [services.length, s.visibleChecklist.length, s.dynamicAspects.length, staff.length]);
 
   const [activeStep, setActiveStep] = useState<StepId>(stepOrder[0] ?? "express");
+  const [stepDir, setStepDir] = useState<"next" | "back">("next");
 
   useEffect(() => {
     if (!stepOrder.includes(activeStep)) setActiveStep(stepOrder[0] ?? "express");
@@ -63,6 +64,8 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
   const progressPct = Math.round(((stepIndex + 1) / Math.max(1, totalSteps)) * 100);
 
   function goToStep(next: StepId) {
+    const nextIdx = stepOrder.indexOf(next);
+    setStepDir(nextIdx >= stepIndex ? "next" : "back");
     setActiveStep(next);
     requestAnimationFrame(() => {
       cardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -104,7 +107,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
       id="review-writer"
       ref={cardTopRef}
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -143,7 +146,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
 
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary" aria-hidden>
           <div
-            className="h-full rounded-full bg-brand transition-[width] duration-300 ease-out motion-reduce:transition-none"
+            className="progress-sheen h-full rounded-full bg-brand transition-[width] duration-300 ease-out motion-reduce:transition-none"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -177,7 +180,13 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
         )}
       </div>
 
-      <div key={activeStep} className="grid min-w-0 gap-4 animate-rise motion-reduce:animate-none">
+      <div
+        key={activeStep}
+        className={cn(
+          "grid min-w-0 gap-4 motion-reduce:animate-none",
+          stepDir === "back" ? "animate-step-back" : "animate-step-in",
+        )}
+      >
         {activeStep === "services" && (
           <>
             <div className="space-y-1">
@@ -201,7 +210,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
             )}
 
             <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {visibleServiceCards.map((svc) => {
+              {visibleServiceCards.map((svc, idx) => {
                 const on = s.serviceIds.includes(svc.id);
                 return (
                   <button
@@ -209,9 +218,10 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                     type="button"
                     aria-pressed={on}
                     onClick={() => s.toggleService(svc.id)}
+                    style={{ "--stagger-i": idx } as React.CSSProperties}
                     className={cn(
-                      "group grid min-h-[3.75rem] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-all duration-150 active:scale-[0.98] motion-reduce:transition-none",
-                      on ? "border-primary bg-primary/12 shadow-sm ring-2 ring-primary/25" : "border-border/75 bg-card/80 hover:border-primary/45",
+                      "animate-stagger group grid min-h-[3.75rem] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-[color,background-color,border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 active:scale-[0.98] motion-reduce:animate-none motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+                      on ? "border-primary bg-primary/12 shadow-sm ring-2 ring-primary/25" : "border-border/75 bg-card/80 hover:border-primary/45 hover:shadow-xs",
                     )}
                   >
                     <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", on ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary")} aria-hidden>

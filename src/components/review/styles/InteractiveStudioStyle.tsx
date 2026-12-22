@@ -98,15 +98,18 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
       <div className="grid min-w-0 gap-3 border-b border-border/60 pb-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm">
-              <Sparkles className="size-5" aria-hidden />
+            <div className="relative">
+              <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1 rounded-2xl bg-primary/25 blur-sm motion-reduce:hidden" />
+              <div className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm">
+                <Sparkles className="size-5" aria-hidden />
+              </div>
             </div>
             <div className="min-w-0 space-y-0.5">
               <h2 className="text-lg font-semibold leading-tight tracking-tight">{s.copy.writerTitle}</h2>

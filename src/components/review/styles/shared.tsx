@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export const chipBase =
-  "inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-sm font-medium whitespace-normal break-words transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-sm font-medium whitespace-normal break-words transition-[color,background-color,border-color,box-shadow,transform] duration-150 hover:-translate-y-[1px] active:scale-[0.96] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const chipOn = "border-primary bg-primary/14 text-foreground shadow-sm ring-1 ring-primary/35";
 export const chipOff =
   "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
@@ -108,14 +108,15 @@ export function WriteDraftButton({
         variant="hero"
         size="lg"
         className={cn(
-          "min-h-12 w-full text-base font-semibold shadow-glow transition-transform active:scale-[0.98] motion-reduce:active:scale-100",
+          "min-h-12 w-full text-base font-semibold shadow-glow transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
+          s.ready && !s.props.busy && "btn-shimmer",
           btnRadius,
           className,
         )}
         disabled={!s.ready || s.props.busy}
         onClick={s.submit}
       >
-        <Sparkles className={s.props.busy ? "animate-pulse motion-reduce:animate-none" : undefined} aria-hidden />
+        <Sparkles className={s.props.busy ? "animate-spin motion-reduce:animate-none" : "animate-pop-in motion-reduce:animate-none"} aria-hidden />
         {s.props.busy ? "Crafting your review…" : (label ?? s.copy.writeButton)}
       </Button>
       {!s.ready && (
@@ -156,7 +157,7 @@ export function SelectedStaffDetails({
 }) {
   if (!s.selectedStaffObjects.length) return null;
   return (
-    <div className="grid min-w-0 gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 animate-rise motion-reduce:animate-none">
+    <div className="grid min-w-0 gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 animate-pop-in motion-reduce:animate-none">
       <p className="text-[11px] font-medium text-muted-foreground">
         Optional note — anything you write here about them will be included in your review.
       </p>

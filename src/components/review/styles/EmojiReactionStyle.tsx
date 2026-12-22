@@ -45,14 +45,17 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="grid size-14 place-items-center rounded-full bg-star/15 text-star ring-4 ring-star/10" aria-hidden>
-          <MoodIcon className="size-7" />
-        </span>
+        <div className="relative">
+          <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1.5 rounded-full bg-star/25 blur-sm motion-reduce:hidden" />
+          <span key={mood.score} className="relative grid size-14 animate-pop-in place-items-center rounded-full bg-star/15 text-star ring-4 ring-star/10 motion-reduce:animate-none" aria-hidden>
+            <MoodIcon className="size-7" />
+          </span>
+        </div>
         <div className="space-y-0.5">
           <h2 className="text-xl font-bold tracking-tight">React to your visit!</h2>
           <p className="text-sm text-muted-foreground">Tap any reactions below — we&apos;ll turn them into natural words.</p>
@@ -63,7 +66,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
       <fieldset className="grid gap-2.5">
         <legend className="sr-only">Quick reactions</legend>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {REACTIONS.map((r) => {
+          {REACTIONS.map((r, idx) => {
             const Icon = r.icon;
             const on = pickedReactions.includes(r.id);
             return (
@@ -72,11 +75,12 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => toggleReaction(r)}
+                style={{ "--stagger-i": idx } as React.CSSProperties}
                 className={cn(
-                  "flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-all duration-150 active:scale-[0.96] motion-reduce:transition-none",
+                  "animate-stagger flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-[color,background-color,border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 active:scale-[0.95] motion-reduce:animate-none motion-reduce:transition-none motion-reduce:hover:translate-y-0",
                   on
-                    ? "border-primary bg-primary/14 text-foreground shadow-sm ring-2 ring-primary/25 scale-[1.02] motion-reduce:scale-100"
-                    : "border-border/75 bg-card/80 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                    ? "border-primary bg-primary/14 text-foreground shadow-sm ring-2 ring-primary/25 scale-[1.03] motion-reduce:scale-100"
+                    : "border-border/75 bg-card/80 text-muted-foreground hover:border-primary/45 hover:text-foreground hover:shadow-xs",
                 )}
               >
                 <span className={cn("grid size-10 place-items-center rounded-full", on ? "bg-primary text-primary-foreground" : "bg-secondary text-primary")} aria-hidden>

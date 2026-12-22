@@ -14,7 +14,7 @@ import type { ReviewWriterState } from "@/components/review/useReviewWriterState
 
 function BotBubble({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2.5 animate-rise motion-reduce:animate-none">
+    <div className="flex items-start gap-2.5 animate-bubble-in motion-reduce:animate-none">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-primary-foreground shadow-xs" aria-hidden>
         <Sparkles className="size-4" />
       </span>
@@ -27,7 +27,7 @@ function BotBubble({ children }: { children: React.ReactNode }) {
 
 function UserBubble({ text }: { text: string }) {
   return (
-    <div className="flex items-start justify-end gap-2 animate-rise motion-reduce:animate-none">
+    <div className="flex items-start justify-end gap-2 animate-bubble-in motion-reduce:animate-none">
       <div className="min-w-0 max-w-[82%] rounded-2xl rounded-tr-sm bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-xs">
         {text}
       </div>
@@ -55,7 +55,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-5",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
         surface,
       )}
     >

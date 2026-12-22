@@ -12,6 +12,7 @@ import {
   REVIEW_PAGE_STYLE_IDS,
   REVIEW_PAGE_STYLES,
   reviewDesignCssVars,
+  reviewMotionAttrs,
 } from "@/lib/review-page-styles";
 import { DEFAULT_REVIEW_SETTINGS } from "@/lib/review-rules";
 
@@ -173,5 +174,48 @@ describe("public review page styles registry", () => {
       expect(keys).toContain("public-review-design");
       expect(keys).toContain("public-review-config");
     }
+  });
+
+  it("parses and exposes owner-customizable animation and transition settings with safe defaults", () => {
+    const legacy = parsePageDesign({});
+    expect(legacy.custom.animationPreset).toBe("smooth");
+    expect(legacy.custom.transitionStyle).toBe("slide");
+    expect(legacy.custom.animationSpeed).toBe("normal");
+    expect(legacy.custom.starAnimation).toBe(true);
+    expect(legacy.custom.staggerItems).toBe(true);
+    expect(legacy.custom.buttonShimmer).toBe(true);
+    expect(legacy.custom.ambientGlow).toBe(true);
+
+    const custom = parsePageDesign({
+      custom: {
+        animationPreset: "playful",
+        transitionStyle: "bounce",
+        animationSpeed: "fast",
+        starAnimation: false,
+        staggerItems: true,
+        buttonShimmer: false,
+        ambientGlow: false,
+      },
+    });
+    expect(reviewMotionAttrs(custom.custom)).toEqual({
+      "data-rgp-motion": "playful",
+      "data-rgp-transition": "bounce",
+      "data-rgp-speed": "fast",
+      "data-rgp-stars": "off",
+      "data-rgp-stagger": "on",
+      "data-rgp-shimmer": "off",
+      "data-rgp-glow": "off",
+    });
+
+    const invalid = parsePageDesign({
+      custom: {
+        animationPreset: "extreme_flash",
+        transitionStyle: "spin_3d",
+        animationSpeed: "ludicrous",
+      },
+    });
+    expect(invalid.custom.animationPreset).toBe("smooth");
+    expect(invalid.custom.transitionStyle).toBe("slide");
+    expect(invalid.custom.animationSpeed).toBe("normal");
   });
 });

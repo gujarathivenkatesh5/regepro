@@ -31,7 +31,6 @@ import { PlatformsTab } from "@/components/manage/PlatformsTab";
 import { InsightsTab } from "@/components/manage/InsightsTab";
 import { InviteTab } from "@/components/manage/InviteTab";
 import { LandingTab } from "@/components/manage/LandingTab";
-import { RedirectManagerPanel } from "@/components/redirects/RedirectManagerPanel";
 import { PipelineTab } from "@/components/crm/PipelineTab";
 import { CustomersTab } from "@/components/crm/CustomersTab";
 import { QuotationsTab } from "@/components/crm/QuotationsTab";
@@ -111,7 +110,6 @@ const TABS = [
   "invite",
   "growth",
   "landing",
-  "redirects",
   "leads",
   "content",
   "profile",
@@ -171,7 +169,6 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
     items: [
       { id: "growth", label: "Growth dashboard" },
       { id: "landing", label: "Landing pages" },
-      { id: "redirects", label: "URL Redirects" },
     ],
   },
   {
@@ -792,9 +789,6 @@ function ManagePage() {
                         services={data.services}
                         initialTemplate={template}
                       />
-                    )}
-                    {current === "redirects" && (
-                      <RedirectManagerPanel mode="business" businessId={businessId} />
                     )}
                     {current === "leads" && <PipelineTab businessId={businessId} perms={OWNER} />}
                     {current === "crm" && (

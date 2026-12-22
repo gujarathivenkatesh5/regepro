@@ -466,7 +466,7 @@ export function indicNaturalnessBlock(id: string): string {
   if (!spec) return "";
   const heading = spec.regionStyle === "indian" ? "Indic Language Quality Rules" : "Language Naturalness Rules";
   const lines = [
-    `Spoken ${spec.id} only — sound like a real customer speaking/typing naturally, NOT a formal newsreader or literal English translation.`,
+    `Modern everyday spoken ${spec.id} ONLY — write the exact casual, natural words people actually use nowadays on WhatsApp and Google Maps. Strictly avoid grandhika (literary/bookish), classical, poetic, newsreader, or literal English-translation phrasing.`,
     spec.avoidTextbookWords ? `Avoid stiff/textbook words: ${spec.avoidTextbookWords}.` : "",
     spec.contrastWord ? `Do NOT put ${spec.contrastWord} ("but") between two positive observations — only use a contrast word when there is a real downside or complaint.` : "",
     `Verb & subject agreement: keep singular/plural 1st-person pronouns AND verb endings matched throughout (never mix "my/I" with "we" or singular pronouns with plural verbs). Use non-human verbs for non-human items (e.g. photos, videos, food, outputs, products).`,

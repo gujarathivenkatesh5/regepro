@@ -391,9 +391,35 @@ for (const spec of Object.values(LANGUAGE_REGISTRY)) {
 LABELS["Hinglish (Hindi + English)"] = "Hindi + English mix (English Letters)";
 LABELS["Tanglish (Tamil + English)"] = "Tamil + English mix (English Letters)";
 
-/** The name people see for a stored language ID — always in English letters. */
+const NATIVE_NAMES: Record<string, string> = {
+  Telugu: "తెలుగు",
+  Hindi: "हिन्दी",
+  Tamil: "தமிழ்",
+  Kannada: "ಕನ್ನಡ",
+  Malayalam: "മലയാളം",
+  Bengali: "বাংলা",
+  Marathi: "मराठी",
+  Gujarati: "ગુજરાતી",
+  Punjabi: "ਪੰਜਾਬੀ",
+  Odia: "ଓଡ଼ିଆ",
+  Assamese: "অসমীয়া",
+  Urdu: "اردو",
+  Konkani: "कोंकणी",
+  Sanskrit: "संस्कृतम्",
+  Nepali: "नेपाली",
+  Arabic: "العربية",
+  Russian: "Русский",
+  Japanese: "日本語",
+  Korean: "한국어",
+  "Chinese (Simplified)": "简体中文",
+  Thai: "ไทย",
+};
+
+/** The name people see for a stored language ID — native script alongside English for native languages. */
 export function languageLabel(id: string): string {
-  return LABELS[id] ?? id;
+  if (LABELS[id]) return LABELS[id];
+  const native = NATIVE_NAMES[id];
+  return native ? `${native} · ${id}` : id;
 }
 
 /** The base language behind an ID ("Telugu (Roman script)" → "Telugu"). */

@@ -21,6 +21,8 @@ import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { REVIEW_ANGLES } from "@/lib/review-prompt";
 import {
   DEFAULT_REVIEW_SETTINGS,
+  INDIAN_REVIEW_LANGUAGES,
+  INTERNATIONAL_LANGUAGES,
   isMixedLanguage,
   languagesFor,
   REVIEW_LANGUAGES,
@@ -121,8 +123,8 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
   if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-      <div className="glass grid gap-5 rounded-2xl p-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="glass grid min-w-0 gap-5 rounded-2xl p-5">
         <div>
           <h2 className="text-lg font-semibold">AI review settings</h2>
           <p className="text-sm text-muted-foreground">
@@ -130,13 +132,13 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           </p>
         </div>
 
-        <fieldset className="grid gap-2">
+        <fieldset className="grid gap-3">
           <legend className="mb-1 text-sm font-medium">
             Languages customers can pick{" "}
-            <span className="font-normal text-muted-foreground">(none selected = all)</span>
+            <span className="font-normal text-muted-foreground">(none selected = all Indian languages)</span>
           </legend>
           <div className="flex flex-wrap gap-1.5">
-            {REVIEW_LANGUAGES.filter((l) => f.allowMixed || !isMixedLanguage(l)).map((l) => (
+            {INDIAN_REVIEW_LANGUAGES.filter((l) => f.allowMixed || !isMixedLanguage(l)).map((l) => (
               <button
                 key={l}
                 type="button"
@@ -147,6 +149,24 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
                 {languageLabel(l)}
               </button>
             ))}
+          </div>
+          <div className="border-t border-border/60 pt-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">
+              International languages (optional — tap to enable for your customers)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {INTERNATIONAL_LANGUAGES.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  aria-pressed={f.allowedLanguages.includes(l)}
+                  className={`${chip} ${f.allowedLanguages.includes(l) ? on : off}`}
+                  onClick={() => setF({ ...f, allowedLanguages: toggle(f.allowedLanguages, l) })}
+                >
+                  {languageLabel(l)}
+                </button>
+              ))}
+            </div>
           </div>
           <label className="mt-1 flex items-center justify-between rounded-xl border border-border p-3 text-sm">
             Allow mixed languages & English-letter styles (e.g. Tenglish, Hinglish)

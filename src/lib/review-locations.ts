@@ -296,3 +296,45 @@ export function filterLocationRows(rows: LocationRow[], filter: LocationFilter, 
     return true;
   });
 }
+
+export type GeoTier = "metro" | "city" | "town" | "village" | "unspecified";
+
+const METRO_PATTERNS = /\b(hyderabad|bengaluru|bangalore|chennai|mumbai|delhi|new delhi|kolkata|pune|ahmedabad|jaipur|surat|noida|gurugram|gurgaon|kochi|london|new york|nyc|dubai|singapore|tokyo|sydney|toronto|paris|berlin|los angeles|chicago|san francisco)\b/i;
+const VILLAGE_PATTERNS = /\b(village|gramam|gram|palle|palli|pally|mandal|taluk|taluka|tehsil|rural|colony\s+village|hamlet)\b/i;
+const TOWN_PATTERNS = /\b(town|municipality|nagar\s+panchayat|cantonment)\b/i;
+
+/**
+ * Classifies a business's saved location string into a geographic tier so AI reviews
+ * use accurate local terminology (never calling a city like Kurnool a village/rural area).
+ */
+export function classifyGeoTier(location: string, experienceLocation?: ExperienceLocation | null): GeoTier {
+  const parts: string[] = [location ?? ""];
+  if (experienceLocation && !("other" in experienceLocation)) {
+    parts.push(experienceLocation.area ?? "", experienceLocation.name ?? "", ...(experienceLocation.coverage ?? []));
+  }
+  const text = parts.join(" ").trim();
+  if (!text) return "unspecified";
+  if (METRO_PATTERNS.test(text)) return "metro";
+  if (VILLAGE_PATTERNS.test(text)) return "village";
+  if (TOWN_PATTERNS.test(text)) return "town";
+  return "city";
+}
+
+/** Concise, language-agnostic geographic accuracy rule for AI review generation. */
+export function geoContextPromptRule(location: string, experienceLocation?: ExperienceLocation | null): string {
+  const tier = classifyGeoTier(location, experienceLocation);
+  const place = (location ?? "").trim();
+  if (tier === "unspecified" || !place) {
+    return "Do not assume or invent a city, town, village, or rural reference.";
+  }
+  if (tier === "metro") {
+    return `Geographic context: "${place}" is a metropolitan city. If mentioning location (optional and only when natural), use natural metro/city phrasing in the chosen language — never village or rural words.`;
+  }
+  if (tier === "village") {
+    return `Geographic context: "${place}" is a village/rural area. If mentioning location (optional and only when natural), keep terminology respectful, accurate, and natural to the local area.`;
+  }
+  if (tier === "town") {
+    return `Geographic context: "${place}" is a town/municipality. If mentioning location (optional and only when natural), use natural town/local phrasing — never exaggerate it as a metro or downgrade it to a village.`;
+  }
+  return `Geographic context: "${place}" is a city. If mentioning location (optional and only when natural), use natural city-appropriate expressions in the chosen language — NEVER village or rural words (e.g. avoid "ooru", "palle", "gaon", "gramam").`;
+}

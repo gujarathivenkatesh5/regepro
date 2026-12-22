@@ -8,7 +8,7 @@ import { clusivityPromptNote, honorificFor, indicNaturalnessBlock, isIndianLangu
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
 import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
 import { OVERUSED_PHRASES, pickDiversity, pickDynamicAspects, shuffleItems, type DiversityPlan } from "./review-diversity";
-import { LOCATION_PROMPT_RULE, locationPromptLines, type ExperienceLocation } from "./review-locations";
+import { LOCATION_PROMPT_RULE, geoContextPromptRule, locationPromptLines, type ExperienceLocation } from "./review-locations";
 import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
 import { resolveReviewSkill } from "./review-skills";
 
@@ -332,6 +332,7 @@ export function buildReviewPrompt(p: PromptInput): string {
     `**Gender-Specific Business:** "${p.isGenderSpecific ? "Yes" : "No"}"`,
   ];
   context.push(...locationPromptLines(p.experienceLocation));
+  context.push(`**${geoContextPromptRule(p.location, p.experienceLocation)}**`);
   if (p.reviewerGender) context.push(`**Reviewer Gender (chosen by customer):** "${p.reviewerGender}"`);
   if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
   const experience = p.experience.trim();

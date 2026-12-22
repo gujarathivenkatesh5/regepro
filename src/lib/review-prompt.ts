@@ -160,19 +160,22 @@ function buildPerspectiveRule(p: PromptInput): string {
     ((p.reviewerGender === "Male" && /\b(women|female|lady|ladies)\b/.test(svc)) ||
       (p.reviewerGender === "Female" && /\b(men|male|gent|gents)\b/.test(svc)));
 
+  const bookedForRule =
+    " If the customer's words mention booking or getting the service for someone else (for example: my fiancée, my fiancé, my wife, my husband, my partner, my mother/mom, my father/dad, my sister, my brother, my daughter, my son, my friend, or my parents), keep ONE unified reviewer perspective talking about the exact service done for that person (e.g. 'my fiancée's bridal makeup turned out great'). Never split the reviewer and that person into separate disconnected viewpoints, never drop the service to talk only about the event (e.g. do NOT write 'my fiancée wedding turned good'), and never invent a relationship the customer did not mention.";
+
   if (observational && p.reviewerGender === "Male") {
-    return "Write from a male's point of view observing a service typically for women (e.g. 'my wife' only if supported by the customer's words). Do not use 'my husband'.";
+    return "Write from a male's point of view observing a service typically for women (e.g. 'my wife' or 'my fiancée' only if supported by the customer's words). Do not use 'my husband'." + bookedForRule;
   }
   if (observational && p.reviewerGender === "Female") {
-    return "Write from a female's point of view observing a service typically for men (e.g. 'my husband' only if supported by the customer's words). Do not use 'my wife'.";
+    return "Write from a female's point of view observing a service typically for men (e.g. 'my husband' or 'my fiancé' only if supported by the customer's words). Do not use 'my wife'." + bookedForRule;
   }
   if (p.reviewerGender === "Male") {
-    return "Write from a male's point of view. Use 'my wife' only if the customer mentioned a spouse; do not invent family members or use 'my husband'.";
+    return "Write from a male's point of view. Use 'my wife' or 'my fiancée' only if the customer mentioned them; do not invent family members or use 'my husband'." + bookedForRule;
   }
   if (p.reviewerGender === "Female") {
-    return "Write from a female's point of view. Use 'my husband' only if the customer mentioned a spouse; do not invent family members or use 'my wife'.";
+    return "Write from a female's point of view. Use 'my husband' or 'my fiancé' only if the customer mentioned them; do not invent family members or use 'my wife'." + bookedForRule;
   }
-  return "Keep gender neutral. Do not assume or reveal the reviewer's gender and do not mention a spouse or family members unless the customer did. You do NOT need to open with 'I', 'My', 'We', or 'Our'.";
+  return "Keep gender neutral. Do not assume or reveal the reviewer's gender and do not mention a spouse or family members unless the customer did. You do NOT need to open with 'I', 'My', 'We', or 'Our'." + bookedForRule;
 }
 
 export function buildReviewPrompt(p: PromptInput): string {

@@ -57,6 +57,20 @@ export default defineConfig({
         { find: /^entities$/, replacement: path.resolve("node_modules/entities") },
       ],
     },
+    server: {
+      proxy: {
+        "/auth/v1": {
+          target: "http://127.0.0.1:9999",
+          changeOrigin: true,
+          rewrite: (p: string) => p.replace(/^\/auth\/v1/, ""),
+        },
+        "/rest/v1": {
+          target: "http://127.0.0.1:3001",
+          changeOrigin: true,
+          rewrite: (p: string) => p.replace(/^\/rest\/v1/, ""),
+        },
+      },
+    },
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

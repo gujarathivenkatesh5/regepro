@@ -239,3 +239,48 @@ export const purgeBusiness = createServerFn({ method: "POST" })
     const verification = await admin.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
     return { qrRetired: qr ?? 0, filesRemoved: hrRemoved + receiptsRemoved, filesLeft, verified: deletionVerified(verification), hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft === 0 };
   });
+
+/**
+ * Create or reset the login password for a platform admin (Super Admin, Finance Admin, Auditor, or custom role).
+ * Because OAuth is disconnected, the admin can set or generate a temporary password directly, auto-confirm email,
+ * and share the credentials once. The password is never stored or logged by the app.
+ */
+export const setPlatformAdminPassword = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().trim().toLowerCase().max(255).refine((v) => EMAIL_RE.test(v), {
+          message: "Enter a valid admin email.",
+        }),
+        password: z.string().max(200).default(""),
+      })
+      .refine((v) => !v.password || passwordStrongEnough(v.password), {
+        message: "Password needs 8+ characters with a letter and a number (or leave empty to generate one).",
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await adminClient(context);
+    const password = data.password || generateTempPassword();
+    const { data: listed, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (listErr) throw new Error(listErr.message);
+    const existing = (listed?.users ?? []).find((u) => (u.email ?? "").toLowerCase() === data.email);
+    let created = false;
+    if (existing) {
+      const { error } = await admin.auth.admin.updateUserById(existing.id, {
+        password,
+        email_confirm: true,
+      });
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await admin.auth.admin.createUser({
+        email: data.email,
+        password,
+        email_confirm: true,
+      });
+      if (error) throw new Error(error.message);
+      created = true;
+    }
+    return { email: data.email, password, created };
+  });

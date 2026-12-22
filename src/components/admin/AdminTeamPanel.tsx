@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { Copy, KeyRound, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { setPlatformAdminPassword } from "@/lib/admin.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +28,16 @@ export function AdminTeamPanel() {
   const [roleId, setRoleId] = useState("");
   const [note, setNote] = useState("");
   const [draft, setDraft] = useState<RoleDraft | null>(null);
+  const [credModal, setCredModal] = useState<{ email: string; password: string; created: boolean } | null>(null);
+  const setAdminPassword = useServerFn(setPlatformAdminPassword);
+  const resetPw = useMutation({
+    mutationFn: (targetEmail: string) => setAdminPassword({ data: { email: targetEmail, password: "" } }),
+    onSuccess: (res) => {
+      setCredModal(res);
+      toast.success(res.created ? `Login created for ${res.email}` : `Password reset for ${res.email}`);
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   const roles = useQuery({
     queryKey: ["platform-roles"],
@@ -80,7 +92,7 @@ export function AdminTeamPanel() {
     <div className="space-y-6">
       <section className="glass rounded-2xl p-4">
         <h2 className="font-display text-lg font-semibold">Add an admin</h2>
-        <p className="text-sm text-muted-foreground">They need to sign up and confirm their email first. They only see the admin areas their role allows. Only the main admin can grant Super Admin, and nobody can change their own access.</p>
+        <p className="text-sm text-muted-foreground">Add any admin role (Super Admin, Finance Admin, Auditor, or custom). Use the key button on any row to create their login or generate a one-time password to share — no external OAuth sign-up needed.</p>
         <div className="mt-3 grid gap-3 md:grid-cols-[1fr_16rem_1fr_auto]">
           <Input type="email" placeholder="Their email" aria-label="Admin email" value={email} onChange={(e) => setEmail(e.target.value)} />
           <Select value={roleId} onValueChange={setRoleId}>
@@ -113,7 +125,10 @@ export function AdminTeamPanel() {
                   <td className="p-3 text-xs text-muted-foreground">{role && !role.active ? "Role switched off — no access" : role?.permissions.map(permLabel).join(", ") || "Nothing"}</td>
                   <td className="p-3"><Switch checked={a.active} aria-label={`Access for ${a.email}`} onCheckedChange={(v) => run.mutate(() => supabase.rpc("platform_admin_update", { _id: a.id, _role_id: a.role_id, _active: v }))} /></td>
                   <td className="p-3 text-right">
-                    <Button variant="ghost" size="icon" aria-label={`Remove ${a.email}`} onClick={() => { if (window.confirm(`Remove ${a.email} from the admin team?`)) run.mutate(() => supabase.rpc("platform_admin_update", { _id: a.id, _role_id: a.role_id, _active: false, _remove: true })); }}><Trash2 /></Button>
+                    <div className="inline-flex items-center gap-1">
+                      <Button variant="ghost" size="icon" aria-label={`Create or reset password for ${a.email}`} title="Create / reset password" disabled={resetPw.isPending} onClick={() => { if (window.confirm(`Generate a new one-time password for ${a.email}? This will replace their existing password.`)) resetPw.mutate(a.email); }}><KeyRound /></Button>
+                      <Button variant="ghost" size="icon" aria-label={`Remove ${a.email}`} onClick={() => { if (window.confirm(`Remove ${a.email} from the admin team?`)) run.mutate(() => supabase.rpc("platform_admin_update", { _id: a.id, _role_id: a.role_id, _active: false, _remove: true })); }}><Trash2 /></Button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -183,6 +198,46 @@ export function AdminTeamPanel() {
               <label className="flex items-center gap-2 text-sm"><Switch checked={draft.active} onCheckedChange={(v) => setDraft({ ...draft, active: v })} /> Role switched on</label>
             </div>
             <DialogFooter><Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button><Button variant="hero" onClick={saveRole} disabled={run.isPending}>Save role</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {credModal && (
+        <Dialog open onOpenChange={(o) => { if (!o) setCredModal(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{credModal.created ? "Admin login created" : "Admin password reset"}</DialogTitle>
+              <DialogDescription>
+                Copy and share these credentials securely now. This one-time password is never stored or shown again.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              <div>
+                <Label>Email</Label>
+                <Input readOnly value={credModal.email} className="mt-1 font-mono" />
+              </div>
+              <div>
+                <Label>One-time password</Label>
+                <div className="mt-1 flex gap-2">
+                  <Input readOnly value={credModal.password} className="font-mono" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(
+                        `ReviewGeniePro Admin Login\nURL: ${window.location.origin}/auth\nEmail: ${credModal.email}\nPassword: ${credModal.password}`,
+                      );
+                      toast.success("Login details copied");
+                    }}
+                  >
+                    <Copy /> Copy
+                  </Button>
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="hero" onClick={() => setCredModal(null)}>Done</Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}

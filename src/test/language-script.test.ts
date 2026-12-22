@@ -23,8 +23,10 @@ import { REVIEW_LANGUAGES } from "@/lib/review-rules";
 const NATIVE_CHARS = /[\u0900-\u0D7F]/;
 
 describe("language labels", () => {
-  it("shows every language name in English letters", () => {
-    for (const id of REVIEW_LANGUAGES) expect(NATIVE_CHARS.test(languageLabel(id))).toBe(false);
+  it("shows native script alongside English for native languages", () => {
+    expect(languageLabel("Telugu")).toBe("తెలుగు · Telugu");
+    expect(languageLabel("Hindi")).toBe("हिन्दी · Hindi");
+    expect(languageLabel("Sinhala")).toBe("සිංහල · Sinhala");
   });
   it("names the transliteration modes as the brief asks", () => {
     expect(languageLabel("Telugu (Roman script)")).toBe("Tenglish (Telugu in English Letters)");
@@ -32,7 +34,7 @@ describe("language labels", () => {
     expect(languageLabel("Tamil (Roman script)")).toBe("Tanglish (Tamil in English Letters)");
     expect(languageLabel("Kannada (Roman script)")).toBe("Kanglish (Kannada in English Letters)");
     expect(languageLabel("Malayalam (Roman script)")).toBe("Manglish (Malayalam in English Letters)");
-    expect(languageLabel("Telugu")).toBe("Telugu");
+    expect(languageLabel("Telugu")).toBe("తెలుగు · Telugu");
   });
   it("keeps existing stored IDs", () => {
     for (const id of ["English", "Telugu", "Hinglish (Hindi + English)", "Telugu + English", "Telugu (Roman script)"]) {
@@ -144,7 +146,7 @@ describe("worldwide languages parity (reviews & replies)", () => {
       expect(REVIEW_LANGUAGES).toContain(lang);
       const block = indicNaturalnessBlock(lang);
       expect(block, lang).toContain(`Language Naturalness Rules (${lang})`);
-      expect(block, lang).toContain("NOT a formal newsreader");
+      expect(block, lang).toContain("Modern everyday spoken");
     }
   });
 

@@ -7,7 +7,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
@@ -35,11 +35,14 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
             <p className="text-xs text-muted-foreground">Tap 1–2 items or say a line, then hit Write.</p>
           </div>
         </div>
-        {s.ready && (
-          <span className="shrink-0 rounded-full border border-success/40 bg-success/12 px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
-            Ready
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <LanguagePillSelect s={s} />
+          {s.ready && (
+            <span className="hidden shrink-0 rounded-full border border-success/40 bg-success/12 px-2.5 py-0.5 text-[11px] font-semibold text-foreground sm:inline-flex">
+              Ready
+            </span>
+          )}
+        </div>
       </div>
 
       {topServices.length > 0 && (

@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 function BotBubble({ children }: { children: React.ReactNode }) {
@@ -59,14 +59,17 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
         surface,
       )}
     >
-      <div className="flex items-center gap-2.5 border-b border-border/60 pb-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-primary-foreground shadow-sm" aria-hidden>
-          <MessageCircle className="size-4.5" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold leading-tight">Review Assistant</h2>
-          <p className="text-xs text-muted-foreground">Tap quick replies or chat in your own words</p>
+      <div className="flex items-center justify-between gap-2.5 border-b border-border/60 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-primary-foreground shadow-sm" aria-hidden>
+            <MessageCircle className="size-4.5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold leading-tight">Review Assistant</h2>
+            <p className="truncate text-xs text-muted-foreground">Tap quick replies or chat</p>
+          </div>
         </div>
+        <LanguagePillSelect s={s} />
       </div>
 
       <div className="grid gap-3">

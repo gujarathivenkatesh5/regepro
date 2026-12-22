@@ -7,7 +7,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
@@ -28,7 +28,10 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         surface,
       )}
     >
-      <div className="flex flex-col items-center gap-3 rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/[0.09] via-primary/[0.04] to-card p-5 text-center sm:p-6">
+      <div className="relative flex flex-col items-center gap-3 rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/[0.09] via-primary/[0.04] to-card p-5 text-center sm:p-6">
+        <div className="self-end">
+          <LanguagePillSelect s={s} />
+        </div>
         <span className="grid size-16 place-items-center rounded-full bg-brand text-primary-foreground shadow-glow ring-4 ring-primary/15" aria-hidden>
           {micAvailable ? <Mic className="size-8" /> : <Keyboard className="size-8" />}
         </span>

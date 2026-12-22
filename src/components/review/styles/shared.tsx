@@ -1,10 +1,12 @@
 // Shared UI primitives used across all 9 review page styles (zero duplication, 100% theme tokens).
-import { Globe, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Globe, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ReviewOptions } from "@/components/review/ReviewOptions";
 import { languageLabel } from "@/lib/language-script";
+import { languagesFor } from "@/lib/review-rules";
 import { buttonAppearanceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
@@ -15,6 +17,55 @@ export const chipOn = "border-primary bg-primary/14 text-foreground shadow-sm ri
 export const chipOff =
   "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
 
+/** Compact top-corner interactive language switcher shared across all review page styles. */
+export function LanguagePillSelect({
+  s,
+  className,
+}: {
+  s: ReviewWriterState;
+  className?: string;
+}) {
+  const { options, onOptionsChange, settings, showLanguageChoice = false } = s.props;
+  const availableLangs = languagesFor(settings);
+  const canPickLang = showLanguageChoice && availableLangs.length > 1;
+  if (canPickLang) {
+    return (
+      <Select value={options.language} onValueChange={(language) => onOptionsChange({ ...options, language })}>
+        <SelectTrigger
+          aria-label="Review language"
+          className={cn(
+            "h-8 w-auto max-w-[9.75rem] gap-1 rounded-full border-primary/35 bg-card px-2.5 text-[11px] font-medium shadow-xs sm:max-w-[11.5rem]",
+            className,
+          )}
+        >
+          <Globe className="size-3 shrink-0 text-primary" aria-hidden />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {availableLangs.map((l) => (
+            <SelectItem key={l} value={l}>
+              {languageLabel(l)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-card/85 px-2.5 text-[11px] font-medium text-foreground",
+        className,
+      )}
+      title="Auto-detected review language"
+    >
+      <Globe className="size-3 shrink-0 text-primary" aria-hidden />
+      <span className="max-w-[6rem] truncate sm:max-w-[7.5rem]">{languageLabel(options.language)}</span>
+    </span>
+  );
+}
+
+/** Always-visible, clearly labelled Language / Length / Tone controls across review styles. */
 export function CompactOptionsBar({
   s,
   idPrefix,
@@ -24,55 +75,18 @@ export function CompactOptionsBar({
 }) {
   const { options, onOptionsChange, settings, showLanguageChoice = false } = s.props;
   return (
-    <div className="grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/20 p-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
-          <span
-            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 font-medium text-foreground"
-            title={showLanguageChoice ? "Selected review language" : "Auto-detected review language"}
-          >
-            <Globe className="size-3.5 shrink-0 text-primary" aria-hidden />
-            <span className="truncate">{languageLabel(options.language)}</span>
-            {!showLanguageChoice && (
-              <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                Auto
-              </span>
-            )}
-          </span>
-          {settings.allowLengthChoice && (
-            <span className="inline-flex items-center rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
-              {s.lengthLabel}
-            </span>
-          )}
-          {settings.allowToneChoice && (
-            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
-              {s.toneLabel}
-            </span>
-          )}
-        </div>
-        {s.canConfigureOptions && (
-          <button
-            type="button"
-            aria-expanded={s.optionsOpen}
-            onClick={() => s.setOptionsOpen((v) => !v)}
-            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
-            {s.optionsOpen ? "Done" : "Change"}
-          </button>
-        )}
+    <div className="grid min-w-0 gap-2.5 rounded-2xl border border-primary/20 bg-secondary/25 p-3.5">
+      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+        <Globe className="size-3.5 shrink-0 text-primary" aria-hidden />
+        <span>Review style settings</span>
       </div>
-      {s.canConfigureOptions && s.optionsOpen && (
-        <div className="border-t border-border/60 pt-3 animate-rise motion-reduce:animate-none">
-          <ReviewOptions
-            value={options}
-            onChange={onOptionsChange}
-            idPrefix={idPrefix}
-            settings={settings}
-            showLanguageChoice={showLanguageChoice}
-          />
-        </div>
-      )}
+      <ReviewOptions
+        value={options}
+        onChange={onOptionsChange}
+        idPrefix={idPrefix}
+        settings={settings}
+        showLanguageChoice={showLanguageChoice}
+      />
     </div>
   );
 }

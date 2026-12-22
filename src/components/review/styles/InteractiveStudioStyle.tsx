@@ -19,7 +19,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const INITIAL_SERVICES_SHOWN = 6;
@@ -113,15 +113,18 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
               <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">{s.copy.writerSubtitle}</p>
             </div>
           </div>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium",
-              s.ready ? "border-success/40 bg-success/12 text-foreground" : "border-border/70 bg-secondary/40 text-muted-foreground",
-            )}
-          >
-            {s.ready && <Check className="size-3 text-success" aria-hidden />}
-            {s.ready ? "Ready" : "10 sec"}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <LanguagePillSelect s={s} />
+            <span
+              className={cn(
+                "hidden shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:inline-flex",
+                s.ready ? "border-success/40 bg-success/12 text-foreground" : "border-border/70 bg-secondary/40 text-muted-foreground",
+              )}
+            >
+              {s.ready && <Check className="size-3 text-success" aria-hidden />}
+              {s.ready ? "Ready" : "10 sec"}
+            </span>
+          </div>
         </div>
 
         <nav aria-label="Review steps" className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5 overscroll-x-contain">

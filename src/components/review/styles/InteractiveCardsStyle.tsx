@@ -7,7 +7,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
@@ -32,11 +32,14 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
             <p className="text-xs text-muted-foreground">Tap any cards that match your experience</p>
           </div>
         </div>
-        {(s.serviceIds.length + s.highlightCount + s.selectedStaff.length) > 0 && (
-          <span className="shrink-0 rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground">
-            {s.serviceIds.length + s.highlightCount + s.selectedStaff.length} picked
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <LanguagePillSelect s={s} />
+          {(s.serviceIds.length + s.highlightCount + s.selectedStaff.length) > 0 && (
+            <span className="hidden shrink-0 rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground sm:inline-flex">
+              {s.serviceIds.length + s.highlightCount + s.selectedStaff.length} picked
+            </span>
+          )}
+        </div>
       </div>
 
       {services.length > 0 && (

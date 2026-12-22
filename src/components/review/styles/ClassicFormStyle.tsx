@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
@@ -24,14 +24,17 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
         surface,
       )}
     >
-      <div className="flex items-start gap-3 border-b border-border/60 pb-4">
-        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/14 text-primary">
-          <Sparkles className="size-5" aria-hidden />
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/14 text-primary">
+            <Sparkles className="size-5" aria-hidden />
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-lg font-semibold tracking-tight">{s.copy.writerTitle}</h2>
+            <p className="text-sm text-muted-foreground">{s.copy.writerSubtitle}</p>
+          </div>
         </div>
-        <div className="min-w-0 space-y-0.5">
-          <h2 className="text-lg font-semibold tracking-tight">{s.copy.writerTitle}</h2>
-          <p className="text-sm text-muted-foreground">{s.copy.writerSubtitle}</p>
-        </div>
+        <LanguagePillSelect s={s} />
       </div>
 
       {services.length > 0 && (

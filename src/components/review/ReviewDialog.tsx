@@ -477,20 +477,19 @@ export function ReviewDialog({
         )}
 
         {!loading && (showLanguageChoice || settings?.allowLengthChoice || settings?.allowToneChoice) && (
-          <details className="rounded-2xl border border-border/70 bg-secondary/15 p-3">
-            <summary className="cursor-pointer text-xs font-semibold text-foreground sm:text-sm">
-              {showLanguageChoice ? "Change language, style or length" : "Change style or length"}
-            </summary>
-            <div className="mt-3">
-              <ReviewOptions
-                value={options}
-                onChange={onOptionsChange}
-                idPrefix="dlg"
-                showLanguageChoice={showLanguageChoice}
-                {...(settings ? { settings } : {})}
-              />
-            </div>
-          </details>
+          <div className="grid gap-2.5 rounded-2xl border border-primary/20 bg-secondary/20 p-3">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Globe className="size-3.5 text-primary" aria-hidden />
+              {showLanguageChoice ? "Language, length & tone" : "Length & tone"}
+            </p>
+            <ReviewOptions
+              value={options}
+              onChange={onOptionsChange}
+              idPrefix="dlg"
+              showLanguageChoice={showLanguageChoice}
+              {...(settings ? { settings } : {})}
+            />
+          </div>
         )}
 
         {data && !loading && platforms.length > 1 && (

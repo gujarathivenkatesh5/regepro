@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Globe,
   MessageSquareText,
   Mic,
   Plus,
@@ -21,11 +20,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
-import { languageLabel } from "@/lib/language-script";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 type StepId = "services" | "highlights" | "team" | "express";
@@ -124,13 +122,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card/80 px-2 py-1 text-[11px] font-medium text-foreground sm:px-2.5"
-              title={s.props.showLanguageChoice ? "Selected review language" : "Auto-detected review language"}
-            >
-              <Globe className="size-3 shrink-0 text-primary" aria-hidden />
-              <span className="max-w-[5.5rem] truncate sm:max-w-[7rem]">{languageLabel(options.language)}</span>
-            </span>
+            <LanguagePillSelect s={s} />
             {s.ready && activeStep !== "express" ? (
               <button
                 type="button"

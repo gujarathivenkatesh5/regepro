@@ -8,7 +8,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const REACTIONS = [
@@ -57,6 +57,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
           <h2 className="text-xl font-bold tracking-tight">React to your visit!</h2>
           <p className="text-sm text-muted-foreground">Tap any reactions below — we&apos;ll turn them into natural words.</p>
         </div>
+        <LanguagePillSelect s={s} />
       </div>
 
       <fieldset className="grid gap-2.5">

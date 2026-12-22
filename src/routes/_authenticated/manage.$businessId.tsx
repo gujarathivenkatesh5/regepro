@@ -571,7 +571,7 @@ function ManagePage() {
                 </a>
               </Button>
             </div>
-            <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
               <nav aria-label="Business sections" className="lg:sticky lg:top-20 lg:self-start">
                 <div className="lg:hidden">
                   <Select value={current} onValueChange={(v) => go(v as Tab)}>

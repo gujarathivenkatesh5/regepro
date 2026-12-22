@@ -207,7 +207,7 @@ export const getAdminNotifications = auth.inputValidator((d: unknown) => z.objec
   const list = await q;
   if (list.error) throw new Error(list.error.message);
   const ids = list.data.map((n) => n.id);
-  const reads = ids.length ? await db.from("admin_notification_reads").select("notification_id").eq("user_id", context.userId).in("notification_id", ids) : { data: [], error: null };
+  const reads = ids.length ? await db.from("admin_notification_reads").select("notification_id").eq("user_id", context.userId) : { data: [], error: null };
   if (reads.error) throw new Error(reads.error.message);
   const readSet = new Set((reads.data ?? []).map((r) => r.notification_id));
   const unread = await db.rpc("admin_notification_unread", { _user: context.userId });

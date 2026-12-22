@@ -160,7 +160,6 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
       { id: "feedback", label: "Customer feedback" },
       { id: "insights", label: "Review insights" },
       { id: "invite", label: "Staff QR & invitations" },
-      { id: "qr", label: "QR poster & card" },
       { id: "print_cards", label: "Design Studio" },
     ],
   },

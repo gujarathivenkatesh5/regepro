@@ -40,6 +40,7 @@ import { ContentTab } from "@/components/manage/ContentTab";
 import { GrowthTab } from "@/components/manage/GrowthTab";
 import { JourneyTab } from "@/components/manage/JourneyTab";
 import { PublicLinksTab } from "@/components/manage/PublicLinksTab";
+import { UniversalQrMaker } from "@/components/manage/UniversalQrMaker";
 import { OrganisationTab } from "@/components/manage/OrganisationTab";
 import { LocationsTab } from "@/components/manage/LocationsTab";
 import { ActivityTab } from "@/components/manage/ActivityTab";
@@ -803,7 +804,12 @@ function ManagePage() {
                       <SalesReportsTab businessId={businessId} perms={OWNER} />
                     )}
                     {current === "content" && <ContentTab businessId={businessId} />}
-                    {current === "links" && <PublicLinksTab business={data.business} />}
+                    {current === "links" && (
+                      <div className="min-w-0 space-y-6">
+                        <PublicLinksTab business={data.business} />
+                        <UniversalQrMaker defaultBusinessName={data.business.name ?? ""} />
+                      </div>
+                    )}
                     {current === "organisation" && <OrganisationTab businessId={businessId} />}
                     {current === "locations" && <LocationsTab businessId={businessId} />}
                     {current === "activity" && <ActivityTab businessId={businessId} />}

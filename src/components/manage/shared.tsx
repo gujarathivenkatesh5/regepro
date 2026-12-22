@@ -34,7 +34,7 @@ export function Stat({
   hint?: string | undefined;
 }) {
   return (
-    <div className="rgp-card-interactive group relative overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+    <div className="rgp-card-interactive group relative min-w-0 max-w-full overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
       <span
         aria-hidden
         className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-primary/0 via-primary/60 to-primary/0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
@@ -100,7 +100,7 @@ export function SectionCard({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+    <section className="min-w-0 max-w-full overflow-x-clip rounded-2xl border border-border/80 bg-card p-4 shadow-[var(--shadow-card)] sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
         <div className="min-w-0">
           <h3 className="font-display text-lg font-semibold tracking-tight text-foreground">

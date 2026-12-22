@@ -20,7 +20,7 @@ export function ReviewTrackingPanel({ businessId = null, since = "2000-01-01T00:
       <Stat label="Review sessions" value={t.sessions} /><Stat label="Generated" value={t.generated} /><Stat label="Copied" value={t.copied} />
       <Stat label="Platform opens (attempts)" value={t.opens} /><Stat label="Customer-reported submissions" value={t.confirmed} /><Stat label="Failed operations" value={t.failed} />
     </div>
-    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-sm">
+    <div className="mt-4 w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[650px] text-sm">
       <caption className="mb-2 text-left font-semibold">Platform-wise performance</caption>
       <thead><tr className="text-left text-muted-foreground"><th>Platform</th><th>Generated</th><th>Copied</th><th>Opens</th><th>Returned</th><th>Reported submitted</th><th>Failed</th><th>Reported conversion</th></tr></thead>
       <tbody>{platforms.map((p) => <tr key={`${p.platform_key}:${p.platform_name}`} className="border-t border-border"><td className="py-2">{p.platform_name || p.platform_key}</td><td>{p.generated}</td><td>{p.copied}</td><td>{p.opens}</td><td>{p.returned}</td><td>{p.confirmed}</td><td>{p.failed}</td><td>{trackingConversion(p.opens, p.confirmed) === null ? "—" : `${trackingConversion(p.opens, p.confirmed)}%`}</td></tr>)}</tbody>

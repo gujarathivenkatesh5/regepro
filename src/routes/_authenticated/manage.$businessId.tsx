@@ -463,7 +463,7 @@ function ManagePage() {
   return (
     <div className="min-h-screen">
       <AppHeader />
-      <main className="mx-auto max-w-[1440px] px-4 py-6 pb-24 sm:px-6 lg:pb-8">
+      <main className="mx-auto min-w-0 max-w-[1440px] px-4 py-6 pb-24 sm:px-6 lg:pb-8">
         <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
           <Link to="/dashboard">
             <ArrowLeft /> All businesses

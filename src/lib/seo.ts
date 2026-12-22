@@ -73,5 +73,9 @@ export const GENERAL_FAQ: { q: string; a: string }[] = [
   { q: "Is there a free trial?", a: "Yes. Every new business starts with a 7-day free trial. No card is needed to start." },
   { q: "Can I manage several businesses or branches?", a: "Yes. One login can manage multiple businesses, each with branches, departments and staff logins with their own permissions." },
   { q: "Is my customers' data safe?", a: "Each business can only see its own data. Feedback, leads and customer records are private to the business and its permitted staff." },
-  { q: "How do I get started?", a: "Create an account and register your business, or call our team for a free consultation and we will set it up with you." },
+  { q: "How do I get started?", a: "Create an account and register your business, or call our team on +91 88852 88817 for a free consultation and we will set it up with you." },
+  { q: "Can I create custom QR codes for links, vCards, Wi-Fi, and locations?", a: "Yes. Every business owner gets a built-in Universal QR Maker to generate and download print-ready PNG and SVG QR codes for URLs, vCards, Google Maps locations, WhatsApp messages, Wi-Fi, email, phone, SMS, and plain text." },
+  { q: "Which languages do AI reviews and replies support?", a: "Indian businesses get English, Indian English, and major Indian languages (including natural Romanized and mixed styles) by default. Owners can also manually opt in to 18 international languages for global customers." },
+  { q: "Can I control staff and admin permissions?", a: "Yes. Granular permissions cover viewing, adding, editing, deleting, archiving, and restoring records across attendance, appointments, CRM, staff, and more. Admins can also create logins and reset one-time passwords securely without external OAuth." },
+  { q: "How can I reach support or WhatsApp your team?", a: "Call or WhatsApp the ReviewGeniePro team anytime on +91 88852 88817 for onboarding, consultation, or technical support." },
 ];

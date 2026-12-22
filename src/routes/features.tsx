@@ -36,6 +36,8 @@ const GROUPS = [
     title: "Marketing & growth", items: [
       { icon: QrCode, name: "Universal QR Maker", text: "Create and download print-ready PNG and SVG QR codes for any URL, vCard contact, Maps location, WhatsApp, Wi-Fi, email, phone, SMS, or plain text." },
       { icon: QrCode, name: "QR codes & posters", text: "Permanent business links, staff and campaign QR codes, printable posters in six sizes, scan tracking." },
+      { icon: Globe, name: "Locations, virtual & service areas", text: "Manage physical branches, virtual/online services, and service coverage areas with dedicated QR codes, review links, and per-location performance analytics." },
+      { icon: Sparkles, name: "Local SEO & keyword insights", text: "Target city, area, and service keywords with SEO audits, directory listings, landing pages, and natural review phrasing grounded in real customer choices." },
       { icon: Globe, name: "Landing page builder", text: "Templates, an AI writer and enquiry forms on fast public pages with search-friendly titles." },
       { icon: Sparkles, name: "AI content studio & AI Chat", text: "Saved AI Chat workspaces, social posts, offers and messages written from your real business details — with support for your own AI provider keys." },
       { icon: FileText, name: "Promotions, offers & digital card", text: "Claimable promotional offers with redemption tracking, plus a shareable digital business card with one-tap call and directions." },

@@ -76,6 +76,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   }),
   m("feedback", "Customer feedback", "Reviews & Reputation", "reviews"),
   m("journey", "Customer journey", "Reviews & Reputation", "reviews"),
+  m("page_design", "Review page design", "Reviews & Reputation", "reviews"),
   m("checklist", "Review checklist", "Reviews & Reputation", "reviews"),
   m("ai", "AI review settings", "Reviews & Reputation", null),
   m("google_profile", "Google Business Profile", "Reviews & Reputation", "marketing", {

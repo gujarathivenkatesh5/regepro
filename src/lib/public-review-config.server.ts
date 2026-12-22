@@ -1,6 +1,8 @@
 // Non-invasive public Review Page Configuration & Dynamic Aspect Loader.
 // Uses only the publishable-key client (RLS-enforced public columns only) and wraps
 // src/lib/review-page-config.ts without modifying the restored AI review/reply generators.
+import { loadReviewJourney } from "./review-journey.server";
+import { loadReviewSettings } from "./review-settings.server";
 import { createPublicClient } from "./public-client.server";
 import { NO_LOCATIONS } from "./review-locations";
 import { readPublicLocations } from "./review-locations.server";
@@ -24,7 +26,7 @@ export type PublicReviewConfigResponse = {
  */
 export async function loadPublicReviewConfig(id: string): Promise<PublicReviewConfigResponse | null> {
   const sb = createPublicClient();
-  const [bizRes, teamRes, svcRes, checklistRes, locations] = await Promise.all([
+  const [bizRes, teamRes, svcRes, checklistRes, locations, fullSettings, journey] = await Promise.all([
     sb
       .from("businesses")
       .select("id, business_type, industry_category, industry_subcategory, is_gender_specific")
@@ -43,6 +45,8 @@ export async function loadPublicReviewConfig(id: string): Promise<PublicReviewCo
       .eq("enabled", true)
       .order("position"),
     readPublicLocations(id).catch(() => NO_LOCATIONS),
+    loadReviewSettings(id),
+    loadReviewJourney(id),
   ]);
   if (bizRes.error) {
     console.error("Public review config read failed", bizRes.error.message);
@@ -51,12 +55,17 @@ export async function loadPublicReviewConfig(id: string): Promise<PublicReviewCo
   const biz = bizRes.data;
   if (!biz) return null;
 
+  const { customInstructions: _private, ...publicSettings } = fullSettings;
   const services = (svcRes.data ?? []) as ServiceItem[];
   const staff = (teamRes.data ?? []) as StaffMember[];
   const checklist = (checklistRes.data ?? []) as ChecklistItem[];
-  const locationHash = JSON.stringify({
-    other: locations.allowOther,
-    list: locations.locations.map((l) => `${l.id}:${l.name}:${l.type}`),
+  const settingsHash = JSON.stringify({
+    s: publicSettings,
+    j: journey,
+    l: {
+      other: locations.allowOther,
+      list: locations.locations.map((loc) => `${loc.id}:${loc.name}:${loc.type}`),
+    },
   });
 
   const config = buildReviewPageConfig({
@@ -68,7 +77,7 @@ export async function loadPublicReviewConfig(id: string): Promise<PublicReviewCo
     services,
     staff,
     checklist,
-    settingsHash: locationHash,
+    settingsHash,
   });
   const dynamicAspects = resolveDynamicAspects({
     businessType: biz.business_type,

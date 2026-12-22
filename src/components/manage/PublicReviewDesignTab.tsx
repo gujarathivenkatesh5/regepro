@@ -1,0 +1,832 @@
+// Dedicated Business Dashboard section: Public Review Page Design.
+// Lets business owners preview, select, customize and activate any of the 8 public review page styles
+// (with optional location-specific style inheritance/overrides). Persisted safely in review_journeys.config.pageDesign
+// with zero DB migrations and full RLS/tenant isolation.
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Check,
+  Eye,
+  Heart,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  Mic,
+  Monitor,
+  Palette,
+  RotateCcw,
+  Save,
+  Smartphone,
+  Sparkles,
+  Tablet,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ReviewWriter } from "@/components/review/ReviewWriter";
+import { DEFAULT_WRITER_OPTIONS, writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
+import { supabase } from "@/integrations/supabase/client";
+import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { parseJourney } from "@/lib/review-journey";
+import {
+  ALLOWED_REVIEW_FONTS,
+  BACKGROUND_MODES,
+  BUTTON_STYLES,
+  CARD_STYLES,
+  categoryDefaultStyle,
+  DEFAULT_CUSTOM_DESIGN,
+  DEFAULT_PAGE_DESIGN,
+  getStyleMeta,
+  parsePageDesign,
+  REVIEW_PAGE_STYLES,
+  reviewDesignCssVars,
+  type BackgroundMode,
+  type ButtonStyle,
+  type CardStyle,
+  type ReviewPageDesignConfig,
+  type ReviewPageStyleId,
+} from "@/lib/review-page-styles";
+import { contrastRatio } from "@/lib/theme";
+import { DEFAULT_REVIEW_SETTINGS, type ChecklistItem, type ReviewSettings, type ServiceItem, type StaffMember } from "@/lib/review-rules";
+import type { Json } from "@/integrations/supabase/types";
+import { cn } from "@/lib/utils";
+
+function StyleThumbnail({ id }: { id: ReviewPageStyleId }) {
+  // Token-safe miniature wireframe preview for each of the 8 review page styles.
+  switch (id) {
+    case "studio":
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="flex gap-1">
+            <span className="h-2 w-10 rounded-full bg-primary/70" />
+            <span className="h-2 w-8 rounded-full bg-muted" />
+            <span className="h-2 w-9 rounded-full bg-muted" />
+          </div>
+          <div className="h-6 rounded-lg border border-primary/40 bg-primary/10" />
+          <div className="grid grid-cols-2 gap-1.5">
+            <span className="h-5 rounded-lg border border-primary/40 bg-primary/15" />
+            <span className="h-5 rounded-lg border border-border bg-card" />
+          </div>
+          <div className="h-4 rounded-xl bg-brand" />
+        </div>
+      );
+    case "classic":
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="flex gap-1.5">
+            <span className="h-2 w-12 rounded-full bg-primary/60" />
+            <span className="h-2 w-8 rounded-full bg-muted" />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <span className="h-4 w-12 rounded-full bg-primary/25" />
+            <span className="h-4 w-10 rounded-full bg-muted" />
+            <span className="h-4 w-14 rounded-full bg-muted" />
+            <span className="h-4 w-9 rounded-full bg-primary/25" />
+          </div>
+          <div className="h-5 rounded-md border border-border bg-card" />
+          <div className="h-4 rounded-md bg-brand" />
+        </div>
+      );
+    case "quick":
+      return (
+        <div className="flex h-28 flex-col justify-center gap-2 rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="flex justify-center gap-1">
+            {[0, 1, 2, 3, 4].map((i) => <span key={i} className="size-2.5 rounded-full bg-star" />)}
+          </div>
+          <div className="flex justify-center gap-1">
+            <span className="h-4 w-11 rounded-full bg-primary/30" />
+            <span className="h-4 w-11 rounded-full bg-muted" />
+            <span className="h-4 w-11 rounded-full bg-muted" />
+          </div>
+          <div className="h-6 rounded-full bg-brand" />
+        </div>
+      );
+    case "step_by_step":
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div className="h-full w-2/3 rounded-full bg-brand" />
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <span className="h-8 rounded-lg border border-primary/50 bg-primary/15" />
+            <span className="h-8 rounded-lg border border-border bg-card" />
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="h-5 w-10 rounded-lg bg-muted" />
+            <span className="h-5 w-16 rounded-lg bg-brand" />
+          </div>
+        </div>
+      );
+    case "conversational":
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="flex items-start gap-1.5">
+            <span className="grid size-4 shrink-0 place-items-center rounded-full bg-brand"><MessageCircle className="size-2.5 text-primary-foreground" /></span>
+            <span className="h-6 w-28 rounded-xl rounded-tl-sm bg-card border border-border" />
+          </div>
+          <div className="flex justify-end">
+            <span className="h-5 w-20 rounded-xl rounded-tr-sm bg-primary/80" />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="h-5 flex-1 rounded-full border border-border bg-card" />
+            <span className="size-5 rounded-full bg-brand" />
+          </div>
+        </div>
+      );
+    case "cards":
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="grid grid-cols-3 gap-1.5">
+            <span className="h-14 rounded-lg border border-primary/50 bg-primary/15" />
+            <span className="h-14 rounded-lg border border-border bg-card" />
+            <span className="h-14 rounded-lg border border-border bg-card" />
+          </div>
+          <div className="h-5 rounded-xl bg-brand" />
+        </div>
+      );
+    case "emoji":
+      return (
+        <div className="flex h-28 flex-col items-center justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <span className="grid size-8 place-items-center rounded-full bg-star/20 text-star">
+            <Heart className="size-4" />
+          </span>
+          <div className="grid w-full grid-cols-3 gap-1.5">
+            <span className="h-6 rounded-lg border border-primary/50 bg-primary/15" />
+            <span className="h-6 rounded-lg border border-border bg-card" />
+            <span className="h-6 rounded-lg border border-border bg-card" />
+          </div>
+          <div className="h-4 w-full rounded-full bg-brand" />
+        </div>
+      );
+    case "voice":
+      return (
+        <div className="flex h-28 flex-col items-center justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <span className="grid size-10 place-items-center rounded-full bg-brand text-primary-foreground shadow-sm">
+            <Mic className="size-5" />
+          </span>
+          <div className="w-full space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-muted" />
+            <div className="mx-auto h-1.5 w-3/4 rounded-full bg-primary/35" />
+          </div>
+          <div className="h-4 w-full rounded-xl bg-brand" />
+        </div>
+      );
+    case "adaptive":
+    default:
+      return (
+        <div className="flex h-28 flex-col justify-between rounded-xl border border-border/70 bg-background/80 p-3">
+          <div className="mx-auto inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[9px] font-semibold text-primary">
+            <Sparkles className="size-2.5" /> AI Adaptive
+          </div>
+          <div className="grid grid-cols-[1fr_1.4fr] gap-1.5">
+            <span className="h-10 rounded-lg bg-star/20" />
+            <span className="h-10 rounded-lg border border-primary/40 bg-primary/10" />
+          </div>
+          <div className="h-4 rounded-xl bg-brand" />
+        </div>
+      );
+  }
+}
+
+export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
+  const qc = useQueryClient();
+  const [design, setDesign] = useState<ReviewPageDesignConfig>(DEFAULT_PAGE_DESIGN);
+  const [previewStyle, setPreviewStyle] = useState<ReviewPageStyleId | null>(null);
+  const [previewDevice, setPreviewDevice] = useState<"mobile" | "tablet" | "desktop">("mobile");
+  const [previewOpts, setPreviewOpts] = useState<WriterOptions>(DEFAULT_WRITER_OPTIONS);
+  const [busy, setBusy] = useState(false);
+
+  const q = useQuery({
+    queryKey: ["public-review-design", businessId],
+    queryFn: async () => {
+      const [bizRes, journeyRes, aiRes, svcRes, teamRes, checkRes, locRes] = await Promise.all([
+        supabase
+          .from("businesses")
+          .select("id, name, location, logo_url, business_type, industry_category")
+          .eq("id", businessId)
+          .maybeSingle(),
+        supabase.from("review_journeys").select("config").eq("business_id", businessId).maybeSingle(),
+        supabase
+          .from("business_review_settings")
+          .select("default_language, allowed_languages, allow_mixed, default_tone, allow_tone_choice, default_length, allow_length_choice, angles")
+          .eq("business_id", businessId)
+          .maybeSingle(),
+        supabase
+          .from("business_services")
+          .select("id, emoji, name, description, service_type, service_category, sub_services, department_id")
+          .eq("business_id", businessId)
+          .order("position"),
+        supabase
+          .from("business_team")
+          .select("name, gender, role")
+          .eq("business_id", businessId)
+          .order("position"),
+        supabase
+          .from("checklist_items")
+          .select("id, section, label, service_id, enabled")
+          .eq("business_id", businessId)
+          .eq("enabled", true)
+          .order("position"),
+        supabase
+          .from("branches")
+          .select("id, name, display_name, city, location_type, is_active")
+          .eq("business_id", businessId)
+          .is("deleted_at", null)
+          .is("archived_at", null)
+          .order("name"),
+      ]);
+      if (bizRes.error) throw bizRes.error;
+      if (journeyRes.error) throw journeyRes.error;
+      if (aiRes.error) throw aiRes.error;
+      const reviewSettings: ReviewSettings = aiRes.data
+        ? {
+            defaultLanguage: aiRes.data.default_language,
+            allowedLanguages: aiRes.data.allowed_languages,
+            allowMixed: aiRes.data.allow_mixed,
+            defaultTone: aiRes.data.default_tone,
+            allowToneChoice: aiRes.data.allow_tone_choice,
+            defaultLength: aiRes.data.default_length,
+            allowLengthChoice: aiRes.data.allow_length_choice,
+            angles: aiRes.data.angles,
+          }
+        : DEFAULT_REVIEW_SETTINGS;
+      return {
+        business: bizRes.data,
+        journey: parseJourney(journeyRes.data?.config),
+        reviewSettings,
+        services: (svcRes.data ?? []) as ServiceItem[],
+        staff: (teamRes.data ?? []) as StaffMember[],
+        checklist: (checkRes.data ?? []) as ChecklistItem[],
+        locations: (locRes.data ?? []) as {
+          id: string;
+          name: string;
+          display_name: string | null;
+          city: string | null;
+          location_type: string | null;
+          is_active: boolean;
+        }[],
+      };
+    },
+  });
+
+  useEffect(() => {
+    if (q.data?.journey.pageDesign) {
+      setDesign(q.data.journey.pageDesign);
+    }
+    if (q.data?.reviewSettings) {
+      setPreviewOpts(writerDefaults(q.data.reviewSettings));
+    }
+  }, [q.data]);
+
+  const activeMeta = useMemo(() => getStyleMeta(design.style), [design.style]);
+  const recommendedId = useMemo(
+    () => categoryDefaultStyle(q.data?.business?.business_type, q.data?.business?.industry_category),
+    [q.data?.business?.business_type, q.data?.business?.industry_category],
+  );
+  const customVars = useMemo(() => reviewDesignCssVars(design.custom), [design.custom]);
+  const lowContrastWarning = useMemo(() => {
+    if (design.custom.primaryColor && design.custom.secondaryColor) {
+      const ratio = contrastRatio(design.custom.primaryColor, design.custom.secondaryColor);
+      if (ratio < 1.25) return "Primary and secondary colours are very similar — try slightly more contrast for richer gradients.";
+    }
+    return null;
+  }, [design.custom.primaryColor, design.custom.secondaryColor]);
+
+  async function saveDesign(next: ReviewPageDesignConfig = design, toastMsg = "Public review page design saved") {
+    const cover = next.custom.coverImageUrl.trim();
+    if (cover && !/^https:\/\/[^\s<>"]+$/i.test(cover)) {
+      toast.error("Cover image link must start with https://");
+      return;
+    }
+    setBusy(true);
+    try {
+      // Read latest config first so we never clobber star journey rules edited in Customer journey tab.
+      const { data: latest, error: readErr } = await supabase
+        .from("review_journeys")
+        .select("config")
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (readErr) throw readErr;
+      const baseJourney = parseJourney(latest?.config);
+      const cleanDesign = parsePageDesign(next);
+      const merged = { ...baseJourney, pageDesign: cleanDesign };
+      const { error } = await supabase.from("review_journeys").upsert({
+        business_id: businessId,
+        config: merged as unknown as NonNullable<Json>,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      setDesign(cleanDesign);
+      toast.success(toastMsg);
+      void invalidateBusinessConfig(qc, businessId, ["journey"]);
+      void qc.invalidateQueries({ queryKey: ["public-review-design", businessId] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save page design");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateCustom<K extends keyof ReviewPageDesignConfig["custom"]>(
+    key: K,
+    value: ReviewPageDesignConfig["custom"][K],
+  ) {
+    setDesign((prev) => ({ ...prev, custom: { ...prev.custom, [key]: value } }));
+  }
+
+  function setLocationOverride(locId: string, value: string) {
+    setDesign((prev) => {
+      const nextOverrides = { ...prev.locationOverrides };
+      if (value === "__inherit") delete nextOverrides[locId];
+      else nextOverrides[locId] = value as ReviewPageStyleId;
+      return { ...prev, locationOverrides: nextOverrides };
+    });
+  }
+
+  function restoreDefault() {
+    const reset: ReviewPageDesignConfig = {
+      style: recommendedId,
+      locationOverrides: {},
+      custom: { ...DEFAULT_CUSTOM_DESIGN },
+    };
+    setDesign(reset);
+    void saveDesign(reset, `Restored default style (${getStyleMeta(recommendedId).name})`);
+  }
+
+  if (q.isLoading) return <div className="glass h-56 animate-pulse rounded-2xl" />;
+  if (q.error) {
+    return (
+      <div role="alert" className="glass grid gap-3 rounded-2xl p-5 text-sm">
+        <p className="text-destructive">Couldn&apos;t load Public Review Page Design settings.</p>
+        <Button variant="outline" size="sm" className="justify-self-start" onClick={() => void q.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  const previewWidthClass =
+    previewDevice === "mobile"
+      ? "max-w-[390px]"
+      : previewDevice === "tablet"
+        ? "max-w-[680px]"
+        : "max-w-full";
+
+  const previewStyleVars: CSSProperties = {
+    ...customVars,
+    ...(design.custom.fontFamily ? { fontFamily: `"${design.custom.fontFamily}", ui-sans-serif, system-ui, sans-serif` } : {}),
+  };
+
+  return (
+    <div className="grid min-w-0 gap-5">
+      {/* Header Summary */}
+      <section className="glass flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold tracking-tight sm:text-xl">Public Review Page Design</h2>
+            <Badge className="gap-1 bg-primary/15 text-primary hover:bg-primary/15">
+              <Check className="size-3" aria-hidden /> Active: {activeMeta.name}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Choose from 9 customer-facing experiences (including the previous studio layout). Every style connects to the same universal AI review engine, QR codes, NFC links and public URL.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setPreviewStyle(design.style)}>
+            <Eye className="size-4" aria-hidden /> Preview active
+          </Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={restoreDefault}>
+            <RotateCcw className="size-4" aria-hidden /> Restore default
+          </Button>
+          <Button variant="hero" size="sm" disabled={busy} onClick={() => void saveDesign()}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save design
+          </Button>
+        </div>
+      </section>
+
+      {/* 8 Selectable Style Cards */}
+      <section className="grid min-w-0 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+            1. Pick your customer experience (9 styles)
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            Recommended for your category: <strong className="text-foreground">{getStyleMeta(recommendedId).name}</strong>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {REVIEW_PAGE_STYLES.map((style) => {
+            const active = design.style === style.id;
+            const recommended = style.id === recommendedId;
+            return (
+              <article
+                key={style.id}
+                className={cn(
+                  "flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all",
+                  active
+                    ? "border-primary bg-primary/[0.06] shadow-sm ring-2 ring-primary/25"
+                    : "border-border/80 bg-card/85 hover:border-primary/45",
+                )}
+              >
+                <div className="grid gap-2.5">
+                  <StyleThumbnail id={style.id} />
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <h4 className="text-sm font-bold text-foreground">{style.name}</h4>
+                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {style.speedLabel}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-primary">{style.tagline}</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{style.description}</p>
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {active && (
+                      <Badge variant="outline" className="gap-1 border-success/50 bg-success/12 text-[10px] text-foreground">
+                        <Check className="size-2.5 text-success" /> Active
+                      </Badge>
+                    )}
+                    {recommended && !active && (
+                      <Badge variant="outline" className="text-[10px] text-primary">
+                        Suggested
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 border-t border-border/60 pt-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setPreviewStyle(style.id)}
+                  >
+                    <Eye className="size-3.5" aria-hidden /> Preview
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={active ? "secondary" : "default"}
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={active || busy}
+                    onClick={() => {
+                      const next = { ...design, style: style.id };
+                      setDesign(next);
+                      void saveDesign(next, `Activated "${style.name}"`);
+                    }}
+                  >
+                    {active ? "Selected" : "Activate"}
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Design Customization */}
+      <section className="glass grid min-w-0 gap-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Palette className="size-4 text-primary" aria-hidden />
+            <h3 className="text-base font-semibold">2. Customize selected style</h3>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            Scoped strictly to this business&apos;s public review page.
+          </span>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-primary">Primary colour</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="pd-primary"
+                type="color"
+                value={design.custom.primaryColor || "#5574ff"}
+                onChange={(e) => updateCustom("primaryColor", e.target.value)}
+                className="h-9 w-12 shrink-0 cursor-pointer p-1"
+              />
+              <Input
+                value={design.custom.primaryColor}
+                onChange={(e) => updateCustom("primaryColor", e.target.value)}
+                placeholder="Theme default"
+                maxLength={7}
+                className="h-9 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-secondary">Secondary colour</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="pd-secondary"
+                type="color"
+                value={design.custom.secondaryColor || "#26d9e8"}
+                onChange={(e) => updateCustom("secondaryColor", e.target.value)}
+                className="h-9 w-12 shrink-0 cursor-pointer p-1"
+              />
+              <Input
+                value={design.custom.secondaryColor}
+                onChange={(e) => updateCustom("secondaryColor", e.target.value)}
+                placeholder="Theme default"
+                maxLength={7}
+                className="h-9 font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-bg">Background appearance</Label>
+            <Select
+              value={design.custom.backgroundMode}
+              onValueChange={(v) => updateCustom("backgroundMode", v as BackgroundMode)}
+            >
+              <SelectTrigger id="pd-bg" className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {BACKGROUND_MODES.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m === "auto" ? "Auto (business theme)" : m === "gradient" ? "Soft brand gradient" : m[0]!.toUpperCase() + m.slice(1)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-font">Typography / font</Label>
+            <Select
+              value={design.custom.fontFamily || "__default"}
+              onValueChange={(v) => updateCustom("fontFamily", v === "__default" ? "" : v)}
+            >
+              <SelectTrigger id="pd-font" className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {ALLOWED_REVIEW_FONTS.map((f) => (
+                  <SelectItem key={f || "__default"} value={f || "__default"}>
+                    {f || "Default (Inter)"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-btn">Button style</Label>
+            <Select
+              value={design.custom.buttonStyle}
+              onValueChange={(v) => updateCustom("buttonStyle", v as ButtonStyle)}
+            >
+              <SelectTrigger id="pd-btn" className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {BUTTON_STYLES.map((b) => (
+                  <SelectItem key={b} value={b}>{b[0]!.toUpperCase() + b.slice(1)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor="pd-card">Card style</Label>
+            <Select
+              value={design.custom.cardStyle}
+              onValueChange={(v) => updateCustom("cardStyle", v as CardStyle)}
+            >
+              <SelectTrigger id="pd-card" className="h-9"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CARD_STYLES.map((c) => (
+                  <SelectItem key={c} value={c}>{c[0]!.toUpperCase() + c.slice(1)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-1.5 sm:col-span-2 lg:col-span-1">
+            <Label htmlFor="pd-title">Welcome headline (optional)</Label>
+            <Input
+              id="pd-title"
+              maxLength={120}
+              placeholder="Defaults to business name"
+              value={design.custom.welcomeTitle}
+              onChange={(e) => updateCustom("welcomeTitle", e.target.value)}
+            />
+          </div>
+
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="pd-sub">Welcome message (optional)</Label>
+            <Input
+              id="pd-sub"
+              maxLength={200}
+              placeholder="Short friendly line beneath your business name"
+              value={design.custom.welcomeSubtitle}
+              onChange={(e) => updateCustom("welcomeSubtitle", e.target.value)}
+            />
+          </div>
+
+          <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="pd-cover">Cover image URL (optional, https://)</Label>
+            <Input
+              id="pd-cover"
+              type="url"
+              maxLength={500}
+              placeholder="https://example.com/banner.jpg"
+              value={design.custom.coverImageUrl}
+              onChange={(e) => updateCustom("coverImageUrl", e.target.value)}
+            />
+          </div>
+
+          <label className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2 text-sm">
+            <Switch
+              checked={design.custom.showLogo}
+              onCheckedChange={(v) => updateCustom("showLogo", v)}
+            />
+            <span>Show business logo</span>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm sm:col-span-2">
+            <Switch
+              checked={design.custom.allowCustomerLanguageChoice}
+              onCheckedChange={(v) => updateCustom("allowCustomerLanguageChoice", v)}
+              className="mt-0.5"
+            />
+            <span className="grid gap-0.5">
+              <span className="font-medium">Let customers change language manually</span>
+              <span className="text-xs text-muted-foreground">
+                On by default: auto-detects the visitor&apos;s language inside your allowed list and lets them switch anytime. Turn off to keep the detected language read-only. Synced with Settings → AI review settings.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        {lowContrastWarning && (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+            {lowContrastWarning}
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <Button variant="hero" disabled={busy} onClick={() => void saveDesign()}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save customization
+          </Button>
+          <Button variant="outline" onClick={() => setPreviewStyle(design.style)}>
+            <Eye className="size-4" aria-hidden /> Open live preview
+          </Button>
+        </div>
+      </section>
+
+      {/* Location-Specific Overrides (Optional Inheritance) */}
+      {(q.data?.locations.length ?? 0) > 0 && (
+        <section className="glass grid min-w-0 gap-3 rounded-2xl p-5">
+          <div className="flex items-center gap-2">
+            <MapPin className="size-4 text-primary" aria-hidden />
+            <h3 className="text-base font-semibold">3. Location &amp; service area overrides (optional)</h3>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Every location inherits <strong className="text-foreground">{activeMeta.name}</strong> by default. Override any branch or area only if you want a different QR experience there.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {q.data!.locations.map((loc) => {
+              const ov = design.locationOverrides[loc.id];
+              return (
+                <div key={loc.id} className="grid gap-1.5 rounded-xl border border-border/70 bg-card/70 p-3">
+                  <p className="truncate text-sm font-medium">{loc.display_name || loc.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{loc.city || loc.location_type || "Location"}</p>
+                  <Select value={ov ?? "__inherit"} onValueChange={(v) => setLocationOverride(loc.id, v)}>
+                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__inherit">Inherit main style ({activeMeta.name})</SelectItem>
+                      {REVIEW_PAGE_STYLES.map((st) => (
+                        <SelectItem key={st.id} value={st.id}>{st.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              );
+            })}
+          </div>
+          <Button variant="secondary" size="sm" className="justify-self-start" disabled={busy} onClick={() => void saveDesign()}>
+            Save location overrides
+          </Button>
+        </section>
+      )}
+
+      {/* Interactive Live Preview Dialog */}
+      <Dialog open={previewStyle !== null} onOpenChange={(o) => !o && setPreviewStyle(null)}>
+        <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-4xl overflow-y-auto overscroll-contain rounded-3xl p-4 sm:p-6">
+          <DialogHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+              <div>
+                <DialogTitle>{previewStyle ? getStyleMeta(previewStyle).name : ""} — Live Preview</DialogTitle>
+                <DialogDescription>
+                  Interactive preview using your real business offerings. Test clicks won&apos;t call AI or use credits.
+                </DialogDescription>
+              </div>
+              <div className="flex items-center gap-1 rounded-full border border-border bg-secondary/40 p-1">
+                {(["mobile", "tablet", "desktop"] as const).map((dev) => {
+                  const Icon = dev === "mobile" ? Smartphone : dev === "tablet" ? Tablet : Monitor;
+                  return (
+                    <button
+                      key={dev}
+                      type="button"
+                      aria-label={`Preview ${dev}`}
+                      aria-pressed={previewDevice === dev}
+                      onClick={() => setPreviewDevice(dev)}
+                      className={cn(
+                        "grid size-8 place-items-center rounded-full transition-colors",
+                        previewDevice === dev ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-4" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </DialogHeader>
+
+          {previewStyle && (
+            <div className="grid gap-4">
+              <div
+                style={previewStyleVars}
+                className={cn(
+                  "mx-auto w-full rounded-3xl border border-border p-4 transition-all",
+                  previewWidthClass,
+                  design.custom.backgroundMode === "light" && "light bg-background text-foreground",
+                  design.custom.backgroundMode === "dark" && "dark bg-background text-foreground",
+                  design.custom.backgroundMode === "gradient" && "bg-gradient-to-b from-primary/15 via-background to-background",
+                )}
+              >
+                {design.custom.coverImageUrl && (
+                  <img
+                    src={design.custom.coverImageUrl}
+                    alt="Preview cover"
+                    className="mb-4 h-28 w-full rounded-2xl object-cover"
+                  />
+                )}
+                <div className="mb-3 text-center">
+                  {design.custom.showLogo && q.data?.business?.logo_url && (
+                    <img
+                      src={q.data.business.logo_url}
+                      alt="Business logo"
+                      className="mx-auto mb-2 size-14 rounded-2xl border object-cover"
+                    />
+                  )}
+                  <h3 className="text-lg font-extrabold">
+                    {design.custom.welcomeTitle || q.data?.business?.name || "Your Business"}
+                  </h3>
+                  {(design.custom.welcomeSubtitle || q.data?.business?.location) && (
+                    <p className="text-xs text-muted-foreground">
+                      {design.custom.welcomeSubtitle || q.data?.business?.location}
+                    </p>
+                  )}
+                </div>
+
+                <ReviewWriter
+                  styleId={previewStyle}
+                  services={q.data?.services ?? []}
+                  staff={q.data?.staff ?? []}
+                  checklist={q.data?.checklist ?? []}
+                  businessType={q.data?.business?.business_type ?? null}
+                  industryCategory={q.data?.business?.industry_category ?? null}
+                  settings={q.data?.reviewSettings ?? DEFAULT_REVIEW_SETTINGS}
+                  options={previewOpts}
+                  onOptionsChange={setPreviewOpts}
+                  busy={false}
+                  rating={5}
+                  buttonStyle={design.custom.buttonStyle}
+                  cardStyle={design.custom.cardStyle}
+                  showLanguageChoice={design.custom.allowCustomerLanguageChoice}
+                  onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button variant="outline" onClick={() => setPreviewStyle(null)}>Close preview</Button>
+                {design.style !== previewStyle && (
+                  <Button
+                    variant="hero"
+                    disabled={busy}
+                    onClick={() => {
+                      const next = { ...design, style: previewStyle };
+                      setDesign(next);
+                      void saveDesign(next, `Activated "${getStyleMeta(previewStyle).name}"`);
+                      setPreviewStyle(null);
+                    }}
+                  >
+                    <Check className="size-4" aria-hidden /> Activate {getStyleMeta(previewStyle).name}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

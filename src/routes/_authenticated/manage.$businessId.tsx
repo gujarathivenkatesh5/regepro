@@ -39,6 +39,7 @@ import { SalesReportsTab } from "@/components/crm/SalesReportsTab";
 import { ContentTab } from "@/components/manage/ContentTab";
 import { GrowthTab } from "@/components/manage/GrowthTab";
 import { JourneyTab } from "@/components/manage/JourneyTab";
+import { PublicReviewDesignTab } from "@/components/manage/PublicReviewDesignTab";
 import { PublicLinksTab } from "@/components/manage/PublicLinksTab";
 import { UniversalQrMaker } from "@/components/manage/UniversalQrMaker";
 import { OrganisationTab } from "@/components/manage/OrganisationTab";
@@ -118,6 +119,7 @@ const TABS = [
   "checklist",
   "ai",
   "journey",
+  "page_design",
   "links",
   "organisation",
   "locations",
@@ -230,6 +232,7 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
       { id: "links", label: "Public links & QR codes" },
       { id: "setup", label: "Business setup" },
       { id: "journey", label: "Customer journey" },
+      { id: "page_design", label: "Review page design" },
       { id: "checklist", label: "Review checklist" },
       { id: "ai", label: "AI review settings" },
       { id: "aiconfig", label: "AI & API configuration" },
@@ -744,6 +747,7 @@ function ManagePage() {
                     {current === "ai" && <AiSettingsTab businessId={businessId} />}
                     {current === "aiconfig" && <BusinessAiHub businessId={businessId} />}
                     {current === "journey" && <JourneyTab businessId={businessId} />}
+                    {current === "page_design" && <PublicReviewDesignTab businessId={businessId} />}
                     {current === "feedback" && <FeedbackTab businessId={businessId} />}
                     {current === "drafts" && <DraftsTab businessId={businessId} />}
                     {current === "setup" && (

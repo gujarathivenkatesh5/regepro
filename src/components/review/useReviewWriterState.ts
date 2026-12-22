@@ -1,0 +1,407 @@
+// Single shared state & rules hook consumed by ALL 8 public review page styles.
+// Guarantees zero duplicate logic, strict adherence to review-rules / review-page-config,
+// and explicit click-only AI generation (src/components/review/AGENTS.md).
+import { useMemo, useState } from "react";
+import {
+  findRelatedAddOnServices,
+  resolveDynamicAspects,
+  reviewPageUiCopy,
+} from "@/lib/review-page-config";
+import {
+  checklistForServices,
+  filterStaffForServices,
+  hasEnoughToWrite,
+  languagesFor,
+  MAX_SELECTED_STAFF,
+  MIN_EXPERIENCE_LENGTH,
+  REVIEW_LENGTHS_OPTIONS,
+  REVIEW_TONES,
+  type ChecklistItem,
+  type ReviewSettings,
+  type ServiceItem,
+  type StaffMember,
+} from "@/lib/review-rules";
+import type { WriterOptions } from "@/components/review/ReviewOptions";
+import type { ButtonStyle, CardStyle } from "@/lib/review-page-styles";
+
+export type WriterInput = {
+  serviceIds: string[];
+  subServices: string[];
+  checklistIds: string[];
+  /** Dynamic category/service experience aspect labels (whitelisted server-side). */
+  experienceAspects?: string[];
+  /** Primary confirmed staff name (first selected) — kept for backwards compatibility. */
+  staffName: string | null;
+  /** All selected staff names (1–6) when the customer credits multiple people. */
+  staffNames?: string[];
+  /** Optional customer note per selected staff member (key = exact staff name). */
+  staffNotes?: Record<string, string>;
+  /** Optional service attribution per selected staff member (key = staff name, value = service IDs). */
+  staffServiceMap?: Record<string, string[]>;
+  experience: string;
+};
+
+export type ReviewWriterProps = {
+  services: ServiceItem[];
+  staff: StaffMember[];
+  /** Staff member chosen by scanning their QR; the customer can still change it. */
+  initialStaffName?: string | null;
+  businessType?: string | null;
+  industryCategory?: string | null;
+  checklist: ChecklistItem[];
+  settings: ReviewSettings;
+  options: WriterOptions;
+  onOptionsChange: (o: WriterOptions) => void;
+  busy: boolean;
+  onWrite: (v: WriterInput) => void;
+  /** Active star rating (1–5 or 0 if unset) — used by reaction and adaptive styles. */
+  rating?: number;
+  /** Design overrides applied by the business owner. */
+  buttonStyle?: ButtonStyle;
+  cardStyle?: CardStyle;
+  /** When false (default), language is auto-detected from owner settings/browser and never asked manually. */
+  showLanguageChoice?: boolean;
+};
+
+type QuickPromptSet = {
+  placeholder: string;
+  phrases: readonly string[];
+};
+
+const QUICK_PROMPTS_BY_TYPE: Readonly<Record<string, QuickPromptSet>> = {
+  photography_videography: {
+    placeholder: "e.g. Calm coordination, natural photos, smooth delivery…",
+    phrases: ["Felt comfortable during the shoot", "Great coordination on time", "Loved the final results"],
+  },
+  healthcare_wellness: {
+    placeholder: "e.g. Clear explanation, polite staff, clean space…",
+    phrases: ["Clear and reassuring explanation", "Clean and calm facility", "Caring and polite staff"],
+  },
+  food_beverage: {
+    placeholder: "e.g. Fresh taste, quick service, comfortable seating…",
+    phrases: ["Fresh and tasty food", "Quick and polite service", "Comfortable atmosphere"],
+  },
+  beauty_personal_care: {
+    placeholder: "e.g. Listened to my preference, hygienic setup, loved the look…",
+    phrases: ["Listened to what I wanted", "Neat and hygienic setup", "Loved the final result"],
+  },
+  jewelry_accessories: {
+    placeholder: "e.g. Nice designs, patient guidance, clear billing…",
+    phrases: ["Patient and helpful guidance", "Nice collection of designs", "Clear and honest billing"],
+  },
+  retail_ecommerce: {
+    placeholder: "e.g. Good quality, helpful staff, easy checkout…",
+    phrases: ["Helpful staff guidance", "Good product quality", "Smooth billing experience"],
+  },
+  automotive: {
+    placeholder: "e.g. Explained clearly, ready on time, clean handover…",
+    phrases: ["Explained the work clearly", "Ready on promised time", "Transparent estimate"],
+  },
+  education_coaching: {
+    placeholder: "e.g. Clear teaching, supportive guidance, helpful doubt clearing…",
+    phrases: ["Easy-to-follow teaching", "Helpful doubt clearing", "Supportive faculty"],
+  },
+  travel_tourism: {
+    placeholder: "e.g. Clean rooms, smooth check-in, warm hospitality…",
+    phrases: ["Clean and comfortable stay", "Smooth check-in", "Warm and helpful staff"],
+  },
+  events_entertainment: {
+    placeholder: "e.g. Well-coordinated schedule, polite crew, great setup…",
+    phrases: ["Well-coordinated from start to finish", "Polite and responsive team", "Great overall setup"],
+  },
+  home_services_repairs: {
+    placeholder: "e.g. Arrived on time, explained the fix, left things neat…",
+    phrases: ["Arrived on time", "Fixed neatly and cleanly", "Fair and clear pricing"],
+  },
+};
+
+const DEFAULT_QUICK_PROMPTS: QuickPromptSet = {
+  placeholder: "e.g. Friendly team, smooth process, great quality…",
+  phrases: ["Friendly and helpful team", "Smooth and easy experience", "Good quality and timely service"],
+};
+
+export function staffInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+}
+
+function appendPhrase(current: string, addition: string): string {
+  const clean = addition.trim();
+  if (!clean) return current;
+  const trimmed = current.trim();
+  if (!trimmed) return clean.slice(0, 1000);
+  const sep = /[.!?,;:\n]$/.test(trimmed) ? " " : ", ";
+  return `${trimmed}${sep}${clean}`.slice(0, 1000);
+}
+
+export function useReviewWriterState(props: ReviewWriterProps) {
+  const {
+    services,
+    staff,
+    initialStaffName = null,
+    businessType,
+    industryCategory,
+    checklist,
+    settings,
+    options,
+    onWrite,
+  } = props;
+
+  const [serviceIds, setServiceIds] = useState<string[]>([]);
+  const [serviceQuery, setServiceQuery] = useState("");
+  const [subs, setSubs] = useState<string[]>([]);
+  const [selectedStaff, setSelectedStaff] = useState<string[]>(initialStaffName ? [initialStaffName] : []);
+  const [staffNotes, setStaffNotes] = useState<Record<string, string>>({});
+  const [staffServiceMap, setStaffServiceMap] = useState<Record<string, string[]>>({});
+  const [showAllStaff, setShowAllStaff] = useState(false);
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [pickedAspects, setPickedAspects] = useState<string[]>([]);
+  const [experience, setExperience] = useState("");
+  const [optionsOpen, setOptionsOpen] = useState(false);
+
+  const copy = useMemo(() => reviewPageUiCopy(options.language), [options.language]);
+  const quickPrompts = useMemo(() => {
+    const key = (businessType ?? "").trim().toLowerCase();
+    return QUICK_PROMPTS_BY_TYPE[key] ?? DEFAULT_QUICK_PROMPTS;
+  }, [businessType]);
+
+  const chosen = useMemo(() => services.filter((s) => serviceIds.includes(s.id)), [services, serviceIds]);
+  const withItems = useMemo(() => chosen.filter((s) => s.sub_services.length > 0), [chosen]);
+  const relatedAddOns = useMemo(
+    () => findRelatedAddOnServices(services, serviceIds, 6),
+    [services, serviceIds],
+  );
+  const matchingServices = useMemo(() => {
+    const q = serviceQuery.trim().toLowerCase();
+    if (!q) return services;
+    return services.filter(
+      (s) =>
+        serviceIds.includes(s.id) ||
+        s.name.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q) ||
+        s.sub_services.some((x) => x.toLowerCase().includes(q)),
+    );
+  }, [services, serviceQuery, serviceIds]);
+
+  const visibleChecklist = useMemo(() => checklistForServices(checklist, serviceIds), [checklist, serviceIds]);
+  const tickedVisible = useMemo(
+    () => ticked.filter((id) => visibleChecklist.some((c) => c.id === id)),
+    [ticked, visibleChecklist],
+  );
+  const dynamicAspects = useMemo(
+    () =>
+      resolveDynamicAspects({
+        businessType,
+        industryCategory,
+        selectedServices: chosen,
+        selectedSubServices: subs,
+        ownerChecklist: visibleChecklist,
+        maxItems: 9,
+      }),
+    [businessType, industryCategory, chosen, subs, visibleChecklist],
+  );
+  const activeAspects = useMemo(
+    () => pickedAspects.filter((label) => dynamicAspects.some((a) => a.label === label)),
+    [pickedAspects, dynamicAspects],
+  );
+
+  const hasWords = experience.trim().length >= MIN_EXPERIENCE_LENGTH;
+  const highlightCount = tickedVisible.length + activeAspects.length;
+  const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount);
+
+  const staffMatch = useMemo(
+    () => filterStaffForServices(staff, chosen, subs),
+    [staff, chosen, subs],
+  );
+  const visibleStaff = useMemo(() => {
+    const base = showAllStaff || !staffMatch.hasSpecialistMatch ? staff : staffMatch.recommended;
+    const seen = new Set(base.map((m) => m.name));
+    const pinned = staff.filter((m) => selectedStaff.includes(m.name) && !seen.has(m.name));
+    return pinned.length ? [...base, ...pinned] : base;
+  }, [showAllStaff, staffMatch, staff, selectedStaff]);
+
+  const selectedStaffObjects = useMemo(
+    () =>
+      selectedStaff
+        .map((name) => staff.find((m) => m.name === name))
+        .filter((m): m is StaffMember => Boolean(m)),
+    [selectedStaff, staff],
+  );
+
+  const canConfigureOptions =
+    (Boolean(props.showLanguageChoice) && languagesFor(settings).length > 1) ||
+    settings.allowLengthChoice ||
+    settings.allowToneChoice;
+  const lengthLabel = REVIEW_LENGTHS_OPTIONS.find((l) => l.id === options.length)?.label ?? options.length;
+  const toneLabel = REVIEW_TONES.find((t) => t.id === options.tone)?.label ?? options.tone;
+
+  function toggleService(id: string) {
+    setServiceIds((cur) => {
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      const allowed = new Set(services.filter((s) => next.includes(s.id)).flatMap((s) => s.sub_services));
+      setSubs((sc) => sc.filter((x) => allowed.has(x)));
+      return next;
+    });
+    setShowAllStaff(false);
+  }
+
+  function toggleSub(label: string) {
+    setSubs((c) => (c.includes(label) ? c.filter((y) => y !== label) : [...c, label]));
+  }
+
+  function toggleChecklist(id: string) {
+    setTicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  }
+
+  function toggleAspect(label: string) {
+    setPickedAspects((cur) => (cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]));
+  }
+
+  function toggleStaffMember(name: string) {
+    setSelectedStaff((cur) => {
+      if (cur.includes(name)) return cur.filter((x) => x !== name);
+      if (cur.length >= MAX_SELECTED_STAFF) return cur;
+      return [...cur, name];
+    });
+  }
+
+  function clearStaff() {
+    setSelectedStaff([]);
+    setStaffNotes({});
+    setStaffServiceMap({});
+  }
+
+  function setStaffNote(name: string, note: string) {
+    setStaffNotes((prev) => ({ ...prev, [name]: note }));
+  }
+
+  function toggleStaffService(staffName: string, serviceId: string) {
+    setStaffServiceMap((prev) => {
+      const cur = prev[staffName] ?? [];
+      const next = cur.includes(serviceId) ? cur.filter((x) => x !== serviceId) : [...cur, serviceId];
+      if (!next.length) {
+        const copyMap = { ...prev };
+        delete copyMap[staffName];
+        return copyMap;
+      }
+      return { ...prev, [staffName]: next };
+    });
+  }
+
+  function insertStarterPhrase(phrase: string) {
+    setExperience((cur) => {
+      const lower = cur.toLowerCase();
+      const target = phrase.toLowerCase();
+      if (lower.includes(target)) {
+        const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return cur
+          .replace(new RegExp(`(^|,\\s*|\\.\\s*)${escaped}(,\\s*|\\.\\s*|$)`, "i"), (_m, before: string, after: string) =>
+            before && after ? before : "",
+          )
+          .replace(/^[,.\s]+|[,.\s]+$/g, "");
+      }
+      return appendPhrase(cur, phrase);
+    });
+  }
+
+  function handleVoiceText(spoken: string) {
+    setExperience((cur) => {
+      const trimmed = cur.trim();
+      if (!trimmed) return spoken.slice(0, 1000);
+      return `${trimmed} ${spoken}`.slice(0, 1000);
+    });
+  }
+
+  function resetSelections() {
+    setServiceIds([]);
+    setSubs([]);
+    setTicked([]);
+    setPickedAspects([]);
+    setSelectedStaff(initialStaffName ? [initialStaffName] : []);
+    setStaffNotes({});
+    setStaffServiceMap({});
+    setExperience("");
+    setServiceQuery("");
+  }
+
+  function buildPayload(): WriterInput {
+    const cleanNotes: Record<string, string> = {};
+    const cleanMap: Record<string, string[]> = {};
+    for (const name of selectedStaff) {
+      const note = (staffNotes[name] ?? "").trim();
+      if (note) cleanNotes[name] = note;
+      const mapped = (staffServiceMap[name] ?? []).filter((id) => serviceIds.includes(id));
+      if (mapped.length > 0) cleanMap[name] = mapped;
+    }
+    return {
+      serviceIds,
+      subServices: subs,
+      checklistIds: tickedVisible,
+      ...(activeAspects.length > 0 ? { experienceAspects: activeAspects } : {}),
+      staffName: selectedStaff[0] ?? null,
+      ...(selectedStaff.length > 0 ? { staffNames: selectedStaff } : {}),
+      ...(Object.keys(cleanNotes).length > 0 ? { staffNotes: cleanNotes } : {}),
+      ...(Object.keys(cleanMap).length > 0 ? { staffServiceMap: cleanMap } : {}),
+      experience: experience.trim(),
+    };
+  }
+
+  function submit() {
+    if (!ready) return;
+    onWrite(buildPayload());
+  }
+
+  return {
+    props,
+    serviceIds,
+    serviceQuery,
+    setServiceQuery,
+    subs,
+    selectedStaff,
+    staffNotes,
+    staffServiceMap,
+    showAllStaff,
+    setShowAllStaff,
+    ticked,
+    pickedAspects,
+    experience,
+    setExperience,
+    optionsOpen,
+    setOptionsOpen,
+    copy,
+    quickPrompts,
+    chosen,
+    withItems,
+    relatedAddOns,
+    matchingServices,
+    visibleChecklist,
+    tickedVisible,
+    dynamicAspects,
+    activeAspects,
+    hasWords,
+    highlightCount,
+    ready,
+    staffMatch,
+    visibleStaff,
+    selectedStaffObjects,
+    canConfigureOptions,
+    lengthLabel,
+    toneLabel,
+    toggleService,
+    toggleSub,
+    toggleChecklist,
+    toggleAspect,
+    toggleStaffMember,
+    clearStaff,
+    setStaffNote,
+    toggleStaffService,
+    insertStarterPhrase,
+    handleVoiceText,
+    resetSelections,
+    submit,
+  };
+}
+
+export type ReviewWriterState = ReturnType<typeof useReviewWriterState>;

@@ -4,6 +4,7 @@
 // button is shown for every rating — there is deliberately no setting that hides it.
 import { z } from "zod";
 import { EMAIL_RE, PHONE_RE } from "./review-rules";
+import { parsePageDesign, type ReviewPageDesignConfig } from "./review-page-styles";
 
 export const JOURNEY_ACTIONS = ["ai_review", "private_feedback", "google", "message"] as const;
 export type JourneyAction = (typeof JOURNEY_ACTIONS)[number];
@@ -58,6 +59,7 @@ export type JourneyConfig = {
   googleLabel: string;
   stars: Record<1 | 2 | 3 | 4 | 5, StarStep>;
   questions: JourneyQuestion[];
+  pageDesign?: ReviewPageDesignConfig;
 };
 
 const lowStep: StarStep = {
@@ -124,6 +126,7 @@ export function parseJourney(raw: unknown): JourneyConfig {
     googleLabel: str(r["googleLabel"], 60, ""),
     stars,
     questions,
+    pageDesign: parsePageDesign(r["pageDesign"]),
   };
 }
 

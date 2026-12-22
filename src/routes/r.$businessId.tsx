@@ -3,7 +3,7 @@ import { recordReviewEvent } from "@/lib/review-tracking.functions";
 import type { ReviewTrackingEvent } from "@/lib/review-tracking";
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { z } from "zod";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
@@ -40,6 +40,13 @@ import type { RefineAction } from "@/lib/growth-prompts";
 import { getBusinessType } from "@/lib/business-types";
 import { classificationLabel } from "@/lib/industry-directory";
 import {
+  DEFAULT_PAGE_DESIGN,
+  detectCustomerLanguage,
+  resolveActiveStyle,
+  reviewDesignCssVars,
+  type ReviewPageDesignConfig,
+} from "@/lib/review-page-styles";
+import {
   actionsFor,
   checkAnswers,
   checkPrivateFeedback,
@@ -50,17 +57,7 @@ import {
   type StarStep,
 } from "@/lib/review-journey";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
-import {
-  buildStaffList,
-  businessAvailability,
-  filterServicesForDepartment,
-  filterServicesForGender,
-  reviewDestination,
-  type AccountStatus,
-  type Gender,
-  type ServiceItem,
-  type SubscriptionStatus,
-} from "@/lib/review-rules";
+import { resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
 
 export const Route = createFileRoute("/r/$businessId")({
   staticData: { sitemap: false },
@@ -212,6 +209,24 @@ function ReviewPage() {
   const [review, setReview] = useState<GeneratedReview | null>(null);
   const [streamRequest, setStreamRequest] = useState<ReviewStreamRequest | null>(null);
   const [options, setOptions] = useState<WriterOptions>(() => writerDefaults(settings));
+  const autoDetectedForRef = useRef<string | null>(null);
+  // Pre-select the visitor's preferred language once per business strictly inside the owner's allowed list
+  // without clobbering manual picks during live config refreshes.
+  useEffect(() => {
+    if (autoDetectedForRef.current !== business.id) {
+      autoDetectedForRef.current = business.id;
+      const locales = navigator.languages?.length ? navigator.languages : [navigator.language];
+      const detected = detectCustomerLanguage(settings, locales);
+      const next = resolveWriterChoice(settings, {
+        language: detected,
+        tone: settings.defaultTone,
+        length: settings.defaultLength,
+      });
+      setOptions(next);
+      return;
+    }
+    setOptions((cur) => resolveWriterChoice(settings, cur));
+  }, [business.id, settings]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [chosenAction, setChosenAction] = useState<JourneyAction | null>(null);
   // One answer per visit: a single location is chosen for the customer, and the choice survives a reload.
@@ -453,9 +468,13 @@ function ReviewPage() {
     if (event === "review_returned") sessionStorage.removeItem(`review-return:${business.id}`);
   }
 
+  const pageDesign = journey.pageDesign ?? DEFAULT_PAGE_DESIGN;
+  const activeLocationId = qrLocked?.kind === "location" ? qrLocked.id : place.kind === "location" ? place.id : null;
+  const activePageStyle = resolveActiveStyle(pageDesign, activeLocationId);
+
   if (!availability.available) {
     return (
-      <Shell business={business} categoryLabel={categoryDisplay}>
+      <Shell business={business} categoryLabel={categoryDisplay} design={pageDesign}>
         <div className="glass rounded-3xl p-6 text-center">
           <Lock className="mx-auto size-8 text-muted-foreground" />
           <h2 className="mt-3 text-xl font-semibold">Reviews are paused</h2>
@@ -491,7 +510,7 @@ function ReviewPage() {
   const platformNames = platforms.map((p) => p.name).filter((n, i, all) => all.indexOf(n) === i).join(", ");
 
   return (
-    <Shell business={business} categoryLabel={categoryDisplay}>
+    <Shell business={business} categoryLabel={categoryDisplay} design={pageDesign}>
       {availability.demoDaysLeft !== null && availability.demoDaysLeft <= 7 && (
         <p className="mb-4 flex items-center justify-center gap-2 rounded-2xl bg-warning/15 px-3 py-2 text-xs font-medium text-warning">
           <AlertTriangle className="size-4" /> Demo page · {availability.demoDaysLeft} day
@@ -572,6 +591,7 @@ function ReviewPage() {
 
       {active === "ai_review" && actions?.aiWriter && (
         <ReviewWriter
+          styleId={activePageStyle}
           services={visibleServices}
           staff={writerStaff}
           initialStaffName={scanned?.name ?? null}
@@ -582,6 +602,10 @@ function ReviewPage() {
           options={options}
           onOptionsChange={setOptions}
           busy={loading}
+          rating={rating}
+          buttonStyle={pageDesign.custom.buttonStyle}
+          cardStyle={pageDesign.custom.cardStyle}
+          showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
           onWrite={(v) => placeOk() && answersOk() && write(v)}
         />
       )}
@@ -683,6 +707,7 @@ function ReviewPage() {
         platforms={dialogPlatforms}
         onTrack={recordProgress}
         settings={settings}
+        showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
         onRefine={async (text: string, action: RefineAction) => {
           const safeRating = rating > 0 ? rating : (review?.draftId ? (draftRatings[review.draftId] ?? 5) : 5);
           const r = await refine({ data: { businessId: business.id, text, action, language: options.language as "English", rating: safeRating } });
@@ -789,31 +814,58 @@ function PrivateFeedbackForm({
 function Shell({
   business,
   categoryLabel,
+  design = DEFAULT_PAGE_DESIGN,
   children,
 }: {
   business: { name: string; location: string; logo_url: string; business_type: string; description?: string };
   categoryLabel?: string;
+  design?: ReviewPageDesignConfig;
   children: ReactNode;
 }) {
   const t = getBusinessType(business.business_type);
+  const custom = design.custom;
+  const scopedVars = useMemo(() => reviewDesignCssVars(custom), [custom]);
+  const shellStyle: CSSProperties = {
+    ...scopedVars,
+    ...(custom.fontFamily ? { fontFamily: `"${custom.fontFamily}", ui-sans-serif, system-ui, sans-serif` } : {}),
+  };
+  const modeClass =
+    custom.backgroundMode === "light"
+      ? "light bg-background text-foreground"
+      : custom.backgroundMode === "dark"
+        ? "dark bg-background text-foreground"
+        : custom.backgroundMode === "gradient"
+          ? "bg-gradient-to-b from-primary/[0.14] via-background to-background"
+          : "";
+  const heading = custom.welcomeTitle.trim() || business.name || "Our Business";
+  const subtitle = custom.welcomeSubtitle.trim() || business.description || "";
   return (
-    <div className="relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10">
+    <div style={shellStyle} className={`relative min-h-screen overflow-x-clip px-3.5 py-6 sm:px-4 sm:py-10 ${modeClass}`}>
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-b from-primary/[0.08] via-primary/[0.02] to-transparent"
       />
       <div className="mx-auto max-w-xl min-w-0">
+        {custom.coverImageUrl && (
+          <img
+            src={custom.coverImageUrl}
+            alt=""
+            className="mb-5 h-32 w-full rounded-3xl border border-border/70 object-cover shadow-sm sm:h-40"
+          />
+        )}
         <header className="mb-6 animate-rise text-center motion-reduce:animate-none">
-          {business.logo_url ? (
-            <img
-              src={business.logo_url}
-              alt={`${business.name} logo`}
-              className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 sm:size-24"
-            />
-          ) : (
-            <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 sm:size-24">
-              <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />
-            </div>
+          {custom.showLogo !== false && (
+            business.logo_url ? (
+              <img
+                src={business.logo_url}
+                alt={`${business.name} logo`}
+                className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 sm:size-24"
+              />
+            ) : (
+              <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 sm:size-24">
+                <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />
+              </div>
+            )
           )}
           <div className="mt-4 flex flex-col items-center gap-1.5">
             {categoryLabel && (
@@ -823,7 +875,7 @@ function Shell({
               </span>
             )}
             <h1 className="break-words text-2xl font-extrabold tracking-tight sm:text-3xl">
-              {business.name || "Our Business"}
+              {heading}
             </h1>
             {business.location && (
               <p className="inline-flex max-w-full items-center justify-center gap-1 text-sm text-muted-foreground">
@@ -832,8 +884,8 @@ function Shell({
               </p>
             )}
           </div>
-          {business.description && (
-            <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-muted-foreground">{business.description}</p>
+          {subtitle && (
+            <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-muted-foreground">{subtitle}</p>
           )}
         </header>
         {children}

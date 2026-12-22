@@ -1,0 +1,180 @@
+// Style 2: Quick Review — ultra-fast one-screen sprint for busy counters and walk-ins.
+import { useState } from "react";
+import { Check, ChevronDown, ChevronUp, Plus, Zap } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { VoiceInput } from "@/components/manage/VoiceInput";
+import { ServiceIcon } from "@/components/icons/CategoryIcon";
+import { cardSurfaceClass } from "@/lib/review-page-styles";
+import { cn } from "@/lib/utils";
+import { chipBase, chipOff, chipOn, CompactOptionsBar, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
+
+export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { services, staff, options } = s.props;
+  const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const topServices = services.slice(0, 6);
+  const topHighlights = s.dynamicAspects.slice(0, 4);
+
+  return (
+    <section
+      id="review-writer"
+      className={cn(
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-rise motion-reduce:animate-none sm:p-5",
+        surface,
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand text-primary-foreground">
+            <Zap className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold tracking-tight sm:text-lg">Quick 10-second review</h2>
+            <p className="text-xs text-muted-foreground">Tap 1–2 items or say a line, then hit Write.</p>
+          </div>
+        </div>
+        {s.ready && (
+          <span className="shrink-0 rounded-full border border-success/40 bg-success/12 px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
+            Ready
+          </span>
+        )}
+      </div>
+
+      {topServices.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {topServices.map((svc) => {
+            const on = s.serviceIds.includes(svc.id);
+            return (
+              <button
+                key={svc.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => s.toggleService(svc.id)}
+                className={cn(chipBase, "min-h-9 px-3 text-xs sm:text-sm", on ? chipOn : chipOff)}
+              >
+                {on ? <Check className="size-3.5 text-primary" aria-hidden /> : <ServiceIcon name={svc.name} className="size-3.5" />}
+                <span>{svc.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {topHighlights.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {topHighlights.map((a) => {
+            const on = s.pickedAspects.includes(a.label);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => s.toggleAspect(a.label)}
+                className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
+              >
+                {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
+                <span>{a.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="grid gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="qr-words" className="text-xs font-medium text-muted-foreground">
+            Quick note (optional)
+          </Label>
+          <VoiceInput compact hideLangPicker={!s.props.showLanguageChoice} defaultLang={options.language} onText={s.handleVoiceText} />
+        </div>
+        <Input
+          id="qr-words"
+          maxLength={300}
+          placeholder={s.quickPrompts.placeholder}
+          value={s.experience}
+          onChange={(e) => s.setExperience(e.target.value)}
+          className="h-11 rounded-xl text-sm"
+        />
+      </div>
+
+      {(services.length > 6 || staff.length > 0 || s.visibleChecklist.length > 0) && (
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
+          className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary hover:underline"
+        >
+          {moreOpen ? <ChevronUp className="size-3.5" aria-hidden /> : <ChevronDown className="size-3.5" aria-hidden />}
+          {moreOpen ? "Hide extra details" : "Add more details or credit staff"}
+        </button>
+      )}
+
+      {moreOpen && (
+        <div className="grid gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-3 animate-rise motion-reduce:animate-none">
+          {services.length > 6 && (
+            <div className="flex flex-wrap gap-1.5">
+              {services.slice(6).map((svc) => {
+                const on = s.serviceIds.includes(svc.id);
+                return (
+                  <button
+                    key={svc.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => s.toggleService(svc.id)}
+                    className={cn(chipBase, "min-h-8 px-2.5 text-xs", on ? chipOn : chipOff)}
+                  >
+                    {svc.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {s.visibleChecklist.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {s.visibleChecklist.slice(0, 8).map((c) => {
+                const on = s.ticked.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => s.toggleChecklist(c.id)}
+                    className={cn(chipBase, "min-h-8 px-2.5 text-xs", on ? chipOn : chipOff)}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {staff.length > 0 && (
+            <div className="grid gap-2">
+              <StaffSpecialistToggle s={s} />
+              <div className="flex flex-wrap gap-1.5">
+              {s.visibleStaff.map((m) => {
+                const on = s.selectedStaff.includes(m.name);
+                return (
+                  <button
+                    key={m.name}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => s.toggleStaffMember(m.name)}
+                    className={cn(chipBase, "min-h-8 px-2.5 text-xs", on ? chipOn : chipOff)}
+                  >
+                    {m.name}
+                  </button>
+                );
+              })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <CompactOptionsBar s={s} idPrefix="qr" />
+      <WriteDraftButton s={s} label="Write quick review" />
+    </section>
+  );
+}

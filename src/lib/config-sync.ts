@@ -54,7 +54,10 @@ export function queryKeysForScope(
     ["customisation-state", businessId],
     ["google-status", businessId],
   ] as const;
-  const reviewConfig = [["public-review-config", businessId]] as const;
+  const reviewConfig = [
+    ["public-review-config", businessId],
+    ["public-review-design", businessId],
+  ] as const;
 
   switch (scope) {
     case "setup":

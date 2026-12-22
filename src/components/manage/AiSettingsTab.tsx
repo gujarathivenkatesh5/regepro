@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { languageLabel } from "@/lib/language-script";
 import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,9 @@ import {
 import { ReviewOptions } from "@/components/review/ReviewOptions";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { parseJourney } from "@/lib/review-journey";
+import { parsePageDesign } from "@/lib/review-page-styles";
+import type { Json } from "@/integrations/supabase/types";
 import { REVIEW_ANGLES } from "@/lib/review-prompt";
 import {
   DEFAULT_REVIEW_SETTINGS,
@@ -65,7 +68,25 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
       };
     },
   });
+  const designQuery = useQuery({
+    queryKey: ["journey", businessId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("review_journeys")
+        .select("config")
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (error) throw error;
+      return parseJourney(data?.config);
+    },
+  });
   const [f, setF, markSaved] = useSavedDraft<Form>(businessId, DEFAULTS, data);
+  const [allowLangChoice, setAllowLangChoice] = useState(true);
+  useEffect(() => {
+    if (designQuery.data?.pageDesign) {
+      setAllowLangChoice(designQuery.data.pageDesign.custom.allowCustomerLanguageChoice);
+    }
+  }, [designQuery.data]);
   const [busy, setBusy] = useState(false);
   const [previewChoice, setPreviewChoice] = useState<{
     language?: string;
@@ -82,7 +103,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
     length: previewChoice.length ?? f.defaultLength,
   });
 
-  async function save(next: Form = f) {
+  async function save(next: Form = f, nextAllowLang: boolean = allowLangChoice) {
     if (!languagesFor(next).includes(next.defaultLanguage)) {
       toast.error("The default language must be one of the allowed languages");
       return;
@@ -101,14 +122,46 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
       custom_instructions: next.customInstructions.trim().slice(0, 500),
       updated_at: new Date().toISOString(),
     });
-    setBusy(false);
     if (error) {
+      setBusy(false);
       toast.error("Couldn't save the settings");
       return;
     }
+    // Sync customer language-switch toggle with review_journeys.config.pageDesign without clobbering star rules/style.
+    const { data: latestJourney, error: jReadErr } = await supabase
+      .from("review_journeys")
+      .select("config")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (!jReadErr) {
+      const baseJourney = parseJourney(latestJourney?.config);
+      const currentDesign = parsePageDesign(baseJourney.pageDesign);
+      if (currentDesign.custom.allowCustomerLanguageChoice !== nextAllowLang) {
+        const merged = {
+          ...baseJourney,
+          pageDesign: {
+            ...currentDesign,
+            custom: { ...currentDesign.custom, allowCustomerLanguageChoice: nextAllowLang },
+          },
+        };
+        const { error: jSaveErr } = await supabase.from("review_journeys").upsert({
+          business_id: businessId,
+          config: merged as unknown as NonNullable<Json>,
+          updated_at: new Date().toISOString(),
+        });
+        if (jSaveErr) {
+          setBusy(false);
+          toast.error("AI settings saved, but couldn't sync the language picker toggle.");
+          markSaved(next);
+          void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
+          return;
+        }
+      }
+    }
+    setBusy(false);
     toast.success("AI settings saved");
     markSaved(next);
-    void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
+    void invalidateBusinessConfig(qc, businessId, ["ai_settings", "journey"]);
   }
 
   if (error)
@@ -224,15 +277,22 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
             </Select>
           </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+            Customers may change language{" "}
+            <Switch
+              checked={allowLangChoice}
+              onCheckedChange={setAllowLangChoice}
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Customers may change the style{" "}
             <Switch
               checked={f.allowToneChoice}
               onCheckedChange={(v) => setF({ ...f, allowToneChoice: v })}
             />
           </label>
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Customers may change the length{" "}
             <Switch
               checked={f.allowLengthChoice}
@@ -287,7 +347,8 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
             variant="ghost"
             onClick={() => {
               setF(DEFAULTS);
-              void save(DEFAULTS);
+              setAllowLangChoice(true);
+              void save(DEFAULTS, true);
             }}
             disabled={busy}
           >
@@ -298,7 +359,13 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
 
       <aside className="glass grid content-start gap-3 rounded-2xl p-5">
         <h3 className="font-semibold">What customers see</h3>
-        <ReviewOptions value={preview} onChange={setPreviewChoice} idPrefix="pv" settings={f} />
+        <ReviewOptions
+          value={preview}
+          onChange={setPreviewChoice}
+          idPrefix="pv"
+          settings={f}
+          showLanguageChoice={allowLangChoice}
+        />
         <p className="text-xs text-muted-foreground">
           Save to apply. Open your review page to try it.
         </p>

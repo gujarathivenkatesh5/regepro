@@ -254,7 +254,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
 
         <div className="flex flex-wrap gap-2">
           <Button variant="hero" onClick={() => save()} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save journey</Button>
-          <Button variant="ghost" onClick={() => { setF(DEFAULT_JOURNEY); void save(DEFAULT_JOURNEY); }} disabled={busy}><RotateCcw /> Reset to defaults</Button>
+          <Button variant="ghost" onClick={() => { const next = { ...DEFAULT_JOURNEY, ...(f.pageDesign ? { pageDesign: f.pageDesign } : {}) }; setF(next); void save(next); }} disabled={busy}><RotateCcw /> Reset to defaults</Button>
         </div>
       </div>
 

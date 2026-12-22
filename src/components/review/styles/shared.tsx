@@ -1,0 +1,197 @@
+// Shared UI primitives used across all 9 review page styles (zero duplication, 100% theme tokens).
+import { Globe, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ReviewOptions } from "@/components/review/ReviewOptions";
+import { languageLabel } from "@/lib/language-script";
+import { buttonAppearanceClass } from "@/lib/review-page-styles";
+import { cn } from "@/lib/utils";
+import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
+
+export const chipBase =
+  "inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-sm font-medium whitespace-normal break-words transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+export const chipOn = "border-primary bg-primary/14 text-foreground shadow-sm ring-1 ring-primary/35";
+export const chipOff =
+  "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
+
+export function CompactOptionsBar({
+  s,
+  idPrefix,
+}: {
+  s: ReviewWriterState;
+  idPrefix: string;
+}) {
+  const { options, onOptionsChange, settings, showLanguageChoice = false } = s.props;
+  return (
+    <div className="grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/20 p-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+          <span
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 py-1 font-medium text-foreground"
+            title={showLanguageChoice ? "Selected review language" : "Auto-detected review language"}
+          >
+            <Globe className="size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="truncate">{languageLabel(options.language)}</span>
+            {!showLanguageChoice && (
+              <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                Auto
+              </span>
+            )}
+          </span>
+          {settings.allowLengthChoice && (
+            <span className="inline-flex items-center rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
+              {s.lengthLabel}
+            </span>
+          )}
+          {settings.allowToneChoice && (
+            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
+              {s.toneLabel}
+            </span>
+          )}
+        </div>
+        {s.canConfigureOptions && (
+          <button
+            type="button"
+            aria-expanded={s.optionsOpen}
+            onClick={() => s.setOptionsOpen((v) => !v)}
+            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
+            {s.optionsOpen ? "Done" : "Change"}
+          </button>
+        )}
+      </div>
+      {s.canConfigureOptions && s.optionsOpen && (
+        <div className="border-t border-border/60 pt-3 animate-rise motion-reduce:animate-none">
+          <ReviewOptions
+            value={options}
+            onChange={onOptionsChange}
+            idPrefix={idPrefix}
+            settings={settings}
+            showLanguageChoice={showLanguageChoice}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function WriteDraftButton({
+  s,
+  label,
+  className,
+}: {
+  s: ReviewWriterState;
+  label?: string;
+  className?: string;
+}) {
+  const btnRadius = buttonAppearanceClass(s.props.buttonStyle ?? "rounded");
+  return (
+    <div className="grid min-w-0 gap-2">
+      <Button
+        type="button"
+        variant="hero"
+        size="lg"
+        className={cn(
+          "min-h-12 w-full text-base font-semibold shadow-glow transition-transform active:scale-[0.98] motion-reduce:active:scale-100",
+          btnRadius,
+          className,
+        )}
+        disabled={!s.ready || s.props.busy}
+        onClick={s.submit}
+      >
+        <Sparkles className={s.props.busy ? "animate-pulse motion-reduce:animate-none" : undefined} aria-hidden />
+        {s.props.busy ? "Crafting your review…" : (label ?? s.copy.writeButton)}
+      </Button>
+      {!s.ready && (
+        <p className="text-center text-xs text-muted-foreground">{s.copy.notSureHint}</p>
+      )}
+    </div>
+  );
+}
+
+/** Shared specialist-match toggle so every style honors specialty filtering + support-staff access. */
+export function StaffSpecialistToggle({ s }: { s: ReviewWriterState }) {
+  if (!s.staffMatch.hasSpecialistMatch) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary/35 px-3 py-2">
+      <p className="text-xs text-muted-foreground" aria-live="polite">
+        {s.showAllStaff
+          ? "Showing the full team."
+          : `Showing matching ${s.staffMatch.matchedLabels.length ? `${s.staffMatch.matchedLabels.join(" & ")} ` : ""}team members.`}
+      </p>
+      <button
+        type="button"
+        onClick={() => s.setShowAllStaff((v) => !v)}
+        className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+      >
+        {s.showAllStaff ? "Matching only" : `Show all (${s.props.staff.length})`}
+      </button>
+    </div>
+  );
+}
+
+/** Shared per-staff note & service attribution panel (`staffServiceMap`) used across styles. */
+export function SelectedStaffDetails({
+  s,
+  idPrefix,
+}: {
+  s: ReviewWriterState;
+  idPrefix: string;
+}) {
+  if (!s.selectedStaffObjects.length) return null;
+  return (
+    <div className="grid min-w-0 gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 animate-rise motion-reduce:animate-none">
+      {s.selectedStaffObjects.map((m) => (
+        <div key={m.name} className="grid min-w-0 gap-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Label htmlFor={`${idPrefix}-note-${m.name}`} className="sr-only">
+              Note for {m.name}
+            </Label>
+            <Input
+              id={`${idPrefix}-note-${m.name}`}
+              maxLength={240}
+              placeholder={`${m.name}${m.role ? ` · ${m.role}` : ""} — optional note`}
+              value={s.staffNotes[m.name] ?? ""}
+              onChange={(e) => s.setStaffNote(m.name, e.target.value)}
+              className="h-9 min-w-0 flex-1 rounded-xl text-sm"
+            />
+            <button
+              type="button"
+              aria-label={`Remove ${m.name}`}
+              onClick={() => s.toggleStaffMember(m.name)}
+              className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          {s.chosen.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
+              <span className="text-[11px] text-muted-foreground">Helped with:</span>
+              {s.chosen.map((svc) => {
+                const mapped = (s.staffServiceMap[m.name] ?? []).includes(svc.id);
+                return (
+                  <button
+                    key={`${m.name}-${svc.id}`}
+                    type="button"
+                    aria-pressed={mapped}
+                    onClick={() => s.toggleStaffService(m.name, svc.id)}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                      mapped
+                        ? chipOn
+                        : "border-border/70 bg-background text-muted-foreground hover:border-primary/40",
+                    )}
+                  >
+                    {svc.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

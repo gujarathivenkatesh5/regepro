@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isRtlLanguage, languageLabel } from "@/lib/language-script";
 import { countWords } from "@/lib/review-quality";
-import { Check, Copy, Eraser, ExternalLink, Loader2, RefreshCw, RotateCcw, Sparkles, Star, Wand2, X } from "lucide-react";
+import { Check, Copy, Eraser, ExternalLink, Globe, Loader2, RefreshCw, RotateCcw, Sparkles, Star, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,8 +42,10 @@ export function ReviewDialog({
   onTrack,
   settings,
   onRefine,
+  showLanguageChoice = false,
 }: {
   settings?: ReviewSettings;
+  showLanguageChoice?: boolean;
   onRefine?: (text: string, action: RefineAction) => Promise<string>;
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -333,8 +335,10 @@ export function ReviewDialog({
             ))}
             <span className="ml-1 text-xs font-semibold text-foreground">{rating}/5</span>
           </div>
-          <Badge variant="outline" className="rounded-full bg-card text-[11px] font-medium">
-            {languageLabel(options.language)}
+          <Badge variant="outline" className="inline-flex items-center gap-1 rounded-full bg-card text-[11px] font-medium">
+            <Globe className="size-3 text-primary" aria-hidden />
+            <span>{languageLabel(options.language)}</span>
+            {!showLanguageChoice && <span className="text-[10px] text-primary">· Auto</span>}
           </Badge>
         </div>
 
@@ -472,11 +476,19 @@ export function ReviewDialog({
           </div>
         )}
 
-        {!loading && (
+        {!loading && (showLanguageChoice || settings?.allowLengthChoice || settings?.allowToneChoice) && (
           <details className="rounded-2xl border border-border/70 bg-secondary/15 p-3">
-            <summary className="cursor-pointer text-xs font-semibold text-foreground sm:text-sm">Change language, style or length</summary>
+            <summary className="cursor-pointer text-xs font-semibold text-foreground sm:text-sm">
+              {showLanguageChoice ? "Change language, style or length" : "Change style or length"}
+            </summary>
             <div className="mt-3">
-              <ReviewOptions value={options} onChange={onOptionsChange} idPrefix="dlg" {...(settings ? { settings } : {})} />
+              <ReviewOptions
+                value={options}
+                onChange={onOptionsChange}
+                idPrefix="dlg"
+                showLanguageChoice={showLanguageChoice}
+                {...(settings ? { settings } : {})}
+              />
             </div>
           </details>
         )}

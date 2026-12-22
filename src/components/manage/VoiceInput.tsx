@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff } from "lucide-react";
+import { Globe, Mic, MicOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -92,6 +92,7 @@ export function VoiceInput({
   onText,
   defaultLang,
   compact = false,
+  hideLangPicker = false,
   className,
 }: {
   onText: (text: string) => void;
@@ -99,6 +100,8 @@ export function VoiceInput({
   defaultLang?: string;
   /** Slimmer layout for customer-facing cards on mobile. */
   compact?: boolean;
+  /** When true, uses the auto-detected/owner language silently without asking the customer manually. */
+  hideLangPicker?: boolean;
   className?: string;
 }) {
   const [supported, setSupported] = useState(false);
@@ -164,18 +167,33 @@ export function VoiceInput({
 
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
-      <Select value={lang} onValueChange={setLang} disabled={listening}>
-        <SelectTrigger className={cn(compact ? "h-8 w-auto min-w-[7.5rem] max-w-[10rem] rounded-full text-xs" : "h-9 w-40")} aria-label="Voice language">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {VOICE_LANGS.map((l) => (
-            <SelectItem key={l.id} value={l.id}>
-              {l.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {hideLangPicker ? (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full border border-border/70 bg-card/80 px-2.5 text-muted-foreground",
+            compact ? "h-8 text-[11px]" : "h-9 text-xs",
+          )}
+          title="Auto-detected voice language"
+        >
+          <Globe className="size-3 shrink-0 text-primary" aria-hidden />
+          <span className="max-w-[8rem] truncate">
+            {VOICE_LANGS.find((l) => l.id === lang)?.label ?? lang}
+          </span>
+        </span>
+      ) : (
+        <Select value={lang} onValueChange={setLang} disabled={listening}>
+          <SelectTrigger className={cn(compact ? "h-8 w-auto min-w-[7.5rem] max-w-[10rem] rounded-full text-xs" : "h-9 w-40")} aria-label="Voice language">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {VOICE_LANGS.map((l) => (
+              <SelectItem key={l.id} value={l.id}>
+                {l.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       <Button
         type="button"
         variant={listening ? "destructive" : "glass"}

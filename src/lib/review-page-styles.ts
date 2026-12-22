@@ -1,0 +1,423 @@
+// Universal Public Review Page Styles & Design Customization Registry.
+// Pure, framework-agnostic rules shared by:
+//   - Owner dashboard ("Public Review Page Design" tab + live preview)
+//   - Public review route (/r/$businessId, QR codes, NFC links, location overrides)
+//   - All 8 customer-facing style components (one shared AI review engine, zero duplication)
+import { z } from "zod";
+import { SAFE_FONTS } from "./theme-catalog";
+import { customColorVars, hexToOklch, readableTextOn } from "./theme";
+import { detectBrowserReviewUiLanguage } from "./review-page-config";
+import { languagesFor, type ReviewSettings } from "./review-rules";
+
+export const REVIEW_PAGE_STYLE_IDS = [
+  "studio",
+  "classic",
+  "quick",
+  "step_by_step",
+  "conversational",
+  "cards",
+  "emoji",
+  "voice",
+  "adaptive",
+] as const;
+export type ReviewPageStyleId = (typeof REVIEW_PAGE_STYLE_IDS)[number];
+
+export const BACKGROUND_MODES = ["auto", "light", "dark", "gradient"] as const;
+export type BackgroundMode = (typeof BACKGROUND_MODES)[number];
+
+export const BUTTON_STYLES = ["pill", "rounded", "sharp", "gradient"] as const;
+export type ButtonStyle = (typeof BUTTON_STYLES)[number];
+
+export const CARD_STYLES = ["glass", "solid", "outlined", "soft"] as const;
+export type CardStyle = (typeof CARD_STYLES)[number];
+
+export type ReviewPageStyleMeta = {
+  id: ReviewPageStyleId;
+  name: string;
+  tagline: string;
+  description: string;
+  bestFor: string;
+  speedLabel: string;
+  highlights: readonly string[];
+};
+
+export const REVIEW_PAGE_STYLES: readonly ReviewPageStyleMeta[] = [
+  {
+    id: "studio",
+    name: "Interactive Studio",
+    tagline: "Own-words & voice first, guided single scroll",
+    description:
+      "The previous upgraded studio layout: quick-jump step pills, voice + phrase starters on top, 2-column service cards, progressive highlights and collapsible team credit.",
+    bestFor: "All businesses wanting the complete single-page studio",
+    speedLabel: "Previous",
+    highlights: ["Voice & own-words hero", "Quick-jump step pills", "Progressive cards & team"],
+  },
+  {
+    id: "classic",
+    name: "Classic Form",
+    tagline: "Everything visible on one clean page",
+    description:
+      "Displays services, highlights, optional team credit, own-words box, language options and AI draft writer together on one familiar scrollable layout.",
+    bestFor: "Clinics, offices, services & detailed visits",
+    speedLabel: "Familiar",
+    highlights: ["Single scrollable view", "All optional fields visible", "Zero surprises"],
+  },
+  {
+    id: "quick",
+    name: "Quick Review",
+    tagline: "Fastest path from scan to draft",
+    description:
+      "A minimal one-screen sprint with essential quick taps, a short note box, compact language switch and an instant AI review button.",
+    bestFor: "Busy counters, cafes, takeaways & retail",
+    speedLabel: "10 sec",
+    highlights: ["Ultra-low scrolling", "Instant quick taps", "Optional extras tucked away"],
+  },
+  {
+    id: "step_by_step",
+    name: "Step-by-Step Interactive",
+    tagline: "One joyful question at a time",
+    description:
+      "Guides customers through focused cards with an animated progress bar, Back/Next/Skip buttons, quick-jump pills and a review recipe summary.",
+    bestFor: "Salons, studios, showrooms & most businesses",
+    speedLabel: "Balanced",
+    highlights: ["Animated progress bar", "Skippable focused cards", "Review recipe summary"],
+  },
+  {
+    id: "conversational",
+    name: "Conversational AI",
+    tagline: "Feels like chatting with a friendly host",
+    description:
+      "Turns review collection into a natural chat thread with quick-reply chips, typed answers and voice notes — no stiff form boxes.",
+    bestFor: "Boutiques, hospitality, coaching & creators",
+    speedLabel: "Friendly",
+    highlights: ["Chat-bubble flow", "Quick-reply chips", "Type or speak naturally"],
+  },
+  {
+    id: "cards",
+    name: "Interactive Cards",
+    tagline: "Visual icon cards & rich touch selection",
+    description:
+      "Big tactile icon cards, expandable sub-option pills, visual highlight tiles and avatar team cards built for effortless thumb tapping.",
+    bestFor: "Restaurants, jewellery, spas, events & retail",
+    speedLabel: "Visual",
+    highlights: ["Large icon cards", "Multi-select highlights", "Thumb-friendly grid"],
+  },
+  {
+    id: "emoji",
+    name: "Emoji & Reaction",
+    tagline: "Tap reactions & mood icons in seconds",
+    description:
+      "Playful visual satisfaction icons and contextual follow-up reaction pills make sharing feedback effortless and expressive.",
+    bestFor: "Youth brands, F&B, fitness & walk-in stores",
+    speedLabel: "Playful",
+    highlights: ["Reaction icon picker", "Smart follow-up chips", "High engagement"],
+  },
+  {
+    id: "voice",
+    name: "Voice Review",
+    tagline: "Speak naturally, edit text, draft with AI",
+    description:
+      "Leads with a prominent microphone recorder and live editable transcript, with seamless text fallback when a mic is unavailable or denied.",
+    bestFor: "Hands-busy visitors, seniors & regional speakers",
+    speedLabel: "Hands-free",
+    highlights: ["Speech-to-text hero", "Editable transcript", "Text fallback always ready"],
+  },
+  {
+    id: "adaptive",
+    name: "Adaptive AI Journey",
+    tagline: "Dynamically shapes itself to each visit",
+    description:
+      "Chooses the smartest mix of quick taps, cards, voice prompts and short follow-ups based on business type, rating, catalog size and answers.",
+    bestFor: "Multi-service brands & diverse customer groups",
+    speedLabel: "Smart",
+    highlights: ["Context-aware flow", "Skips redundant steps", "Adapts to every rating"],
+  },
+];
+
+export const DEFAULT_REVIEW_PAGE_STYLE: ReviewPageStyleId = "step_by_step";
+
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+const SAFE_HTTPS_RE = /^https:\/\/[^\s<>"]+$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const ALLOWED_REVIEW_FONTS = ["", ...SAFE_FONTS] as const;
+
+export const customDesignSchema = z.object({
+  primaryColor: z.string().regex(HEX_RE).or(z.literal("")).catch(""),
+  secondaryColor: z.string().regex(HEX_RE).or(z.literal("")).catch(""),
+  backgroundMode: z.enum(BACKGROUND_MODES).catch("auto"),
+  fontFamily: z.string().max(60).catch(""),
+  buttonStyle: z.enum(BUTTON_STYLES).catch("rounded"),
+  cardStyle: z.enum(CARD_STYLES).catch("glass"),
+  welcomeTitle: z.string().max(120).catch(""),
+  welcomeSubtitle: z.string().max(200).catch(""),
+  coverImageUrl: z.string().max(500).catch(""),
+  showLogo: z.boolean().catch(true),
+  /** True by default (matches existing businesses): auto-detect pre-selects, customers can switch inside owner's allowed list. */
+  allowCustomerLanguageChoice: z.boolean().catch(true),
+});
+
+export type ReviewPageCustomDesign = z.infer<typeof customDesignSchema>;
+
+export const DEFAULT_CUSTOM_DESIGN: ReviewPageCustomDesign = {
+  primaryColor: "",
+  secondaryColor: "",
+  backgroundMode: "auto",
+  fontFamily: "",
+  buttonStyle: "rounded",
+  cardStyle: "glass",
+  welcomeTitle: "",
+  welcomeSubtitle: "",
+  coverImageUrl: "",
+  showLogo: true,
+  allowCustomerLanguageChoice: true,
+};
+
+export type ReviewPageDesignConfig = {
+  style: ReviewPageStyleId;
+  locationOverrides: Record<string, ReviewPageStyleId>;
+  custom: ReviewPageCustomDesign;
+};
+
+export const DEFAULT_PAGE_DESIGN: ReviewPageDesignConfig = {
+  style: DEFAULT_REVIEW_PAGE_STYLE,
+  locationOverrides: {},
+  custom: DEFAULT_CUSTOM_DESIGN,
+};
+
+const isStyleId = (v: unknown): v is ReviewPageStyleId =>
+  typeof v === "string" && (REVIEW_PAGE_STYLE_IDS as readonly string[]).includes(v);
+
+/** Safely parses persisted pageDesign JSON; unknown/invalid fields fall back cleanly to defaults. */
+export function parsePageDesign(raw: unknown): ReviewPageDesignConfig {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const style: ReviewPageStyleId = isStyleId(o["style"]) ? o["style"] : DEFAULT_REVIEW_PAGE_STYLE;
+
+  const overrides: Record<string, ReviewPageStyleId> = {};
+  const rawOverrides = o["locationOverrides"];
+  if (rawOverrides && typeof rawOverrides === "object" && !Array.isArray(rawOverrides)) {
+    let count = 0;
+    for (const [k, v] of Object.entries(rawOverrides as Record<string, unknown>)) {
+      if (count >= 100) break;
+      if (UUID_RE.test(k) && isStyleId(v)) {
+        overrides[k] = v;
+        count++;
+      }
+    }
+  }
+
+  const rawCustom =
+    o["custom"] && typeof o["custom"] === "object"
+      ? (o["custom"] as Record<string, unknown>)
+      : {};
+  const parsedCustom = customDesignSchema.parse(rawCustom);
+  const safeFont = (ALLOWED_REVIEW_FONTS as readonly string[]).includes(parsedCustom.fontFamily)
+    ? parsedCustom.fontFamily
+    : "";
+  const safeCover = SAFE_HTTPS_RE.test(parsedCustom.coverImageUrl.trim())
+    ? parsedCustom.coverImageUrl.trim()
+    : "";
+
+  return {
+    style,
+    locationOverrides: overrides,
+    custom: {
+      ...parsedCustom,
+      primaryColor: parsedCustom.primaryColor.toLowerCase(),
+      secondaryColor: parsedCustom.secondaryColor.toLowerCase(),
+      fontFamily: safeFont,
+      coverImageUrl: safeCover,
+    },
+  };
+}
+
+/** Resolves the active page style: location override if configured, otherwise the business's main style. */
+export function resolveActiveStyle(
+  design: ReviewPageDesignConfig | null | undefined,
+  locationId?: string | null,
+): ReviewPageStyleId {
+  if (!design) return DEFAULT_REVIEW_PAGE_STYLE;
+  if (locationId && isStyleId(design.locationOverrides[locationId])) {
+    return design.locationOverrides[locationId]!;
+  }
+  return isStyleId(design.style) ? design.style : DEFAULT_REVIEW_PAGE_STYLE;
+}
+
+export function getStyleMeta(id: ReviewPageStyleId): ReviewPageStyleMeta {
+  return REVIEW_PAGE_STYLES.find((s) => s.id === id) ?? REVIEW_PAGE_STYLES.find((s) => s.id === DEFAULT_REVIEW_PAGE_STYLE) ?? REVIEW_PAGE_STYLES[0]!;
+}
+
+/**
+ * Automatically chooses the customer's review language strictly inside the owner's allowed list
+ * so visitors are never asked manually unless the owner enables the picker.
+ */
+export function detectCustomerLanguage(
+  settings: ReviewSettings,
+  browserLocales: readonly string[] = [],
+): string {
+  const allowed = languagesFor(settings);
+  if (!allowed.length) return settings.defaultLanguage || "English";
+  if (allowed.length === 1) return allowed[0]!;
+
+  // Honor an explicit non-English owner default first.
+  const ownerDefault = settings.defaultLanguage;
+  if (ownerDefault && ownerDefault !== "English" && allowed.includes(ownerDefault)) {
+    return ownerDefault;
+  }
+
+  // Otherwise auto-detect from browser locales strictly within owner-permitted languages.
+  for (const locale of browserLocales) {
+    const candidate = detectBrowserReviewUiLanguage(locale);
+    if (candidate && allowed.includes(candidate)) return candidate;
+  }
+
+  return allowed.includes(ownerDefault) ? ownerDefault : allowed[0]!;
+}
+
+/** Suggests a sensible default style for any business category (no single industry hardcoded as exclusive). */
+export function categoryDefaultStyle(
+  businessType?: string | null,
+  industryCategory?: string | null,
+): ReviewPageStyleId {
+  const key = `${(businessType ?? "").trim().toLowerCase()} ${(industryCategory ?? "").trim().toLowerCase()}`;
+  if (/\b(food_beverage|cafe|bakery|restaurant|quick_service|retail_ecommerce)\b/.test(key)) return "cards";
+  if (/\b(healthcare_wellness|legal_notary|government_public|finance_banking)\b/.test(key)) return "classic";
+  if (/\b(hospitality|travel_tourism|education_coaching|business_professional)\b/.test(key)) return "conversational";
+  if (/\b(sports_fitness|events_entertainment)\b/.test(key)) return "emoji";
+  if (/\b(home_services_repairs|automotive|rentals_leasing)\b/.test(key)) return "quick";
+  return DEFAULT_REVIEW_PAGE_STYLE;
+}
+
+/** Builds scoped inline CSS variables for the review page wrapper using the single theme engine. */
+export function reviewDesignCssVars(custom: ReviewPageCustomDesign): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const colors: { primary?: string; secondary?: string } = {};
+  if (HEX_RE.test(custom.primaryColor)) colors.primary = custom.primaryColor;
+  if (HEX_RE.test(custom.secondaryColor)) colors.secondary = custom.secondaryColor;
+  Object.assign(vars, customColorVars(colors));
+
+  if (custom.primaryColor && custom.secondaryColor && HEX_RE.test(custom.primaryColor) && HEX_RE.test(custom.secondaryColor)) {
+    const p = hexToOklch(custom.primaryColor);
+    const s = hexToOklch(custom.secondaryColor);
+    if (p && s) {
+      vars["--gradient-brand"] = `linear-gradient(125deg, ${p}, ${s})`;
+      vars["--primary-foreground"] = readableTextOn(custom.primaryColor);
+    }
+  }
+  if (custom.fontFamily && (ALLOWED_REVIEW_FONTS as readonly string[]).includes(custom.fontFamily)) {
+    vars["--rgp-review-font"] = `"${custom.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
+  }
+  return vars;
+}
+
+export function cardSurfaceClass(style: CardStyle): string {
+  switch (style) {
+    case "solid":
+      return "bg-card border border-border shadow-md";
+    case "outlined":
+      return "bg-background/95 border-2 border-border shadow-none";
+    case "soft":
+      return "bg-surface-alt border border-border/40 shadow-xs";
+    case "glass":
+    default:
+      return "glass border border-primary/20 shadow-sm";
+  }
+}
+
+export function buttonAppearanceClass(style: ButtonStyle): string {
+  switch (style) {
+    case "pill":
+      return "rounded-full";
+    case "sharp":
+      return "rounded-md";
+    case "gradient":
+      return "rounded-2xl shadow-glow";
+    case "rounded":
+    default:
+      return "rounded-2xl";
+  }
+}
+
+export type AdaptiveStageMode = "reaction" | "cards" | "voice" | "chat" | "quick";
+
+export type AdaptiveFlowPlan = {
+  leadMode: AdaptiveStageMode;
+  reason: string;
+  stages: AdaptiveStageMode[];
+  includeTeamStep: boolean;
+  includeHighlightsStep: boolean;
+};
+
+/**
+ * Pure universal planner for Style #8 ("Adaptive AI Journey").
+ * Picks the optimal interaction mix dynamically from business context and current customer input,
+ * avoiding redundant or irrelevant questions.
+ */
+export function adaptiveFlowPlan(input: {
+  businessType?: string | null | undefined;
+  industryCategory?: string | null | undefined;
+  rating: number;
+  serviceCount: number;
+  staffCount: number;
+  checklistCount: number;
+  hasExperienceText: boolean;
+  selectedServiceCount: number;
+  voiceSupported?: boolean;
+}): AdaptiveFlowPlan {
+  const bt = (input.businessType ?? "").trim().toLowerCase();
+  const cat = (input.industryCategory ?? "").trim().toLowerCase();
+  const stages: AdaptiveStageMode[] = [];
+
+  let leadMode: AdaptiveStageMode = "cards";
+  let reason = "Balanced visual flow tailored to your visit";
+
+  if (input.rating > 0 && input.rating <= 2) {
+    leadMode = input.voiceSupported ? "voice" : "chat";
+    reason = "Focused listening flow so you can explain what went wrong easily";
+    stages.push(leadMode);
+    if (input.serviceCount > 0) stages.push("cards");
+  } else if (input.serviceCount === 0 && input.checklistCount === 0) {
+    leadMode = input.voiceSupported ? "voice" : "chat";
+    reason = "Short conversation flow since no catalog selection is needed";
+    stages.push(leadMode);
+  } else if (
+    /\b(food_beverage|retail_ecommerce|jewelry_accessories|beauty_personal_care|events_entertainment)\b/.test(
+      `${bt} ${cat}`,
+    )
+  ) {
+    leadMode = input.serviceCount >= 2 ? "cards" : "reaction";
+    reason = "Visual quick-tap experience matched to this business category";
+    stages.push(leadMode);
+    if (leadMode === "cards") stages.push("reaction");
+  } else if (
+    /\b(healthcare_wellness|education_coaching|travel_tourism|business_professional_services|legal_notary_compliance)\b/.test(
+      `${bt} ${cat}`,
+    )
+  ) {
+    leadMode = "chat";
+    reason = "Guided Q&A flow that keeps detailed experiences effortless";
+    stages.push("chat");
+    if (input.serviceCount > 0) stages.push("cards");
+  } else if (input.serviceCount <= 4) {
+    leadMode = "quick";
+    reason = "Fast-track flow because this business has a concise offering list";
+    stages.push("quick");
+  } else {
+    leadMode = "cards";
+    reason = "Interactive selection flow adapted for a full service catalog";
+    stages.push("cards", "reaction");
+  }
+
+  // Always end with a concise express/voice step if the customer hasn't typed yet and lead isn't voice/chat/quick.
+  if (!input.hasExperienceText && !stages.includes("voice") && !stages.includes("chat") && !stages.includes("quick")) {
+    stages.push("voice");
+  }
+
+  return {
+    leadMode,
+    reason,
+    stages,
+    includeTeamStep: input.staffCount > 0 && input.rating >= 3,
+    includeHighlightsStep: input.checklistCount > 0 || input.selectedServiceCount > 0,
+  };
+}

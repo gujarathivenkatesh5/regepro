@@ -76,6 +76,17 @@ async function loadReviewContext(id: string) {
 
 export async function loadPublicBusiness(id: string) {
   const { customInstructions: _private, ...publicData } = await loadReviewContext(id);
+  const locations = publicData.business
+    ? await readPublicLocations(publicData.business.id).catch(() => NO_LOCATIONS)
+    : NO_LOCATIONS;
+  const settingsHash = JSON.stringify({
+    s: publicData.settings,
+    j: publicData.journey,
+    l: {
+      other: locations.allowOther,
+      list: locations.locations.map((loc) => `${loc.id}:${loc.name}:${loc.type}`),
+    },
+  });
   const publicConfig = publicData.business
     ? buildReviewPageConfig({
         businessId: publicData.business.id,
@@ -86,7 +97,7 @@ export async function loadPublicBusiness(id: string) {
         services: publicData.services,
         staff: publicData.team,
         checklist: publicData.checklist,
-        settingsHash: JSON.stringify(publicData.settings),
+        settingsHash,
       })
     : null;
   return { ...publicData, publicConfig };

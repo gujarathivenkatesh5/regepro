@@ -24,7 +24,7 @@ export const Route = createFileRoute("/features")({
 const GROUPS = [
   {
     title: "Reputation management", items: [
-      { icon: Star, name: "AI review writer", text: "Customers pick a rating and what they liked; a natural draft appears that they edit and post on Google. No invented details." },
+      { icon: Star, name: "AI review writer (Indian + global)", text: "Indian businesses get English, Indian English, and Indian languages by default — plus 18 optional international languages owners can enable anytime." },
       { icon: MessageSquareLock, name: "Private feedback", text: "Customers can also send feedback straight to the owner, with consent, duplicate checks and an inbox." },
       { icon: Reply, name: "Review reply studio", text: "Draft polite replies by rating, edit and approve them, and keep a full history." },
       { icon: BarChart3, name: "Review insights", text: "See what customers mention most, by service and staff, with suggestions clearly labelled as AI." },
@@ -33,6 +33,7 @@ const GROUPS = [
   },
   {
     title: "Marketing & growth", items: [
+      { icon: QrCode, name: "Universal QR Maker", text: "Create and download print-ready PNG and SVG QR codes for any URL, vCard contact, Maps location, WhatsApp, Wi-Fi, email, phone, SMS, or plain text." },
       { icon: QrCode, name: "QR codes & posters", text: "Permanent business links, staff and campaign QR codes, printable posters in six sizes, scan tracking." },
       { icon: Globe, name: "Landing page builder", text: "Templates, an AI writer and enquiry forms on fast public pages with search-friendly titles." },
       { icon: Sparkles, name: "AI content studio & AI Chat", text: "Saved AI Chat workspaces, social posts, offers and messages written from your real business details — with support for your own AI provider keys." },
@@ -50,7 +51,8 @@ const GROUPS = [
   {
     title: "Team & operations", items: [
       { icon: CalendarCheck, name: "Attendance & leave", text: "Staff check in from their phone with location checks, apply for leave and request corrections." },
-      { icon: Users, name: "Roles & permissions", text: "Custom roles with fine-grained permissions, branch-scoped where needed." },
+      { icon: Users, name: "Roles, permissions & credentials", text: "Granular view, add, edit, delete, archive, and restore permissions for every module — plus direct one-time password creation and sharing for owners, staff, and admins." },
+      { icon: Globe, name: "URL Redirect Manager", text: "Master Admin 301/302/307/308 redirect controls keep published QR codes and old links working seamlessly without interruptions." },
       { icon: Building2, name: "Multi-business, agencies & enterprises", text: "Manage 50+ business categories, multiple branches, departments, and agency or enterprise groups from one login." },
       { icon: BarChart3, name: "Activity log & recovery center", text: "Every important change is recorded, with soft-delete recovery and audit trails for admins." },
     ],

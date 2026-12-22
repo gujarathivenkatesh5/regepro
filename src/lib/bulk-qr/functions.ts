@@ -187,8 +187,19 @@ export type PublicActivation = { qrId: string; businessBid: string; product: "ba
 export const activateBulkQrPublic = createServerFn({ method: "POST" }).inputValidator((d: unknown) => invitationInput.extend({ registration: registrationSchema }).parse(d)).handler(async ({ data }) => {
   await allow("activate", 10, 60);
   const key = randomHex(32);
+  const rawDigits = data.registration.mobile.replace(/\D/g, "");
+  const cleanMobile = rawDigits.length === 12 && rawDigits.startsWith("91")
+    ? rawDigits.slice(2)
+    : rawDigits.length === 11 && rawDigits.startsWith("0")
+      ? rawDigits.slice(1)
+      : rawDigits;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const r = await supabaseAdmin.rpc("bulk_qr_activate_public", { _qr: data.qrId, _hash: await hash(data.token), _data: data.registration, _manage_hash: await hash(key) });
+  const r = await supabaseAdmin.rpc("bulk_qr_activate_public", {
+    _qr: data.qrId,
+    _hash: await hash(data.token),
+    _data: { ...data.registration, mobile: cleanMobile },
+    _manage_hash: await hash(key),
+  });
   if (r.error) throw new Error(r.error.message);
   return { ...(r.data as unknown as Omit<PublicActivation, "manageKey">), manageKey: key };
 });

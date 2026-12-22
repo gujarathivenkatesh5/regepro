@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BarChart3, MessageCircle, Phone, Star, Users, Workflow } from "lucide-react";
+import { BarChart3, Building2, Globe, MessageCircle, Phone, QrCode, ShieldCheck, Star, Users, Wallet, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { useBrand } from "@/hooks/use-brand";
@@ -21,10 +21,14 @@ export const Route = createFileRoute("/about")({
 });
 
 const PILLARS = [
-  { icon: Star, title: "Reputation", text: "Genuine AI-assisted Google reviews, private feedback and reply drafts you approve." },
-  { icon: Users, title: "Team", text: "Staff logins, roles, attendance with location checks, leave and shifts." },
-  { icon: Workflow, title: "Sales & CRM", text: "Leads, pipeline, follow-ups, quotations and customer history." },
-  { icon: BarChart3, title: "Growth", text: "Landing pages, QR campaigns, content studio and clear reports." },
+  { icon: Star, title: "Reputation & Multilingual AI", text: "Genuine AI-assisted Google reviews, private feedback and reply drafts you approve — Indian languages default, plus 18 optional international languages." },
+  { icon: QrCode, title: "Universal QR & NFC", text: "Create PNG & SVG QR codes for any URL, vCard, location, WhatsApp, Wi-Fi, email, phone, SMS or text — plus Bulk QR & NFC campaigns." },
+  { icon: Users, title: "Team & Permissions", text: "Staff logins, granular view/add/edit/delete/archive/restore permissions, attendance with location checks, leave and shifts." },
+  { icon: Workflow, title: "Sales & CRM", text: "Leads, 8-stage pipeline, follow-ups, quotations with tax calculations and complete customer timelines." },
+  { icon: Wallet, title: "Loyalty & Wallets", text: "Digital stamp cards, visit packs, vouchers, referrals and wallet-ready customer retention tools." },
+  { icon: Globe, title: "Growth, SEO & Redirects", text: "Landing pages, AI content studio, scan analytics and Master Admin 301/302/307/308 redirect continuity for published links." },
+  { icon: ShieldCheck, title: "Security & Privacy", text: "Strict tenant isolation, audit trails, soft-delete recovery and direct one-time password management without external OAuth dependency." },
+  { icon: Building2, title: "50+ Business Categories", text: "Tailored templates, services, staff roles and dashboards for restaurants, clinics, salons, photography studios, retail, education and more." },
 ];
 
 function AboutPage() {

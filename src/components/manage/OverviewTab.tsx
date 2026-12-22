@@ -181,7 +181,7 @@ export function OverviewTab({
   ];
 
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5">
       <InstallApp />
 
       {!business.google_place_id?.trim() && !business.manual_review_url?.trim() && (
@@ -235,7 +235,7 @@ export function OverviewTab({
             </p>
           </div>
         </div>
-        <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+        <div className="flex min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           <Button variant="outline" size="sm" className="shrink-0" onClick={() => onGo("qr")}>
             <QrCode className="size-4 text-primary" /> Review QR
           </Button>
@@ -380,7 +380,7 @@ export function OverviewTab({
       </div>
 
       {/* Row 2: Live Operations Split (Review Inbox & AI Co-Pilot + Recent Loyalty Activity) */}
-      <div className="grid gap-4 lg:grid-cols-12">
+      <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-12">
         <section className="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)] lg:col-span-7">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

@@ -1,10 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
   MessageSquareText,
+  Mic,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -57,6 +61,8 @@ export type WriterInput = {
   staffServiceMap?: Record<string, string[]>;
   experience: string;
 };
+
+type StepId = "services" | "highlights" | "team" | "express";
 
 type QuickPromptSet = {
   placeholder: string;
@@ -116,14 +122,14 @@ const DEFAULT_QUICK_PROMPTS: QuickPromptSet = {
 };
 
 const chip =
-  "inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-sm font-medium whitespace-normal break-words transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-sm font-medium whitespace-normal break-words transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const chipOn = "border-primary bg-primary/14 text-foreground shadow-sm ring-1 ring-primary/35";
 const chipOff =
-  "border-border/75 bg-card/70 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
+  "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45 hover:bg-secondary/60 hover:text-foreground";
 
-const INITIAL_SERVICES_SHOWN = 6;
-const INITIAL_CHECKLIST_SHOWN = 6;
-const INITIAL_ASPECTS_SHOWN = 5;
+const INITIAL_SERVICES_SHOWN = 8;
+const INITIAL_CHECKLIST_SHOWN = 8;
+const INITIAL_ASPECTS_SHOWN = 6;
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -141,8 +147,11 @@ function appendPhrase(current: string, addition: string): string {
   return `${trimmed}${sep}${clean}`.slice(0, 1000);
 }
 
-function scrollToSection(id: string) {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+function highlightEncouragement(count: number): string {
+  if (count === 0) return "Tap every vibe that fits — or skip straight ahead!";
+  if (count === 1) return "Great pick! Tap another or hit Next.";
+  if (count === 2) return "Nice! One more detail or let's keep rolling.";
+  return "Awesome picks — your review will feel super real!";
 }
 
 export function ReviewWriter({
@@ -176,7 +185,6 @@ export function ReviewWriter({
   const [showAllServices, setShowAllServices] = useState(false);
   const [subs, setSubs] = useState<string[]>([]);
   const [selectedStaff, setSelectedStaff] = useState<string[]>(initialStaffName ? [initialStaffName] : []);
-  const [staffOpen, setStaffOpen] = useState(Boolean(initialStaffName));
   const [staffNotes, setStaffNotes] = useState<Record<string, string>>({});
   const [staffServiceMap, setStaffServiceMap] = useState<Record<string, string[]>>({});
   const [showAllStaff, setShowAllStaff] = useState(false);
@@ -186,6 +194,7 @@ export function ReviewWriter({
   const [showAllAspects, setShowAllAspects] = useState(false);
   const [experience, setExperience] = useState("");
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const cardTopRef = useRef<HTMLDivElement>(null);
 
   const copy = useMemo(() => reviewPageUiCopy(options.language), [options.language]);
   const quickPrompts = useMemo(() => {
@@ -199,6 +208,73 @@ export function ReviewWriter({
     () => findRelatedAddOnServices(services, serviceIds, 6),
     [services, serviceIds],
   );
+  const visibleChecklist = useMemo(() => checklistForServices(checklist, serviceIds), [checklist, serviceIds]);
+  const tickedVisible = useMemo(
+    () => ticked.filter((id) => visibleChecklist.some((c) => c.id === id)),
+    [ticked, visibleChecklist],
+  );
+  const dynamicAspects = useMemo(
+    () =>
+      resolveDynamicAspects({
+        businessType,
+        industryCategory,
+        selectedServices: chosen,
+        selectedSubServices: subs,
+        ownerChecklist: visibleChecklist,
+        maxItems: 9,
+      }),
+    [businessType, industryCategory, chosen, subs, visibleChecklist],
+  );
+  const activeAspects = useMemo(
+    () => pickedAspects.filter((label) => dynamicAspects.some((a) => a.label === label)),
+    [pickedAspects, dynamicAspects],
+  );
+
+  // Build only the steps that actually have content for this business.
+  const stepOrder = useMemo<StepId[]>(() => {
+    const list: StepId[] = [];
+    if (services.length > 0) list.push("services");
+    if (visibleChecklist.length > 0 || dynamicAspects.length > 0) list.push("highlights");
+    if (staff.length > 0) list.push("team");
+    list.push("express");
+    return list;
+  }, [services.length, visibleChecklist.length, dynamicAspects.length, staff.length]);
+
+  const [activeStep, setActiveStep] = useState<StepId>(() => {
+    if (services.length > 0) return "services";
+    if (checklist.length > 0 || dynamicAspects.length > 0) return "highlights";
+    if (staff.length > 0) return "team";
+    return "express";
+  });
+
+  // Ensure activeStep always exists if dynamic lists change.
+  useEffect(() => {
+    if (!stepOrder.includes(activeStep)) {
+      setActiveStep(stepOrder[0] ?? "express");
+    }
+  }, [stepOrder, activeStep]);
+
+  const stepIndex = Math.max(0, stepOrder.indexOf(activeStep));
+  const totalSteps = stepOrder.length;
+  const progressPct = Math.round(((stepIndex + 1) / Math.max(1, totalSteps)) * 100);
+
+  function goToStep(next: StepId) {
+    setActiveStep(next);
+    requestAnimationFrame(() => {
+      cardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function goNext() {
+    const next = stepOrder[stepIndex + 1];
+    if (next) goToStep(next);
+  }
+
+  function goBack() {
+    const prev = stepOrder[stepIndex - 1];
+    if (prev) goToStep(prev);
+  }
+
   const matchingServices = useMemo(() => {
     const q = serviceQuery.trim().toLowerCase();
     if (!q) return services;
@@ -223,11 +299,6 @@ export function ReviewWriter({
 
   const hiddenServicesCount = Math.max(0, matchingServices.length - visibleServiceCards.length);
 
-  const visibleChecklist = useMemo(() => checklistForServices(checklist, serviceIds), [checklist, serviceIds]);
-  const tickedVisible = useMemo(
-    () => ticked.filter((id) => visibleChecklist.some((c) => c.id === id)),
-    [ticked, visibleChecklist],
-  );
   const shownChecklistItems = useMemo(() => {
     if (showAllChecklist || visibleChecklist.length <= INITIAL_CHECKLIST_SHOWN) return visibleChecklist;
     const base = visibleChecklist.slice(0, INITIAL_CHECKLIST_SHOWN);
@@ -237,22 +308,6 @@ export function ReviewWriter({
   }, [visibleChecklist, showAllChecklist, ticked]);
   const hiddenChecklistCount = Math.max(0, visibleChecklist.length - shownChecklistItems.length);
 
-  const dynamicAspects = useMemo(
-    () =>
-      resolveDynamicAspects({
-        businessType,
-        industryCategory,
-        selectedServices: chosen,
-        selectedSubServices: subs,
-        ownerChecklist: visibleChecklist,
-        maxItems: 9,
-      }),
-    [businessType, industryCategory, chosen, subs, visibleChecklist],
-  );
-  const activeAspects = useMemo(
-    () => pickedAspects.filter((label) => dynamicAspects.some((a) => a.label === label)),
-    [pickedAspects, dynamicAspects],
-  );
   const shownAspects = useMemo(() => {
     if (showAllAspects || dynamicAspects.length <= INITIAL_ASPECTS_SHOWN) return dynamicAspects;
     const base = dynamicAspects.slice(0, INITIAL_ASPECTS_SHOWN);
@@ -266,7 +321,6 @@ export function ReviewWriter({
   const highlightCount = tickedVisible.length + activeAspects.length;
   const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount);
 
-  // Universal smart specialty filter (e.g. Orthodontics → Ortho Dr. only, Drone → Drone Operator, etc.).
   const staffMatch = useMemo(
     () => filterStaffForServices(staff, chosen, subs),
     [staff, chosen, subs],
@@ -291,32 +345,12 @@ export function ReviewWriter({
   const lengthLabel = REVIEW_LENGTHS_OPTIONS.find((l) => l.id === options.length)?.label ?? options.length;
   const toneLabel = REVIEW_TONES.find((t) => t.id === options.tone)?.label ?? options.tone;
 
-  const summaryParts = useMemo(() => {
-    const parts: string[] = [];
-    if (chosen.length === 1) parts.push(chosen[0]!.name);
-    else if (chosen.length > 1) parts.push(`${chosen.length} items`);
-    if (subs.length > 0) parts.push(`${subs.length} detail${subs.length > 1 ? "s" : ""}`);
-    if (highlightCount > 0) parts.push(`${highlightCount} highlight${highlightCount > 1 ? "s" : ""}`);
-    if (selectedStaff.length > 0) parts.push(joinList(selectedStaff.slice(0, 2)));
-    if (hasWords) parts.push("your words");
-    return parts;
-  }, [chosen, subs.length, highlightCount, selectedStaff, hasWords]);
-
-  const steps = useMemo(() => {
-    const items: { id: string; target: string; label: string; done: boolean }[] = [
-      { id: "words", target: "rw-step-words", label: "Your words", done: hasWords },
-    ];
-    if (services.length > 0) {
-      items.push({ id: "services", target: "rw-step-services", label: "What you got", done: serviceIds.length > 0 });
-    }
-    if (visibleChecklist.length > 0 || dynamicAspects.length > 0) {
-      items.push({ id: "highlights", target: "rw-step-highlights", label: "Highlights", done: highlightCount > 0 });
-    }
-    if (staff.length > 0) {
-      items.push({ id: "team", target: "rw-step-team", label: "Team", done: selectedStaff.length > 0 });
-    }
-    return items;
-  }, [hasWords, services.length, serviceIds.length, visibleChecklist.length, dynamicAspects.length, highlightCount, staff.length, selectedStaff.length]);
+  const stepMeta: Record<StepId, { label: string; done: boolean }> = {
+    services: { label: "What you got", done: serviceIds.length > 0 },
+    highlights: { label: "Vibe", done: highlightCount > 0 },
+    team: { label: "Team", done: selectedStaff.length > 0 },
+    express: { label: "Write", done: hasWords },
+  };
 
   function toggleService(id: string) {
     setServiceIds((cur) => {
@@ -336,10 +370,11 @@ export function ReviewWriter({
     });
   }
 
-  function clearStaff() {
+  function clearStaffAndAdvance() {
     setSelectedStaff([]);
     setStaffNotes({});
     setStaffServiceMap({});
+    goNext();
   }
 
   function toggleStaffService(staffName: string, serviceId: string) {
@@ -362,7 +397,7 @@ export function ReviewWriter({
       if (lower.includes(target)) {
         const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         return cur
-          .replace(new RegExp(`(^|,\\s*|\\.\\s*)${escaped}(,\\s*|\\.\\s*|$)`, "i"), (m, before: string, after: string) =>
+          .replace(new RegExp(`(^|,\\s*|\\.\\s*)${escaped}(,\\s*|\\.\\s*|$)`, "i"), (_m, before: string, after: string) =>
             before && after ? before : "",
           )
           .replace(/^[,.\s]+|[,.\s]+$/g, "");
@@ -377,6 +412,19 @@ export function ReviewWriter({
       if (!trimmed) return spoken.slice(0, 1000);
       return `${trimmed} ${spoken}`.slice(0, 1000);
     });
+  }
+
+  function resetSelections() {
+    setServiceIds([]);
+    setSubs([]);
+    setTicked([]);
+    setPickedAspects([]);
+    setSelectedStaff(initialStaffName ? [initialStaffName] : []);
+    setStaffNotes({});
+    setStaffServiceMap({});
+    setExperience("");
+    setServiceQuery("");
+    goToStep(stepOrder[0] ?? "express");
   }
 
   function submit() {
@@ -404,635 +452,773 @@ export function ReviewWriter({
   return (
     <section
       id="review-writer"
-      className="glass relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-b from-primary/[0.06] via-card/90 to-card p-4 shadow-sm animate-rise motion-reduce:animate-none sm:p-6"
+      ref={cardTopRef}
+      className="glass relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/[0.07] via-card/95 to-card p-4 shadow-sm animate-rise motion-reduce:animate-none sm:p-6"
     >
-      {/* Studio Header + Live Progress Pills */}
-      <div className="grid min-w-0 gap-3 border-b border-border/60 pb-4">
-        <div className="flex min-w-0 items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm">
-              <Sparkles className="size-5" aria-hidden />
-            </div>
-            <div className="min-w-0 space-y-0.5">
-              <h2 className="text-lg font-semibold leading-tight tracking-tight">{copy.writerTitle}</h2>
-              <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">{copy.writerSubtitle}</p>
+      {/* Top Progress Header */}
+      <div className="grid min-w-0 gap-3">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand text-primary-foreground shadow-sm">
+              <Sparkles className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold uppercase tracking-wider text-primary">
+                Step {stepIndex + 1} of {totalSteps}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">{copy.writerTitle}</p>
             </div>
           </div>
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
-              ready
-                ? "border-success/40 bg-success/12 text-foreground"
-                : "border-border/70 bg-secondary/40 text-muted-foreground",
-            )}
-          >
-            {ready && <Check className="size-3 text-success" aria-hidden />}
-            {ready ? "Ready" : "10 sec"}
-          </span>
-        </div>
-
-        <nav aria-label="Review steps" className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5 overscroll-x-contain">
-          {steps.map((step) => (
+          {ready && activeStep !== "express" ? (
             <button
-              key={step.id}
               type="button"
-              onClick={() => {
-                if (step.id === "team") setStaffOpen(true);
-                scrollToSection(step.target);
-              }}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                step.done
-                  ? "border-primary/40 bg-primary/12 text-foreground"
-                  : "border-border/60 bg-background/50 text-muted-foreground hover:border-primary/35 hover:text-foreground",
-              )}
+              disabled={busy}
+              onClick={submit}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-[transform,background-color] hover:bg-primary/20 active:scale-[0.97] motion-reduce:active:scale-100"
             >
-              <span
-                className={cn(
-                  "grid size-3.5 place-items-center rounded-full text-[9px]",
-                  step.done ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
-                )}
-                aria-hidden
-              >
-                {step.done ? <Check className="size-2.5" strokeWidth={3} /> : ""}
-              </span>
-              {step.label}
+              <Sparkles className="size-3.5 text-primary" aria-hidden />
+              Write now
             </button>
-          ))}
-        </nav>
-      </div>
-
-      {/* Step 1: Effortless Own-Words + Voice Input + 1-Tap Starters */}
-      <div
-        id="rw-step-words"
-        className="grid min-w-0 gap-3 rounded-2xl border border-primary/20 bg-surface-alt/70 p-3.5 sm:p-4"
-      >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="rw-experience" className="flex items-center gap-2 text-sm font-semibold">
-            <MessageSquareText className="size-4 text-primary" aria-hidden />
-            <span>{copy.experiencePrompt}</span>
-          </Label>
-          <VoiceInput compact defaultLang={options.language} onText={handleVoiceText} />
+          ) : (
+            <span className="shrink-0 rounded-full border border-border/70 bg-secondary/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+              {progressPct}%
+            </span>
+          )}
         </div>
 
-        <Textarea
-          id="rw-experience"
-          rows={3}
-          maxLength={1000}
-          placeholder={quickPrompts.placeholder}
-          value={experience}
-          onChange={(e) => setExperience(e.target.value)}
-          className="min-h-[5.5rem] resize-y rounded-xl border-border/80 bg-card text-sm leading-relaxed focus-visible:ring-primary/40"
-        />
+        {/* Smooth Energy Progress Bar */}
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary" aria-hidden>
+          <div
+            className="h-full rounded-full bg-brand transition-[width] duration-300 ease-out motion-reduce:transition-none"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
 
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap gap-1.5">
-            {quickPrompts.phrases.map((phrase) => {
-              const active = experience.toLowerCase().includes(phrase.toLowerCase());
+        {/* Interactive Step Pills */}
+        {totalSteps > 1 && (
+          <nav aria-label="Review steps" className="flex max-w-full gap-1.5 overflow-x-auto pb-0.5 overscroll-x-contain">
+            {stepOrder.map((id, i) => {
+              const current = id === activeStep;
+              const meta = stepMeta[id];
               return (
                 <button
-                  key={phrase}
+                  key={id}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => insertStarterPhrase(phrase)}
+                  aria-current={current ? "step" : undefined}
+                  onClick={() => goToStep(id)}
                   className={cn(
-                    "inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-left text-xs font-medium whitespace-normal break-words transition-colors active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "border-primary/50 bg-primary/14 text-foreground"
-                      : "border-border/70 bg-card/80 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    current
+                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                      : meta.done
+                        ? "border-primary/40 bg-primary/12 text-foreground hover:bg-primary/18"
+                        : "border-border/60 bg-background/60 text-muted-foreground hover:border-primary/35 hover:text-foreground",
                   )}
                 >
-                  {active ? (
-                    <Check className="size-3 shrink-0 text-primary" aria-hidden />
+                  {meta.done && !current ? (
+                    <Check className="size-3" strokeWidth={3} aria-hidden />
                   ) : (
-                    <Plus className="size-3 shrink-0 text-primary" aria-hidden />
+                    <span className="text-[10px] opacity-80">{i + 1}</span>
                   )}
-                  <span>{phrase}</span>
+                  <span>{meta.label}</span>
                 </button>
               );
             })}
-          </div>
-          <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
-            {experience && (
-              <button
-                type="button"
-                onClick={() => setExperience("")}
-                className="font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              >
-                Clear
-              </button>
-            )}
-            <span>{experience.length}/1000</span>
-          </div>
-        </div>
+          </nav>
+        )}
       </div>
 
-      {/* Step 2: Interactive Service / Experience Cards */}
-      {services.length > 0 && (
-        <fieldset id="rw-step-services" className="grid min-w-0 gap-3">
-          <div className="flex min-w-0 items-baseline justify-between gap-2">
-            <legend className="text-sm font-semibold">{copy.servicesPrompt}</legend>
-            {serviceIds.length > 0 && (
-              <span className="shrink-0 text-xs font-medium text-primary">
-                {serviceIds.length} selected
-              </span>
-            )}
-          </div>
-
-          {services.length >= 8 && (
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                type="search"
-                value={serviceQuery}
-                onChange={(e) => setServiceQuery(e.target.value)}
-                placeholder="Search services or items…"
-                aria-label="Search services"
-                maxLength={60}
-                className="h-9 rounded-xl pl-9 text-sm"
-              />
+      {/* Active Interactive Card */}
+      <div key={activeStep} className="grid min-w-0 gap-4 animate-rise motion-reduce:animate-none">
+        {activeStep === "services" && (
+          <>
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold leading-snug tracking-tight sm:text-2xl">
+                {copy.servicesPrompt}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Tap one or more — it only takes a couple of seconds!
+              </p>
             </div>
-          )}
 
-          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-            {visibleServiceCards.map((s) => {
-              const on = serviceIds.includes(s.id);
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggleService(s.id)}
-                  className={cn(
-                    "group grid min-h-[3.5rem] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    on
-                      ? "border-primary bg-primary/12 shadow-sm ring-1 ring-primary/30"
-                      : "border-border/75 bg-card/65 hover:border-primary/45 hover:bg-secondary/45",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "grid size-9 shrink-0 place-items-center rounded-xl transition-colors",
-                      on
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-primary/10 text-primary group-hover:bg-primary/15",
-                    )}
-                    aria-hidden
-                  >
-                    <ServiceIcon name={s.name} className="size-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block break-words text-sm font-medium leading-snug text-foreground">
-                      {s.name}
-                    </span>
-                    {s.sub_services.length > 0 ? (
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {s.sub_services.length} option{s.sub_services.length > 1 ? "s" : ""} inside
-                      </span>
-                    ) : s.description ? (
-                      <span className="block truncate text-[11px] text-muted-foreground">{s.description}</span>
-                    ) : null}
-                  </span>
-                  <span
-                    className={cn(
-                      "grid size-5 shrink-0 place-items-center rounded-full border transition-colors",
-                      on
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border/80 bg-background/60",
-                    )}
-                    aria-hidden
-                  >
-                    {on && <Check className="size-3" strokeWidth={3} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+            {services.length >= 8 && (
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  type="search"
+                  value={serviceQuery}
+                  onChange={(e) => setServiceQuery(e.target.value)}
+                  placeholder="Search services or items…"
+                  aria-label="Search services"
+                  maxLength={60}
+                  className="h-10 rounded-xl pl-9 text-sm"
+                />
+              </div>
+            )}
 
-          {!matchingServices.length && (
-            <p className="text-xs text-muted-foreground">No services match “{serviceQuery.trim()}”.</p>
-          )}
-
-          {(hiddenServicesCount > 0 || (showAllServices && services.length > INITIAL_SERVICES_SHOWN && !serviceQuery.trim())) && (
-            <button
-              type="button"
-              onClick={() => setShowAllServices((v) => !v)}
-              className="inline-flex justify-self-start items-center gap-1.5 rounded-full border border-border/75 bg-secondary/40 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-secondary/70"
-            >
-              {showAllServices ? (
-                <>
-                  <ChevronUp className="size-3.5" aria-hidden /> Show fewer
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="size-3.5" aria-hidden /> Show all {matchingServices.length} options (+{hiddenServicesCount})
-                </>
-              )}
-            </button>
-          )}
-        </fieldset>
-      )}
-
-      {/* Adaptive Sub-services (only revealed for chosen parent items) */}
-      {withItems.map((s) => {
-        const picked = s.sub_services.filter((x) => subs.includes(x));
-        return (
-          <fieldset
-            key={s.id}
-            className="grid min-w-0 gap-2.5 rounded-2xl border border-primary/25 bg-primary/[0.04] p-3.5 animate-rise motion-reduce:animate-none"
-          >
-            <legend className="px-1 text-sm font-semibold">Which {s.name}? (optional)</legend>
-            <div className="flex flex-wrap gap-2">
-              {[...new Set(s.sub_services)].map((x) => {
-                const on = subs.includes(x);
+            <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {visibleServiceCards.map((s) => {
+                const on = serviceIds.includes(s.id);
                 return (
                   <button
-                    key={x}
+                    key={s.id}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setSubs((c) => (on ? c.filter((y) => y !== x) : [...c, x]))}
-                    className={cn(chip, on ? chipOn : chipOff)}
-                  >
-                    {on ? (
-                      <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
-                    ) : (
-                      <ServiceIcon name={x} className="size-3.5 shrink-0" />
+                    onClick={() => toggleService(s.id)}
+                    className={cn(
+                      "group grid min-h-[3.75rem] min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on
+                        ? "border-primary bg-primary/12 shadow-sm ring-2 ring-primary/25"
+                        : "border-border/75 bg-card/80 hover:border-primary/45 hover:bg-secondary/45",
                     )}
-                    <span>{x}</span>
+                  >
+                    <span
+                      className={cn(
+                        "grid size-10 shrink-0 place-items-center rounded-xl transition-colors",
+                        on
+                          ? "bg-primary text-primary-foreground shadow-xs"
+                          : "bg-primary/10 text-primary group-hover:bg-primary/15",
+                      )}
+                      aria-hidden
+                    >
+                      <ServiceIcon name={s.name} className="size-4.5" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block break-words text-sm font-semibold leading-snug text-foreground">
+                        {s.name}
+                      </span>
+                      {s.sub_services.length > 0 ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {s.sub_services.length} option{s.sub_services.length > 1 ? "s" : ""}
+                        </span>
+                      ) : s.description ? (
+                        <span className="block truncate text-xs text-muted-foreground">{s.description}</span>
+                      ) : null}
+                    </span>
+                    <span
+                      className={cn(
+                        "grid size-5 shrink-0 place-items-center rounded-full border transition-all",
+                        on
+                          ? "scale-105 border-primary bg-primary text-primary-foreground motion-reduce:scale-100"
+                          : "border-border/80 bg-background/60",
+                      )}
+                      aria-hidden
+                    >
+                      {on && <Check className="size-3" strokeWidth={3} />}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <p className="px-1 text-xs text-muted-foreground" aria-live="polite">
-              {picked.length
-                ? `Your review will mention ${joinList(picked)}.`
-                : `Your review will mention ${s.name}. Tap any option for extra detail.`}
-            </p>
-          </fieldset>
-        );
-      })}
 
-      {/* Contextual Companion Add-Ons */}
-      {relatedAddOns.length > 0 && (
-        <fieldset className="grid min-w-0 gap-2 rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] p-3.5 animate-rise motion-reduce:animate-none">
-          <legend className="px-1 text-xs font-medium text-muted-foreground">{copy.addonsPrompt}</legend>
-          <div className="flex flex-wrap gap-2">
-            {relatedAddOns.map((s) => (
+            {!matchingServices.length && (
+              <p className="text-sm text-muted-foreground">No services match “{serviceQuery.trim()}”.</p>
+            )}
+
+            {(hiddenServicesCount > 0 || (showAllServices && services.length > INITIAL_SERVICES_SHOWN && !serviceQuery.trim())) && (
               <button
-                key={`addon-${s.id}`}
                 type="button"
-                onClick={() => toggleService(s.id)}
-                className={cn(chip, chipOff)}
+                onClick={() => setShowAllServices((v) => !v)}
+                className="inline-flex justify-self-start items-center gap-1.5 rounded-full border border-border/75 bg-secondary/45 px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-secondary/70"
               >
-                <Plus className="size-3.5 shrink-0 text-primary" aria-hidden />
-                <span>{s.name}</span>
+                {showAllServices ? (
+                  <>
+                    <ChevronUp className="size-3.5" aria-hidden /> Show fewer
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="size-3.5" aria-hidden /> Show all {matchingServices.length} (+{hiddenServicesCount})
+                  </>
+                )}
               </button>
-            ))}
-          </div>
-        </fieldset>
-      )}
+            )}
 
-      {/* Step 3: Progressive Highlights (Owner Checklist + Dynamic Aspects) */}
-      {(visibleChecklist.length > 0 || dynamicAspects.length > 0) && (
-        <div id="rw-step-highlights" className="grid min-w-0 gap-4">
-          {visibleChecklist.length > 0 && (
-            <fieldset className="grid min-w-0 gap-2.5">
-              <div className="flex min-w-0 items-baseline justify-between gap-2">
-                <legend className="text-sm font-semibold">How was it? (optional)</legend>
-                {tickedVisible.length > 0 && (
-                  <span className="shrink-0 text-xs font-medium text-primary">
-                    {tickedVisible.length} picked
-                  </span>
-                )}
-              </div>
-              {[...new Set(shownChecklistItems.map((c) => c.section))].map((sec) => (
-                <div key={sec} className="grid min-w-0 gap-1.5">
-                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{sec}</p>
+            {withItems.map((s) => {
+              const picked = s.sub_services.filter((x) => subs.includes(x));
+              return (
+                <fieldset
+                  key={s.id}
+                  className="grid min-w-0 gap-2.5 rounded-2xl border border-primary/25 bg-primary/[0.05] p-3.5 animate-rise motion-reduce:animate-none"
+                >
+                  <legend className="px-1 text-sm font-semibold">Which {s.name}? (optional)</legend>
                   <div className="flex flex-wrap gap-2">
-                    {shownChecklistItems
-                      .filter((c) => c.section === sec)
-                      .map((c) => {
-                        const on = ticked.includes(c.id);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() =>
-                              setTicked((cur) => (on ? cur.filter((x) => x !== c.id) : [...cur, c.id]))
-                            }
-                            className={cn(chip, on ? chipOn : chipOff)}
-                          >
-                            {on && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
-                            <span>{c.label}</span>
-                          </button>
-                        );
-                      })}
+                    {[...new Set(s.sub_services)].map((x) => {
+                      const on = subs.includes(x);
+                      return (
+                        <button
+                          key={x}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setSubs((c) => (on ? c.filter((y) => y !== x) : [...c, x]))}
+                          className={cn(chip, on ? chipOn : chipOff)}
+                        >
+                          {on ? (
+                            <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
+                          ) : (
+                            <ServiceIcon name={x} className="size-3.5 shrink-0" />
+                          )}
+                          <span>{x}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-              ))}
-              {(hiddenChecklistCount > 0 || (showAllChecklist && visibleChecklist.length > INITIAL_CHECKLIST_SHOWN)) && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllChecklist((v) => !v)}
-                  className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-                >
-                  {showAllChecklist ? (
-                    <>
-                      <ChevronUp className="size-3.5" aria-hidden /> Fewer options
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="size-3.5" aria-hidden /> More details (+{hiddenChecklistCount})
-                    </>
-                  )}
-                </button>
-              )}
-            </fieldset>
-          )}
+                  <p className="px-1 text-xs text-muted-foreground" aria-live="polite">
+                    {picked.length
+                      ? `Including ${joinList(picked)}.`
+                      : `We'll mention ${s.name} — tap any option for extra detail.`}
+                  </p>
+                </fieldset>
+              );
+            })}
 
-          {dynamicAspects.length > 0 && (
-            <fieldset className="grid min-w-0 gap-2.5">
-              <div className="flex min-w-0 items-baseline justify-between gap-2">
-                <legend className="text-sm font-semibold">{copy.aspectsPrompt}</legend>
-                {activeAspects.length > 0 && (
-                  <span className="shrink-0 text-xs font-medium text-primary">
-                    {activeAspects.length} picked
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {shownAspects.map((a) => {
-                  const on = pickedAspects.includes(a.label);
-                  return (
+            {relatedAddOns.length > 0 && (
+              <fieldset className="grid min-w-0 gap-2 rounded-2xl border border-dashed border-primary/35 bg-primary/[0.04] p-3.5 animate-rise motion-reduce:animate-none">
+                <legend className="px-1 text-xs font-medium text-muted-foreground">{copy.addonsPrompt}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {relatedAddOns.map((s) => (
                     <button
-                      key={a.id}
+                      key={`addon-${s.id}`}
                       type="button"
-                      aria-pressed={on}
-                      onClick={() =>
-                        setPickedAspects((cur) =>
-                          on ? cur.filter((x) => x !== a.label) : [...cur, a.label],
-                        )
-                      }
-                      className={cn(chip, on ? chipOn : chipOff)}
+                      onClick={() => toggleService(s.id)}
+                      className={cn(chip, chipOff)}
                     >
-                      {on ? (
-                        <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
-                      ) : (
-                        <Plus className="size-3 shrink-0 text-primary/70" aria-hidden />
-                      )}
-                      <span>{a.label}</span>
+                      <Plus className="size-3.5 shrink-0 text-primary" aria-hidden />
+                      <span>{s.name}</span>
                     </button>
-                  );
-                })}
-              </div>
-              {(hiddenAspectsCount > 0 || (showAllAspects && dynamicAspects.length > INITIAL_ASPECTS_SHOWN)) && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllAspects((v) => !v)}
-                  className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-                >
-                  {showAllAspects ? (
-                    <>
-                      <ChevronUp className="size-3.5" aria-hidden /> Fewer highlights
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="size-3.5" aria-hidden /> More highlights (+{hiddenAspectsCount})
-                    </>
-                  )}
-                </button>
-              )}
-            </fieldset>
-          )}
-        </div>
-      )}
-
-      {/* Step 4: Collapsible Team Recognition */}
-      {staff.length > 0 && (
-        <div
-          id="rw-step-team"
-          className="grid min-w-0 rounded-2xl border border-border/75 bg-card/60"
-        >
-          <button
-            type="button"
-            aria-expanded={staffOpen}
-            onClick={() => setStaffOpen((v) => !v)}
-            className="flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <Users className="size-4 shrink-0 text-primary" aria-hidden />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-foreground">{copy.staffPrompt}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {selectedStaff.length > 0
-                    ? `Crediting ${joinList(selectedStaff)}`
-                    : `Optional · ${staff.length} team member${staff.length > 1 ? "s" : ""}`}
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {!staffOpen && (
-                <div className="hidden -space-x-1.5 sm:flex" aria-hidden>
-                  {staff.slice(0, 3).map((m) => (
-                    <span
-                      key={m.name}
-                      className="grid size-6 place-items-center rounded-full border border-card bg-secondary text-[10px] font-semibold text-foreground"
-                    >
-                      {initials(m.name)}
-                    </span>
                   ))}
                 </div>
-              )}
-              {staffOpen ? (
-                <ChevronUp className="size-4 text-muted-foreground" aria-hidden />
-              ) : (
-                <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
-              )}
-            </div>
-          </button>
+              </fieldset>
+            )}
 
-          {staffOpen && (
-            <fieldset className="grid min-w-0 gap-3 border-t border-border/60 p-3.5 animate-rise motion-reduce:animate-none">
-              <legend className="sr-only">{copy.staffPrompt}</legend>
-              {staffMatch.hasSpecialistMatch && (
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground" aria-live="polite">
-                    {showAllStaff
-                      ? "Showing the full team."
-                      : `Showing matching ${staffMatch.matchedLabels.length ? `${staffMatch.matchedLabels.join(" & ")} ` : ""}team members.`}
-                  </p>
+            <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={() => goToStep("express")}
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground"
+              >
+                <Mic className="size-3.5 text-primary" aria-hidden />
+                Just speak or type instead
+              </button>
+              <Button
+                type="button"
+                variant="hero"
+                size="lg"
+                className="min-h-12 w-full rounded-2xl font-semibold sm:w-auto sm:min-w-[10rem]"
+                onClick={goNext}
+              >
+                {serviceIds.length > 0 ? `Next (${serviceIds.length} picked)` : "Skip & continue"}
+                <ArrowRight className="size-4" aria-hidden />
+              </Button>
+            </div>
+          </>
+        )}
+
+        {activeStep === "highlights" && (
+          <>
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold leading-snug tracking-tight sm:text-2xl">
+                What stood out?
+              </h2>
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {highlightEncouragement(highlightCount)}
+              </p>
+            </div>
+
+            {visibleChecklist.length > 0 && (
+              <fieldset className="grid min-w-0 gap-3">
+                <legend className="sr-only">How was it?</legend>
+                {[...new Set(shownChecklistItems.map((c) => c.section))].map((sec) => (
+                  <div key={sec} className="grid min-w-0 gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {sec}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {shownChecklistItems
+                        .filter((c) => c.section === sec)
+                        .map((c) => {
+                          const on = ticked.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() =>
+                                setTicked((cur) => (on ? cur.filter((x) => x !== c.id) : [...cur, c.id]))
+                              }
+                              className={cn(chip, on ? chipOn : chipOff)}
+                            >
+                              {on ? (
+                                <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
+                              ) : (
+                                <Plus className="size-3.5 shrink-0 text-primary/70" aria-hidden />
+                              )}
+                              <span>{c.label}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ))}
+                {(hiddenChecklistCount > 0 || (showAllChecklist && visibleChecklist.length > INITIAL_CHECKLIST_SHOWN)) && (
                   <button
                     type="button"
-                    onClick={() => setShowAllStaff((v) => !v)}
-                    className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+                    onClick={() => setShowAllChecklist((v) => !v)}
+                    className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    {showAllStaff ? "Matching only" : `Show all (${staff.length})`}
+                    {showAllChecklist ? (
+                      <>
+                        <ChevronUp className="size-3.5" aria-hidden /> Fewer details
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="size-3.5" aria-hidden /> More details (+{hiddenChecklistCount})
+                      </>
+                    )}
                   </button>
-                </div>
-              )}
+                )}
+              </fieldset>
+            )}
 
-              <div className="flex flex-wrap gap-2">
+            {dynamicAspects.length > 0 && (
+              <fieldset className="grid min-w-0 gap-2.5">
+                <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {copy.aspectsPrompt}
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {shownAspects.map((a) => {
+                    const on = pickedAspects.includes(a.label);
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          setPickedAspects((cur) =>
+                            on ? cur.filter((x) => x !== a.label) : [...cur, a.label],
+                          )
+                        }
+                        className={cn(chip, on ? chipOn : chipOff)}
+                      >
+                        {on ? (
+                          <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
+                        ) : (
+                          <Plus className="size-3.5 shrink-0 text-primary/70" aria-hidden />
+                        )}
+                        <span>{a.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(hiddenAspectsCount > 0 || (showAllAspects && dynamicAspects.length > INITIAL_ASPECTS_SHOWN)) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllAspects((v) => !v)}
+                    className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {showAllAspects ? (
+                      <>
+                        <ChevronUp className="size-3.5" aria-hidden /> Fewer highlights
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="size-3.5" aria-hidden /> More highlights (+{hiddenAspectsCount})
+                      </>
+                    )}
+                  </button>
+                )}
+              </fieldset>
+            )}
+
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-4">
+              <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
+                <ArrowLeft className="size-4" aria-hidden />
+                Back
+              </Button>
+              <Button
+                type="button"
+                variant="hero"
+                size="lg"
+                className="min-h-12 flex-1 rounded-2xl font-semibold sm:flex-none sm:min-w-[10.5rem]"
+                onClick={goNext}
+              >
+                {highlightCount > 0 ? `Next (${highlightCount} picked)` : "Skip & continue"}
+                <ArrowRight className="size-4" aria-hidden />
+              </Button>
+            </div>
+          </>
+        )}
+
+        {activeStep === "team" && (
+          <>
+            <div className="space-y-1">
+              <h2 className="flex items-center gap-2 text-xl font-bold leading-snug tracking-tight sm:text-2xl">
+                <Users className="size-5 shrink-0 text-primary" aria-hidden />
+                <span>Want to shout out anyone?</span>
+              </h2>
+              <p className="text-sm text-muted-foreground">{copy.staffPrompt}</p>
+            </div>
+
+            {staffMatch.hasSpecialistMatch && (
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary/35 px-3 py-2">
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  {showAllStaff
+                    ? "Showing everyone on the team."
+                    : `Matching ${staffMatch.matchedLabels.length ? `${staffMatch.matchedLabels.join(" & ")} ` : ""}team members shown first.`}
+                </p>
                 <button
                   type="button"
-                  aria-pressed={selectedStaff.length === 0}
-                  onClick={clearStaff}
-                  className={cn(chip, selectedStaff.length === 0 ? chipOn : chipOff)}
+                  onClick={() => setShowAllStaff((v) => !v)}
+                  className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
                 >
-                  {copy.skipStaff}
+                  {showAllStaff ? "Matching only" : `Show all (${staff.length})`}
                 </button>
-                {visibleStaff.map((m) => {
-                  const on = selectedStaff.includes(m.name);
-                  const disabled = !on && selectedStaff.length >= MAX_SELECTED_STAFF;
-                  return (
-                    <button
-                      key={`${m.role}-${m.name}`}
-                      type="button"
-                      aria-pressed={on}
-                      disabled={disabled}
-                      onClick={() => toggleStaffMember(m.name)}
-                      className={cn(chip, on ? chipOn : chipOff, "pl-2 disabled:opacity-50")}
-                    >
-                      <span
-                        className={cn(
-                          "grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold",
-                          on ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
-                        )}
-                        aria-hidden
-                      >
-                        {on ? <Check className="size-3" strokeWidth={3} /> : initials(m.name)}
-                      </span>
-                      <span>
-                        {m.name}
-                        {m.role && <span className="ml-1 text-xs opacity-70">· {m.role}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
               </div>
+            )}
 
-              {selectedStaffObjects.length > 0 && (
-                <div className="grid min-w-0 gap-2 rounded-xl border border-border/60 bg-secondary/20 p-3">
-                  <p className="text-xs text-muted-foreground">
-                    {selectedStaffObjects.length > 1
-                      ? `Your review will mention ${joinList(selectedStaffObjects.map((m) => m.name))} with their own roles. Add a quick note if you'd like.`
-                      : `Add a quick note about ${selectedStaffObjects[0]!.name}${selectedStaffObjects[0]!.role ? ` (${selectedStaffObjects[0]!.role})` : ""} (optional).`}
-                  </p>
-                  {selectedStaffObjects.map((m) => (
-                    <div key={`note-${m.name}`} className="grid min-w-0 gap-1.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Label htmlFor={`rw-staff-note-${m.name}`} className="sr-only">
-                          Note for {m.name}
-                        </Label>
-                        <Input
-                          id={`rw-staff-note-${m.name}`}
-                          maxLength={240}
-                          placeholder={`${m.name}${m.role ? ` · ${m.role}` : ""} — what they helped with`}
-                          value={staffNotes[m.name] ?? ""}
-                          onChange={(e) => setStaffNotes((prev) => ({ ...prev, [m.name]: e.target.value }))}
-                          className="h-9 min-w-0 flex-1 text-sm"
-                        />
-                        <button
-                          type="button"
-                          aria-label={`Remove ${m.name}`}
-                          onClick={() => toggleStaffMember(m.name)}
-                          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                        >
-                          <X className="size-4" />
-                        </button>
-                      </div>
-                      {chosen.length > 1 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
-                          <span className="text-[11px] text-muted-foreground">Helped with:</span>
-                          {chosen.map((s) => {
-                            const mapped = (staffServiceMap[m.name] ?? []).includes(s.id);
-                            return (
-                              <button
-                                key={`${m.name}-${s.id}`}
-                                type="button"
-                                aria-pressed={mapped}
-                                onClick={() => toggleStaffService(m.name, s.id)}
-                                className={cn(
-                                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                                  mapped
-                                    ? chipOn
-                                    : "border-border/70 bg-background text-muted-foreground hover:border-primary/40",
-                                )}
-                              >
-                                {s.name}
-                              </button>
-                            );
-                          })}
-                        </div>
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+              {visibleStaff.map((m) => {
+                const on = selectedStaff.includes(m.name);
+                const disabled = !on && selectedStaff.length >= MAX_SELECTED_STAFF;
+                return (
+                  <button
+                    key={`${m.role}-${m.name}`}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={disabled}
+                    onClick={() => toggleStaffMember(m.name)}
+                    className={cn(
+                      "grid min-h-14 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on
+                        ? "border-primary bg-primary/12 shadow-sm ring-2 ring-primary/25"
+                        : "border-border/75 bg-card/80 hover:border-primary/45 hover:bg-secondary/45",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold",
+                        on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground",
                       )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </fieldset>
-          )}
-        </div>
-      )}
-
-      {/* Compact Language / Length / Style Control Bar */}
-      {canConfigureOptions && (
-        <div className="grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/20 p-3">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
-              <span className="inline-flex max-w-full items-center rounded-full border border-border/70 bg-card px-2.5 py-1 font-medium text-foreground">
-                {languageLabel(options.language)}
-              </span>
-              {settings.allowLengthChoice && (
-                <span className="inline-flex items-center rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
-                  {lengthLabel}
-                </span>
-              )}
-              {settings.allowToneChoice && (
-                <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
-                  {toneLabel}
-                </span>
-              )}
+                      aria-hidden
+                    >
+                      {on ? <Check className="size-4" strokeWidth={3} /> : initials(m.name)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-foreground">{m.name}</span>
+                      {m.role && <span className="block truncate text-xs text-muted-foreground">{m.role}</span>}
+                    </span>
+                    <span
+                      className={cn(
+                        "grid size-5 shrink-0 place-items-center rounded-full border",
+                        on ? "border-primary bg-primary text-primary-foreground" : "border-border/80 bg-background/60",
+                      )}
+                      aria-hidden
+                    >
+                      {on && <Check className="size-3" strokeWidth={3} />}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+
             <button
               type="button"
-              aria-expanded={optionsOpen}
-              onClick={() => setOptionsOpen((v) => !v)}
-              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={clearStaffAndAdvance}
+              className="inline-flex min-h-10 justify-self-start items-center gap-1.5 rounded-full border border-dashed border-border px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
             >
-              <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
-              {optionsOpen ? "Done" : "Change"}
+              {copy.skipStaff} — continue
+              <ArrowRight className="size-3.5" aria-hidden />
             </button>
-          </div>
-          {optionsOpen && (
-            <div className="border-t border-border/60 pt-3 animate-rise motion-reduce:animate-none">
-              <ReviewOptions value={options} onChange={onOptionsChange} idPrefix="rw" settings={settings} />
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* Readiness Summary & Primary CTA */}
-      <div className="grid min-w-0 gap-2.5 border-t border-border/60 pt-4">
-        {summaryParts.length > 0 && (
-          <p className="text-center text-xs text-muted-foreground" aria-live="polite">
-            <span className="font-medium text-foreground">Including:</span> {summaryParts.join(" · ")}
-          </p>
+            {selectedStaffObjects.length > 0 && (
+              <div className="grid min-w-0 gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 animate-rise motion-reduce:animate-none">
+                <p className="text-xs text-muted-foreground">
+                  {selectedStaffObjects.length > 1
+                    ? `Shouting out ${joinList(selectedStaffObjects.map((m) => m.name))}. Add a quick note if you'd like (optional).`
+                    : `Add a quick note about ${selectedStaffObjects[0]!.name} if you'd like (optional).`}
+                </p>
+                {selectedStaffObjects.map((m) => (
+                  <div key={`note-${m.name}`} className="grid min-w-0 gap-1.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Label htmlFor={`rw-staff-note-${m.name}`} className="sr-only">
+                        Note for {m.name}
+                      </Label>
+                      <Input
+                        id={`rw-staff-note-${m.name}`}
+                        maxLength={240}
+                        placeholder={`${m.name}${m.role ? ` · ${m.role}` : ""} — what they helped with`}
+                        value={staffNotes[m.name] ?? ""}
+                        onChange={(e) => setStaffNotes((prev) => ({ ...prev, [m.name]: e.target.value }))}
+                        className="h-9 min-w-0 flex-1 rounded-xl text-sm"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove ${m.name}`}
+                        onClick={() => toggleStaffMember(m.name)}
+                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                    {chosen.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
+                        <span className="text-[11px] text-muted-foreground">Helped with:</span>
+                        {chosen.map((s) => {
+                          const mapped = (staffServiceMap[m.name] ?? []).includes(s.id);
+                          return (
+                            <button
+                              key={`${m.name}-${s.id}`}
+                              type="button"
+                              aria-pressed={mapped}
+                              onClick={() => toggleStaffService(m.name, s.id)}
+                              className={cn(
+                                "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                                mapped
+                                  ? chipOn
+                                  : "border-border/70 bg-background text-muted-foreground hover:border-primary/40",
+                              )}
+                            >
+                              {s.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-4">
+              <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
+                <ArrowLeft className="size-4" aria-hidden />
+                Back
+              </Button>
+              <Button
+                type="button"
+                variant="hero"
+                size="lg"
+                className="min-h-12 flex-1 rounded-2xl font-semibold sm:flex-none sm:min-w-[10.5rem]"
+                onClick={goNext}
+              >
+                {selectedStaff.length > 0 ? "Next — almost done!" : "Skip & finish"}
+                <ArrowRight className="size-4" aria-hidden />
+              </Button>
+            </div>
+          </>
         )}
-        <Button
-          variant="hero"
-          size="lg"
-          className="min-h-12 w-full rounded-2xl text-base font-semibold shadow-glow transition-transform active:scale-[0.99] motion-reduce:active:scale-100"
-          disabled={!ready || busy}
-          onClick={submit}
-        >
-          <Sparkles className={busy ? "animate-pulse motion-reduce:animate-none" : undefined} aria-hidden />
-          {busy ? "Writing your review…" : copy.writeButton}
-        </Button>
-        {!ready && (
-          <p className="text-center text-xs text-muted-foreground">{copy.notSureHint}</p>
+
+        {activeStep === "express" && (
+          <>
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold leading-snug tracking-tight sm:text-2xl">
+                {ready ? "Almost done! Want to add a line?" : "Tell us in your own words!"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {ready
+                  ? "Speak, type a quick note, or jump straight to creating your draft."
+                  : "Type a few words or tap Speak — we'll craft it naturally for you."}
+              </p>
+            </div>
+
+            <div className="grid min-w-0 gap-3 rounded-2xl border border-primary/20 bg-surface-alt/70 p-3.5 sm:p-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="rw-experience" className="flex items-center gap-2 text-sm font-semibold">
+                  <MessageSquareText className="size-4 text-primary" aria-hidden />
+                  <span>{copy.experiencePrompt}</span>
+                </Label>
+                <VoiceInput compact defaultLang={options.language} onText={handleVoiceText} />
+              </div>
+
+              <Textarea
+                id="rw-experience"
+                rows={3}
+                maxLength={1000}
+                placeholder={quickPrompts.placeholder}
+                value={experience}
+                onChange={(e) => setExperience(e.target.value)}
+                className="min-h-[6rem] resize-y rounded-xl border-border/80 bg-card text-sm leading-relaxed focus-visible:ring-primary/40"
+              />
+
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
+                  {quickPrompts.phrases.map((phrase) => {
+                    const active = experience.toLowerCase().includes(phrase.toLowerCase());
+                    return (
+                      <button
+                        key={phrase}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => insertStarterPhrase(phrase)}
+                        className={cn(
+                          "inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-left text-xs font-medium whitespace-normal break-words transition-colors active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-primary/50 bg-primary/14 text-foreground"
+                            : "border-border/70 bg-card/85 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                        )}
+                      >
+                        {active ? (
+                          <Check className="size-3 shrink-0 text-primary" aria-hidden />
+                        ) : (
+                          <Plus className="size-3 shrink-0 text-primary" aria-hidden />
+                        )}
+                        <span>{phrase}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+                  {experience && (
+                    <button
+                      type="button"
+                      onClick={() => setExperience("")}
+                      className="font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <span>{experience.length}/1000</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Review Recipe (click any pill to jump back and tweak) */}
+            {(chosen.length > 0 || highlightCount > 0 || selectedStaff.length > 0 || hasWords) && (
+              <div className="grid min-w-0 gap-2 rounded-2xl border border-border/70 bg-card/70 p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Ready in your review
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {chosen.map((s) => (
+                    <button
+                      key={`rec-svc-${s.id}`}
+                      type="button"
+                      onClick={() => goToStep("services")}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-primary/16"
+                    >
+                      <ServiceIcon name={s.name} className="size-3 shrink-0 text-primary" />
+                      <span className="truncate">{s.name}</span>
+                    </button>
+                  ))}
+                  {subs.slice(0, 3).map((sub) => (
+                    <button
+                      key={`rec-sub-${sub}`}
+                      type="button"
+                      onClick={() => goToStep("services")}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/75 bg-secondary/45 px-2.5 py-1 text-xs text-foreground"
+                    >
+                      <span className="truncate">{sub}</span>
+                    </button>
+                  ))}
+                  {highlightCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => goToStep("highlights")}
+                      className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-primary/16"
+                    >
+                      <Check className="size-3 text-primary" aria-hidden />
+                      {highlightCount} highlight{highlightCount > 1 ? "s" : ""}
+                    </button>
+                  )}
+                  {selectedStaff.map((name) => (
+                    <button
+                      key={`rec-st-${name}`}
+                      type="button"
+                      onClick={() => goToStep("team")}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-primary/16"
+                    >
+                      <Users className="size-3 shrink-0 text-primary" aria-hidden />
+                      <span className="truncate">{name}</span>
+                    </button>
+                  ))}
+                  {hasWords && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/12 px-2.5 py-1 text-xs font-medium text-foreground">
+                      <Check className="size-3 text-success" aria-hidden />
+                      Your words
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Compact Language / Length / Style Picker */}
+            {canConfigureOptions && (
+              <div className="grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/20 p-3">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+                    <span className="inline-flex max-w-full items-center rounded-full border border-border/70 bg-card px-2.5 py-1 font-medium text-foreground">
+                      {languageLabel(options.language)}
+                    </span>
+                    {settings.allowLengthChoice && (
+                      <span className="inline-flex items-center rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
+                        {lengthLabel}
+                      </span>
+                    )}
+                    {settings.allowToneChoice && (
+                      <span className="inline-flex max-w-full items-center truncate rounded-full border border-border/70 bg-card px-2.5 py-1 text-muted-foreground">
+                        {toneLabel}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={optionsOpen}
+                    onClick={() => setOptionsOpen((v) => !v)}
+                    className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <SlidersHorizontal className="size-3.5 text-primary" aria-hidden />
+                    {optionsOpen ? "Done" : "Change"}
+                  </button>
+                </div>
+                {optionsOpen && (
+                  <div className="border-t border-border/60 pt-3 animate-rise motion-reduce:animate-none">
+                    <ReviewOptions value={options} onChange={onOptionsChange} idPrefix="rw" settings={settings} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Grand Finale CTA */}
+            <div className="grid min-w-0 gap-2.5 border-t border-border/60 pt-4">
+              <Button
+                variant="hero"
+                size="lg"
+                className="min-h-13 w-full rounded-2xl text-base font-semibold shadow-glow transition-transform active:scale-[0.98] motion-reduce:active:scale-100"
+                disabled={!ready || busy}
+                onClick={submit}
+              >
+                <Sparkles className={busy ? "animate-pulse motion-reduce:animate-none" : undefined} aria-hidden />
+                {busy ? "Crafting your review…" : copy.writeButton}
+              </Button>
+              {!ready && (
+                <p className="text-center text-xs text-muted-foreground">{copy.notSureHint}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                {stepIndex > 0 ? (
+                  <button
+                    type="button"
+                    onClick={goBack}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                  >
+                    <ArrowLeft className="size-3.5" aria-hidden />
+                    Back
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={resetSelections}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+                >
+                  <RotateCcw className="size-3" aria-hidden />
+                  Start over
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </section>

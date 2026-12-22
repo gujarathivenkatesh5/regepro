@@ -379,7 +379,12 @@ export function ReviewDialog({
                 <Label htmlFor="review-draft">{isTyping ? "Writing your review…" : "Your review draft is ready"}</Label>
                 {!isTyping && edited && <Badge variant="secondary" className="text-[11px]">Edited</Badge>}
                 {!isTyping && data.partial && <Badge variant="outline" className="text-[11px]">Partial draft</Badge>}
-                {!isTyping && !data.partial && !edited && text.trim() && <Badge variant="outline" className="text-[11px] text-primary">Ready to use</Badge>}
+                {!isTyping && !data.partial && !edited && text.trim() && (
+                  <Badge variant="outline" className="gap-1 border-success/45 bg-success/12 text-[11px] font-medium text-foreground">
+                    <Sparkles className="size-3 text-success" aria-hidden />
+                    Ready to share
+                  </Badge>
+                )}
               </div>
               {isTyping && (
                 <button type="button" className="text-xs text-primary hover:underline" onClick={() => { setShown(text.length); setTypingTarget(null); }}>

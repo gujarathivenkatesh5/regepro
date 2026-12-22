@@ -528,15 +528,27 @@ function ReviewPage() {
       {qrStaff.state !== "none" && <StaffQrCard lookup={qrStaff} />}
 
       {showRating && (
-        <section className="glass animate-rise rounded-3xl border border-border/70 p-5 text-center shadow-sm motion-reduce:animate-none sm:p-6">
+        <section
+          className={`glass animate-rise rounded-3xl border border-border/70 text-center shadow-sm transition-[padding] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
+            rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
+          }`}
+        >
           <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{journey.ratingTitle}</h2>
-          {journey.ratingSubtitle && <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>}
-          <div className="mt-4">
+          {journey.ratingSubtitle && rating === 0 && (
+            <p className="mt-1 text-sm text-muted-foreground">{journey.ratingSubtitle}</p>
+          )}
+          <div className={rating > 0 ? "mt-3" : "mt-4"}>
             <StarPicker
               value={rating}
               onChange={(r) => {
                 setRating(r);
                 setChosenAction(null);
+                requestAnimationFrame(() => {
+                  const target =
+                    document.getElementById("review-location-title") ??
+                    document.getElementById("review-writer");
+                  target?.scrollIntoView({ behavior: "smooth", block: "start" });
+                });
               }}
             />
           </div>
@@ -544,7 +556,7 @@ function ReviewPage() {
       )}
 
       {step && (step.headline || step.message) && (
-        <section className="glass mt-4 animate-rise rounded-2xl p-5 text-center">
+        <section className="glass mt-4 animate-rise rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
           {step.headline && <h2 className="text-lg font-semibold">{step.headline}</h2>}
           {step.message && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{step.message}</p>}
         </section>
@@ -605,7 +617,7 @@ function ReviewPage() {
       )}
 
       {rating > 0 && actions && (
-        <section className="glass mt-4 grid gap-3 rounded-2xl p-5 text-center">
+        <section className="glass mt-4 grid gap-3 rounded-3xl border border-border/70 p-4 text-center sm:p-5">
           <p className="text-sm text-muted-foreground">
             {needsLocationChoice(locations, place)
               ? "Choose your location above to see where you can post your review."

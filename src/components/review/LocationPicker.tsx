@@ -64,7 +64,7 @@ export function LocationPicker({
   return (
     <section
       className={cn(
-        "glass mt-4 animate-rise rounded-2xl p-5",
+        "glass mt-4 animate-rise rounded-3xl border border-primary/20 p-4 motion-reduce:animate-none sm:p-5",
         error && value.kind === "none" && "ring-2 ring-destructive/70",
       )}
       aria-labelledby="review-location-title"

@@ -25,6 +25,15 @@ export function AdminNotificationBell({ onOpen }: { onOpen: () => void }) {
   return <Button variant="glass" onClick={onOpen} aria-label={`Admin notifications, ${unread} unread`}><Bell />{unread > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{unread > 99 ? "99+" : unread}</span>}</Button>;
 }
 
+const friendlyError = (err: unknown): string => {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  if (/502\s+bad\s+gateway/i.test(raw)) return "The server is temporarily unavailable (502 Bad Gateway). Please retry in a moment.";
+  if (/503\s+service\s+unavailable/i.test(raw)) return "The service is temporarily unavailable (503). Please retry in a moment.";
+  if (/504\s+gateway\s+time-?out/i.test(raw)) return "The request timed out (504). Please retry in a moment.";
+  if (/<html[\s>]/i.test(raw)) return "The server returned an unexpected error. Please retry in a moment.";
+  return raw || "Something went wrong. Please retry.";
+};
+
 export function NotificationsSection({ onOpen }: { onOpen: (link: string | null) => void }) {
   const [category, setCategory] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(100);
   const q = useAdminNotifications(category, search, limit); const qc = useQueryClient(); const mark = useServerFn(markNotificationsRead);
@@ -36,7 +45,7 @@ export function NotificationsSection({ onOpen }: { onOpen: (link: string | null)
       <span role="status" className="text-sm">{q.data?.unread ?? 0} unread</span>
       <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ all: true })}>Mark all as read</Button>
     </div>
-    {q.isLoading ? <p className="text-sm text-muted-foreground">Loading notifications…</p> : q.error ? <div role="alert"><p className="text-sm text-destructive">{q.error.message}</p><Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button></div> :
+    {q.isLoading ? <p className="text-sm text-muted-foreground">Loading notifications…</p> : q.error ? <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm text-destructive">{friendlyError(q.error)}</p><Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button></div> :
       !q.data?.items.length ? <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No notifications.</p> :
       <ul className="divide-y divide-border rounded-md border border-border" aria-label="Notification history">{q.data.items.map((n) => <li key={n.id} className={`grid grid-cols-1 gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] ${n.read ? "" : "bg-primary/5"}`}>
         <div className="min-w-0"><p className="font-medium">{!n.read && <span className="mr-1 inline-block size-2 rounded-full bg-primary" aria-label="Unread" />}{n.title}</p>

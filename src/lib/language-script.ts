@@ -471,6 +471,9 @@ export function indicNaturalnessBlock(id: string): string {
     spec.contrastWord ? `Do NOT put ${spec.contrastWord} ("but") between two positive observations — only use a contrast word when there is a real downside or complaint.` : "",
     `Verb & subject agreement: keep singular/plural 1st-person pronouns AND verb endings matched throughout (never mix "my/I" with "we" or singular pronouns with plural verbs). Use non-human verbs for non-human items (e.g. photos, videos, food, outputs, products).`,
     `No SMS shorthand (never 'crt', 'plz', 'thx', 'gr8', 'awsm', 'nyc', 'vry'), no split compound words, and keep real-world step order exact for the business type (never blend two separate steps like preparation vs serving, diagnosis vs fixing, consultation vs billing, or capturing vs editing into one nonsensical verb).`,
+    mode === "roman" || mode === "mixed"
+      ? `Romanized spelling accuracy (STRICT): spell every ${spec.id} word in its standard, widely understood phonetic Roman spelling (accurate vowel length, double consonants, and verb endings — e.g. 'bagundi', 'chesaru', 'bahut', 'accha', 'nalla', 'chennagi', 'valare' — never dropped letters, random spellings, or garbled words). Spell every English word used inside Romanized/mixed text accurately with zero typos.`
+      : "",
   ].filter(Boolean);
   return `\n**${heading} (${spec.id}):**\n- ${lines.join("\n- ")}\n`;
 }

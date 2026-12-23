@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Loader2, Mail, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +17,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/crm-rules";
 import { fieldKey, INDUSTRY_TEMPLATES, templateAdditions } from "@/lib/industry-templates";
 import { invitationOrigin } from "@/lib/public-origin";
+import { sendStaffInvitationEmail } from "@/lib/staff-invitations.functions";
 
 const APPROVAL_KINDS = opts([["expense", "Expense"], ["purchase", "Purchase"], ["discount", "Discount"], ["refund", "Refund"], ["leave", "Leave"], ["advance", "Advance / loan"], ["other", "Other"]]);
 
@@ -85,8 +87,23 @@ export function OrgUnitsScreen({ businessId, perms }: ModuleProps) {
 
 export function InvitationsScreen({ businessId, perms }: ModuleProps) {
   const origin = invitationOrigin();
+  const sendInviteFn = useServerFn(sendStaffInvitationEmail);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+
+  async function emailInvite(id: string, email: string) {
+    setSendingId(id);
+    try {
+      await sendInviteFn({ data: { businessId, invitationId: id } });
+      toast.success(`Invitation email sent to ${email}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send invitation email. Use Copy Link instead.");
+    } finally {
+      setSendingId((cur) => (cur === id ? null : cur));
+    }
+  }
+
   return <RecordTable businessId={businessId} table="staff_invitations" title="Staff invitations" canWrite={has(perms, "staff.manage")} order={{ column: "created_at" }}
-    description="Invite someone by email. Send them the invite link; they sign up or sign in with that same email and are added with the role you chose. Links expire after 14 days."
+    description="Invite someone by email. An invitation email is sent automatically when added (you can also resend or copy the link). Links expire after 14 days."
     filters={[{ key: "status", label: "Status", options: opts([["pending", "Waiting"], ["accepted", "Joined"], ["revoked", "Cancelled"]]) }]}
     fields={[
       { key: "full_name", label: "Name", required: true, list: true }, { key: "email", label: "Email", type: "email", required: true, list: true }, { key: "job_title", label: "Job title" },
@@ -96,7 +113,11 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
       { key: "expires_at", label: "Expires", type: "datetime", list: true, form: false },
     ]}
     transform={(v) => ({ ...v, email: String(v["email"] ?? "").trim().toLowerCase() })}
+    onCreated={(r) => emailInvite(r.id, String(r["email"] ?? ""))}
     rowActions={(r, reload) => r["status"] !== "pending" ? null : <>
+      <Button size="sm" variant="ghost" disabled={sendingId === r.id} onClick={() => void emailInvite(r.id, String(r["email"] ?? ""))}>
+        {sendingId === r.id ? <Loader2 className="animate-spin" /> : <Mail />} Send email
+      </Button>
       <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(`${origin}/invite/${String(r["token"])}`); toast.success("Invite link copied"); }}><Copy /> Link</Button>
       <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { await db.from("staff_invitations").update({ status: "revoked" }).eq("id", r.id); reload(); }}>Cancel</Button>
     </>} />;

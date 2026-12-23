@@ -29,12 +29,19 @@ describe("auth email templates", () => {
       });
 
       expect(res.subject).toContain("ReviewGeniePro");
+      expect(res.text.length).toBeGreaterThan(10);
       expect(res.html).toContain(c.expectedText);
       expect(res.html).toContain("hello@reviewgeniepro.in");
       expect(res.html).toContain("+91 88852 88817");
       expect(res.html).not.toContain("reviewgeniepro.app");
-      if (c.hasOtp) expect(res.html).toContain("482916");
-      if (c.hasUrl) expect(res.html).toContain(url);
+      if (c.hasOtp) {
+        expect(res.html).toContain("482916");
+        expect(res.text).toContain("482916");
+      }
+      if (c.hasUrl) {
+        expect(res.html).toContain(url);
+        expect(res.text).toContain(url);
+      }
 
       // Ensure React did not HTML-escape CSS text inside <style>
       for (const css of extractStyleBlocks(res.html)) {

@@ -473,6 +473,7 @@ export type RecordTableProps = {
   addLabel?: string | undefined;
   headerActions?: ReactNode;
   onOpen?: ((row: Row) => void) | undefined;
+  onCreated?: ((row: Row) => void | Promise<void>) | undefined;
   allowEdit?: ((row: Row) => boolean) | undefined;
   select?: string | undefined;
 };
@@ -776,17 +777,23 @@ function RecordDialog(
       return;
     }
     setBusy(true);
+    const createdInsert = db
+      .from(p.table)
+      .insert({ ...p.defaults, ...final, business_id: p.businessId, ...(p.match ?? {}) });
     const res = p.row
       ? await db.from(p.table).update(final).eq("id", p.row.id)
-      : await db
-          .from(p.table)
-          .insert({ ...p.defaults, ...final, business_id: p.businessId, ...(p.match ?? {}) });
+      : p.onCreated
+        ? await createdInsert.select("*").single()
+        : await createdInsert;
     setBusy(false);
     if (res.error) {
       toast.error(errorMessage(res.error));
       return;
     }
     toast.success(p.row ? "Saved" : "Added");
+    if (!p.row && p.onCreated && res.data && typeof res.data === "object") {
+      void Promise.resolve(p.onCreated(res.data as Row)).catch(() => undefined);
+    }
     p.onSaved();
     p.onClose();
   }

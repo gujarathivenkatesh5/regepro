@@ -1,6 +1,7 @@
 // Self-hosted transactional & auth email service (replaces @lovable.dev/email-js).
 // Supports SMTP (nodemailer) and optional Resend-compatible HTTP API.
 // Logs every delivery attempt into public.email_logs and supports white-label sender overrides.
+import { createHash } from "node:crypto";
 import * as React from "react";
 import { render } from "@react-email/render";
 import nodemailer, { type Transporter } from "nodemailer";
@@ -23,6 +24,7 @@ export type SendEmailInput = {
   template?: string;
   groupId?: string | null;
   createdBy?: string | null;
+  logId?: string | null;
 };
 
 export type AuthEmailType =
@@ -59,15 +61,18 @@ function getTransporter(): Transporter {
   const secure = process.env["SMTP_SECURE"] === "true" || port === 465;
   const user = (process.env["SMTP_USER"] ?? "").trim();
   const pass = process.env["SMTP_PASS"] ?? "";
-  const key = `${host}|${port}|${secure}|${user}|${pass.length}`;
-  if (cachedTransporter && cachedTransporterKey === key) return cachedTransporter;
+  const keyHash = createHash("sha256").update(`${host}|${port}|${secure}|${user}|${pass}`).digest("hex");
+  if (cachedTransporter && cachedTransporterKey === keyHash) return cachedTransporter;
   cachedTransporter = nodemailer.createTransport({
     host,
     port,
     secure,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 25_000,
     ...(user ? { auth: { user, pass } } : {}),
   });
-  cachedTransporterKey = key;
+  cachedTransporterKey = keyHash;
   return cachedTransporter;
 }
 
@@ -82,12 +87,26 @@ async function logEmailRow(row: {
   group_id?: string | null;
   created_by?: string | null;
   sent_at?: string | null;
-}): Promise<void> {
+  log_id?: string | null;
+}): Promise<string | null> {
   try {
     const { getPg, pgConfigured } = await import("./pg.server");
-    if (!pgConfigured()) return;
+    if (!pgConfigured()) return null;
     const sql = getPg();
-    await sql`
+    if (row.log_id) {
+      const updated = (await sql`
+        UPDATE public.email_logs
+        SET provider = ${row.provider},
+            status = ${row.status},
+            message_id = ${row.message_id ?? null},
+            error = ${row.error ? row.error.slice(0, 500) : null},
+            sent_at = ${row.sent_at ?? null}
+        WHERE id = ${row.log_id}::uuid
+        RETURNING id
+      `) as unknown as Array<{ id: string }>;
+      if (updated.length > 0) return updated[0]!.id;
+    }
+    const inserted = (await sql`
       INSERT INTO public.email_logs (recipient, subject, template, provider, status, message_id, error, group_id, created_by, sent_at)
       VALUES (
         ${row.recipient.slice(0, 255)},
@@ -101,9 +120,12 @@ async function logEmailRow(row: {
         ${row.created_by ?? null},
         ${row.sent_at ?? null}
       )
-    `;
+      RETURNING id
+    `) as unknown as Array<{ id: string }>;
+    return inserted[0]?.id ?? null;
   } catch (err) {
     console.warn("[email] log write skipped:", err instanceof Error ? err.message : err);
+    return null;
   }
 }
 
@@ -137,6 +159,7 @@ export async function sendEmail(
         group_id: input.groupId ?? null,
         created_by: input.createdBy ?? null,
         sent_at: new Date().toISOString(),
+        log_id: input.logId ?? null,
       });
       return { ok: true, messageId: info.messageId, provider: "smtp" };
     } catch (err) {
@@ -149,6 +172,7 @@ export async function sendEmail(
         error: err instanceof Error ? err.message : String(err),
         group_id: input.groupId ?? null,
         created_by: input.createdBy ?? null,
+        log_id: input.logId ?? null,
       });
       throw err;
     }
@@ -188,6 +212,7 @@ export async function sendEmail(
         group_id: input.groupId ?? null,
         created_by: input.createdBy ?? null,
         sent_at: new Date().toISOString(),
+        log_id: input.logId ?? null,
       });
       return { ok: true, ...(data.id ? { messageId: data.id } : {}), provider: "resend" };
     } catch (err) {
@@ -200,6 +225,7 @@ export async function sendEmail(
         error: err instanceof Error ? err.message : String(err),
         group_id: input.groupId ?? null,
         created_by: input.createdBy ?? null,
+        log_id: input.logId ?? null,
       });
       throw err;
     }
@@ -216,6 +242,7 @@ export async function sendEmail(
     error: errMsg,
     group_id: input.groupId ?? null,
     created_by: input.createdBy ?? null,
+    log_id: input.logId ?? null,
   });
   throw new Error(errMsg);
 }
@@ -227,24 +254,39 @@ export async function sendEmail(
 export async function enqueueEmail(
   input: SendEmailInput,
 ): Promise<{ queued: boolean; jobId?: string; sent?: boolean }> {
+  let queuedLogId: string | null = null;
   try {
     const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
+    // Pre-create the email log row so the worker updates this exact row instead of leaving a duplicate "queued" entry.
+    queuedLogId = await logEmailRow({
+      recipient: input.to,
+      subject: input.subject,
+      template: input.template ?? "custom",
+      provider: "queue",
+      status: "queued",
+      group_id: input.groupId ?? null,
+      created_by: input.createdBy ?? null,
+    });
+    const jobPayload = queuedLogId ? { ...input, logId: queuedLogId } : input;
     const jobId = await enqueueJob(
       QUEUE_NAMES.notifications,
       "email",
-      input as unknown as Record<string, unknown>,
+      jobPayload as unknown as Record<string, unknown>,
     );
     if (jobId) {
-      await logEmailRow({
-        recipient: input.to,
-        subject: input.subject,
-        template: input.template ?? "custom",
-        provider: "queue",
-        status: "queued",
-        message_id: jobId,
-        group_id: input.groupId ?? null,
-        created_by: input.createdBy ?? null,
-      });
+      if (queuedLogId) {
+        await logEmailRow({
+          recipient: input.to,
+          subject: input.subject,
+          template: input.template ?? "custom",
+          provider: "queue",
+          status: "queued",
+          message_id: jobId,
+          group_id: input.groupId ?? null,
+          created_by: input.createdBy ?? null,
+          log_id: queuedLogId,
+        });
+      }
       return { queued: true, jobId };
     }
   } catch (err) {
@@ -253,7 +295,7 @@ export async function enqueueEmail(
       err instanceof Error ? err.message : err,
     );
   }
-  await sendEmail(input);
+  await sendEmail(queuedLogId ? { ...input, logId: queuedLogId } : input);
   return { queued: false, sent: true };
 }
 
@@ -328,7 +370,7 @@ export async function renderAuthEmail(
     siteName?: string;
     siteUrl?: string;
   },
-): Promise<{ subject: string; html: string }> {
+): Promise<{ subject: string; html: string; text: string }> {
   const siteUrl = (
     data.siteUrl ||
     process.env["APP_ORIGIN"] ||
@@ -342,77 +384,98 @@ export async function renderAuthEmail(
   const siteName = data.siteName || BRAND.name;
   const tokenProp = data.token ? { token: data.token } : {};
   switch (type) {
-    case "signup":
+    case "signup": {
+      const url = data.url ?? siteUrl;
+      const verifyUrl = `${verifyOrigin}/auth?mode=verify&type=signup`;
       return {
         subject: `Confirm your email — ${siteName}`,
+        text: `Confirm your email for ${siteName}: ${url}${data.token ? `\nOr enter code ${data.token} at ${verifyUrl}` : ""}`,
         html: await render(
           React.createElement(SignupEmail, {
             siteName,
             siteUrl,
             recipient: data.email,
-            confirmationUrl: data.url ?? siteUrl,
-            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=signup`,
+            confirmationUrl: url,
+            verifyUrl,
             ...tokenProp,
           }),
         ),
       };
-    case "invite":
+    }
+    case "invite": {
+      const url = data.url ?? siteUrl;
+      const verifyUrl = `${verifyOrigin}/auth?mode=verify&type=invite`;
       return {
         subject: `You've been invited to ${siteName}`,
+        text: `You've been invited to join ${siteName}: ${url}${data.token ? `\nOr enter code ${data.token} at ${verifyUrl}` : ""}`,
         html: await render(
           React.createElement(InviteEmail, {
             siteName,
             siteUrl,
-            confirmationUrl: data.url ?? siteUrl,
-            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=invite`,
+            confirmationUrl: url,
+            verifyUrl,
             ...tokenProp,
           }),
         ),
       };
-    case "magiclink":
+    }
+    case "magiclink": {
+      const url = data.url ?? siteUrl;
+      const verifyUrl = `${verifyOrigin}/auth?mode=verify&type=email`;
       return {
         subject: data.token
           ? `Your ${siteName} sign-in code: ${data.token}`
           : `Your sign-in link — ${siteName}`,
+        text: `Sign in to ${siteName}: ${url}${data.token ? `\nOr enter code ${data.token} at ${verifyUrl}` : ""}`,
         html: await render(
           React.createElement(MagicLinkEmail, {
             siteName,
-            confirmationUrl: data.url ?? siteUrl,
-            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=email`,
+            confirmationUrl: url,
+            verifyUrl,
             ...tokenProp,
           }),
         ),
       };
-    case "recovery":
+    }
+    case "recovery": {
+      const url = data.url ?? siteUrl;
+      const verifyUrl = `${verifyOrigin}/reset-password`;
       return {
         subject: `Reset your ${siteName} password`,
+        text: `Reset your ${siteName} password: ${url}${data.token ? `\nOr enter code ${data.token} at ${verifyUrl}` : ""}`,
         html: await render(
           React.createElement(RecoveryEmail, {
             siteName,
-            confirmationUrl: data.url ?? siteUrl,
-            verifyUrl: `${verifyOrigin}/reset-password`,
+            confirmationUrl: url,
+            verifyUrl,
             ...tokenProp,
           }),
         ),
       };
-    case "email_change":
+    }
+    case "email_change": {
+      const url = data.url ?? siteUrl;
+      const verifyUrl = `${verifyOrigin}/auth?mode=verify&type=email_change`;
       return {
         subject: `Confirm your new email — ${siteName}`,
+        text: `Confirm changing your ${siteName} email from ${data.old_email ?? ""} to ${data.new_email ?? ""}: ${url}${data.token ? `\nOr enter code ${data.token} at ${verifyUrl}` : ""}`,
         html: await render(
           React.createElement(EmailChangeEmail, {
             siteName,
             oldEmail: data.old_email ?? "",
             email: data.email,
             newEmail: data.new_email ?? "",
-            confirmationUrl: data.url ?? siteUrl,
-            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=email_change`,
+            confirmationUrl: url,
+            verifyUrl,
             ...tokenProp,
           }),
         ),
       };
+    }
     case "reauthentication":
       return {
         subject: `Your ${siteName} verification code`,
+        text: `Your ${siteName} verification code is: ${data.token ?? ""}`,
         html: await render(
           React.createElement(ReauthenticationEmail, {
             token: data.token ?? "",

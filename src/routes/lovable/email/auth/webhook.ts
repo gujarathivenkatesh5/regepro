@@ -77,7 +77,13 @@ export const Route = createFileRoute("/lovable/email/auth/webhook")({
             ...(body.old_email ? { old_email: body.old_email } : {}),
             ...(body.token ? { token: body.token } : {}),
           });
-          const result = await sendEmail({ to: body.email, subject: rendered.subject, html: rendered.html });
+          const result = await sendEmail({
+            to: body.email,
+            subject: rendered.subject,
+            text: rendered.text,
+            html: rendered.html,
+            template: `auth_${type}`,
+          });
           return Response.json(result);
         } catch (err) {
           console.error("[auth-email-webhook] send failed:", err instanceof Error ? err.message : err);

@@ -5,7 +5,7 @@ import { platformQrLine } from "@/lib/brand-contact";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { toast } from "sonner";
-import { Ban, Copy, Download, Eye, Mail, MessageCircle, MessageSquare, Plus, QrCode, Replace, Share2, Trash2, X } from "lucide-react";
+import { Ban, Copy, Download, Eye, Mail, MessageCircle, MessageSquare, Plus, QrCode, Replace, Send, Share2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { INVITE_LANGUAGES, inviteMessage, inviteShareHref, normalizeContact, slu
 import { CREATABLE_QR_KINDS, qrPermanentLink, qrTypeLabel } from "@/lib/review-qr";
 import { QrCodeDialog } from "./ReviewQrPanel";
 import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invitation-rules";
-import { prepareReviewInvitation, recordReviewInvitationHandoff } from "@/lib/review-invitations.functions";
+import { prepareReviewInvitation, recordReviewInvitationHandoff, sendReviewInvitationEmail } from "@/lib/review-invitations.functions";
 import { copyText } from "@/components/review/copy-text";
 import { SectionCard, SimpleSelect } from "./shared";
 import { invitationOrigin } from "@/lib/public-origin";
@@ -288,6 +288,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
   const qc = useQueryClient();
   const prepare = useServerFn(prepareReviewInvitation);
   const recordHandoff = useServerFn(recordReviewInvitationHandoff);
+  const sendEmailInv = useServerFn(sendReviewInvitationEmail);
   const key = ["invitations", business.id];
   const { data } = useQuery({
     queryKey: key,
@@ -349,8 +350,22 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
     void qc.invalidateQueries({ queryKey: key });
   }
 
+  async function sendDirectEmail() {
+    if (block) { toast.error(invitationBlockMessage(block)); return; }
+    setBusy(true);
+    try {
+      const prepared = await prepare({ data: { businessId: business.id, channel: "email", recipient: recipient.trim(), language, message: message.slice(0, 1500), consent } });
+      await sendEmailInv({ data: { businessId: business.id, invitationId: prepared.id } });
+      toast.success(`Invitation email sent to ${recipient.trim()}`);
+      setConsent(false);
+      void qc.invalidateQueries({ queryKey: key });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't send the invitation email.");
+    } finally { setBusy(false); }
+  }
+
   return (
-    <SectionCard title="Review invitations" description="Send a neutral request from your own WhatsApp, SMS or email app. Nothing is sent automatically, and the message never asks for a positive rating.">
+    <SectionCard title="Review invitations" description="Send a neutral request by email directly, or hand off to your own WhatsApp, SMS or email app. The message never asks for a positive rating.">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="grid gap-3">
           <div className="grid grid-cols-2 gap-3">
@@ -365,11 +380,26 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
           <div className="grid gap-1.5"><Label htmlFor="inv-msg">Message</Label><Textarea id="inv-msg" rows={5} maxLength={1500} value={message} onChange={(e) => { setMessage(e.target.value); setEdited(true); }} /></div>
           {(channel !== "link" || recipient.trim()) && <label className="flex items-center gap-2 text-sm"><Switch checked={consent} onCheckedChange={setConsent} aria-label="Customer agreed to receive this invitation" />Customer agreed to receive this invitation</label>}
           {block && <p className="flex items-center gap-2 text-sm text-destructive"><Ban className="size-4" /> {invitationBlockMessage(block)}</p>}
-          <p className="text-xs text-muted-foreground">Opening an app or copying a message is a handoff only; this screen cannot confirm that it was sent or delivered.</p>
-          <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
-            {channel === "whatsapp" ? <MessageCircle /> : channel === "sms" ? <MessageSquare /> : channel === "email" ? <Mail /> : <Copy />}
-            {busy ? "Preparing…" : channel === "link" ? "Copy message" : `Open ${channel === "whatsapp" ? "WhatsApp" : channel === "sms" ? "SMS" : "email"}`}
-          </Button>
+          <p className="text-xs text-muted-foreground">
+            {channel === "email"
+              ? "Direct email sends through ReviewGeniePro mail only after you confirm customer consent and opt-out checks pass."
+              : "Opening an app or copying a message is a handoff only; this screen cannot confirm that it was sent or delivered."}
+          </p>
+          {channel === "email" ? (
+            <div className="grid gap-2">
+              <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void sendDirectEmail()}>
+                <Send /> {busy ? "Sending…" : "Send invitation email"}
+              </Button>
+              <Button variant="outline" size="sm" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
+                <Mail /> Open my email app instead
+              </Button>
+            </div>
+          ) : (
+            <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
+              {channel === "whatsapp" ? <MessageCircle /> : channel === "sms" ? <MessageSquare /> : <Copy />}
+              {busy ? "Preparing…" : channel === "link" ? "Copy message" : `Open ${channel === "whatsapp" ? "WhatsApp" : "SMS"}`}
+            </Button>
+          )}
         </div>
         <div className="grid content-start gap-4">
           <div>

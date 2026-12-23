@@ -465,7 +465,10 @@ export const addAffiliate = createServerFn({ method: "POST" })
     if (res.error?.message.includes("No account uses that email")) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const inv = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, { redirectTo: safeAffiliateRedirect(data.redirectTo), data: { full_name: data.name } });
-      if (inv.error) throw new Error("Could not send the invitation email. Please try again.");
+      if (inv.error) {
+        console.error("[addAffiliate] inviteUserByEmail failed:", inv.error.message);
+        throw new Error(`Could not send the invitation email (${inv.error.message}). Please check SMTP settings and try again.`);
+      }
       invited = true;
       res = await context.supabase.rpc("admin_add_affiliate", args);
     }

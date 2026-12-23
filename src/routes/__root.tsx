@@ -20,6 +20,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
+import { HIDE_MAP_ATTRIBUTION_SCRIPT } from "@/lib/map-attribution-script";
 import { useSession } from "@/hooks/use-auth";
 import { CloudStatusBanner } from "@/components/system/CloudStatusBanner";
 import { onCloudRecovered, suspectCloudFailure } from "@/lib/cloud-health-store";
@@ -176,6 +177,7 @@ function RootShell({ children }: { children: ReactNode }) {
         {children}
         <Scripts />
         <script dangerouslySetInnerHTML={{ __html: HIDE_BADGE_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: HIDE_MAP_ATTRIBUTION_SCRIPT }} />
       </body>
     </html>
   );

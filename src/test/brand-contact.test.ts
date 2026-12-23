@@ -51,12 +51,12 @@ describe("brand contact", () => {
   });
   it("support CTA uses the official wording and number, separate from business contacts", () => {
     const c = supportCta(BRAND_DEFAULTS)!;
-    expect(c.text).toBe("Need business growth support? Call 8885288817");
+    expect(c.text).toBe("Want smart reviews for your business? Call 8885288817");
     expect(c.href).toBe("tel:+918885288817");
     expect(c.attribution).toBe("Powered by ReviewGeniePro");
   });
   it("support CTA never shows wording without the support number", () => {
-    expect(supportCta({ ...BRAND_DEFAULTS, cta_text: "Contact Our Team" })!.text).toBe("Need business growth support? Call 8885288817");
+    expect(supportCta({ ...BRAND_DEFAULTS, cta_text: "Contact Our Team" })!.text).toBe("Want smart reviews for your business? Call 8885288817");
     expect(supportCta({ ...BRAND_DEFAULTS, show_on_customer_pages: false })).toBeNull();
     expect(supportCta({ ...BRAND_DEFAULTS, cta_show_mobile: false, cta_show_desktop: false })).toBeNull();
   });

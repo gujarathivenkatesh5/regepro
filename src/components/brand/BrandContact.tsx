@@ -186,14 +186,42 @@ export function PlatformSupportCta({ className = "" }: { className?: string }) {
   const cta = supportCta(settings);
   if (!cta) return null;
   const visibility = cta.mobile && cta.desktop ? "" : cta.mobile ? "md:hidden" : "max-md:hidden";
-  const spacing = cta.placement === "footer" ? "mt-10 border-t border-border pt-5" : "mt-4";
-  const frame = cta.style === "card" ? "rounded-2xl border border-border bg-card/60 p-4" : "";
+  const spacing = cta.placement === "footer" ? "mt-8 border-t border-border/60 pt-5" : "mt-4";
+  const rawHeadline = cta.text
+    .replace(new RegExp(`\\s*(?:call|dial|reach)?\\s*(?:\\+?91[\\s-]*)?${cta.phone}\\s*$`, "i"), "")
+    .replace(/[?—·:\s]+$/, (m) => (m.includes("?") ? "?" : ""))
+    .trim();
+  const headline =
+    !rawHeadline || /^need business growth support\??$/i.test(rawHeadline)
+      ? "Want smart reviews for your business?"
+      : rawHeadline;
+  const formattedPhone = displayPhone(cta.phone);
+
   return (
-    <aside aria-label={cta.attribution} data-platform-cta={settings.cta_version} className={`mx-auto w-full max-w-xl text-center text-sm ${spacing} ${visibility} ${className}`}>
-      <div className={frame}>
-        <p className="text-xs font-medium text-muted-foreground">{cta.attribution}</p>
-        <a href={cta.href} onClick={() => trackBrand("call_click", "support-cta")} className="mt-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 font-semibold text-primary underline-offset-4 hover:underline">
-          <Phone className="size-4 shrink-0" /> {cta.text}
+    <aside
+      aria-label={cta.attribution}
+      data-platform-cta={settings.cta_version}
+      className={`mx-auto w-full max-w-xl min-w-0 ${spacing} ${visibility} ${className}`}
+    >
+      <div
+        className={
+          cta.style === "card"
+            ? "flex flex-col items-center justify-between gap-3 rounded-2xl border border-border/75 bg-card/80 px-4 py-3.5 text-center shadow-xs backdrop-blur-sm sm:flex-row sm:px-5 sm:text-left"
+            : "flex flex-col items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-card/55 px-4 py-3 text-center backdrop-blur-sm sm:flex-row sm:px-5 sm:text-left"
+        }
+      >
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{cta.attribution}</p>
+          <p className="text-xs font-medium text-foreground sm:text-sm">{headline}</p>
+        </div>
+        <a
+          href={cta.href}
+          onClick={() => trackBrand("call_click", "support-cta")}
+          aria-label={`${headline} Call ${formattedPhone}`}
+          className="inline-flex min-h-10 max-w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold whitespace-nowrap text-primary transition-colors hover:border-primary/55 hover:bg-primary/18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+        >
+          <Phone className="size-3.5 shrink-0" aria-hidden />
+          <span className="tabular-nums">{formattedPhone}</span>
         </a>
       </div>
     </aside>

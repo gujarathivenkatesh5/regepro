@@ -44,7 +44,7 @@ export const BRAND_DEFAULTS: BrandSettings = {
   show_on_customer_pages: true,
   qr_branding_enabled: true,
   website_url: "",
-  cta_text: "Need business growth support? Call 8885288817",
+  cta_text: "Want smart reviews for your business? Call 8885288817",
   cta_attribution: "Powered by ReviewGeniePro",
   cta_style: "compact",
   cta_placement: "footer",
@@ -148,7 +148,7 @@ export function supportCta(s: BrandSettings): { attribution: string; text: strin
   const saved = (s.cta_text ?? "").trim();
   return {
     attribution: (s.cta_attribution ?? "").trim() || `Powered by ${s.brand_name}`,
-    text: saved && saved.includes(phone) ? saved : `Need business growth support? Call ${phone}`,
+    text: saved && saved.includes(phone) ? saved : `Want smart reviews for your business? Call ${phone}`,
     phone, href: telHref(phone),
     style: s.cta_style === "card" ? "card" : "compact",
     placement: s.cta_placement === "after_content" ? "after_content" : "footer",

@@ -91,16 +91,21 @@ export function QuickOptionsStrip({
   const showLength = settings.allowLengthChoice;
   const showTone = settings.allowToneChoice;
   const colCount = 1 + (showLength ? 1 : 0) + (showTone ? 1 : 0);
-  const gridCols = colCount === 3 ? "grid-cols-3" : colCount === 2 ? "grid-cols-2" : "grid-cols-1";
+  const gridCols =
+    colCount === 3
+      ? "grid-cols-2 sm:grid-cols-3"
+      : colCount === 2
+        ? "grid-cols-2"
+        : "grid-cols-1";
   const currentTone = REVIEW_TONES.find((t) => t.id === options.tone);
   const toneText = currentTone ? (STICKY_TONE_LABEL[currentTone.id] ?? currentTone.label) : options.tone;
   const triggerCls =
-    "h-9 w-full min-w-0 gap-1 rounded-xl border-border/80 bg-card/90 px-2 text-xs font-medium text-foreground shadow-xs hover:border-primary/45";
+    "h-9 w-full min-w-0 gap-1 rounded-xl border-border/80 bg-card/90 px-2.5 text-xs font-medium text-foreground shadow-xs hover:border-primary/45";
 
   return (
-    <div className={cn("grid min-w-0 gap-1.5", gridCols)}>
+    <div className={cn("grid min-w-0 max-w-full gap-1.5", gridCols)}>
       {/* Language */}
-      <div className="grid min-w-0 gap-0.5">
+      <div className={cn("grid min-w-0 gap-0.5", colCount === 3 && "col-span-2 sm:col-span-1")}>
         <label
           htmlFor={canPickLang ? `${idPrefix}-lang` : undefined}
           className="truncate px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
@@ -239,9 +244,8 @@ export function WriteDraftButton({
       <Button
         type="button"
         variant="hero"
-        size="lg"
         className={cn(
-          "min-h-12 w-full text-base font-semibold shadow-glow transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
+          "min-h-11 w-full min-w-0 max-w-full px-4 text-sm font-semibold shadow-glow transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 sm:min-h-12 sm:px-6 sm:text-base",
           s.ready && !s.props.busy && "btn-shimmer",
           btnRadius,
           className,
@@ -249,8 +253,10 @@ export function WriteDraftButton({
         disabled={!s.ready || s.props.busy}
         onClick={s.submit}
       >
-        <Sparkles className={s.props.busy ? "animate-spin motion-reduce:animate-none" : "animate-pop-in motion-reduce:animate-none"} aria-hidden />
-        {s.props.busy ? "Crafting your review…" : (label ?? s.copy.writeButton)}
+        <Sparkles className={cn("size-4 shrink-0", s.props.busy ? "animate-spin motion-reduce:animate-none" : "animate-pop-in motion-reduce:animate-none")} aria-hidden />
+        <span className="truncate">
+          {s.props.busy ? "Crafting your review…" : (label ?? s.copy.writeButton)}
+        </span>
       </Button>
       {!s.ready && (
         <p className="text-center text-xs text-muted-foreground">{s.copy.notSureHint}</p>

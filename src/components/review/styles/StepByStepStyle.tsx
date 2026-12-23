@@ -112,16 +112,16 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
       )}
     >
       <div className="grid min-w-0 gap-3">
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand text-primary-foreground shadow-sm">
               <Sparkles className="size-4" aria-hidden />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold uppercase tracking-wider text-primary">
+              <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-primary">
                 Step {stepIndex + 1} of {totalSteps}
               </p>
-              <p className="truncate text-xs text-muted-foreground">{s.copy.writerTitle}</p>
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">{s.copy.writerTitle}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -131,7 +131,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                 type="button"
                 disabled={s.props.busy}
                 onClick={s.submit}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/14 px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs hover:bg-primary/20"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/14 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-foreground shadow-xs hover:bg-primary/20"
               >
                 <Sparkles className="size-3.5 text-primary" aria-hidden />
                 Write now
@@ -486,71 +486,89 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
         )}
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-4 -mb-4 grid gap-2.5 rounded-b-3xl border-t border-border/75 bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:-mb-6 sm:px-6 sm:pt-3 sm:pb-4">
+      <div className="sticky bottom-0 z-20 -mx-4 -mb-4 grid min-w-0 max-w-[calc(100%+2rem)] gap-2.5 overflow-hidden rounded-b-3xl border-t border-border/75 bg-background/95 px-3.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:-mb-6 sm:max-w-[calc(100%+3rem)] sm:px-6 sm:pt-3 sm:pb-4">
         {activeStep === "services" && (
-          <div className="flex flex-col-reverse gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+          <div className="flex min-w-0 flex-col-reverse gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
             <button
               type="button"
               onClick={() => goToStep("express")}
-              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+              className="inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
             >
-              <Mic className="size-3.5 text-primary" aria-hidden />
-              Just speak or type instead
+              <Mic className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <span className="truncate">Just speak or type instead</span>
             </button>
             <Button
               type="button"
               variant="hero"
-              size="lg"
               className={cn(
-                "min-h-12 w-full rounded-2xl font-semibold shadow-glow sm:w-auto sm:min-w-[10.5rem]",
+                "min-h-11 w-full min-w-0 max-w-full rounded-2xl px-4 text-sm font-semibold shadow-glow sm:min-h-12 sm:w-auto sm:min-w-[10rem] sm:px-6 sm:text-base",
                 s.serviceIds.length > 0 && "btn-shimmer",
               )}
               onClick={goNext}
             >
-              {s.serviceIds.length > 0 ? `Next (${s.serviceIds.length} picked)` : "Skip & continue"}
-              <ArrowRight className="size-4" aria-hidden />
+              <span className="truncate">
+                {s.serviceIds.length > 0 ? `Next (${s.serviceIds.length} picked)` : "Skip & continue"}
+              </span>
+              <ArrowRight className="size-4 shrink-0" aria-hidden />
             </Button>
           </div>
         )}
 
         {activeStep === "highlights" && (
-          <div className="flex items-center justify-between gap-2">
-            <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
-              <ArrowLeft className="size-4" aria-hidden /> Back
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="glass"
+              className="min-h-11 shrink-0 rounded-2xl px-3.5 text-sm sm:min-h-12 sm:px-5"
+              onClick={goBack}
+            >
+              <ArrowLeft className="size-4 shrink-0" aria-hidden /> Back
             </Button>
             <Button
               type="button"
               variant="hero"
-              size="lg"
               className={cn(
-                "min-h-12 flex-1 rounded-2xl font-semibold shadow-glow sm:flex-none sm:min-w-[10.5rem]",
+                "min-h-11 min-w-0 flex-1 rounded-2xl px-3.5 text-sm font-semibold shadow-glow sm:min-h-12 sm:flex-none sm:min-w-[10.5rem] sm:px-6 sm:text-base",
                 s.highlightCount > 0 && "btn-shimmer",
               )}
               onClick={goNext}
             >
-              {s.highlightCount > 0 ? `Next (${s.highlightCount} picked)` : "Skip & continue"}
-              <ArrowRight className="size-4" aria-hidden />
+              <span className="truncate">
+                {s.highlightCount > 0 ? `Next (${s.highlightCount} picked)` : "Skip & continue"}
+              </span>
+              <ArrowRight className="size-4 shrink-0" aria-hidden />
             </Button>
           </div>
         )}
 
         {activeStep === "team" && (
-          <div className="flex items-center justify-between gap-2">
-            <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
-              <ArrowLeft className="size-4" aria-hidden /> Back
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="glass"
+              className="min-h-11 shrink-0 rounded-2xl px-3.5 text-sm sm:min-h-12 sm:px-5"
+              onClick={goBack}
+            >
+              <ArrowLeft className="size-4 shrink-0" aria-hidden /> Back
             </Button>
             <Button
               type="button"
               variant="hero"
-              size="lg"
               className={cn(
-                "min-h-12 flex-1 rounded-2xl font-semibold shadow-glow sm:flex-none sm:min-w-[10.5rem]",
+                "min-h-11 min-w-0 flex-1 rounded-2xl px-3.5 text-sm font-semibold shadow-glow sm:min-h-12 sm:flex-none sm:min-w-[10.5rem] sm:px-6 sm:text-base",
                 s.selectedStaff.length > 0 && "btn-shimmer",
               )}
               onClick={goNext}
             >
-              {s.selectedStaff.length > 0 ? "Next — almost done!" : "Skip & finish"}
-              <ArrowRight className="size-4" aria-hidden />
+              {s.selectedStaff.length > 0 ? (
+                <>
+                  <span className="truncate sm:hidden">Next · almost done</span>
+                  <span className="hidden truncate sm:inline">Next — almost done!</span>
+                </>
+              ) : (
+                <span className="truncate">Skip &amp; finish</span>
+              )}
+              <ArrowRight className="size-4 shrink-0" aria-hidden />
             </Button>
           </div>
         )}

@@ -423,11 +423,15 @@ export function AdminTeamPanel() {
               )}
               {(roles.data ?? [])
                 .filter((r) => r.active)
-                .map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.name}
-                  </SelectItem>
-                ))}
+                .map((r) => {
+                  const isSuper = r.permissions.includes("admins.manage");
+                  const blocked = !isMaster && isSuper;
+                  return (
+                    <SelectItem key={r.id} value={r.id} disabled={blocked}>
+                      {r.name}{blocked ? " (Master Admin only)" : ""}
+                    </SelectItem>
+                  );
+                })}
             </SelectContent>
           </Select>
           <Input
@@ -596,16 +600,22 @@ export function AdminTeamPanel() {
             )}
             {admins.data?.map((a) => {
               const role = roles.data?.find((r) => r.id === a.role_id);
+              const isSelf = a.user_id === user?.id;
+              const targetIsSuper = Boolean(role?.permissions.includes("admins.manage"));
+              const rowLocked = isSelf || (!isMaster && targetIsSuper);
               return (
                 <tr key={a.id} className="border-b border-border/60 last:border-0">
                   <td className="p-3">
-                    <p className="font-medium">{a.email}</p>
+                    <p className="font-medium">
+                      {a.email}
+                      {isSelf && <Badge variant="outline" className="ml-2 text-[10px]">You</Badge>}
+                    </p>
                     {a.note && <p className="text-xs text-muted-foreground">{a.note}</p>}
                   </td>
                   <td className="p-3">
                     <Select
                       value={a.role_id}
-                      disabled={changeRoleMut.isPending || run.isPending || (isMaster && a.user_id === user?.id)}
+                      disabled={changeRoleMut.isPending || run.isPending || rowLocked}
                       onValueChange={(v) => {
                         if (v === a.role_id) return;
                         if (v === MASTER_OPTION) {
@@ -644,11 +654,18 @@ export function AdminTeamPanel() {
                             Master Admin (Full control)
                           </SelectItem>
                         )}
-                        {(roles.data ?? []).map((r) => (
-                          <SelectItem key={r.id} value={r.id} disabled={Boolean(isMaster && !r.active && r.id !== a.role_id)}>
-                            {r.name}{r.active ? "" : " (off)"}
-                          </SelectItem>
-                        ))}
+                        {(roles.data ?? []).map((r) => {
+                          const superBlocked = !isMaster && r.permissions.includes("admins.manage") && r.id !== a.role_id;
+                          return (
+                            <SelectItem
+                              key={r.id}
+                              value={r.id}
+                              disabled={Boolean((!r.active && r.id !== a.role_id) || superBlocked)}
+                            >
+                              {r.name}{r.active ? "" : " (off)"}{superBlocked ? " (Master only)" : ""}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
                   </td>
@@ -660,6 +677,7 @@ export function AdminTeamPanel() {
                   <td className="p-3">
                     <Switch
                       checked={a.active}
+                      disabled={rowLocked || run.isPending}
                       aria-label={`Access for ${a.email}`}
                       onCheckedChange={(v) =>
                         run.mutate(() =>
@@ -675,8 +693,8 @@ export function AdminTeamPanel() {
                         size="icon"
                         className="size-8"
                         aria-label={`Create or reset password for ${a.email}`}
-                        title="Reset & email one-time password"
-                        disabled={resetPw.isPending}
+                        title={!isMaster ? "Only a Master Admin can reset admin passwords" : isSelf ? "Use Account settings to change your own password" : "Reset & email one-time password"}
+                        disabled={!isMaster || isSelf || resetPw.isPending}
                         onClick={() => {
                           if (window.confirm(`Generate & email a new one-time password for ${a.email}? This replaces their existing password.`)) {
                             resetPw.mutate({ email: a.email, roleLabel: roleName(a.role_id) });
@@ -689,8 +707,9 @@ export function AdminTeamPanel() {
                         variant="ghost"
                         size="icon"
                         className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        title="Remove from admin team"
+                        title={isSelf ? "You cannot remove yourself" : !isMaster && targetIsSuper ? "Only a Master Admin can remove a Super Admin" : "Remove from admin team"}
                         aria-label={`Remove ${a.email}`}
+                        disabled={rowLocked || run.isPending}
                         onClick={() => {
                           if (window.confirm(`Remove ${a.email} from the admin team?`)) {
                             run.mutate(() =>

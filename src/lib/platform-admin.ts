@@ -69,7 +69,7 @@ export const PLATFORM_PERMISSIONS = [
   { group: "Revoked & retired records", key: "revoked.policy.manage", label: "Manage revocation policies", hint: "Reserved for retention and revocation rules", read: false },
   { group: "Businesses & customers", key: "wallets.view", label: "View customer wallets", hint: "Search stamp cards across businesses and open a card's history (each opened card is logged)", read: true },
   { group: "Businesses & customers", key: "wallets.manage", label: "Manage customer wallets", hint: "Freeze or unfreeze cards, correct stamps and rewards, remove a card from a wallet (reason required, logged)", read: false },
-  { group: "Admin team", key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove admins", read: false },
+  { group: "Admin team", key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove non-Super delegated admins", read: false },
 ] as const;
 
 /** Order of permission groups in the role editor. */
@@ -256,7 +256,7 @@ export const BUILTIN_ROLE_DEFAULTS: Record<BuiltinRoleKey, BuiltinRoleDefault> =
   super_admin: {
     key: "super_admin",
     name: "Super Admin",
-    description: "Full platform control, including the admin team (only the main admin can grant it)",
+    description: "All 67 delegated platform permissions, including managing non-Super admins. Master-only areas stay reserved for Master Admins",
     readOnly: false,
     permissions: cleanPermissions(PLATFORM_PERMISSIONS.map((p) => p.key)),
   },

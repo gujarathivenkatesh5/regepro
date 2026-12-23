@@ -180,6 +180,16 @@ export function contrastWarning(custom: CustomColors): string | null {
 export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);for(var v in s.vars)d.style.setProperty(v,s.vars[v]);}}catch(e){}})();`;
 
 export type BusinessThemeChoice = { palette: PaletteId; mode: "light" | "dark" };
+
+/** Synchronous <head> script for SSR business pages so the owner/admin theme paints on frame 0 with no visitor-theme flash. */
+export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefined) {
+  if (!bt) return [];
+  return [
+    {
+      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.style.colorScheme=k?"dark":"light";d.setAttribute("data-palette",${JSON.stringify(bt.palette)});}catch(e){}})();`,
+    },
+  ];
+}
 /**
  * Theme for a business's customer pages. Master Admin enforcement wins; otherwise the business's own saved theme;
  * otherwise the platform default. Never another business's theme (each call is for one business's data only).

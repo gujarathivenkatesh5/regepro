@@ -1,6 +1,8 @@
 import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { useEffect, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -25,7 +27,9 @@ export const Route = createFileRoute("/appreciate/$code")({
     if (!CODE_RE.test(params.code)) throw notFound();
     const page = await getAppreciationPage({ data: { code: params.code } });
     if (!page) throw notFound();
-    return page;
+    const key = "business_id" in page ? String(page.business_id ?? "") : "";
+    const businessTheme = key ? await getPublicBusinessTheme({ data: { id: key } }).catch(() => null) : null;
+    return { ...page, businessTheme };
   },
   head: ({ loaderData }) => {
     const title = loaderData ? `Appreciate ${loaderData.staff.name} — ${loaderData.business_name}` : "Appreciate a team member";
@@ -42,6 +46,7 @@ export const Route = createFileRoute("/appreciate/$code")({
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary" },
       ],
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
     };
   },
   notFoundComponent: () => (
@@ -86,7 +91,7 @@ function Avatar({ staff, size = "lg" }: { staff: AppreciationStaff; size?: "lg" 
 
 function AppreciatePage() {
   const page = Route.useLoaderData();
-  useBusinessPageTheme(page && "business_id" in page ? String(page.business_id ?? "") : null);
+  useBusinessPageTheme(page && "business_id" in page ? String(page.business_id ?? "") : null, page?.businessTheme);
   const { code } = Route.useParams();
   const submit = useServerFn(submitAppreciation);
   const polish = useServerFn(polishAppreciation);

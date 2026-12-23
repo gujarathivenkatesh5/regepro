@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Ticket } from "lucide-react";
@@ -11,15 +13,24 @@ import { getQueueBoard, takeQueueToken } from "@/lib/ops-public.functions";
 
 export const Route = createFileRoute("/queue/$businessId")({
   staticData: { sitemap: false },
-  loader: ({ params }) => getQueueBoard({ data: { businessId: params.businessId } }),
-  head: ({ loaderData }) => publicHead(loaderData?.name ? `Take a token — ${loaderData.name}` : "Take a token", "Join the queue and see how many people are ahead of you."),
+  loader: async ({ params }) => {
+    const [board, businessTheme] = await Promise.all([
+      getQueueBoard({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return { ...board, businessTheme };
+  },
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData?.name ? `Take a token — ${loaderData.name}` : "Take a token", "Join the queue and see how many people are ahead of you."),
+    scripts: businessThemeHeadScripts(loaderData?.businessTheme),
+  }),
   component: QueuePage,
 });
 
 function QueuePage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, data.businessTheme);
   const take = useServerFn(takeQueueToken);
   const [f, setF] = useState({ name: "", phone: "" });
   const [busy, setBusy] = useState<string | null>(null);

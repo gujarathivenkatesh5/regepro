@@ -1,6 +1,7 @@
 import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { recordReviewEvent } from "@/lib/review-tracking.functions";
 import type { ReviewTrackingEvent } from "@/lib/review-tracking";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
@@ -31,7 +32,7 @@ import { mayStartNewReview, nextReviewAction, reviewNeedsRecovery, REVIEW_RECOVE
 import { getReviewGeneration } from "@/lib/review-job.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDefaultReviewPlatform, getPublicReviewDestinations, getPublicReviewLocations, getReviewQrContext, getReviewStaff, submitPrivateFeedback } from "@/lib/public.functions";
-import { getPublicReviewBusiness, getPublicReviewConfig, getPublicQrAvailable } from "@/lib/public-review.functions";
+import { getPublicReviewBusiness, getPublicReviewConfig, getPublicQrAvailable, getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { withQrStaff, type StaffLookup } from "@/lib/staff-review-link";
 import { StaffQrCard } from "@/components/review/StaffQrCard";
 import { refineReviewDraft, trackEvent } from "@/lib/growth-public.functions";
@@ -70,7 +71,7 @@ export const Route = createFileRoute("/r/$businessId")({
     // A staff QR (?staff=<code>) is verified on the server for this exact business — never swapped for someone else.
     if (!(await getPublicQrAvailable({ data: { businessId: key, source: deps.src } }))) throw notFound();
     const qrSource = cleanSource(deps.src);
-    const [data, qrStaff, destinations, defaultPlatform, locations, qrContext] = await Promise.all([
+    const [data, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme] = await Promise.all([
       getPublicReviewBusiness({ data: { id: key } }),
       deps.staff || deps.src
         ? getReviewStaff({ data: { businessId: key, ...(deps.staff ? { code: deps.staff } : {}), ...(deps.src ? { src: deps.src } : {}) } }).catch((): StaffLookup => ({ state: "error" }))
@@ -82,9 +83,11 @@ export const Route = createFileRoute("/r/$businessId")({
       getPublicReviewLocations({ data: { businessId: key } }).catch((): PublicLocations => NO_LOCATIONS),
       // Which location this QR belongs to. A failed check must not silently fall back to "any location", so it is not caught.
       qrSource ? getReviewQrContext({ data: { businessId: key, src: qrSource } }) : Promise.resolve<QrContext | null>(null),
+      // Preload owner/admin theme during SSR so the page paints the right palette and light/dark mode on frame 0.
+      getPublicBusinessTheme({ data: { id: key } }).catch(() => null),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations, qrContext };
+    return { ...data, qrStaff, destinations: destinations as PublicPlatformRow[], defaultPlatform, locations, qrContext, businessTheme };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -103,7 +106,7 @@ export const Route = createFileRoute("/r/$businessId")({
     if (b?.logo_url?.startsWith("https://")) {
       meta.push({ property: "og:image", content: b.logo_url }, { name: "twitter:image", content: b.logo_url });
     }
-    return { meta };
+    return { meta, scripts: businessThemeHeadScripts(loaderData?.businessTheme) };
   },
   notFoundComponent: () => (
     <div className="grid min-h-screen place-items-center px-4 text-center">
@@ -136,9 +139,9 @@ function ReviewEntry() {
 }
 
 function ReviewPage() {
-  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext } = Route.useLoaderData();
+  const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme } = Route.useLoaderData();
   const qrLocked = qrPlace(qrContext, locations).locked;
-  useBusinessPageTheme(Route.useParams().businessId);
+  useBusinessPageTheme(Route.useParams().businessId, businessTheme);
   const scanned = qrStaff.state === "ok" ? qrStaff.staff : null;
   if (!b) throw new Error("Business not found");
   const business = b;

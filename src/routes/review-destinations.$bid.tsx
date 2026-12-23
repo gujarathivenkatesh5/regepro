@@ -3,6 +3,8 @@ import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { toast } from "sonner";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { z } from "zod";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,13 +35,15 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       business.account_status as AccountStatus,
     );
     if (!availability.available) {
-      return { business, available: false, destinations: [] as SharePlatform[], selectedDestinationId: null as string | null, source: cleanSource(deps.src), isValidQr: false };
+      const businessTheme = await getPublicBusinessTheme({ data: { id: resolved.id } }).catch(() => null);
+      return { business, available: false, destinations: [] as SharePlatform[], selectedDestinationId: null as string | null, source: cleanSource(deps.src), isValidQr: false, businessTheme };
     }
     const source = cleanSource(deps.src);
-    const [destinations, qr, defaultPlatform] = await Promise.all([
+    const [destinations, qr, defaultPlatform, businessTheme] = await Promise.all([
       getPublicReviewDestinations({ data: { businessId: resolved.id } }),
       source ? getPublicReviewQrDestination({ data: { businessId: resolved.id, code: source } }) : Promise.resolve(null),
       getDefaultReviewPlatform().catch(() => BUILT_IN_DEFAULT_PLATFORM),
+      getPublicBusinessTheme({ data: { id: resolved.id } }).catch(() => null),
     ]);
     // Same list as the review page: the owner's own links, else the platform default, else none.
     const withGoogle = resolveSharePlatforms(
@@ -55,6 +59,7 @@ export const Route = createFileRoute("/review-destinations/$bid")({
       selectedDestinationId: withGoogle.some((destination) => destination.id === selected) ? selected : null,
       source,
       isValidQr: qr?.valid === true,
+      businessTheme,
     };
   },
   head: ({ loaderData }) => {
@@ -73,14 +78,15 @@ export const Route = createFileRoute("/review-destinations/$bid")({
         { name: "twitter:card", content: "summary" },
         ...(absoluteImage ? [{ property: "og:image", content: absoluteImage }, { name: "twitter:image", content: absoluteImage }] : []),
       ],
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
     };
   },
   component: ReviewDestinationsPage,
 });
 
 function ReviewDestinationsPage() {
-  useBusinessPageTheme(Route.useParams().bid);
   const data = Route.useLoaderData();
+  useBusinessPageTheme(Route.useParams().bid, data.businessTheme);
   const openClick = useReviewLinkTracking();
   const business = data.business;
   const trackedRef = useRef("");

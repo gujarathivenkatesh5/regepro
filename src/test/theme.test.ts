@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE, PALETTES, contrastRatio, contrastWarning, customColorVars, hexToOklch, parseAppearance, resolveMode } from "@/lib/theme";
-import { resolveBusinessTheme } from "@/lib/theme";
+import { businessThemeHeadScripts, resolveBusinessTheme } from "@/lib/theme";
 
 describe("appearance rules", () => {
   it("keeps the original dark look as the default", () => {
@@ -65,5 +65,14 @@ describe("resolveBusinessTheme", () => {
   it("unknown values fall back safely", () => {
     expect(resolveBusinessTheme(null)).toEqual({ palette: "default", mode: "dark" });
     expect(resolveBusinessTheme({ business: { palette: "hacker", mode: "x" } })).toEqual({ palette: "default", mode: "dark" });
+  });
+  it("emits a synchronous head script only when a business theme is preloaded", () => {
+    expect(businessThemeHeadScripts(null)).toEqual([]);
+    const [script] = businessThemeHeadScripts({ palette: "slate", mode: "light" });
+    expect(script?.children).toContain("k=false");
+    expect(script?.children).toContain('"slate"');
+    expect(script?.children).toContain('removeAttribute("style")');
+    const [dark] = businessThemeHeadScripts({ palette: "ocean" as "default", mode: "dark" });
+    expect(dark?.children).toContain("k=true");
   });
 });

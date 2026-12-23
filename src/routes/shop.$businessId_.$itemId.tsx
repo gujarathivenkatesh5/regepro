@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { ShopImage } from "@/components/shop/ShopImage";
 import { ListingPrice } from "@/components/shop/ListingPrice";
 import { getShopPage } from "@/lib/ops-public.functions";
@@ -14,11 +16,14 @@ import { enquiryHref, formatDuration, isOrderable, LISTING_TYPES, listingImages,
 export const Route = createFileRoute("/shop/$businessId_/$itemId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
-    const shop = await getShopPage({ data: { businessId: params.businessId } });
+    const [shop, businessTheme] = await Promise.all([
+      getShopPage({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
     if (!shop) return null;
     const item = shop.products.find((p) => p.id === params.itemId);
     if (!item) throw notFound();
-    return { shop, item, related: shop.products.filter((p) => p.id !== item.id && p.category === item.category).slice(0, 4) };
+    return { shop, item, related: shop.products.filter((p) => p.id !== item.id && p.category === item.category).slice(0, 4), businessTheme };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return { ...publicHead("Shop", "Products and services."), meta: [...publicHead("Shop", "Products and services.").meta, { name: "robots", content: "noindex" }] };
@@ -26,7 +31,10 @@ export const Route = createFileRoute("/shop/$businessId_/$itemId")({
     const name = shop.shop_name || shop.name;
     const base = publicHead(`${item.name} — ${name}`, (item.description || `${item.name} from ${name}`).slice(0, 160));
     const img = listingImages(item).find((u) => u.startsWith("https://"));
-    return img ? { ...base, meta: [...base.meta, { property: "og:image", content: img }, { name: "twitter:image", content: img }] } : base;
+    const scripts = businessThemeHeadScripts(loaderData.businessTheme);
+    return img
+      ? { ...base, meta: [...base.meta, { property: "og:image", content: img }, { name: "twitter:image", content: img }], scripts }
+      : { ...base, scripts };
   },
   notFoundComponent: () => <Unavailable what="This item" />,
   errorComponent: () => <Unavailable what="This item" />,
@@ -36,7 +44,7 @@ export const Route = createFileRoute("/shop/$businessId_/$itemId")({
 function ItemPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, data?.businessTheme);
   const [active, setActive] = useState(0);
   if (!data) return <Unavailable what="This shop" />;
   const { shop, item, related } = data;

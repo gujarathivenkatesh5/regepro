@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Clock, Loader2, MessageCircle, Minus, Plus, Search, ShoppingBag, Star } from "lucide-react";
@@ -19,13 +21,22 @@ import { effectivePrice, enquiryHref, filterListings, formatDuration, isOrderabl
 export const Route = createFileRoute("/shop/$businessId")({
   staticData: { sitemap: false },
   validateSearch: (s: Record<string, unknown>): { add?: string } => (typeof s["add"] === "string" && s["add"] ? { add: s["add"].slice(0, 64) } : {}),
-  loader: ({ params }) => getShopPage({ data: { businessId: params.businessId } }),
+  loader: async ({ params }) => {
+    const [shop, businessTheme] = await Promise.all([
+      getShopPage({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return shop ? { ...shop, businessTheme } : null;
+  },
   head: ({ loaderData }) => {
     const name = loaderData ? loaderData.shop_name || loaderData.name : "";
-    return publicHead(
-      loaderData ? loaderData.seo_title || `Shop — ${name}` : "Shop",
-      loaderData ? loaderData.seo_description || loaderData.description || `Products and services from ${name}.` : "Products and services.",
-    );
+    return {
+      ...publicHead(
+        loaderData ? loaderData.seo_title || `Shop — ${name}` : "Shop",
+        loaderData ? loaderData.seo_description || loaderData.description || `Products and services from ${name}.` : "Products and services.",
+      ),
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
+    };
   },
   component: ShopPage,
 });
@@ -38,7 +49,7 @@ function ShopPage() {
   const shop = Route.useLoaderData();
   const { businessId } = Route.useParams();
   const { add } = Route.useSearch();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, shop?.businessTheme);
   const place = useServerFn(placeShopOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState<ListingFilter>({ sort: "featured" });

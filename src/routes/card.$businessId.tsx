@@ -1,5 +1,7 @@
 import { routeBusinessKey } from "@/lib/route-business-key";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { whatsappHref } from "@/lib/whatsapp";
 import { useEffect, useState, type FormEvent } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
@@ -49,12 +51,13 @@ export const Route = createFileRoute("/card/$businessId")({
   loader: async ({ params }) => {
     const key = await routeBusinessKey(params.businessId);
     if (!key) throw notFound();
-    const [data, customForm] = await Promise.all([
+    const [data, customForm, businessTheme] = await Promise.all([
       getPublicCardBusiness({ data: { id: key } }),
       getBusinessEnquiryForm({ data: { businessId: key } }),
+      getPublicBusinessTheme({ data: { id: key } }).catch(() => null),
     ]);
     if (!data.business) throw notFound();
-    return { ...data, customForm };
+    return { ...data, customForm, businessTheme };
   },
   head: ({ loaderData }) => {
     const b = loaderData?.business;
@@ -70,6 +73,7 @@ export const Route = createFileRoute("/card/$businessId")({
         { name: "twitter:card", content: "summary" },
         ...(b?.logo_url?.startsWith("https://") ? [{ property: "og:image", content: b.logo_url }, { name: "twitter:image", content: b.logo_url }] : []),
       ],
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
     };
   },
   notFoundComponent: () => (
@@ -98,11 +102,12 @@ function CardPage() {
     activeLoyalty,
     publicReviews,
     customForm,
+    businessTheme,
   } = Route.useLoaderData();
   const { businessId: pageAddress } = Route.useParams();
   const { src } = Route.useSearch();
   const source = cleanSource(src);
-  useBusinessPageTheme(pageAddress);
+  useBusinessPageTheme(pageAddress, businessTheme);
   if (!business) throw new Error("Business not found");
   const b = business;
   const t = getBusinessType(b.business_type);

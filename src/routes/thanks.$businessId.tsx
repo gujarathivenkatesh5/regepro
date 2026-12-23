@@ -2,6 +2,8 @@ import { useReviewLinkTracking } from "@/hooks/use-review-link-tracking";
 import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -10,7 +12,10 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/thanks/$businessId")({
   staticData: { sitemap: false },
-  head: () => ({
+  loader: async ({ params }) => ({
+    businessTheme: await getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+  }),
+  head: ({ loaderData }) => ({
     meta: [
       { title: "Thank you for your feedback — ReviewGeniePro" },
       { name: "description", content: "Your feedback has been sent privately to the business owner." },
@@ -19,6 +24,7 @@ export const Route = createFileRoute("/thanks/$businessId")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
+    scripts: businessThemeHeadScripts(loaderData?.businessTheme),
   }),
   component: ThanksPage,
 });
@@ -38,7 +44,8 @@ type Stored = {
 
 function ThanksPage() {
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  const { businessTheme } = Route.useLoaderData();
+  useBusinessPageTheme(businessId, businessTheme);
   const [info, setInfo] = useState<Stored | null>(null);
   useEffect(() => {
     try {

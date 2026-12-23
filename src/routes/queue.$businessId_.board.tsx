@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { publicHead } from "@/components/public/PublicShell";
 import { getQueueBoard } from "@/lib/ops-public.functions";
@@ -9,15 +11,24 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/queue/$businessId_/board")({
   staticData: { sitemap: false },
-  loader: ({ params }) => getQueueBoard({ data: { businessId: params.businessId } }),
-  head: ({ loaderData }) => publicHead(loaderData?.name ? `Now serving — ${loaderData.name}` : "Now serving", "Live queue token screen."),
+  loader: async ({ params }) => {
+    const [board, businessTheme] = await Promise.all([
+      getQueueBoard({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return { ...board, businessTheme };
+  },
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData?.name ? `Now serving — ${loaderData.name}` : "Now serving", "Live queue token screen."),
+    scripts: businessThemeHeadScripts(loaderData?.businessTheme),
+  }),
   component: Board,
 });
 
 function Board() {
   const initialData = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, initialData.businessTheme);
   const load = useServerFn(getQueueBoard);
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ["public-queue-board", businessId],

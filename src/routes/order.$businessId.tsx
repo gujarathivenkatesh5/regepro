@@ -1,5 +1,7 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { useMemo, useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -45,9 +47,13 @@ export const Route = createFileRoute("/order/$businessId")({
   loaderDeps: ({ search }) => ({ table: search.table }),
   loader: async ({ params, deps }) => {
     if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
-    return getPublicMenu({
-      data: { businessId: params.businessId, ...(deps.table ? { table: deps.table } : {}) },
-    });
+    const [menu, businessTheme] = await Promise.all([
+      getPublicMenu({
+        data: { businessId: params.businessId, ...(deps.table ? { table: deps.table } : {}) },
+      }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return menu ? { ...menu, businessTheme } : null;
   },
   head: ({ loaderData }) => {
     const n = loaderData?.business.name ?? "Menu";
@@ -62,6 +68,7 @@ export const Route = createFileRoute("/order/$businessId")({
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary" },
       ],
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
     };
   },
   component: OrderPage,
@@ -71,7 +78,7 @@ function OrderPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
   const money = (n: number) => formatMoney(n, data?.business.currency || "INR");
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, data?.businessTheme);
   const { table, order, t: orderToken = "" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LifeBuoy, Loader2 } from "lucide-react";
@@ -12,15 +14,24 @@ import { createSupportTicket, getSupportPage } from "@/lib/ops-public.functions"
 
 export const Route = createFileRoute("/support/$businessId")({
   staticData: { sitemap: false },
-  loader: ({ params }) => getSupportPage({ data: { businessId: params.businessId } }),
-  head: ({ loaderData }) => publicHead(loaderData ? `Help & support — ${loaderData.business}` : "Help & support", "Find answers or send a support request."),
+  loader: async ({ params }) => {
+    const [page, businessTheme] = await Promise.all([
+      getSupportPage({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return page ? { ...page, businessTheme } : null;
+  },
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `Help & support — ${loaderData.business}` : "Help & support", "Find answers or send a support request."),
+    scripts: businessThemeHeadScripts(loaderData?.businessTheme),
+  }),
   component: SupportPage,
 });
 
 function SupportPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, data?.businessTheme);
   const create = useServerFn(createSupportTicket);
   const [f, setF] = useState({ name: "", email: "", phone: "", subject: "", description: "" });
   const [busy, setBusy] = useState(false);

@@ -1,5 +1,7 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { useEffect } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { createFileRoute, notFound } from "@tanstack/react-router";
@@ -15,9 +17,12 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
   validateSearch: z.object({ src: z.string().max(60).optional() }),
   loader: async ({ params }) => {
     if (!BUSINESS_ID_RE.test(params.businessId) || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(params.slug)) throw notFound();
-    const data = await getLandingPage({ data: { businessId: params.businessId, slug: params.slug } });
+    const [data, businessTheme] = await Promise.all([
+      getLandingPage({ data: { businessId: params.businessId, slug: params.slug } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
     if (!data) throw notFound();
-    return data;
+    return { ...data, businessTheme };
   },
   head: ({ loaderData, params }) => {
     if (!loaderData) return { meta: [{ title: "Page not found" }] };
@@ -49,7 +54,10 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
     return {
       meta,
       links: [canonical(`/p/${params.businessId}/${params.slug}`)],
-      scripts: [{ type: "application/ld+json", children: JSON.stringify(ld).replace(/</g, "\\u003c") }],
+      scripts: [
+        ...businessThemeHeadScripts(loaderData?.businessTheme),
+        { type: "application/ld+json", children: JSON.stringify(ld).replace(/</g, "\\u003c") },
+      ],
     };
   },
   notFoundComponent: () => (
@@ -65,8 +73,8 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
 });
 
 function LandingRoute() {
-  const { page, business, customLinks } = Route.useLoaderData();
-  useBusinessPageTheme(Route.useParams().businessId);
+  const { page, business, customLinks, businessTheme } = Route.useLoaderData();
+  useBusinessPageTheme(Route.useParams().businessId, businessTheme);
   const { src } = Route.useSearch();
   const track = useServerFn(trackEvent);
   const lead = useServerFn(submitLead);

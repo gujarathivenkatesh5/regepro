@@ -34,3 +34,11 @@ export const getPublicReviewConfig = createServerFn({ method: "GET" })
     const { loadPublicReviewConfig } = await import("./public-review-config.server");
     return loadPublicReviewConfig(data.id);
   });
+
+/** Preloads a business's public theme on SSR so customer pages never flash the default or visitor theme. */
+export const getPublicBusinessTheme = createServerFn({ method: "GET" })
+  .inputValidator((data: { id: string }) => ({ id: z.string().trim().min(1).max(80).parse(data.id) }))
+  .handler(async ({ data }) => {
+    const { loadPublicBusinessTheme } = await import("./public-review.server");
+    return loadPublicBusinessTheme(data.id);
+  });

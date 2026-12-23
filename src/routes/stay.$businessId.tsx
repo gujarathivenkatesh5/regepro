@@ -1,5 +1,7 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +21,11 @@ export const Route = createFileRoute("/stay/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
     if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
-    return getStayPage({ data: { businessId: params.businessId } });
+    const [stay, businessTheme] = await Promise.all([
+      getStayPage({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return { ...stay, businessTheme };
   },
   head: ({ loaderData }) => {
     const n = loaderData?.business?.name ?? "Rooms";
@@ -34,6 +40,7 @@ export const Route = createFileRoute("/stay/$businessId")({
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary" },
       ],
+      scripts: businessThemeHeadScripts(loaderData?.businessTheme),
     };
   },
   component: StayPage,
@@ -45,7 +52,7 @@ function StayPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
   const money = (n: number) => formatMoney(n, data?.business?.currency || "INR");
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, data?.businessTheme);
   const availFn = useServerFn(getRoomAvailability);
   const send = useServerFn(requestStay);
   const [checkIn, setCheckIn] = useState(iso(1));

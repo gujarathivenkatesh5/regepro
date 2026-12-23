@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
+import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -18,8 +20,17 @@ import { formatMoney } from "@/lib/crm-rules";
 
 export const Route = createFileRoute("/book/$businessId")({
   staticData: { sitemap: false },
-  loader: ({ params }) => getBookingPage({ data: { businessId: params.businessId } }),
-  head: ({ loaderData }) => publicHead(loaderData ? `Book an appointment — ${loaderData.name}` : "Book an appointment", "Pick a service and a free time to book online."),
+  loader: async ({ params }) => {
+    const [page, businessTheme] = await Promise.all([
+      getBookingPage({ data: { businessId: params.businessId } }),
+      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+    ]);
+    return page ? { ...page, businessTheme } : null;
+  },
+  head: ({ loaderData }) => ({
+    ...publicHead(loaderData ? `Book an appointment — ${loaderData.name}` : "Book an appointment", "Pick a service and a free time to book online."),
+    scripts: businessThemeHeadScripts(loaderData?.businessTheme),
+  }),
   component: BookPage,
 });
 
@@ -29,7 +40,7 @@ function addDays(d: string, n: number) { return new Date(Date.parse(`${d}T12:00:
 function BookPage() {
   const page = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId);
+  useBusinessPageTheme(businessId, page?.businessTheme);
   const busyFn = useServerFn(getBookingBusy);
   const bookFn = useServerFn(bookAppointment);
   const loadFn = useServerFn(getBookingLoad);

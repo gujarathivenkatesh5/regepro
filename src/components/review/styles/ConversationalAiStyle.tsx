@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 function BotBubble({ children }: { children: React.ReactNode }) {
@@ -55,7 +55,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
         surface,
       )}
     >
@@ -110,7 +110,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
           <BotBubble>
             <p className="font-medium">Nice! What stood out most?</p>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {s.dynamicAspects.slice(0, 7).map((a) => {
+              {s.dynamicAspects.map((a) => {
                 const on = s.pickedAspects.includes(a.label);
                 return (
                   <button
@@ -129,9 +129,6 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
                 );
               })}
             </div>
-            {s.selectedStaffObjects.length > 0 && (
-              <div className="mt-2.5"><SelectedStaffDetails s={s} idPrefix="chat" /></div>
-            )}
           </BotBubble>
         )}
 
@@ -218,9 +215,10 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
             <SendHorizontal className="size-4" />
           </Button>
         </div>
-        <CompactOptionsBar s={s} idPrefix="chat" />
-        <WriteDraftButton s={s} label="Generate my review from chat" />
+        <QuickPhraseChips s={s} />
       </div>
+
+      <StickyReviewFooter s={s} idPrefix="chat" label="Generate my review from chat" compactPadding />
     </section>
   );
 }

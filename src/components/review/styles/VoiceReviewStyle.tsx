@@ -1,13 +1,13 @@
 // Style 7: Voice Review — speech-first experience with editable transcript and seamless text fallback.
 import { useEffect, useState } from "react";
-import { Check, Keyboard, Mic, Sparkles } from "lucide-react";
+import { Check, Keyboard, Mic, Plus, Sparkles } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
@@ -24,7 +24,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -106,7 +106,31 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
               );
             })}
           </div>
-          <SelectedStaffDetails s={s} idPrefix="vr" />
+        </fieldset>
+      )}
+
+      {s.dynamicAspects.length > 0 && (
+        <fieldset className="grid gap-2">
+          <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {s.copy.aspectsPrompt}
+          </legend>
+          <div className="flex flex-wrap gap-1.5">
+            {s.dynamicAspects.map((a) => {
+              const on = s.pickedAspects.includes(a.label);
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => s.toggleAspect(a.label)}
+                  className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
+                >
+                  {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
+                  <span>{a.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </fieldset>
       )}
 
@@ -129,8 +153,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         </fieldset>
       )}
 
-      <CompactOptionsBar s={s} idPrefix="vr" />
-      <WriteDraftButton s={s} label="Shape my words into a review" />
+      <StickyReviewFooter s={s} idPrefix="vr" label="Shape my words into a review" />
     </section>
   );
 }

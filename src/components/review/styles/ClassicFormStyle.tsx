@@ -4,23 +4,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
-import { ReviewOptions } from "@/components/review/ReviewOptions";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StickyReviewFooter } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, settings, options, onOptionsChange } = s.props;
+  const { services, staff, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
 
   return (
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-6 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-6 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -239,14 +238,13 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
           value={s.experience}
           onChange={(e) => s.setExperience(e.target.value)}
         />
-        <p className="text-xs text-muted-foreground">{s.experience.length}/1000</p>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <QuickPhraseChips s={s} />
+          <p className="text-[11px] text-muted-foreground">{s.experience.length}/1000</p>
+        </div>
       </div>
 
-      <div className="border-t border-border/60 pt-4">
-        <ReviewOptions value={options} onChange={onOptionsChange} idPrefix="cf" settings={settings} showLanguageChoice={Boolean(s.props.showLanguageChoice)} />
-      </div>
-
-      <WriteDraftButton s={s} />
+      <StickyReviewFooter s={s} idPrefix="cf" />
     </section>
   );
 }

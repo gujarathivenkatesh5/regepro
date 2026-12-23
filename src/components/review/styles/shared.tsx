@@ -1,5 +1,5 @@
 // Shared UI primitives used across all 9 review page styles (zero duplication, 100% theme tokens).
-import { AlignLeft, Check, Globe, SlidersHorizontal, Sparkles, User, Users, X } from "lucide-react";
+import { AlignLeft, Check, Globe, Plus, SlidersHorizontal, Sparkles, User, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -199,6 +199,75 @@ export function QuickOptionsStrip({
           </Select>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Compact 1-tap starter phrase pills under own-words inputs (shared across all 9 styles). */
+export function QuickPhraseChips({
+  s,
+  className,
+}: {
+  s: ReviewWriterState;
+  className?: string;
+}) {
+  if (!s.quickPrompts.phrases.length) return null;
+  return (
+    <div className={cn("flex min-w-0 flex-wrap gap-1.5", className)}>
+      {s.quickPrompts.phrases.map((phrase) => {
+        const active = s.experience.toLowerCase().includes(phrase.toLowerCase());
+        return (
+          <button
+            key={phrase}
+            type="button"
+            aria-pressed={active}
+            onClick={() => s.insertStarterPhrase(phrase)}
+            className={cn(chipBase, "min-h-8 px-2.5 py-1 text-xs", active ? chipOn : chipOff)}
+          >
+            {active ? (
+              <Check className="size-3 shrink-0 text-primary" aria-hidden />
+            ) : (
+              <Plus className="size-3 shrink-0 text-primary" aria-hidden />
+            )}
+            <span>{phrase}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Always-visible sticky bottom bar with Language / Length / Tone & Style + Write button (all devices). */
+export function StickyReviewFooter({
+  s,
+  idPrefix,
+  label,
+  summary,
+  compactPadding = false,
+}: {
+  s: ReviewWriterState;
+  idPrefix: string;
+  label?: string;
+  summary?: string;
+  /** Matches `sm:p-5` cards (`Quick`, `Conversational`) instead of `sm:p-6`. */
+  compactPadding?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "sticky bottom-0 z-20 -mx-4 -mb-4 grid min-w-0 max-w-[calc(100%+2rem)] gap-2 overflow-hidden rounded-b-3xl border-t border-border/75 bg-background/95 px-3.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md",
+        compactPadding
+          ? "sm:-mx-5 sm:-mb-5 sm:max-w-[calc(100%+2.5rem)] sm:px-5 sm:pt-3 sm:pb-4"
+          : "sm:-mx-6 sm:-mb-6 sm:max-w-[calc(100%+3rem)] sm:px-6 sm:pt-3 sm:pb-4",
+      )}
+    >
+      {summary && (
+        <p className="truncate text-center text-[11px] text-muted-foreground" aria-live="polite">
+          <span className="font-medium text-foreground">Including:</span> {summary}
+        </p>
+      )}
+      <QuickOptionsStrip s={s} idPrefix={idPrefix} />
+      <WriteDraftButton s={s} {...(label ? { label } : {})} />
     </div>
   );
 }

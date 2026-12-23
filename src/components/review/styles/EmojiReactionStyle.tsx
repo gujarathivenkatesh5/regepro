@@ -8,7 +8,7 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const REACTIONS = [
@@ -45,7 +45,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -109,7 +109,6 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
               );
             })}
           </div>
-          <SelectedStaffDetails s={s} idPrefix="er" />
         </fieldset>
       )}
 
@@ -119,7 +118,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
             Extra details (optional)
           </legend>
           <div className="flex flex-wrap gap-1.5">
-            {s.dynamicAspects.slice(0, 6).map((a) => {
+            {s.dynamicAspects.map((a) => {
               const on = s.pickedAspects.includes(a.label);
               return (
                 <button key={a.id} type="button" aria-pressed={on} onClick={() => s.toggleAspect(a.label)} className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}>
@@ -129,7 +128,6 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
               );
             })}
           </div>
-          <SelectedStaffDetails s={s} idPrefix="er" />
         </fieldset>
       )}
 
@@ -170,10 +168,10 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
           onChange={(e) => s.setExperience(e.target.value)}
           className="rounded-xl text-sm"
         />
+        <QuickPhraseChips s={s} />
       </div>
 
-      <CompactOptionsBar s={s} idPrefix="er" />
-      <WriteDraftButton s={s} label="Turn reactions into a review" />
+      <StickyReviewFooter s={s} idPrefix="er" label="Turn reactions into a review" />
     </section>
   );
 }

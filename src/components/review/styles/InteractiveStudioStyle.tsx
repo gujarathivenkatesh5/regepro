@@ -19,7 +19,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const INITIAL_SERVICES_SHOWN = 6;
@@ -98,7 +98,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     <section
       id="review-writer"
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -364,16 +364,11 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
         </div>
       )}
 
-      <CompactOptionsBar s={s} idPrefix="st" />
-
-      <div className="grid gap-2.5 border-t border-border/60 pt-4">
-        {summaryParts.length > 0 && (
-          <p className="text-center text-xs text-muted-foreground" aria-live="polite">
-            <span className="font-medium text-foreground">Including:</span> {summaryParts.join(" · ")}
-          </p>
-        )}
-        <WriteDraftButton s={s} />
-      </div>
+      <StickyReviewFooter
+        s={s}
+        idPrefix="st"
+        {...(summaryParts.length > 0 ? { summary: summaryParts.join(" · ") } : {})}
+      />
     </section>
   );
 }

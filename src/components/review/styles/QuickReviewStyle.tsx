@@ -7,21 +7,23 @@ import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [showAllAspects, setShowAllAspects] = useState(false);
   const { services, staff, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const topServices = services.slice(0, 6);
-  const topHighlights = s.dynamicAspects.slice(0, 4);
+  const topHighlights = showAllAspects ? s.dynamicAspects : s.dynamicAspects.slice(0, 6);
+  const hiddenAspectsCount = Math.max(0, s.dynamicAspects.length - topHighlights.length);
 
   return (
     <section
       id="review-writer"
       className={cn(
-        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
+        "mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-5",
         surface,
       )}
     >
@@ -67,22 +69,33 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
       )}
 
       {topHighlights.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {topHighlights.map((a) => {
-            const on = s.pickedAspects.includes(a.label);
-            return (
-              <button
-                key={a.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() => s.toggleAspect(a.label)}
-                className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
-              >
-                {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
-                <span>{a.label}</span>
-              </button>
-            );
-          })}
+        <div className="grid gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {topHighlights.map((a) => {
+              const on = s.pickedAspects.includes(a.label);
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => s.toggleAspect(a.label)}
+                  className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
+                >
+                  {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
+                  <span>{a.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {(hiddenAspectsCount > 0 || (showAllAspects && s.dynamicAspects.length > 6)) && (
+            <button
+              type="button"
+              onClick={() => setShowAllAspects((v) => !v)}
+              className="justify-self-start text-xs font-medium text-primary hover:underline"
+            >
+              {showAllAspects ? "Fewer highlights" : `More highlights (+${hiddenAspectsCount})`}
+            </button>
+          )}
         </div>
       )}
 
@@ -101,6 +114,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
           onChange={(e) => s.setExperience(e.target.value)}
           className="h-11 rounded-xl text-sm"
         />
+        <QuickPhraseChips s={s} />
       </div>
 
       {(services.length > 6 || staff.length > 0 || s.visibleChecklist.length > 0) && (
@@ -178,8 +192,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
         </div>
       )}
 
-      <CompactOptionsBar s={s} idPrefix="qr" />
-      <WriteDraftButton s={s} label="Write quick review" />
+      <StickyReviewFooter s={s} idPrefix="qr" label="Write quick review" compactPadding />
     </section>
   );
 }

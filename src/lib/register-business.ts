@@ -39,5 +39,14 @@ export async function createBusiness(b: NewBusiness, attach: Attach, metaRef?: u
     try { referral = (await attach({ data: { businessId: id, code: ref } })).result; } catch { /* referral is optional */ }
     try { clearReferral(window.localStorage); } catch { /* ignore */ }
   }
+  // Link first-party ad attribution & fire verified registration event (non-blocking).
+  try {
+    const vid = window.localStorage.getItem("rgp_ad_vid");
+    if (vid && vid.length >= 8) {
+      void import("./ad-tracking-link.functions")
+        .then((m) => m.linkMyAdAttribution({ data: { visitorId: vid, businessId: id, eventName: "CompleteRegistration" } }))
+        .catch(() => undefined);
+    }
+  } catch { /* storage blocked */ }
   return { id, referral };
 }

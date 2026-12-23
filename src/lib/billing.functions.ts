@@ -77,6 +77,28 @@ export const startPlanPayment = createServerFn({ method: "POST" })
       const { error: orderErr } = await supabaseAdmin.from("subscription_payments").update({ rzp_order_id: orderId, updated_at: new Date().toISOString() }).eq("id", paymentId);
       if (orderErr) throw new Error("Couldn't start the payment. Please try again.");
     }
+    // Server-side InitiateCheckout tracking (non-blocking, linked to business/user attribution).
+    void Promise.all([import("./ad-conversions.server"), import("./ad-tracking-rules")])
+      .then(async ([conv, rules]) => {
+        const attr = await conv.lookupAttributionForEntity({ businessId: data.businessId, userId: context.userId });
+        await conv.recordAndDispatchAdEvent({
+          eventId: `chk:${paymentId}`,
+          eventName: "InitiateCheckout",
+          domain: rules.PRIMARY_TRACKED_DOMAIN,
+          source: "server",
+          visitorId: attr.visitorId,
+          userId: context.userId,
+          businessId: data.businessId,
+          paymentId,
+          valuePaise: amount,
+          currency: "INR",
+          isRevenueVerified: false,
+          consentGranted: attr.consentGranted,
+          touch: attr.touch,
+          meta: { plan: dbPlan, months: data.months, change_kind: kind },
+        });
+      })
+      .catch(() => undefined);
     return { paymentId, orderId, amount, currency: "INR", keyId: env.keyId, businessName: biz?.name ?? "", quote, kind, creditPaise: credit };
   });
 

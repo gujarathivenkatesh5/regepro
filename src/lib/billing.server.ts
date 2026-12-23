@@ -31,6 +31,10 @@ export async function confirmPlanPaymentById(paymentId: string): Promise<Confirm
   if (pay) await supabaseAdmin.from("subscription_payments").update({ method: pay.method ?? null, fee_paise: pay.fee ?? null, tax_paise: pay.tax ?? null }).eq("id", p.id).eq("status", "pending");
   const { error: applyError } = await supabaseAdmin.rpc("apply_subscription_payment", { _payment_id: p.id, _rzp_payment_id: paymentRef });
   if (applyError) throw applyError;
+  // Verified backend conversion dispatch (non-blocking — payment settlement always wins).
+  void import("./ad-conversions.server")
+    .then((m) => m.recordVerifiedPaymentConversions(p.id))
+    .catch(() => undefined);
   return { status: "paid" };
 }
 

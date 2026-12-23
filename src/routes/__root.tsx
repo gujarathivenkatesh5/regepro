@@ -15,6 +15,7 @@ import { captureReferral } from "@/lib/referral-capture";
 import { trackAffiliateVisit } from "@/lib/affiliate-public.functions";
 import { Toaster } from "@/components/ui/sonner";
 import { BrandFloatingContact } from "@/components/brand/BrandContact";
+import { AdPixelProvider } from "@/components/marketing/AdPixelProvider";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
@@ -226,6 +227,7 @@ function RootComponent() {
         <CloudStatusBanner />
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
+        <AdPixelProvider />
         <BrandFloatingContact />
         <ThemedToaster />
       </ThemeProvider>

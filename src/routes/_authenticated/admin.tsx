@@ -24,6 +24,7 @@ import {
   PlatformHealthPanel,
 } from "@/components/admin/GrowthAdminPanels";
 import { EmailDomainAdminPanel } from "@/components/admin/EmailDomainAdminPanel";
+import { AdTrackingAdminPanel } from "@/components/admin/AdTrackingAdminPanel";
 import { StorageControlPanel } from "@/components/admin/StorageControlPanel";
 import { OpsControlTowerPanel } from "@/components/admin/OpsControlTowerPanel";
 import { IconBrandManagerPanel } from "@/components/admin/IconBrandManagerPanel";
@@ -675,6 +676,9 @@ function AdminPage() {
                 <BrandPanel />
                 <PlatformThemePolicyCard />
               </div>
+            </TabsContent>
+            <TabsContent value="ads">
+              <AdTrackingAdminPanel />
             </TabsContent>
             <TabsContent value="marketplace">
               <MarketplaceAdminPanel />

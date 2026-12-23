@@ -101,6 +101,8 @@ import { Route as AuthenticatedWorkIndexRouteImport } from './routes/_authentica
 import { Route as AuthenticatedWorkStaffIdRouteImport } from './routes/_authenticated/work.$staffId'
 import { Route as ApiAiReviewReplyStreamRouteImport } from './routes/api/ai/review-reply-stream'
 import { Route as ApiMediaIdRouteImport } from './routes/api/media/$id'
+import { Route as ApiPublicAdConfigRouteImport } from './routes/api/public/ad-config'
+import { Route as ApiPublicAdEventsRouteImport } from './routes/api/public/ad-events'
 import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
 import { Route as ApiPublicReviewStreamRouteImport } from './routes/api/public/review-stream'
 import { Route as IndiaStateSecondRouteImport } from './routes/india.$state_.$second'
@@ -601,6 +603,16 @@ const ApiMediaIdRoute = ApiMediaIdRouteImport.update({
   path: '/api/media/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAdConfigRoute = ApiPublicAdConfigRouteImport.update({
+  id: '/api/public/ad-config',
+  path: '/api/public/ad-config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicAdEventsRoute = ApiPublicAdEventsRouteImport.update({
+  id: '/api/public/ad-events',
+  path: '/api/public/ad-events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicRazorpayWebhookRoute =
   ApiPublicRazorpayWebhookRouteImport.update({
     id: '/api/public/razorpay-webhook',
@@ -863,6 +875,8 @@ export interface FileRoutesByFullPath {
   '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
   '/api/media/$id': typeof ApiMediaIdRoute
+  '/api/public/ad-config': typeof ApiPublicAdConfigRoute
+  '/api/public/ad-events': typeof ApiPublicAdEventsRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state/$second': typeof IndiaStateSecondRoute
@@ -987,6 +1001,8 @@ export interface FileRoutesByTo {
   '/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
   '/api/media/$id': typeof ApiMediaIdRoute
+  '/api/public/ad-config': typeof ApiPublicAdConfigRoute
+  '/api/public/ad-events': typeof ApiPublicAdEventsRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state/$second': typeof IndiaStateSecondRoute
@@ -1113,6 +1129,8 @@ export interface FileRoutesById {
   '/_authenticated/work/$staffId': typeof AuthenticatedWorkStaffIdRoute
   '/api/ai/review-reply-stream': typeof ApiAiReviewReplyStreamRoute
   '/api/media/$id': typeof ApiMediaIdRoute
+  '/api/public/ad-config': typeof ApiPublicAdConfigRoute
+  '/api/public/ad-events': typeof ApiPublicAdEventsRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
   '/api/public/review-stream': typeof ApiPublicReviewStreamRoute
   '/india/$state_/$second': typeof IndiaStateSecondRoute
@@ -1239,6 +1257,8 @@ export interface FileRouteTypes {
     | '/work/$staffId'
     | '/api/ai/review-reply-stream'
     | '/api/media/$id'
+    | '/api/public/ad-config'
+    | '/api/public/ad-events'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state/$second'
@@ -1363,6 +1383,8 @@ export interface FileRouteTypes {
     | '/work/$staffId'
     | '/api/ai/review-reply-stream'
     | '/api/media/$id'
+    | '/api/public/ad-config'
+    | '/api/public/ad-events'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state/$second'
@@ -1488,6 +1510,8 @@ export interface FileRouteTypes {
     | '/_authenticated/work/$staffId'
     | '/api/ai/review-reply-stream'
     | '/api/media/$id'
+    | '/api/public/ad-config'
+    | '/api/public/ad-events'
     | '/api/public/razorpay-webhook'
     | '/api/public/review-stream'
     | '/india/$state_/$second'
@@ -1599,6 +1623,8 @@ export interface RootRouteChildren {
   LangProductsSlugRoute: typeof LangProductsSlugRoute
   ApiAiReviewReplyStreamRoute: typeof ApiAiReviewReplyStreamRoute
   ApiMediaIdRoute: typeof ApiMediaIdRoute
+  ApiPublicAdConfigRoute: typeof ApiPublicAdConfigRoute
+  ApiPublicAdEventsRoute: typeof ApiPublicAdEventsRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
   ApiPublicReviewStreamRoute: typeof ApiPublicReviewStreamRoute
   IndiaStateSecondRoute: typeof IndiaStateSecondRoute
@@ -2277,6 +2303,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMediaIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/ad-config': {
+      id: '/api/public/ad-config'
+      path: '/api/public/ad-config'
+      fullPath: '/api/public/ad-config'
+      preLoaderRoute: typeof ApiPublicAdConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/ad-events': {
+      id: '/api/public/ad-events'
+      path: '/api/public/ad-events'
+      fullPath: '/api/public/ad-events'
+      preLoaderRoute: typeof ApiPublicAdEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/razorpay-webhook': {
       id: '/api/public/razorpay-webhook'
       path: '/api/public/razorpay-webhook'
@@ -2622,6 +2662,8 @@ const rootRouteChildren: RootRouteChildren = {
   LangProductsSlugRoute: LangProductsSlugRoute,
   ApiAiReviewReplyStreamRoute: ApiAiReviewReplyStreamRoute,
   ApiMediaIdRoute: ApiMediaIdRoute,
+  ApiPublicAdConfigRoute: ApiPublicAdConfigRoute,
+  ApiPublicAdEventsRoute: ApiPublicAdEventsRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
   ApiPublicReviewStreamRoute: ApiPublicReviewStreamRoute,
   IndiaStateSecondRoute: IndiaStateSecondRoute,

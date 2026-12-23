@@ -187,6 +187,29 @@ async function handleNotificationJob(job: Job) {
 }
 
 async function handleWebhookJob(job: Job) {
+  if (job.name === "ad-conversion") {
+    const data = job.data as {
+      deliveryId?: string;
+      email?: string | null;
+      phone?: string | null;
+      clientIp?: string | null;
+      userAgent?: string | null;
+      isTest?: boolean;
+    };
+    if (!data.deliveryId) throw new Error("ad-conversion job missing deliveryId");
+    const { processAdDeliveryRow } = await import("../lib/ad-conversions.server");
+    const res = await processAdDeliveryRow(data.deliveryId, {
+      email: data.email ?? null,
+      phone: data.phone ?? null,
+      clientIp: data.clientIp ?? null,
+      userAgent: data.userAgent ?? null,
+      ...(data.isTest ? { isTest: true } : {}),
+    });
+    if (res.status === "failed") {
+      throw new Error(res.errorMessage ?? `Ad conversion delivery failed (${res.httpStatus ?? "network"})`);
+    }
+    return res;
+  }
   const { businessId, endpointId, event, payload } = job.data as {
     businessId: string;
     endpointId: string;

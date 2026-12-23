@@ -236,10 +236,8 @@ describe("review prompt", () => {
     for (const len of ["very_short", "short", "medium", "long", "very_long"] as const) {
       const prompt = buildReviewPrompt({ ...base, staff: null, length: len });
       expect(prompt).toContain("Paragraph layout:");
-      expect(prompt).not.toContain("ONE single paragraph");
-      expect(prompt).not.toContain("TWO separate paragraphs");
-      expect(prompt).not.toContain("THREE separate paragraphs");
-      expect(prompt).not.toContain("ONE sentence only");
+      expect(prompt).toContain("never locked");
+      expect(prompt).not.toMatch(/ONE single paragraph|TWO separate paragraphs|THREE separate paragraphs|ONE sentence only|1, 2, or 3 paragraphs|around \d+-\d+ natural sentences|Single continuous paragraph|Two (?:short|balanced)|Three brief/i);
     }
   });
   it("repeats the customer's language, tone and length as required choices", () => {

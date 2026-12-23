@@ -173,17 +173,17 @@ export const STARTER_PATTERNS = [
 ] as const;
 
 export const PARAGRAPH_STYLES = [
-  "Single continuous paragraph with no blank lines — keep the flow smooth from first word to last.",
-  "Two short, natural paragraphs separated by one blank line (break cleanly where the thought shifts).",
-  "Two balanced paragraphs separated by one blank line (opening + core details, then outcome/staff/closing).",
-  "Three brief, airy paragraphs separated by blank lines (where word count allows — short opener, compact body, crisp takeaway).",
-  "Natural mobile-typed layout — break into 1, 2, or 3 short paragraphs wherever a real person would naturally pause (never force a fixed count).",
+  "Random natural breaks — never lock to a fixed paragraph count; let the review stay together or split into short chunks wherever the thought shifts.",
+  "Free-flowing mobile layout — break paragraphs organically at natural pauses rather than counting paragraphs (zero fixed count).",
+  "Topic-shift spacing — start a new paragraph whenever the focus moves (e.g. quality, people, or takeaway), or keep flowing together if it reads better; never force a fixed paragraph count.",
+  "Airy casual pacing — mix shorter and fuller paragraphs freely as the draft unfolds; never lock to a preset paragraph count.",
+  "Unscripted human spacing — vary line/paragraph breaks unpredictably from one review to the next (never follow a fixed template or length-based paragraph count).",
 ] as const;
 
 export const REPLY_PARAGRAPH_STYLES = [
-  "Single compact paragraph with no blank lines.",
-  "Two brief paragraphs separated by one blank line (direct response first, then calm closing/follow-up).",
-  "Natural free-flowing layout — keep as 1 paragraph or split into 2 short paragraphs wherever it reads most human.",
+  "Random natural breaks — never lock to a fixed paragraph count; keep compact or split wherever the reply breathes best.",
+  "Free-flowing response layout — break paragraphs organically as ideas shift, with zero fixed count tied to length.",
+  "Unscripted spacing — vary paragraph breaks naturally across replies instead of forcing a single block or fixed count.",
 ] as const;
 
 export const REPLY_OPENINGS = [

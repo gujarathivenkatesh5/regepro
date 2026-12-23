@@ -18,7 +18,7 @@ import {
   LEAD_CONTACT_METHODS,
   leadPreferredContact,
 } from "@/lib/growth-rules";
-import { buildRefinePrompt, buildResponsePrompt, parseJsonAnswer } from "@/lib/growth-prompts";
+import { buildContentPrompt, buildRefinePrompt, buildResponsePrompt, parseJsonAnswer } from "@/lib/growth-prompts";
 import { duplicateSection, getTemplate, moveSection, moveSectionTo, newSection, parseSections, templatesFor, youtubeEmbed } from "@/lib/landing";
 
 const biz = { id: "123456", phone: "98765 43210", whatsapp: "", maps_direction_link: "", name: "Annapurna", location: "Kurnool" };
@@ -68,6 +68,11 @@ describe("review replies", () => {
   });
   it("customer rewrite never allows new facts", () => {
     expect(buildRefinePrompt({ businessName: "A", text: "Good food", action: "detailed", language: "Telugu", rating: 5 })).toContain("Do NOT add any new facts");
+    const content = buildContentPrompt({
+      tool: "business_description", businessName: "A", category: "Food", location: "Kurnool",
+      description: "", services: [], topic: "", audience: "", offer: "", language: "English", tone: "friendly", length: "medium", count: 1,
+    });
+    expect(content).toContain("never lock to a fixed paragraph count");
   });
   it("reads JSON answers inside code fences", () => {
     expect(parseJsonAnswer('```json\n{"a":1}\n```')).toEqual({ a: 1 });

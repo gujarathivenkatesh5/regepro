@@ -46,19 +46,19 @@ export const LENGTH_WORD_RANGE: Record<ReviewLength, readonly [number, number]> 
 };
 
 export const LENGTH_PARAGRAPH_HINT: Record<ReviewLength, string> = {
-  very_short: "natural random layout — no locked paragraph count",
-  short: "natural random layout — no locked paragraph count",
-  medium: "natural random layout — no locked paragraph count",
-  long: "natural random layout — no locked paragraph count",
-  very_long: "natural random layout — no locked paragraph count",
+  very_short: "always random paragraph breaks — never locked",
+  short: "always random paragraph breaks — never locked",
+  medium: "always random paragraph breaks — never locked",
+  long: "always random paragraph breaks — never locked",
+  very_long: "always random paragraph breaks — never locked",
 };
 
 export const LENGTH_INSTRUCTIONS: Record<ReviewLength, string> = {
-  very_short: `Very short: ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick, natural verdict with the key detail — do not pad or repeat. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
-  short: `Short: ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total (around 2-3 natural sentences). Stop once the main point is made — do not pad or repeat. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
-  medium: `Medium: ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total (around 4-5 natural sentences, aiming near 65-75 words). Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
-  long: `Long: ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total (around 7-10 natural sentences). Do NOT stop under 110 words. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout (1, 2, or 3 paragraphs).`,
-  very_long: `Very long: ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total (around 11-14 natural sentences). Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout (1, 2, or 3 paragraphs).`,
+  very_short: `Very short: ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick, natural verdict with the key detail — do not pad or repeat. Never lock paragraph count; keep breaks random and natural.`,
+  short: `Short: ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total. Stop once the main point is made — do not pad or repeat. Never lock paragraph count; keep breaks random and natural.`,
+  medium: `Medium: ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total (aiming near 65-75 words). Never lock paragraph count; keep breaks random and natural.`,
+  long: `Long: ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total. Do NOT stop under 110 words. Never lock paragraph count; keep breaks random and natural.`,
+  very_long: `Very long: ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total. Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words. Never lock paragraph count; keep breaks random and natural.`,
 };
 
 export const TONE_INSTRUCTIONS: Record<ReviewTone, string> = {

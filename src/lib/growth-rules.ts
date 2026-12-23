@@ -34,10 +34,10 @@ export const RESPONSE_TONES = [
 export type ResponseTone = (typeof RESPONSE_TONES)[number]["id"];
 
 export const RESPONSE_LENGTHS = [
-  { id: "very_short", label: "Very short", rule: "1 sentence, under 25 words." },
-  { id: "short", label: "Short", rule: "2 sentences, under 45 words." },
-  { id: "medium", label: "Medium", rule: "3-4 sentences, under 80 words." },
-  { id: "detailed", label: "Detailed", rule: "5-6 sentences, under 130 words." },
+  { id: "very_short", label: "Very short", rule: "Under 25 words; natural random paragraph breaks (never locked)." },
+  { id: "short", label: "Short", rule: "Under 45 words; natural random paragraph breaks (never locked)." },
+  { id: "medium", label: "Medium", rule: "Under 80 words; natural random paragraph breaks (never locked)." },
+  { id: "detailed", label: "Detailed", rule: "Under 130 words; natural random paragraph breaks (never locked)." },
 ] as const;
 export type ResponseLength = (typeof RESPONSE_LENGTHS)[number]["id"];
 

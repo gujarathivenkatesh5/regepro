@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  PARAGRAPH_STYLES,
+  REPLY_PARAGRAPH_STYLES,
   extractClosingPhrases,
   extractOpeningPhrases,
   extractRecurringPhrases,
@@ -42,6 +44,10 @@ describe("review & reply anti-repetition randomization", () => {
     const r1 = pickReplyDiversity(() => 0);
     const r2 = pickReplyDiversity(() => 0, r1);
     expect(r2.paragraph).not.toBe(r1.paragraph);
+    for (const style of [...PARAGRAPH_STYLES, ...REPLY_PARAGRAPH_STYLES]) {
+      expect(style).not.toMatch(/single (?:continuous|compact)|two (?:short|balanced|brief)|three brief|no blank lines|\b1,\s*2,\s*or\s*3\b/i);
+      expect(style).toMatch(/never lock|zero fixed count|never force|never follow|instead of forcing/i);
+    }
   });
 
   it("extracts unique closings and recurring multi-draft 3-word phrases", () => {

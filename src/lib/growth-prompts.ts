@@ -90,7 +90,7 @@ const SHARED_SCRIPT_NOTE: Partial<Record<ReturnType<typeof detectInputLanguage>[
 
 /** Reply to a customer review, written for the business owner to edit and approve. */
 export function buildResponsePrompt(p: ResponsePromptInput): string {
-  const len = RESPONSE_LENGTHS.find((l) => l.id === p.length)?.rule ?? "3-4 sentences.";
+  const len = RESPONSE_LENGTHS.find((l) => l.id === p.length)?.rule ?? "Under 80 words; natural random paragraph breaks (never locked).";
   const detected = p.reviewText.trim() ? detectInputLanguage(p.reviewText) : null;
   const matchedLang = p.language === "match" && detected ? (UNAMBIGUOUS_MATCH_LANGUAGE[detected.script] ?? null) : null;
   const effectiveLangForRules = p.language !== "match" ? p.language : matchedLang;
@@ -308,6 +308,7 @@ Offer details: """${quote(p.offer) || "(none — do not invent any offer, discou
 
 Write: ${TOOL_RULES[p.tool]}
 Language: ${languageInstruction(p.language)} Tone: ${p.tone}. Length: ${p.length}.
+Paragraph layout: never lock to a fixed paragraph count — vary breaks randomly and naturally as fits the content (except single-line outputs like SEO title, meta description, or hashtags).
 Rules: only use the facts above; no fake reviews, ratings, awards, years in business, prices or guarantees; no medical or financial promises.
 - ${safetyBlock({ kind: "business" })}
 Return JSON only: {"options": [string, ...]} with exactly ${p.count} clearly different options.`;

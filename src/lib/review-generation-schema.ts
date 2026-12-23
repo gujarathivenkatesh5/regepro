@@ -21,6 +21,10 @@ export const reviewGenerationInputSchema = z.object({
   staffServiceMap: z.record(z.string().max(100), z.array(z.string().uuid()).max(10)).optional(),
   /** Optional dynamic experience aspect labels (whitelisted server-side against category + selected services). */
   experienceAspects: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
+  /** Optional "Who is this review for?" context — accepted only when the owner enables `askReviewFor`. */
+  reviewForMode: z.enum(["", "self", "someone"]).optional(),
+  reviewForRelation: z.string().trim().max(60).optional(),
+  reviewForNote: z.string().trim().max(80).optional(),
   staffCode: z.string().max(40).nullable().optional(),
   experience: z.string().trim().max(1000),
   language: z.enum(REVIEW_LANGUAGES),

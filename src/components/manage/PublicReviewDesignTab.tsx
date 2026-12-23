@@ -670,6 +670,20 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               </span>
             </span>
           </label>
+
+          <label className="flex items-start gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm sm:col-span-2">
+            <Switch
+              checked={design.custom.askReviewFor}
+              onCheckedChange={(v) => updateCustom("askReviewFor", v)}
+              className="mt-0.5"
+            />
+            <span className="grid gap-0.5">
+              <span className="font-medium">Ask who the review is for (Myself / Someone else)</span>
+              <span className="text-xs text-muted-foreground">
+                Off by default. Turn on to let customers optionally pick whether the visit or service was for themselves or someone else (such as a child, parent, spouse, or friend) so the AI keeps pronouns and perspective accurate.
+              </span>
+            </span>
+          </label>
         </div>
 
         {/* Owner-customizable Animations & Transitions */}
@@ -917,6 +931,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   buttonStyle={design.custom.buttonStyle}
                   cardStyle={design.custom.cardStyle}
                   showLanguageChoice={design.custom.allowCustomerLanguageChoice}
+                  askReviewFor={design.custom.askReviewFor}
                   onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
                 />
               </div>

@@ -23,7 +23,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, CompactOptionsBar, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 type StepId = "services" | "highlights" | "team" | "express";
@@ -107,7 +107,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
       id="review-writer"
       ref={cardTopRef}
       className={cn(
-        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-hidden rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
+        "relative mt-4 grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5 overflow-x-clip rounded-3xl p-4 animate-float-in motion-reduce:animate-none sm:p-6",
         surface,
       )}
     >
@@ -125,7 +125,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <LanguagePillSelect s={s} />
+            {activeStep !== "express" && <LanguagePillSelect s={s} />}
             {s.ready && activeStep !== "express" ? (
               <button
                 type="button"
@@ -511,31 +511,33 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               </div>
             )}
 
-            <CompactOptionsBar s={s} idPrefix="sbs" />
-
-            <div className="grid gap-2.5 border-t border-border/60 pt-4">
-              <WriteDraftButton s={s} />
-              <div className="flex items-center justify-between gap-2">
-                {stepIndex > 0 ? (
-                  <button type="button" onClick={goBack} className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
-                    <ArrowLeft className="size-3.5" aria-hidden /> Back
-                  </button>
-                ) : <span />}
-                <button
-                  type="button"
-                  onClick={() => {
-                    s.resetSelections();
-                    goToStep(stepOrder[0] ?? "express");
-                  }}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
-                >
-                  <RotateCcw className="size-3" aria-hidden /> Start over
-                </button>
-              </div>
-            </div>
           </>
         )}
       </div>
+
+      {activeStep === "express" && (
+        <div className="sticky bottom-0 z-20 -mx-4 -mb-4 grid gap-2.5 rounded-b-3xl border-t border-border/75 bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:-mb-6 sm:px-6 sm:pt-3 sm:pb-4">
+          <QuickOptionsStrip s={s} idPrefix="sbs-bar" />
+          <WriteDraftButton s={s} />
+          <div className="flex items-center justify-between gap-2">
+            {stepIndex > 0 ? (
+              <button type="button" onClick={goBack} className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
+                <ArrowLeft className="size-3.5" aria-hidden /> Back
+              </button>
+            ) : <span />}
+            <button
+              type="button"
+              onClick={() => {
+                s.resetSelections();
+                goToStep(stepOrder[0] ?? "express");
+              }}
+              className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+            >
+              <RotateCcw className="size-3" aria-hidden /> Start over
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

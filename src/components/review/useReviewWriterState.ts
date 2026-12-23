@@ -21,8 +21,9 @@ import {
   type ServiceItem,
   type StaffMember,
 } from "@/lib/review-rules";
+import type { BusinessTypeId } from "@/lib/business-types";
 import type { WriterOptions } from "@/components/review/ReviewOptions";
-import type { ButtonStyle, CardStyle } from "@/lib/review-page-styles";
+import type { ButtonStyle, CardStyle, ReviewForMode } from "@/lib/review-page-styles";
 
 export type WriterInput = {
   serviceIds: string[];
@@ -38,6 +39,10 @@ export type WriterInput = {
   staffNotes?: Record<string, string>;
   /** Optional service attribution per selected staff member (key = staff name, value = service IDs). */
   staffServiceMap?: Record<string, string[]>;
+  /** Optional "Who is this review for?" context — sent only when enabled by the business owner. */
+  reviewForMode?: ReviewForMode;
+  reviewForRelation?: string;
+  reviewForNote?: string;
   experience: string;
 };
 
@@ -61,6 +66,8 @@ export type ReviewWriterProps = {
   cardStyle?: CardStyle;
   /** When false (default), language is auto-detected from owner settings/browser and never asked manually. */
   showLanguageChoice?: boolean;
+  /** Controlled by business owner: when true, shows optional "Myself / Someone else" selector. */
+  askReviewFor?: boolean;
 };
 
 type QuickPromptSet = {
@@ -68,56 +75,250 @@ type QuickPromptSet = {
   phrases: readonly string[];
 };
 
-const QUICK_PROMPTS_BY_TYPE: Readonly<Record<string, QuickPromptSet>> = {
+const QUICK_PROMPTS_BY_TYPE: Readonly<Partial<Record<BusinessTypeId, QuickPromptSet>>> = {
   photography_videography: {
     placeholder: "e.g. Calm coordination, natural photos, smooth delivery…",
-    phrases: ["Felt comfortable during the shoot", "Great coordination on time", "Loved the final results"],
+    phrases: [
+      "Felt comfortable during the shoot",
+      "Great coordination on time",
+      "Loved the final results",
+      "Captured natural moments effortlessly",
+      "Patient and easy to work with",
+      "Smooth and timely delivery",
+    ],
   },
   healthcare_wellness: {
     placeholder: "e.g. Clear explanation, polite staff, clean space…",
-    phrases: ["Clear and reassuring explanation", "Clean and calm facility", "Caring and polite staff"],
+    phrases: [
+      "Clear and reassuring explanation",
+      "Clean and calm facility",
+      "Caring and polite staff",
+      "Felt listened to without being rushed",
+      "Reasonable waiting time",
+      "Smooth appointment and follow-up",
+    ],
   },
   food_beverage: {
     placeholder: "e.g. Fresh taste, quick service, comfortable seating…",
-    phrases: ["Fresh and tasty food", "Quick and polite service", "Comfortable atmosphere"],
+    phrases: [
+      "Fresh and tasty food",
+      "Quick and polite service",
+      "Comfortable atmosphere",
+      "Good portion size for the price",
+      "Clean tables and neat setup",
+      "Would happily visit again",
+    ],
   },
   beauty_personal_care: {
     placeholder: "e.g. Listened to my preference, hygienic setup, loved the look…",
-    phrases: ["Listened to what I wanted", "Neat and hygienic setup", "Loved the final result"],
+    phrases: [
+      "Listened to what I wanted",
+      "Neat and hygienic setup",
+      "Loved the final result",
+      "Gentle and skilled handling",
+      "Relaxing and welcoming vibe",
+      "Started on time with no rush",
+    ],
   },
   jewelry_accessories: {
     placeholder: "e.g. Nice designs, patient guidance, clear billing…",
-    phrases: ["Patient and helpful guidance", "Nice collection of designs", "Clear and honest billing"],
+    phrases: [
+      "Patient and helpful guidance",
+      "Nice collection of designs",
+      "Clear and honest billing",
+      "Transparent weight and pricing",
+      "Felt comfortable asking questions",
+      "Smooth and trustworthy experience",
+    ],
   },
   retail_ecommerce: {
     placeholder: "e.g. Good quality, helpful staff, easy checkout…",
-    phrases: ["Helpful staff guidance", "Good product quality", "Smooth billing experience"],
+    phrases: [
+      "Helpful staff guidance",
+      "Good product quality",
+      "Smooth billing experience",
+      "Fair and transparent pricing",
+      "Good variety and stock",
+      "Neat packing and timely handover",
+    ],
   },
   automotive: {
     placeholder: "e.g. Explained clearly, ready on time, clean handover…",
-    phrases: ["Explained the work clearly", "Ready on promised time", "Transparent estimate"],
+    phrases: [
+      "Explained the work clearly",
+      "Ready on promised time",
+      "Transparent estimate",
+      "Smooth and clean handover",
+      "Courteous and responsive staff",
+      "Runs noticeably smoother now",
+    ],
   },
   education_coaching: {
     placeholder: "e.g. Clear teaching, supportive guidance, helpful doubt clearing…",
-    phrases: ["Easy-to-follow teaching", "Helpful doubt clearing", "Supportive faculty"],
+    phrases: [
+      "Easy-to-follow teaching",
+      "Helpful doubt clearing",
+      "Supportive faculty",
+      "Well-structured notes and practice",
+      "Regular updates and guidance",
+      "Focused learning environment",
+    ],
   },
   travel_tourism: {
     placeholder: "e.g. Clean rooms, smooth check-in, warm hospitality…",
-    phrases: ["Clean and comfortable stay", "Smooth check-in", "Warm and helpful staff"],
+    phrases: [
+      "Clean and comfortable stay",
+      "Smooth check-in",
+      "Warm and helpful staff",
+      "Well-organized plan and timing",
+      "Convenient location and access",
+      "Felt relaxed throughout the trip",
+    ],
   },
   events_entertainment: {
     placeholder: "e.g. Well-coordinated schedule, polite crew, great setup…",
-    phrases: ["Well-coordinated from start to finish", "Polite and responsive team", "Great overall setup"],
+    phrases: [
+      "Well-coordinated from start to finish",
+      "Polite and responsive team",
+      "Great overall setup",
+      "Everything ran right on time",
+      "Handled last-minute changes smoothly",
+      "Guests had a wonderful time",
+    ],
   },
   home_services_repairs: {
     placeholder: "e.g. Arrived on time, explained the fix, left things neat…",
-    phrases: ["Arrived on time", "Fixed neatly and cleanly", "Fair and clear pricing"],
+    phrases: [
+      "Arrived on time",
+      "Fixed neatly and cleanly",
+      "Fair and clear pricing",
+      "Explained the issue before starting",
+      "Left the place tidy afterward",
+      "Issue works properly now",
+    ],
+  },
+  business_professional_services: {
+    placeholder: "e.g. Clear advice, accurate paperwork, timely follow-up…",
+    phrases: [
+      "Clear and practical advice",
+      "Accurate and neat documentation",
+      "Transparent fees and process",
+      "Responsive and timely updates",
+      "Completed right on schedule",
+      "Easy to reach and professional",
+    ],
+  },
+  real_estate_construction: {
+    placeholder: "e.g. Clear walkthrough, good finishing, timely updates…",
+    phrases: [
+      "Clear walkthrough and process",
+      "Good build and finishing quality",
+      "Honest and transparent updates",
+      "Responsive team throughout",
+      "Stayed close to promised timeline",
+      "Smooth documentation and handover",
+    ],
+  },
+  finance_banking: {
+    placeholder: "e.g. Clear terms, smooth paperwork, quick assistance…",
+    phrases: [
+      "Clear terms explained simply",
+      "Smooth documentation process",
+      "No hidden charges or surprises",
+      "Quick and polite assistance",
+      "Timely status updates",
+      "Trustworthy and secure handling",
+    ],
+  },
+  legal_notary_compliance: {
+    placeholder: "e.g. Clear explanation, accurate drafting, timely filing…",
+    phrases: [
+      "Explained every step clearly",
+      "Accurate paperwork and drafting",
+      "Transparent fee details",
+      "Completed on promised time",
+      "Respectful and confidential handling",
+      "Helpful follow-up support",
+    ],
+  },
+  technology_communication: {
+    placeholder: "e.g. Reliable fix, clear explanation, quick response…",
+    phrases: [
+      "Clean and reliable solution",
+      "Clear technical explanation",
+      "Delivered or fixed on time",
+      "Quick response and support",
+      "Fair and transparent pricing",
+      "Easy handover afterward",
+    ],
+  },
+  media_printing_advertising: {
+    placeholder: "e.g. Sharp print quality, accurate colours, quick turnaround…",
+    phrases: [
+      "Sharp print and design quality",
+      "Accurate colours and finishing",
+      "Understood the brief clearly",
+      "Quick turnaround and delivery",
+      "Open to small edits and feedback",
+      "Good value for the quality",
+    ],
+  },
+  fashion_lifestyle: {
+    placeholder: "e.g. Nice fabric, good fit, timely delivery…",
+    phrases: [
+      "Great fabric and finishing",
+      "Comfortable and accurate fit",
+      "Nice collection of styles",
+      "Helpful styling guidance",
+      "Ready on promised date",
+      "Worth the price",
+    ],
+  },
+  pets_agriculture_nature: {
+    placeholder: "e.g. Gentle handling, clean space, helpful guidance…",
+    phrases: [
+      "Gentle and caring handling",
+      "Clean and safe environment",
+      "Helpful care instructions",
+      "Patient and friendly team",
+      "Good quality supplies",
+      "Smooth and easy visit",
+    ],
+  },
+  rentals_leasing: {
+    placeholder: "e.g. Clean condition, clear terms, easy pickup and return…",
+    phrases: [
+      "Clean and well-maintained condition",
+      "Clear terms with no surprises",
+      "Easy booking and pickup",
+      "Smooth return process",
+      "Punctual and helpful staff",
+      "Fair rental pricing",
+    ],
+  },
+  religious_astrological_spiritual: {
+    placeholder: "e.g. Peaceful atmosphere, clear guidance, well arranged…",
+    phrases: [
+      "Calm and peaceful atmosphere",
+      "Clear and respectful guidance",
+      "Well-arranged timing and rituals",
+      "Warm and welcoming support",
+      "Clean and serene premises",
+      "Felt reassured after visiting",
+    ],
   },
 };
 
 const DEFAULT_QUICK_PROMPTS: QuickPromptSet = {
   placeholder: "e.g. Friendly team, smooth process, great quality…",
-  phrases: ["Friendly and helpful team", "Smooth and easy experience", "Good quality and timely service"],
+  phrases: [
+    "Friendly and helpful team",
+    "Smooth and easy experience",
+    "Good quality and timely service",
+    "Clear and honest communication",
+    "Fair value for the price",
+    "Would gladly recommend them",
+  ],
 };
 
 export function staffInitials(name: string): string {
@@ -160,11 +361,14 @@ export function useReviewWriterState(props: ReviewWriterProps) {
   const [pickedAspects, setPickedAspects] = useState<string[]>([]);
   const [experience, setExperience] = useState("");
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [reviewForMode, setReviewForMode] = useState<ReviewForMode>("");
+  const [reviewForRelation, setReviewForRelation] = useState("");
+  const [reviewForNote, setReviewForNote] = useState("");
 
   const copy = useMemo(() => reviewPageUiCopy(options.language), [options.language]);
-  const quickPrompts = useMemo(() => {
+  const quickPrompts = useMemo<QuickPromptSet>(() => {
     const key = (businessType ?? "").trim().toLowerCase();
-    return QUICK_PROMPTS_BY_TYPE[key] ?? DEFAULT_QUICK_PROMPTS;
+    return QUICK_PROMPTS_BY_TYPE[key as BusinessTypeId] ?? DEFAULT_QUICK_PROMPTS;
   }, [businessType]);
 
   const chosen = useMemo(() => services.filter((s) => serviceIds.includes(s.id)), [services, serviceIds]);
@@ -332,6 +536,9 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     setStaffServiceMap({});
     setExperience("");
     setServiceQuery("");
+    setReviewForMode("");
+    setReviewForRelation("");
+    setReviewForNote("");
   }
 
   function buildPayload(): WriterInput {
@@ -343,6 +550,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       const mapped = (staffServiceMap[name] ?? []).filter((id) => serviceIds.includes(id));
       if (mapped.length > 0) cleanMap[name] = mapped;
     }
+    const includeReviewFor = Boolean(props.askReviewFor) && reviewForMode !== "";
     return {
       serviceIds,
       subServices: subs,
@@ -352,6 +560,17 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       ...(selectedStaff.length > 0 ? { staffNames: selectedStaff } : {}),
       ...(Object.keys(cleanNotes).length > 0 ? { staffNotes: cleanNotes } : {}),
       ...(Object.keys(cleanMap).length > 0 ? { staffServiceMap: cleanMap } : {}),
+      ...(includeReviewFor
+        ? {
+            reviewForMode,
+            ...(reviewForMode === "someone" && reviewForRelation
+              ? { reviewForRelation }
+              : {}),
+            ...(reviewForMode === "someone" && reviewForRelation === "Other" && reviewForNote.trim()
+              ? { reviewForNote: reviewForNote.trim() }
+              : {}),
+          }
+        : {}),
       experience: experience.trim(),
     };
   }
@@ -377,6 +596,12 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     pickedAspects,
     experience,
     setExperience,
+    reviewForMode,
+    setReviewForMode,
+    reviewForRelation,
+    setReviewForRelation,
+    reviewForNote,
+    setReviewForNote,
     optionsOpen,
     setOptionsOpen,
     copy,

@@ -1,13 +1,19 @@
 // Shared UI primitives used across all 9 review page styles (zero duplication, 100% theme tokens).
-import { Globe, Sparkles, X } from "lucide-react";
+import { AlignLeft, Check, Globe, SlidersHorizontal, Sparkles, User, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ReviewOptions } from "@/components/review/ReviewOptions";
+import { LENGTH_HINT, ReviewOptions } from "@/components/review/ReviewOptions";
 import { languageLabel } from "@/lib/language-script";
-import { languagesFor } from "@/lib/review-rules";
-import { buttonAppearanceClass } from "@/lib/review-page-styles";
+import {
+  languagesFor,
+  REVIEW_LENGTHS_OPTIONS,
+  REVIEW_TONES,
+  type ReviewLength,
+  type ReviewTone,
+} from "@/lib/review-rules";
+import { buttonAppearanceClass, cardSurfaceClass, REVIEW_FOR_RELATIONS } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -62,6 +68,133 @@ export function LanguagePillSelect({
       <Globe className="size-3 shrink-0 text-primary" aria-hidden />
       <span className="max-w-[6rem] truncate sm:max-w-[7.5rem]">{languageLabel(options.language)}</span>
     </span>
+  );
+}
+
+const STICKY_TONE_LABEL: Partial<Record<ReviewTone, string>> = {
+  natural: "Natural",
+  short_impactful: "Impactful",
+  emotional: "Emotional",
+};
+
+/** Compact, always-visible 1-row Language / Length / Tone & Style strip for sticky action bars. */
+export function QuickOptionsStrip({
+  s,
+  idPrefix,
+}: {
+  s: ReviewWriterState;
+  idPrefix: string;
+}) {
+  const { options, onOptionsChange, settings, showLanguageChoice = false } = s.props;
+  const availableLangs = languagesFor(settings);
+  const canPickLang = showLanguageChoice && availableLangs.length > 1;
+  const showLength = settings.allowLengthChoice;
+  const showTone = settings.allowToneChoice;
+  const colCount = 1 + (showLength ? 1 : 0) + (showTone ? 1 : 0);
+  const gridCols = colCount === 3 ? "grid-cols-3" : colCount === 2 ? "grid-cols-2" : "grid-cols-1";
+  const currentTone = REVIEW_TONES.find((t) => t.id === options.tone);
+  const toneText = currentTone ? (STICKY_TONE_LABEL[currentTone.id] ?? currentTone.label) : options.tone;
+  const triggerCls =
+    "h-9 w-full min-w-0 gap-1 rounded-xl border-border/80 bg-card/90 px-2 text-xs font-medium text-foreground shadow-xs hover:border-primary/45";
+
+  return (
+    <div className={cn("grid min-w-0 gap-1.5", gridCols)}>
+      {/* Language */}
+      <div className="grid min-w-0 gap-0.5">
+        <label
+          htmlFor={canPickLang ? `${idPrefix}-lang` : undefined}
+          className="truncate px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          Language
+        </label>
+        {canPickLang ? (
+          <Select value={options.language} onValueChange={(language) => onOptionsChange({ ...options, language })}>
+            <SelectTrigger id={`${idPrefix}-lang`} aria-label="Review language" className={triggerCls}>
+              <span className="flex min-w-0 items-center gap-1 truncate">
+                <Globe className="size-3 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">{languageLabel(options.language)}</span>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              {availableLangs.map((l) => (
+                <SelectItem key={l} value={l}>
+                  {languageLabel(l)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <div
+            className="flex h-9 min-w-0 items-center gap-1 rounded-xl border border-border/75 bg-card/70 px-2 text-xs font-medium text-foreground"
+            title={availableLangs.length <= 1 ? "Business default" : "Auto-detected review language"}
+          >
+            <Globe className="size-3 shrink-0 text-primary" aria-hidden />
+            <span className="truncate">{languageLabel(options.language)}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Length */}
+      {showLength && (
+        <div className="grid min-w-0 gap-0.5">
+          <label
+            htmlFor={`${idPrefix}-length`}
+            className="truncate px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+          >
+            Length
+          </label>
+          <Select
+            value={options.length}
+            onValueChange={(length) => onOptionsChange({ ...options, length: length as ReviewLength })}
+          >
+            <SelectTrigger id={`${idPrefix}-length`} aria-label="Review length" className={triggerCls}>
+              <span className="flex min-w-0 items-center gap-1 truncate">
+                <AlignLeft className="size-3 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">{s.lengthLabel}</span>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              {REVIEW_LENGTHS_OPTIONS.map((l) => (
+                <SelectItem key={l.id} value={l.id}>
+                  <span>{l.label}</span>
+                  <span className="ml-1.5 text-[11px] text-muted-foreground">· {LENGTH_HINT[l.id]}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {/* Tone & Style */}
+      {showTone && (
+        <div className="grid min-w-0 gap-0.5">
+          <label
+            htmlFor={`${idPrefix}-tone`}
+            className="truncate px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+          >
+            Tone &amp; Style
+          </label>
+          <Select
+            value={options.tone}
+            onValueChange={(tone) => onOptionsChange({ ...options, tone: tone as ReviewTone })}
+          >
+            <SelectTrigger id={`${idPrefix}-tone`} aria-label="Review tone and style" className={triggerCls}>
+              <span className="flex min-w-0 items-center gap-1 truncate">
+                <SlidersHorizontal className="size-3 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">{toneText}</span>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              {REVIEW_TONES.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -121,6 +254,105 @@ export function WriteDraftButton({
       </Button>
       {!s.ready && (
         <p className="text-center text-xs text-muted-foreground">{s.copy.notSureHint}</p>
+      )}
+    </div>
+  );
+}
+
+/** Optional owner-enabled "Who is this review for?" selector (Myself / Someone else + relation). */
+export function ReviewForCard({ s }: { s: ReviewWriterState }) {
+  if (!s.props.askReviewFor) return null;
+  const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const isSelf = s.reviewForMode === "self";
+  const isSomeone = s.reviewForMode === "someone";
+
+  return (
+    <div
+      className={cn(
+        "mt-4 grid min-w-0 gap-2.5 rounded-2xl border border-border/75 p-3.5 animate-float-in motion-reduce:animate-none sm:p-4",
+        surface,
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-foreground">Who is this review for?</p>
+        <span className="text-[11px] text-muted-foreground">Optional</span>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Who is this review for?">
+        <button
+          type="button"
+          aria-pressed={isSelf}
+          onClick={() => {
+            if (isSelf) {
+              s.setReviewForMode("");
+            } else {
+              s.setReviewForMode("self");
+              s.setReviewForRelation("");
+              s.setReviewForNote("");
+            }
+          }}
+          className={cn(chipBase, "min-h-9 px-3 py-1.5 text-xs", isSelf ? chipOn : chipOff)}
+        >
+          {isSelf ? <Check className="size-3.5 text-primary" aria-hidden /> : <User className="size-3.5 text-primary/80" aria-hidden />}
+          <span>Myself</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={isSomeone}
+          onClick={() => {
+            if (isSomeone) {
+              s.setReviewForMode("");
+              s.setReviewForRelation("");
+              s.setReviewForNote("");
+            } else {
+              s.setReviewForMode("someone");
+            }
+          }}
+          className={cn(chipBase, "min-h-9 px-3 py-1.5 text-xs", isSomeone ? chipOn : chipOff)}
+        >
+          {isSomeone ? <Check className="size-3.5 text-primary" aria-hidden /> : <Users className="size-3.5 text-primary/80" aria-hidden />}
+          <span>Someone else</span>
+        </button>
+      </div>
+
+      {isSomeone && (
+        <div className="grid min-w-0 gap-2 pt-0.5 animate-pop-in motion-reduce:animate-none">
+          <p className="text-xs text-muted-foreground">Who did you visit or book for?</p>
+          <div className="flex flex-wrap gap-1.5">
+            {REVIEW_FOR_RELATIONS.map((rel) => {
+              const on = s.reviewForRelation === rel;
+              return (
+                <button
+                  key={rel}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    s.setReviewForRelation(on ? "" : rel);
+                    if (rel !== "Other") s.setReviewForNote("");
+                  }}
+                  className={cn(chipBase, "min-h-8 px-2.5 py-1 text-xs", on ? chipOn : chipOff)}
+                >
+                  {on && <Check className="size-3 text-primary" aria-hidden />}
+                  <span>{rel}</span>
+                </button>
+              );
+            })}
+          </div>
+          {s.reviewForRelation === "Other" && (
+            <div className="grid gap-1 pt-0.5">
+              <Label htmlFor="review-for-note" className="text-xs text-muted-foreground">
+                Relationship (optional)
+              </Label>
+              <Input
+                id="review-for-note"
+                maxLength={80}
+                placeholder="e.g. my grandmother, our client"
+                value={s.reviewForNote}
+                onChange={(e) => s.setReviewForNote(e.target.value)}
+                className="h-9 rounded-xl bg-card text-xs"
+              />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

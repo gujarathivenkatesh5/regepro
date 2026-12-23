@@ -9,11 +9,13 @@ import {
   detectCustomerLanguage,
   parsePageDesign,
   resolveActiveStyle,
+  resolveReviewFor,
   REVIEW_PAGE_STYLE_IDS,
   REVIEW_PAGE_STYLES,
   reviewDesignCssVars,
   reviewMotionAttrs,
 } from "@/lib/review-page-styles";
+import { buildReviewPrompt } from "@/lib/review-prompt";
 import { DEFAULT_REVIEW_SETTINGS } from "@/lib/review-rules";
 
 describe("public review page styles registry", () => {
@@ -217,5 +219,55 @@ describe("public review page styles registry", () => {
     expect(invalid.custom.animationPreset).toBe("smooth");
     expect(invalid.custom.transitionStyle).toBe("slide");
     expect(invalid.custom.animationSpeed).toBe("normal");
+  });
+
+  it("keeps askReviewFor owner-controlled (off by default) and passes perspective to the prompt", () => {
+    expect(parsePageDesign({}).custom.askReviewFor).toBe(false);
+    expect(parsePageDesign({ custom: { askReviewFor: true } }).custom.askReviewFor).toBe(true);
+    expect(parsePageDesign({ custom: { askReviewFor: "yes" } }).custom.askReviewFor).toBe(false);
+
+    expect(resolveReviewFor({ mode: "" })).toBeNull();
+    expect(resolveReviewFor({ mode: "self" })).toEqual({ mode: "self" });
+    expect(resolveReviewFor({ mode: "someone", relation: "My mother" })).toEqual({
+      mode: "someone",
+      relation: "My mother",
+    });
+    expect(resolveReviewFor({ mode: "someone", relation: "Other", note: "  my grandmother " })).toEqual({
+      mode: "someone",
+      relation: "my grandmother",
+    });
+    expect(resolveReviewFor({ mode: "someone", relation: "Injected value" })).toEqual({
+      mode: "someone",
+    });
+
+    const basePrompt = {
+      businessName: "Agape Dental Care",
+      location: "Kurnool",
+      businessType: "healthcare_wellness",
+      isGenderSpecific: false,
+      reviewerGender: "" as const,
+      rating: 5,
+      serviceName: "Dental Consultation",
+      combinedServices: "Dental Consultation",
+      serviceType: "one-time",
+      serviceCategory: "Dental",
+      staff: null,
+      experience: "Very gentle visit",
+      language: "English",
+      tone: "natural" as const,
+      length: "short" as const,
+    };
+    const withoutFor = buildReviewPrompt(basePrompt);
+    expect(withoutFor).not.toContain("Who Received the Service");
+
+    const selfPrompt = buildReviewPrompt({ ...basePrompt, reviewFor: { mode: "self" } });
+    expect(selfPrompt).toContain("The reviewer themselves");
+
+    const someonePrompt = buildReviewPrompt({
+      ...basePrompt,
+      reviewFor: { mode: "someone", relation: "My mother" },
+    });
+    expect(someonePrompt).toContain("Someone else (My mother)");
+    expect(someonePrompt).toContain("NEVER claim the reviewer personally received the service");
   });
 });

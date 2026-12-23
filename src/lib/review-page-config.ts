@@ -380,24 +380,586 @@ const CATEGORY_ASPECTS: Record<BusinessTypeId, readonly DynamicAspectOption[]> =
   ],
 };
 
-/** Contextual aspects unlocked automatically when the customer picks a matching service/sub-service. */
-const SERVICE_TRIGGERED_ASPECTS: readonly {
+/** Contextual aspects unlocked automatically when the customer picks a matching service/sub-service.
+ * Kept strictly concise (4–5 focused words per rule, total capped at `maxItems`) so only relevant
+ * chips for what the customer actually selected appear — never a bulk wall of options.
+ */
+type ServiceTriggeredAspectRule = {
   match: RegExp;
+  /** Optional business-type scope to stop cross-industry word collisions (e.g. car denting vs dental). */
+  allowTypes?: readonly BusinessTypeId[];
   options: readonly DynamicAspectOption[];
-}[] = [
+};
+
+const SERVICE_TRIGGERED_ASPECTS: readonly ServiceTriggeredAspectRule[] = [
+  // ── Dental & Oral Care ────────────────────────────────────────────────
   {
-    match: /\b(album|photobook|print|prints|frame)\b/i,
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(rct|root\s*canal|endodont\w*|pulp\s*therapy|re-?rct)\b/i,
     options: [
-      aspect("Album & Prints", "Rich print clarity & colour"),
-      aspect("Album & Prints", "Neat album layout & binding"),
+      aspect("Root Canal", "Pain relief"),
+      aspect("Root Canal", "Gentle treatment"),
+      aspect("Root Canal", "Tooth restoration"),
+      aspect("Root Canal", "Comfortable treatment"),
+      aspect("Root Canal", "Kept my natural tooth"),
     ],
   },
   {
-    match: /\b(drone|aerial)\b/i,
-    options: [aspect("Drone Coverage", "Smooth aerial shots")],
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(braces|aligner\w*|invisalign|orthodont\w*|ortho\b|retainer\w*|bite\s*correction|self-?ligating|ceramic\s*braces|metal\s*braces|dental\s*clips)\b/i,
+    options: [
+      aspect("Braces & Aligners", "Teeth alignment"),
+      aspect("Braces & Aligners", "Bite correction"),
+      aspect("Braces & Aligners", "Smile reshaping"),
+      aspect("Braces & Aligners", "Improved smile appearance"),
+      aspect("Braces & Aligners", "Gained smile confidence"),
+    ],
   },
   {
-    match: /\b(delivery|shipping|courier|takeaway|pickup|dispatch)\b/i,
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(implant\w*|crown\w*|bridge\w*|veneer\w*|denture\w*|prosthodont\w*|smile\s*design|zirconia|cap\s*fixing)\b/i,
+    options: [
+      aspect("Crowns & Implants", "Natural-looking finish"),
+      aspect("Crowns & Implants", "Exact natural shade match"),
+      aspect("Crowns & Implants", "Comfortable chewing & bite"),
+      aspect("Crowns & Implants", "Feels like natural teeth"),
+      aspect("Crowns & Implants", "Improved smile confidence"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(scaling|teeth\s*polish\w*|teeth\s*clean\w*|whitening|bleaching|prophylaxis|stain\s*removal)\b/i,
+    options: [
+      aspect("Cleaning & Whitening", "Brighter, cleaner smile"),
+      aspect("Cleaning & Whitening", "Fresh & smooth teeth feel"),
+      aspect("Cleaning & Whitening", "Noticeably healthier gums"),
+      aspect("Cleaning & Whitening", "Quick, gentle session"),
+      aspect("Cleaning & Whitening", "Minimal sensitivity afterward"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(extraction|wisdom\s*tooth|oral\s*surg\w*|maxillo\w*|tooth\s*removal|impaction)\b/i,
+    options: [
+      aspect("Extraction", "Gentle, comfortable handling"),
+      aspect("Extraction", "Quick, smooth procedure"),
+      aspect("Extraction", "Smooth recovery & relief"),
+      aspect("Extraction", "Clear post-care guidance"),
+      aspect("Extraction", "Minimal swelling & hassle"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(pediatric|paediatric|pedodont\w*|kids?\s*dent\w*|child\s*dent\w*|fluoride)\b/i,
+    options: [
+      aspect("Kids Dental", "Child stayed calm & smiling"),
+      aspect("Kids Dental", "Kid-friendly comfort"),
+      aspect("Kids Dental", "Gentle child-safe handling"),
+      aspect("Kids Dental", "Zero fear of dental visits"),
+      aspect("Kids Dental", "Clear parent care guidance"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(filling\w*|composite\s*fill\w*|cavity|tooth\s*decay|dental\s*restoration|tooth\s*bonding)\b/i,
+    options: [
+      aspect("Dental Fillings", "Neat tooth-coloured filling"),
+      aspect("Dental Fillings", "Exact colour & bite match"),
+      aspect("Dental Fillings", "Smooth, natural feel"),
+      aspect("Dental Fillings", "Quick & gentle treatment"),
+      aspect("Dental Fillings", "Comfortable chewing restored"),
+    ],
+  },
+  // ── Healthcare & Diagnostics ──────────────────────────────────────────
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(diabet\w*|endocrin\w*|thyroid|hormon\w*|insulin|sugar|glucose|hba1c|pcod|pcos|metabolic|obesity|weight\s*manage)\b/i,
+    options: [
+      aspect("Endocrine Care", "Practical diet & routine plan"),
+      aspect("Endocrine Care", "Clear numbers & progress check"),
+      aspect("Endocrine Care", "Better energy & control"),
+      aspect("Endocrine Care", "Unhurried, reassuring visit"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(eye\b|ophthalm\w*|vision|cataract|lasik|optometr\w*|spectacle\w*|glasses|contact\s*lens|retina|glaucoma)\b/i,
+    options: [
+      aspect("Eye Care", "Clearer, sharper vision"),
+      aspect("Eye Care", "Thorough eye checkup"),
+      aspect("Eye Care", "Comfortable lens / frame fit"),
+      aspect("Eye Care", "Gentle, reassuring care"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(physio\w*|rehab\w*|back\s*pain|knee\s*pain|neck\s*pain|joint\s*pain|posture|sports\s*injury|electrotherapy)\b/i,
+    options: [
+      aspect("Physiotherapy", "Noticeable pain relief"),
+      aspect("Physiotherapy", "Better mobility & flexibility"),
+      aspect("Physiotherapy", "Gentle, well-paced therapy"),
+      aspect("Physiotherapy", "Clear posture & movement tips"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "beauty_personal_care", "custom"],
+    match: /\b(derma\w*|acne|pigment\w*|laser\s*skin|prp|chemical\s*peel|eczema|skin\s*care|hair\s*fall|dandruff|alopecia)\b/i,
+    options: [
+      aspect("Skin & Hair Care", "Visible skin / hair improvement"),
+      aspect("Skin & Hair Care", "Tailored daily care routine"),
+      aspect("Skin & Hair Care", "Gentle, comfortable sessions"),
+      aspect("Skin & Hair Care", "Gained real confidence"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(cardiology|cardiolog\w*|heart\s*(?:check|care|clinic|specialist)|bp\b|hypertension|ecg|echo\b|tmt\b|lipid|cholesterol)\b/i,
+    options: [
+      aspect("Heart Care", "Thorough evaluation"),
+      aspect("Heart Care", "Clear answers on concerns"),
+      aspect("Heart Care", "Calm, unhurried checkup"),
+      aspect("Heart Care", "Practical lifestyle advice"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(gyne\w*|gynae\w*|maternity|pregnancy|obstet\w*|antenatal|fertility|women'?s\s*health)\b/i,
+    options: [
+      aspect("Maternity Care", "Privacy & dignified care"),
+      aspect("Maternity Care", "Warm, comforting environment"),
+      aspect("Maternity Care", "Every doubt answered clearly"),
+      aspect("Maternity Care", "Felt calm & well supported"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(ent\b|ear\b|nose|throat|sinus|tonsil|vertigo|hearing|allergy)\b/i,
+    options: [
+      aspect("ENT Care", "Quick comfort & relief"),
+      aspect("ENT Care", "Better breathing / hearing"),
+      aspect("ENT Care", "Gentle, reassuring handling"),
+      aspect("ENT Care", "Clear care tips"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(orthoped\w*|orthopaed\w*|fracture|bone\b|spine|arthritis|ligament|knee\s*replace)\b/i,
+    options: [
+      aspect("Orthopedic Care", "Better movement & relief"),
+      aspect("Orthopedic Care", "Clear recovery plan"),
+      aspect("Orthopedic Care", "Accurate assessment"),
+      aspect("Orthopedic Care", "Supportive, gentle guidance"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(lab\b|diagnostic\w*|scan\w*|x-?ray|mri|ct\b|ultrasound|pathology|health\s*check)\b/i,
+    options: [
+      aspect("Diagnostics", "Accurate, on-time reports"),
+      aspect("Diagnostics", "Digital report sharing"),
+      aspect("Diagnostics", "Gentle sample handling"),
+      aspect("Diagnostics", "Quick & smooth testing"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "custom"],
+    match: /\b(ayurved\w*|homeopath\w*|siddha|unani|panchakarma|naturopath\w*|holistic|wellness\s*therapy)\b/i,
+    options: [
+      aspect("Holistic Care", "Felt calmer & lighter"),
+      aspect("Holistic Care", "Natural care & diet plan"),
+      aspect("Holistic Care", "Peaceful, soothing setting"),
+      aspect("Holistic Care", "Steady overall wellness"),
+    ],
+  },
+  // ── Photography & Videography ─────────────────────────────────────────
+  {
+    allowTypes: ["photography_videography", "events_entertainment", "custom"],
+    match: /\b(wedding|pre-?wedding|post-?wedding|bridal|engagement|reception|haldi|sangeet|mehendi|event\s*photo|birthday|naming|housewarming|cradle|candid|traditional\s*photo)\b/i,
+    options: [
+      aspect("Event Coverage", "Natural, emotional moments"),
+      aspect("Event Coverage", "Zero missed key rituals"),
+      aspect("Event Coverage", "Relaxed, natural posing"),
+      aspect("Event Coverage", "Timeless family keepsake"),
+      aspect("Event Coverage", "Fast preview highlights"),
+    ],
+  },
+  {
+    allowTypes: ["photography_videography", "events_entertainment", "media_printing_advertising", "custom"],
+    match: /\b(video\w*|cinema\w*|film|teaser|trailer|reel\w*|highlight\s*film|livestream|live\s*stream|4k)\b/i,
+    options: [
+      aspect("Video & Cinema", "Crisp cinematic storytelling"),
+      aspect("Video & Cinema", "Smooth transitions & audio"),
+      aspect("Video & Cinema", "Captured the real emotion"),
+      aspect("Video & Cinema", "Easy to share highlights"),
+    ],
+  },
+  {
+    allowTypes: ["photography_videography", "custom"],
+    match: /\b(maternity|newborn|baby\s*shoot|kids?\s*shoot|toddler|family\s*portrait|cake\s*smash)\b/i,
+    options: [
+      aspect("Baby & Family", "Gentle & patient with kids"),
+      aspect("Baby & Family", "Cozy, safe studio setup"),
+      aspect("Baby & Family", "Warm, natural expressions"),
+      aspect("Baby & Family", "Heartwarming family photos"),
+    ],
+  },
+  {
+    allowTypes: ["photography_videography", "media_printing_advertising", "custom"],
+    match: /\b(portrait|headshot|fashion|product\s*shoot|commercial|studio\s*shoot|portfolio|corporate\s*shoot|ecommerce\s*shoot)\b/i,
+    options: [
+      aspect("Studio Shoot", "Clean lighting & framing"),
+      aspect("Studio Shoot", "Confident, flattering shots"),
+      aspect("Studio Shoot", "Sharp final retouching"),
+      aspect("Studio Shoot", "Quick gallery turnaround"),
+    ],
+  },
+  {
+    allowTypes: ["photography_videography", "events_entertainment", "media_printing_advertising", "publishing_stationery", "custom"],
+    match: /\b(album|photobook|coffee\s*table|photo\s*print\w*|print\b|prints|photo\s*frame\w*|canvas|binding|acrylic\s*print)\b/i,
+    options: [
+      aspect("Album & Prints", "Rich print clarity & colour"),
+      aspect("Album & Prints", "Neat album layout & binding"),
+      aspect("Album & Prints", "Durable, sharp finish"),
+    ],
+  },
+  {
+    allowTypes: ["photography_videography", "events_entertainment", "real_estate_construction", "custom"],
+    match: /\b(drone|aerial|fpv|bird'?s\s*eye)\b/i,
+    options: [
+      aspect("Drone Coverage", "Smooth aerial shots"),
+      aspect("Drone Coverage", "Clean, steady wide angles"),
+    ],
+  },
+  // ── Food & Beverage ───────────────────────────────────────────────────
+  {
+    allowTypes: ["food_beverage", "travel_tourism", "events_entertainment", "custom"],
+    match: /\b(biryani|curry|meal|meals|thali|north\s*indian|chinese|tandoor|kebab|starter|pizza|burger|pasta|dinner|lunch|non-?veg|veg\s*meal|dish|food)\b/i,
+    options: [
+      aspect("Food & Taste", "Fresh & tasty food"),
+      aspect("Food & Taste", "Balanced spice & flavour"),
+      aspect("Food & Taste", "Served hot & fresh"),
+      aspect("Food & Taste", "Good portion size"),
+    ],
+  },
+  {
+    allowTypes: ["food_beverage", "travel_tourism", "custom"],
+    match: /\b(tiffin|idli|dosa|vada|pongal|upma|sambar|chutney|breakfast|filter\s*coffee|poori|uttapam)\b/i,
+    options: [
+      aspect("Breakfast & Tiffin", "Fresh, crisp & tasty"),
+      aspect("Breakfast & Tiffin", "Authentic sambar & chutneys"),
+      aspect("Breakfast & Tiffin", "Quick morning service"),
+      aspect("Breakfast & Tiffin", "Hot & filling breakfast"),
+    ],
+  },
+  {
+    allowTypes: ["food_beverage", "custom"],
+    match: /\b(cake|bakery|pastry|dessert|sweet|mithai|ice\s*cream|cookie|brownie|cupcake|donut)\b/i,
+    options: [
+      aspect("Bakery & Desserts", "Soft, fresh & flavourful"),
+      aspect("Bakery & Desserts", "Neat custom presentation"),
+      aspect("Bakery & Desserts", "Just the right sweetness"),
+      aspect("Bakery & Desserts", "Ready right on time"),
+    ],
+  },
+  {
+    allowTypes: ["food_beverage", "events_entertainment", "custom"],
+    match: /\b(cater\w*|buffet|banquet\s*food|party\s*order|bulk\s*food|live\s*counter)\b/i,
+    options: [
+      aspect("Catering", "Complete spread delivered hot"),
+      aspect("Catering", "Consistent taste across dishes"),
+      aspect("Catering", "Guests loved every dish"),
+      aspect("Catering", "Smooth setup & cleanup"),
+    ],
+  },
+  {
+    allowTypes: ["food_beverage", "travel_tourism", "custom"],
+    match: /\b(coffee|tea|chai|cafe|shake|juice|mocktail|cocktail|latte|espresso|smoothie|boba)\b/i,
+    options: [
+      aspect("Cafe & Drinks", "Freshly brewed drinks"),
+      aspect("Cafe & Drinks", "Balanced flavour & aroma"),
+      aspect("Cafe & Drinks", "Cozy seating & calm vibe"),
+      aspect("Cafe & Drinks", "Warm, friendly barista"),
+    ],
+  },
+  // ── Beauty, Salon & Spa ───────────────────────────────────────────────
+  {
+    allowTypes: ["beauty_personal_care", "healthcare_wellness", "fashion_lifestyle", "custom"],
+    match: /\b(hair\s*cut|haircut|styling|hair\s*colour|hair\s*color|keratin|smoothen\w*|hair\s*botox|balayage|highlights|beard|shave|hair\s*spa|layer\s*cut|fade)\b/i,
+    options: [
+      aspect("Hair Styling", "Exact look I wanted"),
+      aspect("Hair Styling", "Soft, healthy finish"),
+      aspect("Hair Styling", "Easy to manage & style"),
+      aspect("Hair Styling", "Hygienic tools & station"),
+    ],
+  },
+  {
+    allowTypes: ["beauty_personal_care", "events_entertainment", "fashion_lifestyle", "custom"],
+    match: /\b(bridal\s*makeup|party\s*makeup|makeup|saree\s*drap\w*|groom\s*makeup|hd\s*makeup|airbrush|mehendi|henna)\b/i,
+    options: [
+      aspect("Makeup", "Flawless, blended base"),
+      aspect("Makeup", "Natural, long-lasting finish"),
+      aspect("Makeup", "Stayed fresh for hours"),
+      aspect("Makeup", "Zero heavy feel"),
+    ],
+  },
+  {
+    allowTypes: ["beauty_personal_care", "healthcare_wellness", "travel_tourism", "custom"],
+    match: /\b(facial|cleanup|spa\b|massage|waxing|threading|detan|de-?tan|body\s*polish|aromatherapy)\b/i,
+    options: [
+      aspect("Spa & Facial", "Glowing & refreshed feel"),
+      aspect("Spa & Facial", "Felt deeply relaxed"),
+      aspect("Spa & Facial", "Gentle, quality products"),
+      aspect("Spa & Facial", "Calm ambience & hygiene"),
+    ],
+  },
+  {
+    allowTypes: ["beauty_personal_care", "fashion_lifestyle", "custom"],
+    match: /\b(nail\w*|manicure|pedicure|gel\s*polish|acrylic\s*nails?|nail\s*extensions)\b/i,
+    options: [
+      aspect("Nails", "Clean design & exact shade"),
+      aspect("Nails", "Chip-free, glossy finish"),
+      aspect("Nails", "Long-lasting wear"),
+      aspect("Nails", "Hygienic tools & comfort"),
+    ],
+  },
+  // ── Jewellery & Gold ──────────────────────────────────────────────────
+  {
+    allowTypes: ["jewelry_accessories", "finance_banking", "retail_ecommerce", "custom"],
+    match: /\b(gold\s*buy\w*|sell\s*gold|old\s*gold|gold\s*exchange|pledged\s*gold|release\s*gold|appraisal|gold\s*valuation|purity\s*check|karat|22k|24k)\b/i,
+    options: [
+      aspect("Gold Valuation", "Accurate purity check"),
+      aspect("Gold Valuation", "Fair live market rate"),
+      aspect("Gold Valuation", "Instant payout & receipt"),
+      aspect("Gold Valuation", "Zero hidden deductions"),
+    ],
+  },
+  {
+    allowTypes: ["jewelry_accessories", "fashion_lifestyle", "retail_ecommerce", "custom"],
+    match: /\b(necklace|ring|bangle|chain|earring|diamond|silver|bridal\s*jewel|gold\s*jewel|custom\s*jewel|hallmark|choker|haram|mangalsutra)\b/i,
+    options: [
+      aspect("Jewellery", "Intricate design & finish"),
+      aspect("Jewellery", "Exact weight & hallmark"),
+      aspect("Jewellery", "Clear making-charge details"),
+      aspect("Jewellery", "Unhurried, patient viewing"),
+    ],
+  },
+  // ── Automotive ────────────────────────────────────────────────────────
+  {
+    allowTypes: ["automotive", "rentals_leasing", "custom"],
+    match: /\b(car\s*service|bike\s*service|periodic|oil\s*change|engine|brake|clutch|battery|tyre|tire|alignment|suspension|gearbox|mechanic|workshop)\b/i,
+    options: [
+      aspect("Vehicle Service", "Runs smoother afterward"),
+      aspect("Vehicle Service", "Fault diagnosed accurately"),
+      aspect("Vehicle Service", "Genuine parts used"),
+      aspect("Vehicle Service", "Ready on promised time"),
+    ],
+  },
+  {
+    allowTypes: ["automotive", "rentals_leasing", "custom"],
+    match: /\b(dent(?:ing|ed|\s+repair|\s+removal)?|car\s*paint\w*|auto\s*paint\w*|ceramic\s*coat\w*|ppf|detailing|car\s*polish\w*|car\s*wash|interior\s*clean|rubbing|foam\s*wash)\b/i,
+    options: [
+      aspect("Detailing & Paint", "Showroom-like gloss & shine"),
+      aspect("Detailing & Paint", "Spotless clean handover"),
+      aspect("Detailing & Paint", "Smooth, even paint match"),
+      aspect("Detailing & Paint", "Careful, thorough work"),
+    ],
+  },
+  {
+    allowTypes: ["automotive", "rentals_leasing", "custom"],
+    match: /\b(test\s*drive|showroom|new\s*car|new\s*bike|vehicle\s*purchase|car\s*delivery|ex-?showroom)\b/i,
+    options: [
+      aspect("Vehicle Purchase", "Smooth test drive & guide"),
+      aspect("Vehicle Purchase", "Clear on-road price breakup"),
+      aspect("Vehicle Purchase", "Memorable, timely delivery"),
+      aspect("Vehicle Purchase", "Fast paperwork handover"),
+    ],
+  },
+  // ── Home Services, Interiors & Real Estate ────────────────────────────
+  {
+    allowTypes: ["home_services_repairs", "real_estate_construction", "custom"],
+    match: /\b(plumb\w*|electr\w*|wiring|geyser|fridge|washing\s*machine|ro\b|purifier|inverter|switchboard|leak|pipe|tap)\b/i,
+    options: [
+      aspect("Repair Work", "Fixed right the first time"),
+      aspect("Repair Work", "Tested properly after work"),
+      aspect("Repair Work", "Safe, neat workmanship"),
+      aspect("Repair Work", "Left the area clean"),
+    ],
+  },
+  {
+    allowTypes: ["home_services_repairs", "custom"],
+    match: /\b(ac\s*service|ac\s*repair|air\s*condition\w*|gas\s*refill|hvac|cooling|split\s*ac)\b/i,
+    options: [
+      aspect("AC Service", "Noticeably faster cooling"),
+      aspect("AC Service", "Clean coils & neat service"),
+      aspect("AC Service", "Honest estimate before work"),
+      aspect("AC Service", "Zero mess left behind"),
+    ],
+  },
+  {
+    allowTypes: ["home_services_repairs", "real_estate_construction", "travel_tourism", "custom"],
+    match: /\b(deep\s*clean\w*|sofa\s*clean|home\s*clean|pest\s*control|termite|cockroach|house\s*painting|wall\s*painting|waterproof\w*|carpent\w*|renovat\w*)\b/i,
+    options: [
+      aspect("Home Care", "Visible spotless results"),
+      aspect("Home Care", "Safe, neat materials used"),
+      aspect("Home Care", "Even, clean finishing"),
+      aspect("Home Care", "Punctual, careful crew"),
+    ],
+  },
+  {
+    allowTypes: ["real_estate_construction", "custom"],
+    match: /\b(interior\w*|architect\w*|modular\s*kitchen|false\s*ceiling|wardrobe|flooring|tile\w*|civil\s*work|building|construction|villa|flat|plot|apartment)\b/i,
+    options: [
+      aspect("Interiors & Build", "Clean, sturdy finishing"),
+      aspect("Interiors & Build", "Practical space planning"),
+      aspect("Interiors & Build", "Matched the approved design"),
+      aspect("Interiors & Build", "Timely milestone updates"),
+    ],
+  },
+  // ── Education, Legal, Finance, IT & Print ─────────────────────────────
+  {
+    allowTypes: ["education_coaching", "technology_communication", "custom"],
+    match: /\b(course|class|batch|tuition|coaching|exam|jee|neet|upsc|ielts|gre|gmat|coding|training|workshop|placement|mentoring|degree|school|college|academy)\b/i,
+    options: [
+      aspect("Learning & Coaching", "Concepts explained simply"),
+      aspect("Learning & Coaching", "Real progress & confidence"),
+      aspect("Learning & Coaching", "Helpful doubt clearing"),
+      aspect("Learning & Coaching", "Well-structured practice"),
+    ],
+  },
+  {
+    allowTypes: ["business_professional_services", "legal_notary_compliance", "finance_banking", "custom"],
+    match: /\b(gst|tax|itr|audit|accounting|ca\b|notar\w*|legal|advocate|lawyer|agreement|deed|registration|license|compliance|trademark)\b/i,
+    options: [
+      aspect("Tax & Legal", "Accurate paperwork & filing"),
+      aspect("Tax & Legal", "Simple explanation of steps"),
+      aspect("Tax & Legal", "Completed on time"),
+      aspect("Tax & Legal", "Confidential & reliable"),
+    ],
+  },
+  {
+    allowTypes: ["finance_banking", "business_professional_services", "custom"],
+    match: /\b(loan|mortgage|home\s*loan|gold\s*loan|insurance|claim|mutual\s*fund|investment|sip|banking|credit)\b/i,
+    options: [
+      aspect("Finance", "Smooth, hassle-free approval"),
+      aspect("Finance", "Clear terms & zero surprises"),
+      aspect("Finance", "Fast updates & follow-up"),
+      aspect("Finance", "Helpful guidance throughout"),
+    ],
+  },
+  {
+    allowTypes: ["technology_communication", "retail_ecommerce", "custom"],
+    match: /\b(website|web\s*dev|app\s*dev|software|saas|cloud|server|laptop\s*repair|mobile\s*repair|it\s*support|network|erp|crm|ui\/ux)\b/i,
+    options: [
+      aspect("Tech & Repair", "Fast, reliable solution"),
+      aspect("Tech & Repair", "Clean build & smooth use"),
+      aspect("Tech & Repair", "Issue fixed cleanly"),
+      aspect("Tech & Repair", "Clear handover & support"),
+    ],
+  },
+  {
+    allowTypes: ["media_printing_advertising", "publishing_stationery", "business_professional_services", "custom"],
+    match: /\b(seo|marketing|social\s*media|ads\b|logo|branding|graphic|brochure|banner|flex|signage|visiting\s*card|sticker|offset|digital\s*print)\b/i,
+    options: [
+      aspect("Design & Print", "Sharp colours & crisp finish"),
+      aspect("Design & Print", "Creative, on-brief output"),
+      aspect("Design & Print", "Quick turnaround & edits"),
+      aspect("Design & Print", "Good reach & response"),
+    ],
+  },
+  // ── Travel, Fitness, Events, Pets, Retail & Spiritual ─────────────────
+  {
+    allowTypes: ["travel_tourism", "custom"],
+    match: /\b(room\b|suite|villa|hotel|resort|homestay|lodge|check-?in|housekeep|staycation|guest\s*house)\b/i,
+    options: [
+      aspect("Stay & Comfort", "Spotless, comfortable rooms"),
+      aspect("Stay & Comfort", "Smooth check-in & out"),
+      aspect("Stay & Comfort", "Peaceful, restful stay"),
+      aspect("Stay & Comfort", "Warm, attentive staff"),
+    ],
+  },
+  {
+    allowTypes: ["travel_tourism", "rentals_leasing", "custom"],
+    match: /\b(tour|itinerary|travel\s*package|visa|flight|ticket|cab\b|airport\s*pickup|charter|trip)\b/i,
+    options: [
+      aspect("Travel & Tours", "Well-paced itinerary"),
+      aspect("Travel & Tours", "Punctual pickups & rides"),
+      aspect("Travel & Tours", "Smooth, stress-free trip"),
+      aspect("Travel & Tours", "Helpful coordination"),
+    ],
+  },
+  {
+    allowTypes: ["healthcare_wellness", "education_coaching", "events_entertainment", "travel_tourism", "custom"],
+    match: /\b(gym|fitness|workout|yoga|zumba|pilates|crossfit|personal\s*train|strength\s*train|cardio\s*training|weight\s*loss)\b/i,
+    options: [
+      aspect("Fitness", "Noticeable stamina & strength"),
+      aspect("Fitness", "Attentive, motivating trainers"),
+      aspect("Fitness", "Clean, well-kept equipment"),
+      aspect("Fitness", "Safe, guided form coaching"),
+    ],
+  },
+  {
+    allowTypes: ["events_entertainment", "travel_tourism", "custom"],
+    match: /\b(event\s*plan|wedding\s*plan|decor\w*|stage\b|flower|floral|dj\b|sound|lighting|anchor|emcee|banquet|mandap)\b/i,
+    options: [
+      aspect("Events & Decor", "Stunning decor & ambience"),
+      aspect("Events & Decor", "Smooth schedule & flow"),
+      aspect("Events & Decor", "Guests truly enjoyed it"),
+      aspect("Events & Decor", "Stress-free coordination"),
+    ],
+  },
+  {
+    allowTypes: ["pets_agriculture_nature", "healthcare_wellness", "custom"],
+    match: /\b(pet\w*|dog\w*|cat\w*|vet\w*|veterinar\w*|pet\s*groom|vaccin\w*|boarding|puppy|kitten)\b/i,
+    options: [
+      aspect("Pet Care", "Gentle & calm with my pet"),
+      aspect("Pet Care", "Clean, safe space"),
+      aspect("Pet Care", "Happy, healthy pet afterward"),
+      aspect("Pet Care", "Clear home care tips"),
+    ],
+  },
+  {
+    allowTypes: ["religious_astrological_spiritual", "custom"],
+    match: /\b(astrolog\w*|horoscope|vastu|numerolog\w*|tarot|pooja|puja|havan|homam|priest|pandit|purohit|ritual|ceremony)\b/i,
+    options: [
+      aspect("Spiritual Guidance", "Calm, respectful session"),
+      aspect("Spiritual Guidance", "Clear, practical guidance"),
+      aspect("Spiritual Guidance", "Felt peaceful & reassured"),
+      aspect("Spiritual Guidance", "Well-arranged rituals"),
+    ],
+  },
+  {
+    allowTypes: ["fashion_lifestyle", "retail_ecommerce", "custom"],
+    match: /\b(saree|lehenga|blouse|kurti|suit|sherwani|dress|alter\w*|tailor\w*|boutique|stitch\w*|embroid\w*|custom\s*fit)\b/i,
+    options: [
+      aspect("Fashion & Fit", "Accurate, comfortable fit"),
+      aspect("Fashion & Fit", "Rich fabric & neat stitching"),
+      aspect("Fashion & Fit", "Flattering final look"),
+      aspect("Fashion & Fit", "Ready on promised date"),
+    ],
+  },
+  {
+    allowTypes: ["retail_ecommerce", "technology_communication", "custom"],
+    match: /\b(mobile|phone|smartphone|laptop|tv\b|television|camera|appliance|washing|refrigerator|tablet|gadget|computer|electronic)\b/i,
+    options: [
+      aspect("Electronics", "Genuine product & warranty"),
+      aspect("Electronics", "Clear feature comparison"),
+      aspect("Electronics", "Quick demo & setup check"),
+      aspect("Electronics", "Smooth exchange / billing"),
+    ],
+  },
+  {
+    allowTypes: ["retail_ecommerce", "real_estate_construction", "manufacturing_industrial", "custom"],
+    match: /\b(furniture|sofa|bed\b|mattress|dining\s*table|chair|curtain|lamp|wardrobe|recliner|woodwork)\b/i,
+    options: [
+      aspect("Furniture", "Sturdy build & clean finish"),
+      aspect("Furniture", "Comfortable & practical size"),
+      aspect("Furniture", "Safe delivery & assembly"),
+      aspect("Furniture", "Exact shade as shown"),
+    ],
+  },
+  // ── Universal Logistics / Checkout / Mode Triggers ────────────────────
+  {
+    match: /\b(delivery|shipping|courier|takeaway|pickup|dispatch|packing|moving|packers|cargo|freight)\b/i,
     options: [
       aspect("Delivery & Packing", "Delivered on time"),
       aspect("Delivery & Packing", "Safe & neat packaging"),
@@ -408,18 +970,23 @@ const SERVICE_TRIGGERED_ASPECTS: readonly {
     options: [aspect("Arrival & Parking", "Quick & careful valet / parking")],
   },
   {
-    match: /\b(billing|checkout|invoice|payment|finance|loan)\b/i,
+    match: /\b(billing|checkout|invoice|payment|receipt)\b/i,
     options: [aspect("Billing & Paperwork", "Clear & smooth billing")],
   },
   {
-    match: /\b(online|website|app|remote|video call|virtual)\b/i,
+    match: /\b(online|website|app|remote|video\s*call|teleconsult|virtual|zoom|whatsapp\s*order)\b/i,
     options: [aspect("Online Experience", "Easy online / remote process")],
   },
   {
-    match: /\b(home visit|doorstep|on-site|onsite|site visit)\b/i,
+    match: /\b(home\s*visit|doorstep|on-?site|onsite|site\s*visit)\b/i,
     options: [aspect("On-Site Visit", "Punctual doorstep / site visit")],
   },
 ];
+
+function ruleMatchesBusinessType(rule: ServiceTriggeredAspectRule, businessType: string): boolean {
+  if (!rule.allowTypes?.length || !businessType) return true;
+  return rule.allowTypes.includes(businessType as BusinessTypeId);
+}
 
 /**
  * Resolves concise, zero-hallucination contextual experience aspects for the Review Page.
@@ -472,19 +1039,31 @@ export function resolveDynamicAspects(input: {
     ...(input.selectedSubServices ?? []),
   ].join(" ");
 
+  const max = input.maxItems ?? 9;
+  const maxTriggered = Math.min(6, Math.max(0, max - 3));
   const triggered: DynamicAspectOption[] = [];
   if (chosenText.trim()) {
-    for (const rule of SERVICE_TRIGGERED_ASPECTS) {
-      if (rule.match.test(chosenText)) {
-        triggered.push(...rule.options);
+    const matched = SERVICE_TRIGGERED_ASPECTS.filter(
+      (rule) => ruleMatchesBusinessType(rule, bt) && rule.match.test(chosenText),
+    );
+    // Round-robin across matched rules so picking 2 services (e.g. RCT + Crown or Biryani + Takeaway)
+    // surfaces concise words from each without crowding out the rest or creating a bulk list.
+    for (let idx = 0; triggered.length < maxTriggered; idx++) {
+      let added = false;
+      for (const rule of matched) {
+        const opt = rule.options[idx];
+        if (!opt) continue;
+        triggered.push(opt);
+        added = true;
+        if (triggered.length >= maxTriggered) break;
       }
+      if (!added) break;
     }
   }
 
-  const max = input.maxItems ?? 9;
   const seen = new Set<string>();
   const out: DynamicAspectOption[] = [];
-  // Service-triggered aspects appear first so choosing e.g. Album/Drone/Delivery surfaces the most specific chips.
+  // Service-triggered aspects appear first so choosing e.g. RCT/Braces/Album/Delivery surfaces the most specific chips.
   for (const item of [...triggered, ...base]) {
     if (ownerSections.has(item.section.trim().toLowerCase())) continue;
     const key = item.label.trim().toLowerCase();

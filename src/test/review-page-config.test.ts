@@ -264,4 +264,56 @@ describe("universal review page configuration engine", () => {
       ).map((s) => s.name),
     ).toContain("Hosting & Maintenance");
   });
+
+  it("surfaces a concise set of service-specific words only for the selected service without bulk or collisions", () => {
+    // No selection -> compact 6 base clinic aspects (no RCT/Braces leak).
+    const baseClinic = resolveDynamicAspects({ businessType: "healthcare_wellness" });
+    expect(baseClinic.length).toBe(6);
+    expect(baseClinic.some((a) => /pain relief|teeth alignment/i.test(a.label))).toBe(false);
+
+    // Selecting Root Canal (RCT) -> concise RCT words first, max 9 total, zero Braces leak.
+    const rct = resolveDynamicAspects({
+      businessType: "healthcare_wellness",
+      selectedServices: [svc("d1", "Dental Treatments", ["Root Canal (RCT)", "Orthodontic Braces"])],
+      selectedSubServices: ["Root Canal (RCT)"],
+    });
+    expect(rct.length).toBeLessThanOrEqual(9);
+    expect(rct.slice(0, 5).map((a) => a.label)).toContain("Pain relief");
+    expect(rct.slice(0, 5).map((a) => a.label)).toContain("Tooth restoration");
+    expect(rct.slice(0, 5).map((a) => a.label)).toContain("Gentle treatment");
+    expect(rct.some((a) => /teeth alignment|bite correction|smile reshaping/i.test(a.label))).toBe(false);
+
+    // Selecting Orthodontic Braces -> concise Braces words first, max 9 total, zero RCT leak.
+    const braces = resolveDynamicAspects({
+      businessType: "healthcare_wellness",
+      selectedServices: [svc("d1", "Dental Treatments", ["Root Canal (RCT)", "Orthodontic Braces"])],
+      selectedSubServices: ["Orthodontic Braces"],
+    });
+    expect(braces.length).toBeLessThanOrEqual(9);
+    expect(braces.slice(0, 5).map((a) => a.label)).toContain("Teeth alignment");
+    expect(braces.slice(0, 5).map((a) => a.label)).toContain("Bite correction");
+    expect(braces.slice(0, 5).map((a) => a.label)).toContain("Smile reshaping");
+    expect(braces.some((a) => /tooth restoration|kept my natural tooth|showroom-like gloss/i.test(a.label))).toBe(false);
+
+    // Cross-industry collision guard: "Dental Care" never triggers car denting/paint chips.
+    const dentalCare = resolveDynamicAspects({
+      businessType: "healthcare_wellness",
+      selectedServices: [svc("d2", "General Dental Care")],
+    });
+    expect(dentalCare.some((a) => /gloss|paint match|handover/i.test(a.label))).toBe(false);
+
+    // Multi-service selection balances both rules cleanly via round-robin within the same compact cap (9).
+    const rctAndCrown = resolveDynamicAspects({
+      businessType: "healthcare_wellness",
+      selectedServices: [svc("d3", "Root Canal (RCT)"), svc("d4", "Zirconia Crown")],
+    });
+    expect(rctAndCrown.length).toBeLessThanOrEqual(9);
+    expect(rctAndCrown.some((a) => a.label === "Pain relief")).toBe(true);
+    expect(rctAndCrown.some((a) => a.label === "Natural-looking finish")).toBe(true);
+
+    // Server whitelist parity: exact same labels pass verifiedDynamicAspects.
+    expect(verifiedDynamicAspects(rct.slice(0, 3).map((a) => a.label), rct)).toEqual(
+      rct.slice(0, 3).map((a) => a.label),
+    );
+  });
 });

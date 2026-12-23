@@ -16,6 +16,7 @@ import { InteractiveCardsStyle } from "@/components/review/styles/InteractiveCar
 import { EmojiReactionStyle } from "@/components/review/styles/EmojiReactionStyle";
 import { VoiceReviewStyle } from "@/components/review/styles/VoiceReviewStyle";
 import { AdaptiveAiStyle } from "@/components/review/styles/AdaptiveAiStyle";
+import { ReviewForCard } from "@/components/review/styles/shared";
 
 export type { WriterInput };
 
@@ -25,25 +26,42 @@ export function ReviewWriter({
 }: ReviewWriterProps & { styleId?: ReviewPageStyleId }) {
   const s = useReviewWriterState(rest);
 
+  let content;
   switch (styleId) {
     case "studio":
-      return <InteractiveStudioStyle s={s} />;
+      content = <InteractiveStudioStyle s={s} />;
+      break;
     case "classic":
-      return <ClassicFormStyle s={s} />;
+      content = <ClassicFormStyle s={s} />;
+      break;
     case "quick":
-      return <QuickReviewStyle s={s} />;
+      content = <QuickReviewStyle s={s} />;
+      break;
     case "conversational":
-      return <ConversationalAiStyle s={s} />;
+      content = <ConversationalAiStyle s={s} />;
+      break;
     case "cards":
-      return <InteractiveCardsStyle s={s} />;
+      content = <InteractiveCardsStyle s={s} />;
+      break;
     case "emoji":
-      return <EmojiReactionStyle s={s} />;
+      content = <EmojiReactionStyle s={s} />;
+      break;
     case "voice":
-      return <VoiceReviewStyle s={s} />;
+      content = <VoiceReviewStyle s={s} />;
+      break;
     case "adaptive":
-      return <AdaptiveAiStyle s={s} />;
+      content = <AdaptiveAiStyle s={s} />;
+      break;
     case "step_by_step":
     default:
-      return <StepByStepStyle s={s} />;
+      content = <StepByStepStyle s={s} />;
+      break;
   }
+
+  return (
+    <>
+      <ReviewForCard s={s} />
+      {content}
+    </>
+  );
 }

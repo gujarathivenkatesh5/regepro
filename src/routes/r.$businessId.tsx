@@ -609,6 +609,7 @@ function ReviewPage() {
           buttonStyle={pageDesign.custom.buttonStyle}
           cardStyle={pageDesign.custom.cardStyle}
           showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
+          askReviewFor={pageDesign.custom.askReviewFor}
           onWrite={(v) => placeOk() && answersOk() && write(v)}
         />
       )}

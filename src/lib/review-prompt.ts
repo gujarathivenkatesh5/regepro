@@ -103,6 +103,8 @@ export type PromptInput = {
   isGenderSpecific: boolean;
   /** Only set when the customer chose it; never inferred. */
   reviewerGender: Gender;
+  /** Only set when the owner enabled "Myself / Someone else" and the customer chose it. */
+  reviewFor?: { mode: "self" | "someone"; relation?: string } | null;
   rating: number;
   serviceName: string;
   /** The specific item to name when a single item was picked. */
@@ -346,6 +348,15 @@ export function buildReviewPrompt(p: PromptInput): string {
   context.push(...locationPromptLines(p.experienceLocation));
   context.push(`**${geoContextPromptRule(p.location, p.experienceLocation)}**`);
   if (p.reviewerGender) context.push(`**Reviewer Gender (chosen by customer):** "${p.reviewerGender}"`);
+  if (p.reviewFor?.mode === "self") {
+    context.push(`**Who Received the Service (chosen by customer):** The reviewer themselves — write in natural first-person ('I', 'my') as the person who visited or received the service.`);
+  } else if (p.reviewFor?.mode === "someone") {
+    const who = (p.reviewFor.relation ?? "").replace(/"/g, "'").trim();
+    const whoLabel = who || "someone else";
+    context.push(
+      `**Who Received the Service (chosen by customer):** Someone else (${whoLabel}) — write ONE unified first-person reviewer perspective describing the service done for ${whoLabel} (e.g. 'I took ${who ? who.toLowerCase() : "them"} for…' or '${who ? `${who.toLowerCase()}'s` : "their"} visit…'). NEVER claim the reviewer personally received the service, keep pronouns and possessives strictly consistent, and never invent a relationship or detail not provided.`,
+    );
+  }
   if (checklist.length) context.push(`**Experiences the customer ticked:** "${checklist.join(", ")}"`);
   if (journeyAnswers.length) {
     const qaLines = journeyAnswers

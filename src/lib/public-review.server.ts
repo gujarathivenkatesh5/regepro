@@ -40,6 +40,7 @@ import {
   resolveDynamicAspects,
   verifiedDynamicAspects,
 } from "./review-page-config";
+import { resolveReviewFor } from "./review-page-styles";
 import { readPublicLocations } from "./review-locations.server";
 import { NO_LOCATIONS, type ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
@@ -433,6 +434,13 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     if (!hasEnoughToWrite(picked.length, data.experience, ticked.length, verifiedStaffNotesText)) {
       throw new Error("Pick a service or tell us a little about your visit first.");
     }
+    const reviewFor = journey.pageDesign?.custom.askReviewFor
+      ? resolveReviewFor({
+          mode: data.reviewForMode,
+          relation: data.reviewForRelation,
+          note: data.reviewForNote,
+        })
+      : null;
     const choice = resolveWriterChoice(settings, data);
     const input: PromptInput = {
       businessName: business.name,
@@ -442,6 +450,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       industryLabel: classificationLabel(business),
       isGenderSpecific: business.is_gender_specific,
       reviewerGender: gender,
+      ...(reviewFor ? { reviewFor } : {}),
       rating: data.rating,
       serviceName: main?.name ?? "",
       mainItem: primary,

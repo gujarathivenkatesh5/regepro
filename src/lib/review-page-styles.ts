@@ -40,6 +40,37 @@ export type TransitionStyle = (typeof TRANSITION_STYLES)[number];
 export const ANIMATION_SPEEDS = ["fast", "normal", "relaxed"] as const;
 export type AnimationSpeed = (typeof ANIMATION_SPEEDS)[number];
 
+export const REVIEW_FOR_MODES = ["", "self", "someone"] as const;
+export type ReviewForMode = (typeof REVIEW_FOR_MODES)[number];
+
+export const REVIEW_FOR_RELATIONS = [
+  "My child",
+  "My mother",
+  "My father",
+  "My spouse / partner",
+  "A family member",
+  "A friend / colleague",
+  "Other",
+] as const;
+
+/** Normalizes optional "Who is this review for?" fields for both client and server checks. */
+export function resolveReviewFor(input: {
+  mode?: string | null | undefined;
+  relation?: string | null | undefined;
+  note?: string | null | undefined;
+}): { mode: "self" | "someone"; relation?: string } | null {
+  if (input.mode === "self") return { mode: "self" };
+  if (input.mode !== "someone") return null;
+  const rel = (input.relation ?? "").trim();
+  const note = (input.note ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+  if (rel === "Other") {
+    return note ? { mode: "someone", relation: note } : { mode: "someone" };
+  }
+  const allowed = (REVIEW_FOR_RELATIONS as readonly string[]).includes(rel) ? rel : "";
+  if (allowed) return { mode: "someone", relation: allowed };
+  return note ? { mode: "someone", relation: note } : { mode: "someone" };
+}
+
 export type ReviewPageStyleMeta = {
   id: ReviewPageStyleId;
   name: string;
@@ -164,6 +195,8 @@ export const customDesignSchema = z.object({
   showLogo: z.boolean().catch(true),
   /** True by default (matches existing businesses): auto-detect pre-selects, customers can switch inside owner's allowed list. */
   allowCustomerLanguageChoice: z.boolean().catch(true),
+  /** Off by default: when enabled by the owner, asks whether the visit/service was for myself or someone else. */
+  askReviewFor: z.boolean().catch(false),
   /** Owner-customizable review page animation & transition settings (zero migration; safe defaults). */
   animationPreset: z.enum(ANIMATION_PRESETS).catch("smooth"),
   transitionStyle: z.enum(TRANSITION_STYLES).catch("slide"),
@@ -188,6 +221,7 @@ export const DEFAULT_CUSTOM_DESIGN: ReviewPageCustomDesign = {
   coverImageUrl: "",
   showLogo: true,
   allowCustomerLanguageChoice: true,
+  askReviewFor: false,
   animationPreset: "smooth",
   transitionStyle: "slide",
   animationSpeed: "normal",

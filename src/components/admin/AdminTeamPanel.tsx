@@ -11,6 +11,7 @@ import {
   Mail,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   ShieldAlert,
   Trash2,
@@ -34,11 +35,17 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { cleanPermissions, PERMISSION_GROUPS, PLATFORM_PERMISSIONS } from "@/lib/platform-admin";
+import {
+  builtinRoleDefault,
+  cleanPermissions,
+  PERMISSION_GROUPS,
+  PLATFORM_PERMISSIONS,
+  rolePermissionDiff,
+} from "@/lib/platform-admin";
 import { RoleMatrixPanel } from "./RoleMatrixPanel";
 
-type Role = { id: string; name: string; description: string; permissions: string[]; is_system: boolean; read_only: boolean; active: boolean };
-type RoleDraft = { id: string | null; name: string; description: string; permissions: string[]; active: boolean };
+type Role = { id: string; key: string | null; name: string; description: string; permissions: string[]; is_system: boolean; read_only: boolean; active: boolean };
+type RoleDraft = { id: string | null; key?: string | null; is_system?: boolean; read_only?: boolean; name: string; description: string; permissions: string[]; active: boolean };
 type CredResult = {
   email: string;
   roleLabel: string;
@@ -95,7 +102,7 @@ export function AdminTeamPanel() {
     queryFn: async (): Promise<Role[]> => {
       const { data, error } = await supabase
         .from("platform_admin_roles")
-        .select("id, name, description, permissions, is_system, read_only, active")
+        .select("id, key, name, description, permissions, is_system, read_only, active")
         .order("is_system", { ascending: false })
         .order("created_at");
       if (error) throw error;
@@ -247,6 +254,77 @@ export function AdminTeamPanel() {
       return;
     }
     inviteMut.mutate();
+  }
+
+  const modifiedBuiltins = useMemo(
+    () =>
+      (roles.data ?? []).filter((r) => {
+        if (!r.is_system) return false;
+        const def = builtinRoleDefault(r.key);
+        if (!def) return false;
+        return !r.active || !rolePermissionDiff(r.permissions, def.permissions).isDefault;
+      }),
+    [roles.data],
+  );
+
+  function resetBuiltinRole(r: Role) {
+    const def = builtinRoleDefault(r.key);
+    if (!def) return;
+    const diff = rolePermissionDiff(r.permissions, def.permissions);
+    const parts: string[] = [];
+    if (diff.added.length) parts.push(`remove ${diff.added.length} extra permission(s)`);
+    if (diff.removed.length) parts.push(`restore ${diff.removed.length} default permission(s)`);
+    if (!r.active) parts.push("switch the role back on");
+    if (
+      !window.confirm(
+        `Reset "${r.name}" to its default permissions (${def.permissions.length})? This will ${parts.join(", ") || "restore default settings"} straight away.`,
+      )
+    ) {
+      return;
+    }
+    run.mutate(
+      () =>
+        supabase.rpc("platform_role_save", {
+          _id: r.id,
+          _name: def.name,
+          _description: def.description,
+          _permissions: def.permissions,
+          _active: true,
+        }),
+      {
+        onSuccess: () => toast.success(`${def.name} restored to default permissions`),
+      },
+    );
+  }
+
+  async function resetAllBuiltinRoles() {
+    if (!modifiedBuiltins.length) return;
+    if (
+      !window.confirm(
+        `Reset all ${modifiedBuiltins.length} modified built-in role(s) (${modifiedBuiltins.map((r) => r.name).join(", ")}) back to their default permissions right now?`,
+      )
+    ) {
+      return;
+    }
+    try {
+      for (const r of modifiedBuiltins) {
+        const def = builtinRoleDefault(r.key);
+        if (!def) continue;
+        const { error } = await supabase.rpc("platform_role_save", {
+          _id: r.id,
+          _name: def.name,
+          _description: def.description,
+          _permissions: def.permissions,
+          _active: true,
+        });
+        if (error) throw new Error(`${r.name}: ${error.message}`);
+      }
+      toast.success(`Restored ${modifiedBuiltins.length} built-in role(s) to defaults`);
+      refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not reset built-in roles");
+      refresh();
+    }
   }
 
   function saveRole() {
@@ -552,73 +630,122 @@ export function AdminTeamPanel() {
       {/* Admin roles */}
       <section>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-semibold">Admin roles</h2>
-          <Button
-            variant="glass"
-            onClick={() => {
-              setPermQuery("");
-              setDraft({ id: null, name: "", description: "", permissions: [], active: true });
-            }}
-          >
-            <Plus /> New role
-          </Button>
+          <div>
+            <h2 className="font-display text-lg font-semibold">Admin roles</h2>
+            <p className="text-xs text-muted-foreground">
+              Built-in roles can be widened temporarily and restored to their default permissions in one click.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {isMaster && modifiedBuiltins.length > 0 && (
+              <Button variant="outline" size="sm" disabled={run.isPending} onClick={() => void resetAllBuiltinRoles()}>
+                <RotateCcw /> Reset all defaults ({modifiedBuiltins.length})
+              </Button>
+            )}
+            <Button
+              variant="glass"
+              onClick={() => {
+                setPermQuery("");
+                setDraft({ id: null, key: null, is_system: false, read_only: false, name: "", description: "", permissions: [], active: true });
+              }}
+            >
+              <Plus /> New role
+            </Button>
+          </div>
         </div>
         <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {roles.data?.map((r) => (
-            <div key={r.id} className="glass rounded-2xl p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium">{r.name}</p>
-                  <p className="text-xs text-muted-foreground">{r.description}</p>
+          {roles.data?.map((r) => {
+            const def = r.is_system ? builtinRoleDefault(r.key) : null;
+            const diff = def ? rolePermissionDiff(r.permissions, def.permissions) : null;
+            const modified = Boolean(def && (!r.active || (diff && !diff.isDefault)));
+            return (
+              <div key={r.id} className="glass rounded-2xl p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium">{r.name}</p>
+                    <p className="text-xs text-muted-foreground">{r.description}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                    {!r.active && <Badge variant="outline">Off</Badge>}
+                    {r.read_only && <Badge variant="outline">Read-only</Badge>}
+                    {def && (
+                      <Badge variant={modified ? "secondary" : "outline"} className={modified ? "border-warning/50 bg-warning/15 text-foreground" : ""}>
+                        {modified && diff
+                          ? `Modified${diff.added.length ? ` +${diff.added.length}` : ""}${diff.removed.length ? ` -${diff.removed.length}` : ""}`
+                          : "Default"}
+                      </Badge>
+                    )}
+                    {r.is_system ? <Badge variant="secondary">Built-in</Badge> : <Badge>Custom</Badge>}
+                  </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                  {!r.active && <Badge variant="outline">Off</Badge>}
-                  {r.read_only && <Badge variant="outline">Read-only</Badge>}
-                  {r.is_system ? <Badge variant="secondary">Built-in</Badge> : <Badge>Custom</Badge>}
-                </div>
-              </div>
-              <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
-                {r.permissions.length} permission(s): {r.permissions.map(permLabel).join(" · ") || "No access"}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setPermQuery("");
-                    setDraft({ id: r.id, name: r.name, description: r.description, permissions: r.permissions, active: r.active });
-                  }}
-                >
-                  <Pencil /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setPermQuery("");
-                    setDraft({ id: null, name: `${r.name} (copy)`, description: r.description, permissions: r.permissions, active: true });
-                  }}
-                >
-                  <Copy /> Duplicate
-                </Button>
-                {!r.is_system && (
+                <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
+                  {r.permissions.length} permission(s): {r.permissions.map(permLabel).join(" · ") || "No access"}
+                </p>
+                {def && modified && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Default: {def.permissions.length} permission(s)
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={`Delete ${r.name}`}
                     onClick={() => {
-                      if (window.confirm(`Delete the role ${r.name}?`)) {
-                        run.mutate(() => supabase.rpc("platform_role_delete", { _id: r.id }));
-                      }
+                      setPermQuery("");
+                      setDraft({
+                        id: r.id,
+                        key: r.key,
+                        is_system: r.is_system,
+                        read_only: r.read_only,
+                        name: r.name,
+                        description: r.description,
+                        permissions: r.permissions,
+                        active: r.active,
+                      });
                     }}
                   >
-                    <Trash2 />
+                    <Pencil /> Edit
                   </Button>
-                )}
+                  {def && isMaster && (
+                    <Button
+                      size="sm"
+                      variant={modified ? "outline" : "ghost"}
+                      disabled={!modified || run.isPending}
+                      onClick={() => resetBuiltinRole(r)}
+                      title={modified ? `Restore ${def.name} to default (${def.permissions.length} permissions)` : "Already at default permissions"}
+                    >
+                      <RotateCcw /> Reset default
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setPermQuery("");
+                      setDraft({ id: null, key: null, is_system: false, read_only: false, name: `${r.name} (copy)`, description: r.description, permissions: r.permissions, active: true });
+                    }}
+                  >
+                    <Copy /> Duplicate
+                  </Button>
+                  {!r.is_system && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Delete ${r.name}`}
+                      onClick={() => {
+                        if (window.confirm(`Delete the role ${r.name}?`)) {
+                          run.mutate(() => supabase.rpc("platform_role_delete", { _id: r.id }));
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -750,6 +877,74 @@ export function AdminTeamPanel() {
               <div>
                 <Label htmlFor="role-desc">Description</Label>
                 <Input id="role-desc" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-secondary/25 p-2">
+                {(() => {
+                  const def = builtinRoleDefault(draft.key);
+                  return (
+                    <>
+                      {def && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              name: def.name,
+                              description: def.description,
+                              permissions: def.permissions,
+                              active: true,
+                            })
+                          }
+                        >
+                          <RotateCcw /> Reset to default ({def.permissions.length})
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            permissions: cleanPermissions(PLATFORM_PERMISSIONS.filter((p) => p.read).map((p) => p.key)),
+                          })
+                        }
+                      >
+                        Read-only only
+                      </Button>
+                      {isMaster && !draft.read_only && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              permissions: cleanPermissions(PLATFORM_PERMISSIONS.map((p) => p.key)),
+                            })
+                          }
+                        >
+                          Full access ({PLATFORM_PERMISSIONS.length})
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDraft({ ...draft, permissions: [] })}
+                      >
+                        Clear all
+                      </Button>
+                      {draft.read_only && (
+                        <span className="w-full text-[11px] text-muted-foreground">
+                          Read-only role: only view permissions can be saved.
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

@@ -217,6 +217,71 @@ export function cleanPermissions(perms: string[]): PlatformPermission[] {
   return [...new Set(perms.filter((p) => known.has(p)))].sort() as PlatformPermission[];
 }
 
+export type BuiltinRoleKey = "auditor" | "finance_admin" | "support_admin" | "super_admin";
+
+export type BuiltinRoleDefault = {
+  key: BuiltinRoleKey;
+  name: string;
+  description: string;
+  readOnly: boolean;
+  permissions: PlatformPermission[];
+};
+
+/**
+ * Safe least-privilege defaults for the 4 built-in platform roles (mirrors the seeded DB roles).
+ * Admins can temporarily widen a role (even to full access) and restore its default in one click.
+ */
+export const BUILTIN_ROLE_DEFAULTS: Record<BuiltinRoleKey, BuiltinRoleDefault> = {
+  auditor: {
+    key: "auditor",
+    name: "Auditor",
+    description: "Read-only: businesses, activity, payments and session history. Cannot change anything or open View-As",
+    readOnly: true,
+    permissions: cleanPermissions(["activity.view", "businesses.view", "payments.view", "support.view"]),
+  },
+  finance_admin: {
+    key: "finance_admin",
+    name: "Finance Admin",
+    description: "Plans, payments, bills and renewals. No HR files, staff documents or security settings",
+    readOnly: false,
+    permissions: cleanPermissions(["businesses.view", "payments.view"]),
+  },
+  support_admin: {
+    key: "support_admin",
+    name: "Support Admin",
+    description: "Helps business owners: directory, read-only View-As and support history",
+    readOnly: false,
+    permissions: cleanPermissions(["businesses.view", "support.view", "viewas.start"]),
+  },
+  super_admin: {
+    key: "super_admin",
+    name: "Super Admin",
+    description: "Full platform control, including the admin team (only the main admin can grant it)",
+    readOnly: false,
+    permissions: cleanPermissions(PLATFORM_PERMISSIONS.map((p) => p.key)),
+  },
+};
+
+export function builtinRoleDefault(key: string | null | undefined): BuiltinRoleDefault | null {
+  if (!key) return null;
+  return Object.prototype.hasOwnProperty.call(BUILTIN_ROLE_DEFAULTS, key)
+    ? BUILTIN_ROLE_DEFAULTS[key as BuiltinRoleKey]
+    : null;
+}
+
+export function rolePermissionDiff(
+  current: string[],
+  defaults: string[],
+): { added: PlatformPermission[]; removed: PlatformPermission[]; isDefault: boolean } {
+  const cur = cleanPermissions(current);
+  const def = cleanPermissions(defaults);
+  const curSet = new Set(cur);
+  const defSet = new Set(def);
+  const added = cur.filter((p) => !defSet.has(p));
+  const removed = def.filter((p) => !curSet.has(p));
+  return { added, removed, isDefault: added.length === 0 && removed.length === 0 };
+}
+
 // ---------- View-As ----------
 
 /** Business dashboard sections never shown in View-As: private pay/HR files, keys and integrations. */

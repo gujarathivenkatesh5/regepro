@@ -2,8 +2,24 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  canGrantRole, canOpenTab, canStartViewAs, cleanPermissions, hiddenInViewAs, lastSignInFromClaims, minutesLeft,
-  ADMIN_TABS, parseAccess, readOnlyRoleAllows, signedInRecently, viewAsStatus, visibleAdminTabs, type PlatformAccess,
+  BUILTIN_ROLE_DEFAULTS,
+  builtinRoleDefault,
+  canGrantRole,
+  canOpenTab,
+  canStartViewAs,
+  cleanPermissions,
+  hiddenInViewAs,
+  lastSignInFromClaims,
+  minutesLeft,
+  ADMIN_TABS,
+  parseAccess,
+  PLATFORM_PERMISSIONS,
+  readOnlyRoleAllows,
+  rolePermissionDiff,
+  signedInRecently,
+  viewAsStatus,
+  visibleAdminTabs,
+  type PlatformAccess,
 } from "@/lib/platform-admin";
 
 const acc = (perms: string[], master = false): PlatformAccess => ({ master, role: "x", roleKey: null, permissions: perms });
@@ -56,6 +72,33 @@ describe("platform admin roles", () => {
   it("parses the database answer", () => {
     expect(parseAccess({ master: false, role: "Auditor", role_key: "auditor", permissions: ["activity.view", 3] })).toEqual({ master: false, role: "Auditor", roleKey: "auditor", permissions: ["activity.view"] });
     expect(parseAccess({ master: true, role: "Main admin", permissions: ["ai.manage"] }).permissions).toEqual(expect.arrayContaining(["promotions.manage", "promotions.export", "smart_connect.manage", "ai.manage"]));
+  });
+  it("defines valid least-privilege defaults for all 4 built-in roles and diffs modifications", () => {
+    expect(Object.keys(BUILTIN_ROLE_DEFAULTS).sort()).toEqual([
+      "auditor",
+      "finance_admin",
+      "super_admin",
+      "support_admin",
+    ]);
+    expect(readOnlyRoleAllows(BUILTIN_ROLE_DEFAULTS.auditor.permissions)).toBe(true);
+    expect(BUILTIN_ROLE_DEFAULTS.finance_admin.permissions).toEqual(["businesses.view", "payments.view"]);
+    expect(BUILTIN_ROLE_DEFAULTS.support_admin.permissions).toEqual(["businesses.view", "support.view", "viewas.start"]);
+    expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions.length).toBe(PLATFORM_PERMISSIONS.length);
+    expect(builtinRoleDefault("custom_role")).toBeNull();
+
+    const fullAccessDiff = rolePermissionDiff(
+      PLATFORM_PERMISSIONS.map((p) => p.key),
+      BUILTIN_ROLE_DEFAULTS.finance_admin.permissions,
+    );
+    expect(fullAccessDiff.isDefault).toBe(false);
+    expect(fullAccessDiff.added.length).toBe(PLATFORM_PERMISSIONS.length - 2);
+    expect(fullAccessDiff.removed).toEqual([]);
+
+    const exactDiff = rolePermissionDiff(
+      [...BUILTIN_ROLE_DEFAULTS.support_admin.permissions].reverse(),
+      BUILTIN_ROLE_DEFAULTS.support_admin.permissions,
+    );
+    expect(exactDiff.isDefault).toBe(true);
   });
 });
 

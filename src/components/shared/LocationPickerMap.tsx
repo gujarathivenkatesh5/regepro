@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 
 type Props = { latitude: number; longitude: number; onMove: (latitude: number, longitude: number) => void };
 
@@ -37,10 +36,5 @@ export function LocationPickerMap({ latitude, longitude, onMove }: Props) {
     if (Math.abs(cur.lat - latitude) > 1e-7 || Math.abs(cur.lng - longitude) > 1e-7) { pin.setLatLng([latitude, longitude]); m.setView([latitude, longitude], Math.max(m.getZoom(), 14)); }
   }, [latitude, longitude]);
 
-  return (
-    <div className="relative">
-      <div ref={box} role="application" aria-label="Map of the business location. Click or drag the pin to adjust." className="relative z-0 h-56 w-full overflow-hidden rounded-lg border border-border" />
-      <MapAttributionInfo />
-    </div>
-  );
+  return <div ref={box} role="application" aria-label="Map of the business location. Click or drag the pin to adjust." className="relative z-0 h-56 w-full overflow-hidden rounded-lg border border-border" />;
 }

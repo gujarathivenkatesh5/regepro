@@ -32,7 +32,6 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
-import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import { findLocation } from "@/lib/location.functions";
 import {
@@ -207,15 +206,12 @@ function GeofenceRadiusMap({
 
   return (
     <div className="grid gap-1">
-      <div className="relative">
-        <div
-          ref={boxRef}
-          role="application"
-          aria-label="Interactive geofence map. Click anywhere or drag the pin to set branch coordinates."
-          className="relative z-0 h-64 w-full overflow-hidden rounded-xl border border-border bg-muted/30"
-        />
-        <MapAttributionInfo />
-      </div>
+      <div
+        ref={boxRef}
+        role="application"
+        aria-label="Interactive geofence map. Click anywhere or drag the pin to set branch coordinates."
+        className="relative z-0 h-64 w-full overflow-hidden rounded-xl border border-border bg-muted/30"
+      />
       {tileError && (
         <p role="status" className="text-[11px] text-muted-foreground">
           Map tiles couldn&apos;t load right now — you can still search an address, use GPS, or type latitude &amp; longitude manually.

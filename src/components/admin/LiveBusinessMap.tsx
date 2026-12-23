@@ -4,7 +4,6 @@ import "leaflet/dist/leaflet.css";
 import { MapPin, AlertCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 
 export interface MapPinItem {
   id: string;
@@ -100,10 +99,7 @@ export function LiveBusinessMap({
           </div>
         </CardHeader>
         <CardContent>
-          <div className="relative z-0">
-            <div ref={containerRef} className="relative z-0 h-[340px] w-full overflow-hidden rounded-xl border border-border" />
-            <MapAttributionInfo />
-          </div>
+          <div ref={containerRef} className="relative z-0 h-[340px] w-full overflow-hidden rounded-xl border border-border" />
           {pins.length === 0 && (
             <p className="mt-2 text-xs text-muted-foreground">
               No businesses have verified latitude/longitude coordinates yet. Markers are never fabricated — add coordinates in Place ID Manager to pin businesses on the map.

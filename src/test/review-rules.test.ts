@@ -229,9 +229,18 @@ describe("review prompt", () => {
     expect(buildReviewPrompt({ ...base, staff: null, length: "very_short" })).toContain("12-22 words");
     expect(buildReviewPrompt({ ...base, staff: null, length: "short" })).toContain("25-45 words");
     expect(buildReviewPrompt({ ...base, staff: null, length: "medium" })).toContain("55-85 words");
-    expect(buildReviewPrompt({ ...base, staff: null, length: "long" })).toContain("110-160 words");
-    expect(buildReviewPrompt({ ...base, staff: null, length: "very_long" })).toContain("175-240 words");
-    expect(buildReviewPrompt({ ...base, staff: null, length: "very_long" })).toContain("THREE separate paragraphs");
+    const longPrompt = buildReviewPrompt({ ...base, staff: null, length: "long" });
+    const veryLongPrompt = buildReviewPrompt({ ...base, staff: null, length: "very_long" });
+    expect(longPrompt).toContain("110-160 words");
+    expect(veryLongPrompt).toContain("175-240 words");
+    for (const len of ["very_short", "short", "medium", "long", "very_long"] as const) {
+      const prompt = buildReviewPrompt({ ...base, staff: null, length: len });
+      expect(prompt).toContain("Paragraph layout:");
+      expect(prompt).not.toContain("ONE single paragraph");
+      expect(prompt).not.toContain("TWO separate paragraphs");
+      expect(prompt).not.toContain("THREE separate paragraphs");
+      expect(prompt).not.toContain("ONE sentence only");
+    }
   });
   it("repeats the customer's language, tone and length as required choices", () => {
     expect(buildReviewPrompt({ ...base, staff: null, tone: "professional", length: "long" }))

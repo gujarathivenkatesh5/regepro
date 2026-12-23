@@ -172,6 +172,20 @@ export const STARTER_PATTERNS = [
   "Start sentence 1 right in the middle of the experience — no introductory filler phrase at all.",
 ] as const;
 
+export const PARAGRAPH_STYLES = [
+  "Single continuous paragraph with no blank lines — keep the flow smooth from first word to last.",
+  "Two short, natural paragraphs separated by one blank line (break cleanly where the thought shifts).",
+  "Two balanced paragraphs separated by one blank line (opening + core details, then outcome/staff/closing).",
+  "Three brief, airy paragraphs separated by blank lines (where word count allows — short opener, compact body, crisp takeaway).",
+  "Natural mobile-typed layout — break into 1, 2, or 3 short paragraphs wherever a real person would naturally pause (never force a fixed count).",
+] as const;
+
+export const REPLY_PARAGRAPH_STYLES = [
+  "Single compact paragraph with no blank lines.",
+  "Two brief paragraphs separated by one blank line (direct response first, then calm closing/follow-up).",
+  "Natural free-flowing layout — keep as 1 paragraph or split into 2 short paragraphs wherever it reads most human.",
+] as const;
+
 export const REPLY_OPENINGS = [
   "Open directly on the specific point, dish, service, or detail the customer mentioned — skip 'Thank you for your valuable feedback' or 'Thank you for sharing'.",
   "Open by acknowledging the exact outcome or experience they highlighted, without a generic thank-you lead-in.",
@@ -355,6 +369,7 @@ export type DiversityPlan = {
   voice: VoicePerspective;
   structure: string;
   blend: string;
+  paragraph: string;
   closing: string;
   rhythm: string;
   transition: string;
@@ -367,6 +382,7 @@ export type ReplyDiversityPlan = {
   closing: string;
   rhythm: string;
   transition: string;
+  paragraph: string;
 };
 
 function pick<T>(list: readonly T[], random: () => number, avoid?: T): T {
@@ -374,7 +390,7 @@ function pick<T>(list: readonly T[], random: () => number, avoid?: T): T {
   return pool[Math.floor(random() * pool.length) % pool.length]!;
 }
 
-/** A fresh randomized plan across 12 independent axes; pass previous to force every axis to change. */
+/** A fresh randomized plan across 13 independent axes; pass previous to force every axis to change. */
 export function pickDiversity(
   random: () => number = Math.random,
   previous?: DiversityPlan,
@@ -393,6 +409,7 @@ export function pickDiversity(
     voice: pick(VOICE_PERSPECTIVES, random, previous?.voice),
     structure: pick(STRUCTURES, random, previous?.structure as (typeof STRUCTURES)[number] | undefined),
     blend: pick(ITEM_BLEND_STYLES, random, previous?.blend as (typeof ITEM_BLEND_STYLES)[number] | undefined),
+    paragraph: pick(PARAGRAPH_STYLES, random, previous?.paragraph as (typeof PARAGRAPH_STYLES)[number] | undefined),
     closing: pick(CLOSING_STYLES, random, previous?.closing as (typeof CLOSING_STYLES)[number] | undefined),
     rhythm: pick(RHYTHMS, random, previous?.rhythm as (typeof RHYTHMS)[number] | undefined),
     transition: pick(TRANSITION_STYLES, random, previous?.transition as (typeof TRANSITION_STYLES)[number] | undefined),
@@ -401,13 +418,17 @@ export function pickDiversity(
   };
 }
 
-/** Randomized opening/closing/rhythm/transition plan for business replies so replies never sound copy-pasted. */
-export function pickReplyDiversity(random: () => number = Math.random): ReplyDiversityPlan {
+/** Randomized opening/closing/rhythm/transition/paragraph plan for business replies so replies never sound copy-pasted. */
+export function pickReplyDiversity(
+  random: () => number = Math.random,
+  previous?: ReplyDiversityPlan,
+): ReplyDiversityPlan {
   return {
-    opening: pick(REPLY_OPENINGS, random),
-    closing: pick(REPLY_CLOSINGS, random),
-    rhythm: pick(RHYTHMS, random),
-    transition: pick(TRANSITION_STYLES, random),
+    opening: pick(REPLY_OPENINGS, random, previous?.opening as (typeof REPLY_OPENINGS)[number] | undefined),
+    closing: pick(REPLY_CLOSINGS, random, previous?.closing as (typeof REPLY_CLOSINGS)[number] | undefined),
+    rhythm: pick(RHYTHMS, random, previous?.rhythm as (typeof RHYTHMS)[number] | undefined),
+    transition: pick(TRANSITION_STYLES, random, previous?.transition as (typeof TRANSITION_STYLES)[number] | undefined),
+    paragraph: pick(REPLY_PARAGRAPH_STYLES, random, previous?.paragraph as (typeof REPLY_PARAGRAPH_STYLES)[number] | undefined),
   };
 }
 

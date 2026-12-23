@@ -39,12 +39,12 @@ describe("universal deterministic review quality engine", () => {
     expect(report.warnings).toEqual(
       expect.arrayContaining([
         "below_word_target",
-        "expected_2_paragraphs",
         "mixed_telugu_inclusive_exclusive",
         "english_sentence_leak",
         "missing_selected_item",
       ]),
     );
+    expect(report.warnings.some((w) => /^expected_\d+_paragraphs$/.test(w))).toBe(false);
     expect(report.missingItems).toEqual(["Traditional Photography", "Candid Photography"]);
     expect(report.score).toBeLessThan(60);
   });

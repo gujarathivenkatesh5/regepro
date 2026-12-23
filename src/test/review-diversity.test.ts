@@ -10,7 +10,7 @@ import {
 } from "@/lib/review-diversity";
 import { assessReviewQuality } from "@/lib/review-quality";
 import { buildReviewPrompt } from "@/lib/review-prompt";
-import { buildResponsePrompt } from "@/lib/growth-prompts";
+import { buildResponsePrompt, buildRefinePrompt } from "@/lib/growth-prompts";
 
 describe("Unicode-safe review similarity", () => {
   it("normalizes canonically equivalent accents", () => {
@@ -23,7 +23,7 @@ describe("Unicode-safe review similarity", () => {
 });
 
 describe("review & reply anti-repetition randomization", () => {
-  it("rotates every single dimension across all 11 axes (including merged vs individual item blending)", () => {
+  it("rotates every single dimension across all 13 axes (including paragraph layout and item blending)", () => {
     const first = pickDiversity(() => 0);
     const second = pickDiversity(() => 0, first);
     expect(second.opening).not.toBe(first.opening);
@@ -32,11 +32,16 @@ describe("review & reply anti-repetition randomization", () => {
     expect(second.voice.id).not.toBe(first.voice.id);
     expect(second.structure).not.toBe(first.structure);
     expect(second.blend).not.toBe(first.blend);
+    expect(second.paragraph).not.toBe(first.paragraph);
     expect(second.closing).not.toBe(first.closing);
     expect(second.rhythm).not.toBe(first.rhythm);
     expect(second.transition).not.toBe(first.transition);
     expect(second.register).not.toBe(first.register);
     expect(second.starter).not.toBe(first.starter);
+
+    const r1 = pickReplyDiversity(() => 0);
+    const r2 = pickReplyDiversity(() => 0, r1);
+    expect(r2.paragraph).not.toBe(r1.paragraph);
   });
 
   it("extracts unique closings and recurring multi-draft 3-word phrases", () => {
@@ -100,6 +105,7 @@ describe("review & reply anti-repetition randomization", () => {
     expect(prompt).toContain("Human register:");
     expect(prompt).toContain("First-person voice:");
     expect(prompt).toContain("Item blending style:");
+    expect(prompt).toContain("Paragraph layout:");
     expect(prompt).toContain("Transitions:");
     expect(prompt).toContain('"Recently I visited Glow"');
     expect(prompt).toContain('"I had a relaxing"');
@@ -130,7 +136,9 @@ describe("review & reply anti-repetition randomization", () => {
       count: 1,
     });
     expect(reply).toContain("Reply variety plan");
+    expect(reply).toContain("Paragraph layout (randomized");
     expect(reply).toContain("Transitions:");
+    expect(buildRefinePrompt({ businessName: "Glow Spa", text: "Nice facial.", action: "detailed", language: "English", rating: 5 })).toContain("fixed paragraph count");
     expect(reply).toContain('"Thank you so much"');
     expect(reply).toContain('"see you again soon"');
   });

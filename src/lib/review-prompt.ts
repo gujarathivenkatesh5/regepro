@@ -46,19 +46,19 @@ export const LENGTH_WORD_RANGE: Record<ReviewLength, readonly [number, number]> 
 };
 
 export const LENGTH_PARAGRAPH_HINT: Record<ReviewLength, string> = {
-  very_short: "ONE sentence only",
-  short: "ONE single paragraph",
-  medium: "ONE single paragraph",
-  long: "TWO separate paragraphs with a blank line between them",
-  very_long: "THREE separate paragraphs separated by blank lines",
+  very_short: "natural random layout — no locked paragraph count",
+  short: "natural random layout — no locked paragraph count",
+  medium: "natural random layout — no locked paragraph count",
+  long: "natural random layout — no locked paragraph count",
+  very_long: "natural random layout — no locked paragraph count",
 };
 
 export const LENGTH_INSTRUCTIONS: Record<ReviewLength, string> = {
-  very_short: `Very short: strictly 1 crisp, natural sentence, ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick verdict with the key detail — do not write a second sentence.`,
-  short: `Short: strictly 2-3 sentences, ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total, ONE tight paragraph. Stop once the main point is made — do not pad or repeat.`,
-  medium: `Medium: strictly 4-5 sentences, ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total, ONE well-paced paragraph. Aim around 65-75 words.`,
-  long: `Long: strictly TWO separate paragraphs separated by a blank line, 7-10 sentences total, ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total (about 55-80 words per paragraph). Do NOT stop under 110 words or collapse into one paragraph.`,
-  very_long: `Very long: strictly THREE separate paragraphs separated by blank lines, 11-14 sentences total, ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total (about 60-80 words per paragraph). Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words.`,
+  very_short: `Very short: ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick, natural verdict with the key detail — do not pad or repeat. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
+  short: `Short: ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total (around 2-3 natural sentences). Stop once the main point is made — do not pad or repeat. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
+  medium: `Medium: ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total (around 4-5 natural sentences, aiming near 65-75 words). Paragraph breaks are never locked to this length; follow the randomized Paragraph layout.`,
+  long: `Long: ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total (around 7-10 natural sentences). Do NOT stop under 110 words. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout (1, 2, or 3 paragraphs).`,
+  very_long: `Very long: ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total (around 11-14 natural sentences). Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words. Paragraph breaks are never locked to this length; follow the randomized Paragraph layout (1, 2, or 3 paragraphs).`,
 };
 
 export const TONE_INSTRUCTIONS: Record<ReviewTone, string> = {
@@ -423,10 +423,10 @@ ${ownerNote ? `- ${ownerNote}\n` : ""}
 
 **UNIVERSAL NARRATIVE FLOW (strict — applies identically to English AND every other language):**
 - **Beat 1 — Why they chose (Opening — follow the randomized Writing Plan, not a fixed formula):** Let the **Opening style** and **Sentence-1 shape** below dictate HOW sentence 1 begins (e.g. outcome-first, quality-first, timing/coordination-first, calm verdict, standout detail, conversational line, or mid-thought observation). Include the real **Context / Purpose / Occasion** naturally in sentence 1 OR sentence 2 — never force sentence 1 to repeat a canned "<Service> for/kosam/ke liye/ku... booked" pattern, never replace a known occasion with vague filler like "an important event" or "a special day", and do **NOT** dump or comma-list all selected sub-items in sentence 1.
-- **Beat 2 — Weave the selected sub-services / sub-menu naturally (Body):** ${p.length === "very_short" ? "Because Very short is 1 sentence, blend the main experience tightly without creating a dry list." : "Cover EVERY chosen sub-service, item, dish, treatment, or package following the **Item blending style** in the Writing Plan below — sometimes merging multiple items into ONE unified combined experience sentence, sometimes pairing them, sometimes spotlighting one and merging the rest, and only sometimes giving each item its own short moment. NEVER chain 3 or more raw service names with commas in a single sentence (like 'A, B, C came out well, and D, E, F were also done well')."}
+- **Beat 2 — Weave the selected sub-services / sub-menu naturally (Body):** ${p.length === "very_short" ? "Because Very short is brief, blend the main experience tightly without creating a dry list." : "Cover EVERY chosen sub-service, item, dish, treatment, or package following the **Item blending style** in the Writing Plan below — sometimes merging multiple items into ONE unified combined experience sentence, sometimes pairing them, sometimes spotlighting one and merging the rest, and only sometimes giving each item its own short moment. NEVER chain 3 or more raw service names with commas in a single sentence (like 'A, B, C came out well, and D, E, F were also done well')."}
 - **Beat 3 — People & takeaway (Closing):** Add confirmed staff appreciation naturally (if any) and MUST accurately reflect EVERY customer-written note about each selected person, then close according to repeat vs one-time in the exact chosen language.
 
-**Writing Plan (randomized across 12 independent axes for unique, unmistakably human variety):**
+**Writing Plan (randomized across 13 independent axes for unique, unmistakably human variety):**
 - Writing approach: ${plan.approach.label} — ${plan.approach.instruction}
 - Opening style: ${plan.opening}
 - Sentence-1 shape: ${plan.starter}
@@ -436,6 +436,7 @@ ${ownerNote ? `- ${ownerNote}\n` : ""}
 - First-person voice: ${plan.voice.instruction}
 - Structure: ${plan.structure}
 - Item blending style: ${plan.blend}
+- Paragraph layout: ${plan.paragraph}
 - Transitions: ${plan.transition}
 - Closing: ${plan.closing}
 - Sentence rhythm & burstiness: ${plan.rhythm}
@@ -468,7 +469,7 @@ ${
         }\n\n`
       : ""
   }**Output requirements:**
-- Length & layout: **${LENGTH_WORD_RANGE[p.length][0]}-${LENGTH_WORD_RANGE[p.length][1]} words** (${LENGTH_PARAGRAPH_HINT[p.length]}).
+- Length & layout: **${LENGTH_WORD_RANGE[p.length][0]}-${LENGTH_WORD_RANGE[p.length][1]} words** (${LENGTH_PARAGRAPH_HINT[p.length]} — follow Paragraph layout: ${plan.paragraph}).
 - Tone & language: **${p.tone.replace(/_/g, " ")}**, **${p.language}** — apply the randomized **Opening style**, **Sentence-1 shape**, **Structure**, and **Item blending style** identically in every language (never fall back to "<Service> kosam / ke liye / -ku / -ge ... book/order/buy" or "Service bahut achhi / chala bagundi" openers). Keep pronoun and verb endings 100% consistent whenever first-person pronouns are used, keep the opening distinct from recent drafts, zero full English sentences inside non-English/Romanized text, zero wrong-script letters.
 - Accuracy & flow: logical timeline (who went to whom), no front-loaded list of all services, no 3+ comma-chained item dumps, cover every selected sub-service/item smoothly, zero invented facts, zero unknown/garbled/misspelled words.
 - Return plain review prose ONLY — no headings, quotes, markdown, or introductory commentary. Begin your very first character with sentence 1 of the review.`;

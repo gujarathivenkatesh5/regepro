@@ -19,8 +19,8 @@ export const LENGTH_HINT: Record<ReviewLength, string> = {
   very_short: `${LENGTH_WORD_RANGE.very_short[0]}–${LENGTH_WORD_RANGE.very_short[1]} words`,
   short: `${LENGTH_WORD_RANGE.short[0]}–${LENGTH_WORD_RANGE.short[1]} words`,
   medium: `${LENGTH_WORD_RANGE.medium[0]}–${LENGTH_WORD_RANGE.medium[1]} words`,
-  long: `${LENGTH_WORD_RANGE.long[0]}–${LENGTH_WORD_RANGE.long[1]} words · 2 paragraphs`,
-  very_long: `${LENGTH_WORD_RANGE.very_long[0]}–${LENGTH_WORD_RANGE.very_long[1]} words · 3 paragraphs`,
+  long: `${LENGTH_WORD_RANGE.long[0]}–${LENGTH_WORD_RANGE.long[1]} words`,
+  very_long: `${LENGTH_WORD_RANGE.very_long[0]}–${LENGTH_WORD_RANGE.very_long[1]} words`,
 };
 
 const COMPACT_TONE_LABEL: Partial<Record<ReviewTone, string>> = {

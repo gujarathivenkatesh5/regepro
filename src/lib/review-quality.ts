@@ -167,14 +167,6 @@ const ENGLISH_STUTTER_WORDS = new Set([
   "the", "their", "them", "they", "this", "to", "very", "was", "we", "were", "with", "would", "you", "your",
 ]);
 
-const EXPECTED_PARAGRAPHS: Record<ReviewLength, number> = {
-  very_short: 1,
-  short: 1,
-  medium: 1,
-  long: 2,
-  very_long: 3,
-};
-
 // Known English filler sentences that frequently leak into Roman/mixed Indic drafts.
 const ENGLISH_LEAK_PATTERNS: ReadonlyArray<RegExp> = [
   /\bglad\s+i\s+(?:picked|chose|went\s+with)\s+them\b/i,
@@ -540,7 +532,6 @@ export function assessReviewQuality(input: {
   const wordCount = countWords(text);
   const paragraphCount = countParagraphs(text);
   const [minWords, maxWords] = LENGTH_WORD_RANGE[length];
-  const expectedParas = EXPECTED_PARAGRAPHS[length];
   const warnings: string[] = [];
   let score = 100;
 
@@ -550,11 +541,6 @@ export function assessReviewQuality(input: {
     score -= 20;
   } else if (wordCount > maxWords) {
     warnings.push("above_word_target");
-    score -= 10;
-  }
-
-  if (expectedParas > 1 && paragraphCount < expectedParas) {
-    warnings.push(`expected_${expectedParas}_paragraphs`);
     score -= 10;
   }
 

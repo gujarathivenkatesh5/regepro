@@ -171,6 +171,7 @@ ${strategyLines.map((s) => `- ${s}`).join("\n")}
 Reply variety plan (make this reply sound freshly written and unmistakably human):
 - Opening: ${replyPlan.opening}
 - Transitions: ${replyPlan.transition}
+- Paragraph layout (randomized — never locked to length): ${replyPlan.paragraph}
 - Closing: ${replyPlan.closing}
 - Rhythm & burstiness: ${replyPlan.rhythm}${avoidLine}${avoidCloseLine}${avoidPhraseLine}
 
@@ -234,7 +235,7 @@ Rules:
 - ${DATA_FENCE_RULE}
 - ${IDENTITY_GRAMMAR_RULES}
 - Never paste a full English sentence into a non-English or Romanized draft, and never invent words or awkward literal translations. Keep spelling, vowel marks, double consonants, and respectful pronouns accurate.
-- Keep sentences connected and coherent; never turn it into a list of fragments or stiff corporate buzzwords.
+- Keep sentences connected and coherent; never turn it into a list of fragments or stiff corporate buzzwords. Vary paragraph breaks naturally instead of locking to a fixed paragraph count for the length.
 - No hashtags, emojis only if the draft had them, no quotes around the answer.
 - ${REVIEW_CONDUCT_RULES}
 - ${PROFESSIONAL_CONTENT_RULES}

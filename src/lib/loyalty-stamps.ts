@@ -116,3 +116,43 @@ export const REFERRAL_REJECT_LABEL: Record<string, string> = {
   owner_declined: "declined by the business",
   owner_reversed: "reward reversed by the business",
 };
+
+export type StampGridLayout = {
+  columns: number;
+  gapPx: number;
+  iconClass: string;
+  maxCirclePx: number;
+};
+
+/**
+ * Picks balanced column count, gap, icon size, and max circle width for any stamp card (1–50 stamps).
+ */
+export function stampGridLayout(count: number): StampGridLayout {
+  const n = Math.min(50, Math.max(1, Math.round(count)));
+  if (n <= 5) return { columns: n, gapPx: 10, iconClass: "size-5", maxCirclePx: 48 };
+  if (n === 6) return { columns: 3, gapPx: 10, iconClass: "size-5", maxCirclePx: 48 };
+  if (n === 7 || n === 8) return { columns: 4, gapPx: 10, iconClass: "size-5", maxCirclePx: 48 };
+  if (n === 9) return { columns: 3, gapPx: 10, iconClass: "size-5", maxCirclePx: 44 };
+  if (n === 10) return { columns: 5, gapPx: 10, iconClass: "size-5", maxCirclePx: 44 };
+  if (n === 11 || n === 12) return { columns: 6, gapPx: 8, iconClass: "size-4", maxCirclePx: 40 };
+  if (n <= 15) return { columns: 5, gapPx: 8, iconClass: "size-4", maxCirclePx: 40 };
+  if (n === 16) return { columns: 4, gapPx: 8, iconClass: "size-4", maxCirclePx: 40 };
+  if (n <= 18) return { columns: 6, gapPx: 6, iconClass: "size-3.5", maxCirclePx: 36 };
+  if (n <= 20) return { columns: 5, gapPx: 6, iconClass: "size-4", maxCirclePx: 38 };
+  if (n <= 30) return { columns: 6, gapPx: 6, iconClass: "size-3.5", maxCirclePx: 34 };
+  if (n <= 35) return { columns: 7, gapPx: 6, iconClass: "size-3", maxCirclePx: 30 };
+  return { columns: 8, gapPx: 5, iconClass: "size-3", maxCirclePx: 28 };
+}
+
+/**
+ * Splits `count` stamps into balanced rows so incomplete final rows never leave awkward orphans.
+ * Example: 7 -> [4, 3], 13 -> [5, 4, 4], 50 -> [8, 7, 7, 7, 7, 7, 7].
+ */
+export function stampRowSizes(count: number): number[] {
+  const n = Math.min(50, Math.max(1, Math.round(count)));
+  const { columns } = stampGridLayout(n);
+  const rows = Math.ceil(n / columns);
+  const base = Math.floor(n / rows);
+  const extra = n % rows;
+  return Array.from({ length: rows }, (_, i) => base + (i < extra ? 1 : 0));
+}

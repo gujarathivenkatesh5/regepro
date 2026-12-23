@@ -41,7 +41,7 @@ describe("customer matching and card codes", () => {
   });
 });
 
-import { cleanRefCode, referralDecision, referralExpired, referralJoinUrl } from "@/lib/loyalty-stamps";
+import { cleanRefCode, referralDecision, referralExpired, referralJoinUrl, stampGridLayout, stampRowSizes } from "@/lib/loyalty-stamps";
 
 describe("share with a friend", () => {
   it("never counts the same mobile number, respects the monthly cap and the on/off switch", () => {
@@ -59,5 +59,32 @@ describe("share with a friend", () => {
     expect(cleanRefCode(" ab12cd3 ")).toBe("AB12CD3");
     expect(cleanRefCode("REF-ABCDEFGH")).toBeUndefined();
     expect(referralJoinUrl("https://reviewgeniepro.in", "p1", "AB12CD3")).toBe("https://reviewgeniepro.in/join/p1?ref=AB12CD3");
+  });
+});
+
+describe("stamp grid alignment", () => {
+  it("aligns exact symmetric rows for common counts and avoids orphan rows", () => {
+    expect(stampRowSizes(2)).toEqual([2]);
+    expect(stampRowSizes(3)).toEqual([3]);
+    expect(stampRowSizes(5)).toEqual([5]);
+    expect(stampRowSizes(6)).toEqual([3, 3]);
+    expect(stampRowSizes(7)).toEqual([4, 3]);
+    expect(stampRowSizes(8)).toEqual([4, 4]);
+    expect(stampRowSizes(9)).toEqual([3, 3, 3]);
+    expect(stampRowSizes(10)).toEqual([5, 5]);
+    expect(stampRowSizes(12)).toEqual([6, 6]);
+    expect(stampRowSizes(13)).toEqual([5, 4, 4]);
+    expect(stampRowSizes(16)).toEqual([4, 4, 4, 4]);
+    expect(stampRowSizes(50)).toEqual([8, 7, 7, 7, 7, 7, 7]);
+  });
+
+  it("sums to exact stamp count and keeps row widths balanced for every count 1..50", () => {
+    for (let n = 1; n <= 50; n++) {
+      const rows = stampRowSizes(n);
+      const { columns } = stampGridLayout(n);
+      expect(rows.reduce((a, b) => a + b, 0)).toBe(n);
+      expect(Math.max(...rows)).toBeLessThanOrEqual(columns);
+      expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1);
+    }
   });
 });

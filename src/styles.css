@@ -709,3 +709,12 @@ h1, h2, h3 {
   background: color-mix(in oklch, var(--primary) 50%, transparent);
 }
 
+/* Centrally hide the default Leaflet attribution bar (flag logo, links, separators) on every map
+ * across all themes and responsive layouts. Compliant OpenStreetMap credit is provided via
+ * the unobtrusive <MapAttributionInfo /> info button. */
+.leaflet-control-attribution,
+.leaflet-control-attribution.leaflet-control {
+  display: none !important;
+  visibility: hidden !important;
+}
+

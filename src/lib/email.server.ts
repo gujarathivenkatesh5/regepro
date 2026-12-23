@@ -334,6 +334,11 @@ export async function renderAuthEmail(
     process.env["APP_ORIGIN"] ||
     BRAND.website
   ).replace(/\/+$/, "");
+  const verifyOrigin = (
+    (/^https?:\/\//i.test(data.siteUrl ?? "") ? data.siteUrl : "") ||
+    process.env["APP_ORIGIN"] ||
+    BRAND.website
+  ).replace(/\/+$/, "");
   const siteName = data.siteName || BRAND.name;
   const tokenProp = data.token ? { token: data.token } : {};
   switch (type) {
@@ -346,6 +351,7 @@ export async function renderAuthEmail(
             siteUrl,
             recipient: data.email,
             confirmationUrl: data.url ?? siteUrl,
+            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=signup`,
             ...tokenProp,
           }),
         ),
@@ -358,6 +364,7 @@ export async function renderAuthEmail(
             siteName,
             siteUrl,
             confirmationUrl: data.url ?? siteUrl,
+            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=invite`,
             ...tokenProp,
           }),
         ),
@@ -371,6 +378,7 @@ export async function renderAuthEmail(
           React.createElement(MagicLinkEmail, {
             siteName,
             confirmationUrl: data.url ?? siteUrl,
+            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=email`,
             ...tokenProp,
           }),
         ),
@@ -382,6 +390,7 @@ export async function renderAuthEmail(
           React.createElement(RecoveryEmail, {
             siteName,
             confirmationUrl: data.url ?? siteUrl,
+            verifyUrl: `${verifyOrigin}/reset-password`,
             ...tokenProp,
           }),
         ),
@@ -396,6 +405,7 @@ export async function renderAuthEmail(
             email: data.email,
             newEmail: data.new_email ?? "",
             confirmationUrl: data.url ?? siteUrl,
+            verifyUrl: `${verifyOrigin}/auth?mode=verify&type=email_change`,
             ...tokenProp,
           }),
         ),

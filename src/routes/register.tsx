@@ -234,7 +234,12 @@ function RegisterPage() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
       <h1 className="font-display text-3xl font-bold">Register your business</h1>
-      <p className="mt-2 text-muted-foreground">Create your account and business in one step. Fields marked * are required.</p>
+      <p className="mt-2 text-muted-foreground">
+        Create your account and business in one step. Fields marked * are required.{" "}
+        <Link to="/auth" search={{ mode: "verify", type: "signup" }} className="text-primary hover:underline">
+          Already have a confirmation code?
+        </Link>
+      </p>
       {ref && <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-sm text-primary"><BadgeCheck className="size-4" /> Referred by a ReviewGeniePro partner ({ref})</p>}
       <form onSubmit={submit} className="mt-6 grid gap-6">
         <section className="glass grid gap-4 rounded-2xl p-5">

@@ -16,6 +16,7 @@ interface SignupEmailProps {
   recipient: string
   confirmationUrl: string
   token?: string
+  verifyUrl?: string
 }
 
 export const SignupEmail = ({
@@ -24,6 +25,7 @@ export const SignupEmail = ({
   recipient,
   confirmationUrl,
   token,
+  verifyUrl,
 }: SignupEmailProps) => (
   <EmailLayout
     previewText={
@@ -52,8 +54,11 @@ export const SignupEmail = ({
     {token ? (
       <EmailOtpBox
         code={token}
-        label="Or enter this verification code"
-        hint="Type this code on the confirmation screen if you opened this email on another device."
+        label="Or enter this 6-digit verification code"
+        hint="Opened this email on another device? Open the verification screen below and enter the code:"
+        {...(verifyUrl
+          ? { actionUrl: verifyUrl, actionLabel: 'Enter Verification Code' }
+          : {})}
       />
     ) : null}
 

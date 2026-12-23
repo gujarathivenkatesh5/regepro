@@ -187,6 +187,16 @@ function ResetPasswordPage() {
                   Back to sign in
                 </Link>
               </div>
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                Have a signup, invite, or sign-in code instead?{" "}
+                <Link
+                  to="/auth"
+                  search={{ mode: "verify" }}
+                  className="text-primary hover:underline"
+                >
+                  Enter email code
+                </Link>
+              </p>
             </>
           ) : (
             <form onSubmit={submit} className="mt-5 grid gap-4">

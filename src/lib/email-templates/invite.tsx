@@ -15,6 +15,7 @@ interface InviteEmailProps {
   siteUrl: string
   confirmationUrl: string
   token?: string
+  verifyUrl?: string
 }
 
 export const InviteEmail = ({
@@ -22,6 +23,7 @@ export const InviteEmail = ({
   siteUrl,
   confirmationUrl,
   token,
+  verifyUrl,
 }: InviteEmailProps) => (
   <EmailLayout
     previewText={`You've been invited to join ${siteName}`}
@@ -45,8 +47,11 @@ export const InviteEmail = ({
     {token ? (
       <EmailOtpBox
         code={token}
-        label="Or enter this invite code"
-        hint="Use this code only on the official ReviewGeniePro sign-in page."
+        label="Or enter this 6-digit invite code"
+        hint="Use this code only on the official ReviewGeniePro page below:"
+        {...(verifyUrl
+          ? { actionUrl: verifyUrl, actionLabel: 'Enter Invite Code' }
+          : {})}
       />
     ) : null}
 

@@ -13,12 +13,14 @@ interface RecoveryEmailProps {
   siteName: string
   confirmationUrl: string
   token?: string
+  verifyUrl?: string
 }
 
 export const RecoveryEmail = ({
   siteName,
   confirmationUrl,
   token,
+  verifyUrl,
 }: RecoveryEmailProps) => (
   <EmailLayout
     previewText={
@@ -33,7 +35,7 @@ export const RecoveryEmail = ({
     <Text className="dm-text" style={emailBodyText}>
       We received a request to reset your password for{' '}
       <strong>{siteName}</strong>. Click the button below to choose a new
-      password{token ? ', or enter the verification code on the reset page' : ''}.
+      password{token ? ', or enter the 6-digit code on the reset page' : ''}.
     </Text>
 
     <EmailActionButton href={confirmationUrl}>Reset Password</EmailActionButton>
@@ -41,8 +43,11 @@ export const RecoveryEmail = ({
     {token ? (
       <EmailOtpBox
         code={token}
-        label="Or enter this reset code"
-        hint="Type this code on the Sign in / Forgot password page or at /reset-password."
+        label="Or enter this 6-digit reset code"
+        hint="Already have this page open? Type the code right there, or open the code page below:"
+        {...(verifyUrl
+          ? { actionUrl: verifyUrl, actionLabel: 'Open Reset Code Page' }
+          : {})}
       />
     ) : null}
 

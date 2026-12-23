@@ -13,12 +13,14 @@ interface MagicLinkEmailProps {
   siteName: string
   confirmationUrl: string
   token?: string
+  verifyUrl?: string
 }
 
 export const MagicLinkEmail = ({
   siteName,
   confirmationUrl,
   token,
+  verifyUrl,
 }: MagicLinkEmailProps) => (
   <EmailLayout
     previewText={
@@ -32,7 +34,7 @@ export const MagicLinkEmail = ({
   >
     <Text className="dm-text" style={emailBodyText}>
       Use the button below to sign in to <strong>{siteName}</strong> without a
-      password{token ? ', or enter the one-time code on the sign-in screen' : ''}.
+      password{token ? ', or enter the 6-digit code on the sign-in screen' : ''}.
     </Text>
 
     <EmailActionButton href={confirmationUrl}>Sign In</EmailActionButton>
@@ -40,8 +42,11 @@ export const MagicLinkEmail = ({
     {token ? (
       <EmailOtpBox
         code={token}
-        label="Or enter this sign-in code"
-        hint="Handy if you are signing in on a different phone or browser tab."
+        label="Or enter this 6-digit sign-in code"
+        hint="Handy if you are signing in on a different phone or browser tab:"
+        {...(verifyUrl
+          ? { actionUrl: verifyUrl, actionLabel: 'Enter Sign-In Code' }
+          : {})}
       />
     ) : null}
 

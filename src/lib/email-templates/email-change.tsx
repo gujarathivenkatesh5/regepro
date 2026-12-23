@@ -21,6 +21,7 @@ interface EmailChangeEmailProps {
   newEmail: string
   confirmationUrl: string
   token?: string
+  verifyUrl?: string
 }
 
 export const EmailChangeEmail = ({
@@ -29,6 +30,7 @@ export const EmailChangeEmail = ({
   newEmail,
   confirmationUrl,
   token,
+  verifyUrl,
 }: EmailChangeEmailProps) => (
   <EmailLayout
     previewText={`Confirm your email change for ${siteName}`}
@@ -63,7 +65,10 @@ export const EmailChangeEmail = ({
     {token ? (
       <EmailOtpBox
         code={token}
-        label="Or enter this confirmation code"
+        label="Or enter this 6-digit confirmation code"
+        {...(verifyUrl
+          ? { actionUrl: verifyUrl, actionLabel: 'Enter Confirmation Code' }
+          : {})}
       />
     ) : null}
 

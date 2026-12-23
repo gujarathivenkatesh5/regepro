@@ -125,10 +125,14 @@ export function EmailOtpBox({
   code,
   label = 'Or enter this 6-digit code',
   hint,
+  actionUrl,
+  actionLabel,
 }: {
   code: string
   label?: string
   hint?: string
+  actionUrl?: string
+  actionLabel?: string
 }) {
   return (
     <Section className="dm-otp-box" style={otpBox}>
@@ -141,6 +145,13 @@ export function EmailOtpBox({
       {hint ? (
         <Text className="dm-muted" style={otpHint}>
           {hint}
+        </Text>
+      ) : null}
+      {actionUrl && actionLabel ? (
+        <Text style={otpActionWrap}>
+          <Link href={actionUrl} className="dm-link" style={otpActionLink}>
+            {actionLabel} →
+          </Link>
         </Text>
       ) : null}
     </Section>
@@ -317,6 +328,17 @@ const otpHint = {
   fontSize: '12px',
   color: '#64748b',
   margin: '8px 0 0',
+}
+
+const otpActionWrap = {
+  margin: '10px 0 0',
+}
+
+const otpActionLink = {
+  fontSize: '13px',
+  fontWeight: '600' as const,
+  color: '#3d5afe',
+  textDecoration: 'underline',
 }
 
 const insetBox = {

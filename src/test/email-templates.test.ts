@@ -57,6 +57,7 @@ describe("auth email templates", () => {
     expect(recovery).not.toBeNull();
     expect(recovery!.html).toContain('href="{{ .ConfirmationURL }}"');
     expect(recovery!.html).toContain("{{ .Token }}");
+    expect(recovery!.html).toContain('href="https://reviewgeniepro.in/reset-password"');
     expect(recovery!.html).not.toContain("%7B%7B");
 
     const signup = await renderGoTrueTemplate("confirmation");
@@ -65,22 +66,26 @@ describe("auth email templates", () => {
     expect(signup!.html).toContain('href="{{ .SiteURL }}"');
     expect(signup!.html).toContain("{{ .Email }}");
     expect(signup!.html).toContain("{{ .Token }}");
+    expect(signup!.html).toContain('href="https://reviewgeniepro.in/auth?mode=verify&amp;type=signup"');
 
     const magic = await renderGoTrueTemplate("magic_link");
     expect(magic).not.toBeNull();
     expect(magic!.html).toContain('href="{{ .ConfirmationURL }}"');
     expect(magic!.html).toContain("{{ .Token }}");
+    expect(magic!.html).toContain('href="https://reviewgeniepro.in/auth?mode=verify&amp;type=email"');
 
     const invite = await renderGoTrueTemplate("invite");
     expect(invite).not.toBeNull();
     expect(invite!.html).toContain('href="{{ .ConfirmationURL }}"');
     expect(invite!.html).toContain("{{ .Token }}");
+    expect(invite!.html).toContain('href="https://reviewgeniepro.in/auth?mode=verify&amp;type=invite"');
 
     const change = await renderGoTrueTemplate("email_change");
     expect(change).not.toBeNull();
     expect(change!.html).toContain("{{ .Email }}");
     expect(change!.html).toContain("{{ .NewEmail }}");
     expect(change!.html).toContain('href="{{ .ConfirmationURL }}"');
+    expect(change!.html).toContain('href="https://reviewgeniepro.in/auth?mode=verify&amp;type=email_change"');
 
     const reauth = await renderGoTrueTemplate("reauthentication");
     expect(reauth).not.toBeNull();

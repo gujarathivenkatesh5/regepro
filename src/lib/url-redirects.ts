@@ -134,7 +134,9 @@ export function normalizeHost(raw: string | null | undefined): string {
 
 /** Reject dangerous schemes and malformed paths. */
 export function hasDangerousScheme(raw: string): boolean {
-  const s = raw.trim().toLowerCase().replace(/[\u0000-\u0020]+/g, "");
+  const s = Array.from(raw.trim().toLowerCase())
+    .filter((ch) => ch.charCodeAt(0) > 0x20)
+    .join("");
   return /^(?:javascript|data|vbscript|file|blob|about|ftp):/.test(s);
 }
 

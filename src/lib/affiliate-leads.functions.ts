@@ -4,6 +4,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { LEAD_STATUSES, couponPerformance } from "./affiliate-rules";
+import { requireGrowthAdmin } from "./growth-admin-auth.server";
+import { readAllPages } from "./complete-read";
 
 const leadSchema = z.object({
   businessName: z.string().trim().min(2).max(150), contactName: z.string().trim().max(120), phone: z.string().trim().min(6).max(20), whatsapp: z.string().trim().max(20).default(""),
@@ -37,25 +39,24 @@ export const myAffiliateLeads = createServerFn({ method: "POST" })
     return (data ?? []).map((l) => ({ ...l, history: (hist ?? []).filter((h) => h.lead_id === l.id) }));
   });
 
-async function need(context: { supabase: { rpc: (fn: "has_platform_permission", a: { _perm: string }) => PromiseLike<{ data: unknown }> } }) {
-  const { data } = await context.supabase.rpc("has_platform_permission", { _perm: "growth.manage" });
-  if (!data) throw new Error("Missing permission: Growth & Revenue.");
-}
-
 export const adminAffiliateLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await need(context);
-    const { data, error } = await context.supabase.from("affiliate_leads")
-      .select("*, affiliates(name, email), affiliate_lead_history(id, old_status, new_status, admin_remark, affiliate_note, created_at)").order("created_at", { ascending: false }).limit(1000);
-    if (error) throw new Error(error.message);
-    return data ?? [];
+    const { db } = await requireGrowthAdmin(context);
+    return readAllPages((from, to) =>
+      db.from("affiliate_leads")
+        .select("*, affiliates(name, email), affiliate_lead_history(id, old_status, new_status, admin_remark, affiliate_note, created_at)")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    );
   });
 
 export const updateAffiliateLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string; status: string; adminRemark: string; affiliateNote: string }) => z.object({ id: z.string().uuid(), status: z.enum(LEAD_STATUSES), adminRemark: z.string().max(1000), affiliateNote: z.string().max(1000) }).parse(d))
   .handler(async ({ data, context }) => {
+    await requireGrowthAdmin(context);
     const { error } = await context.supabase.rpc("update_affiliate_lead", { _id: data.id, _status: data.status, _admin_remark: data.adminRemark, _affiliate_note: data.affiliateNote });
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -64,16 +65,15 @@ export const updateAffiliateLead = createServerFn({ method: "POST" })
 export const couponReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await need(context);
-    const db = context.supabase;
-    const all: { coupon_id: string; status: string; discount_paise: number; payment_id: string | null }[] = [];
-    for (let from = 0; ; ) {
-      const { data, error } = await db.from("coupon_redemptions").select("coupon_id, status, discount_paise, payment_id").order("created_at").range(from, from + 999);
-      if (error) throw new Error(error.message);
-      all.push(...(data ?? []));
-      if (!data || data.length === 0) break;
-      from += data.length;
-    }
+    const { db } = await requireGrowthAdmin(context);
+    const [all, coupons] = await Promise.all([
+      readAllPages((from, to) =>
+        db.from("coupon_redemptions").select("coupon_id, status, discount_paise, payment_id").order("created_at").order("id").range(from, to),
+      ),
+      readAllPages((from, to) =>
+        db.from("coupons").select("id, code, description, status, affiliate_id, used_count, total_limit, expires_at").order("created_at", { ascending: false }).order("id").range(from, to),
+      ),
+    ]);
     const ids = [...new Set(all.map((r) => r.payment_id).filter((x): x is string => !!x))];
     const pays: { id: string; status: string; amount_paise: number; refunded_paise: number }[] = [];
     for (let i = 0; i < ids.length; i += 200) {
@@ -81,19 +81,17 @@ export const couponReport = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       pays.push(...(data ?? []));
     }
-    const { data: coupons, error } = await db.from("coupons").select("id, code, description, status, affiliate_id, used_count, total_limit, expires_at").limit(2000);
-    if (error) throw new Error(error.message);
     const perf = couponPerformance(all, pays);
-    return (coupons ?? []).map((c) => ({ ...c, ...(perf[c.id] ?? { redemptions: 0, reversed: 0, discountPaise: 0, revenuePaise: 0 }) }));
+    return coupons.map((c) => ({ ...c, ...(perf[c.id] ?? { redemptions: 0, reversed: 0, discountPaise: 0, revenuePaise: 0 }) }));
   });
 
 export const attributionSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     const [s, d] = await Promise.all([
-      context.supabase.from("growth_settings").select("attribution_strategy, attribution_window_days, coupon_reminder_days").eq("id", 1).maybeSingle(),
-      context.supabase.from("affiliate_attribution_decisions").select("id, business_id, coupon_code, strategy, reason, created_at, credited:affiliates!affiliate_attribution_decisions_credited_affiliate_id_fkey(name)").order("created_at", { ascending: false }).limit(200),
+      db.from("growth_settings").select("attribution_strategy, attribution_window_days, coupon_reminder_days").eq("id", 1).maybeSingle(),
+      db.from("affiliate_attribution_decisions").select("id, business_id, coupon_code, strategy, reason, created_at, credited:affiliates!affiliate_attribution_decisions_credited_affiliate_id_fkey(name)").order("created_at", { ascending: false }).limit(200),
     ]);
     if (s.error) throw new Error(s.error.message);
     if (d.error) throw new Error(d.error.message);
@@ -106,8 +104,8 @@ export const saveAttributionSettings = createServerFn({ method: "POST" })
     strategy: z.enum(["link", "coupon", "first", "last"]), windowDays: z.number().int().min(1).max(365), reminderDays: z.array(z.number().int().min(1).max(90)).min(1).max(5),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    const { error } = await context.supabase.from("growth_settings").update({
+    const { db } = await requireGrowthAdmin(context);
+    const { error } = await db.from("growth_settings").update({
       attribution_strategy: data.strategy, attribution_window_days: data.windowDays, coupon_reminder_days: [...new Set(data.reminderDays)].sort((a, b) => b - a), updated_at: new Date().toISOString(),
     }).eq("id", 1);
     if (error) throw new Error(error.message);

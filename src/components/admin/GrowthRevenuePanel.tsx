@@ -20,7 +20,7 @@ import { errorMessage } from "@/lib/db";
 import { formatInr } from "@/lib/billing-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AFFILIATE_STATUS_LABEL, affiliateTotals } from "@/lib/affiliate-rules";
-import { addAffiliate, adjustWallet, assignCouponAffiliate, decideAffiliate, decidePayoutRequest, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
+import { addAffiliate, adjustWallet, assignCouponAffiliate, decideAffiliate, decidePayoutRequest, deleteCampaign, deleteCoupons, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
 
 const inr = (p: number | null | undefined) => formatInr(Number(p ?? 0));
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -32,14 +32,30 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
+const STANDALONE_SECTIONS = new Set(["attribution", "disputes", "commission-rules", "affiliate-leads", "coupon-report"]);
 export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "vouchers" | "wallet" | "referrals" | "affiliates" | "fraud" | "disputes" | "attribution" | "commission-rules" | "affiliate-leads" | "coupon-report" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
   const [range, setRange] = useState({ from: "", to: "" });
-  const { data, isLoading, error } = useQuery({ queryKey: ["growth-admin", range], queryFn: () => load({ data: { from: iso(range.from), to: isoEnd(range.to) } }) });
+  const isStandalone = section ? STANDALONE_SECTIONS.has(section) : false;
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["growth-admin", range],
+    queryFn: () => load({ data: { from: iso(range.from), to: isoEnd(range.to) } }),
+    enabled: !isStandalone,
+  });
   const refresh = () => qc.invalidateQueries({ queryKey: ["growth-admin"] });
-  if (isLoading) return <Loader2 className="animate-spin" />;
-  if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (section === "attribution") return <AttributionSettings />;
+  if (section === "disputes") return <ReferralDisputes />;
+  if (section === "commission-rules") return <CommissionRules />;
+  if (section === "affiliate-leads") return <AdminAffiliateLeads />;
+  if (section === "coupon-report") return <CouponReport />;
+  if (isLoading) return <Loader2 className="animate-spin" aria-label="Loading Growth & Revenue" />;
+  if (error || !data) return (
+    <div role="alert" className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+      <p>{errorMessage(error)}</p>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   const o = data.overview;
   return (
     <Tabs {...(section ? { value: section } : { defaultValue: "overview" })} className="grid gap-4">
@@ -96,12 +112,19 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
 type Campaign = { id: string; code: string; name: string; description: string; purpose: string; audience: string; org_types: string[]; starts_at: string | null; ends_at: string | null; status: string; usage_limit: number | null };
 function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
   const save = useServerFn(saveCampaign);
+  const del = useServerFn(deleteCampaign);
   const blank = { name: "", description: "", purpose: "acquisition", audience: "all", start: "", end: "", status: "active", limit: "" };
   const [f, setF] = useState(blank); const [edit, setEdit] = useState<string | null>(null);
   async function submit() {
     try {
       await save({ data: { ...(edit ? { id: edit } : {}), name: f.name, description: f.description, purpose: f.purpose as "acquisition", audience: f.audience as "all", org_types: ["business", "agency", "enterprise"], starts_at: iso(f.start), ends_at: isoEnd(f.end), status: f.status as "active", usage_limit: f.limit ? Number(f.limit) : null } });
       toast.success("Campaign saved"); setF(blank); setEdit(null); onDone();
+    } catch (e) { toast.error(errorMessage(e)); }
+  }
+  async function setStatus(c: Campaign, status: "active" | "paused" | "ended") {
+    try {
+      await save({ data: { id: c.id, name: c.name, description: c.description, purpose: c.purpose as "acquisition", audience: c.audience as "all", org_types: (c.org_types?.length ? c.org_types : ["business"]) as ("business" | "agency" | "enterprise")[], starts_at: c.starts_at, ends_at: c.ends_at, status, usage_limit: c.usage_limit } });
+      toast.success(`Campaign marked ${status}`); onDone();
     } catch (e) { toast.error(errorMessage(e)); }
   }
   return (
@@ -113,43 +136,74 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
         <select aria-label="Status" className={sel} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{["draft", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select>
         <Input aria-label="Starts" type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /><Input aria-label="Ends" type="date" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} />
         <Input aria-label="Usage limit" placeholder="Usage limit (optional)" inputMode="numeric" value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value.replace(/\D/g, "") })} />
-        <Button variant="hero" disabled={f.name.trim().length < 2} onClick={() => void submit()}><Plus /> {edit ? "Update" : "Add"} campaign</Button>
+        <div className="flex gap-2">
+          <Button variant="hero" disabled={f.name.trim().length < 2} onClick={() => void submit()}><Plus /> {edit ? "Update" : "Add"} campaign</Button>
+          {edit && <Button variant="ghost" onClick={() => { setEdit(null); setF(blank); }}>Cancel</Button>}
+        </div>
       </div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map((c) => (
         <tr key={c.id} className="border-t border-border"><td className="py-1.5 font-medium">{c.name}</td><td className="font-mono text-xs">{c.code}</td><td className="capitalize">{c.purpose}</td><td><StatusBadge value={c.status === "active" ? "active" : "inactive"} label={c.status} /></td>
           <td className="text-xs text-muted-foreground">{c.starts_at ? new Date(c.starts_at).toLocaleDateString("en-IN") : "—"} → {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN") : "—"}</td>
-          <td className="text-right"><Button size="sm" variant="ghost" onClick={() => { setEdit(c.id); setF({ name: c.name, description: c.description, purpose: c.purpose, audience: c.audience, start: c.starts_at?.slice(0, 10) ?? "", end: c.ends_at?.slice(0, 10) ?? "", status: c.status, limit: c.usage_limit ? String(c.usage_limit) : "" }); }}>Edit</Button></td></tr>))}</tbody></table></div>
+          <td className="text-right space-x-1 whitespace-nowrap">
+            <Button size="sm" variant="ghost" onClick={() => { setEdit(c.id); setF({ name: c.name, description: c.description, purpose: c.purpose, audience: c.audience, start: c.starts_at?.slice(0, 10) ?? "", end: c.ends_at?.slice(0, 10) ?? "", status: c.status, limit: c.usage_limit ? String(c.usage_limit) : "" }); }}>Edit</Button>
+            {c.status === "active" ? <Button size="sm" variant="ghost" onClick={() => void setStatus(c, "paused")}>Pause</Button> : <Button size="sm" variant="ghost" onClick={() => void setStatus(c, "active")}>Activate</Button>}
+            {c.status !== "ended" && <Button size="sm" variant="ghost" onClick={() => void setStatus(c, "ended")}>End</Button>}
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`Delete campaign "${c.name}"? Linked coupons will remain and simply be unlinked.`)) void del({ data: { id: c.id } }).then(() => { toast.success("Campaign deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Delete</Button>
+          </td></tr>))}</tbody></table></div>
     </SectionCard>
   );
 }
 
-type CouponRow = { id: string; code: string; kind: string; benefit: string; value: number; status: string; used_count: number; total_limit: number | null; expires_at: string | null; campaign_id: string | null; batch_id: string | null; plan_ids: string[]; intervals: number[]; customer_scope: string };
+type CouponRow = { id: string; code: string; kind: string; benefit: string; value: number; status: string; used_count: number; total_limit: number | null; expires_at: string | null; campaign_id: string | null; batch_id: string | null; plan_ids: string[]; intervals: number[]; customer_scope: string; description?: string; max_discount_paise?: number | null; min_purchase_paise?: number; org_types?: string[]; business_ids?: string[]; countries?: string[]; starts_at?: string | null; per_business_limit?: number; recurring?: boolean; stackable?: boolean; rules?: unknown };
 const VOUCHER_KINDS = ["voucher", "gift"];
 function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | "voucher"; rows: CouponRow[]; campaigns: Campaign[]; onDone: () => void }) {
   const rows = allRows.filter((r) => VOUCHER_KINDS.includes(r.kind) === (mode === "voucher"));
   const kinds = mode === "voucher" ? VOUCHER_KINDS : ["coupon", "corporate", "partner", "event"];
-  const save = useServerFn(saveCoupon); const status = useServerFn(setCouponStatus); const batch = useServerFn(generateCouponBatch); const imp = useServerFn(importCoupons);
+  const save = useServerFn(saveCoupon); const status = useServerFn(setCouponStatus); const del = useServerFn(deleteCoupons); const batch = useServerFn(generateCouponBatch); const imp = useServerFn(importCoupons);
   const blank = { code: "", kind: mode as string, benefit: "percent" as Benefit, value: "10", cap: "", min: "", plans: "", interval: "", scope: "any", orgTypes: "business", businesses: "", countries: "", start: "", end: "", total: "", per: "1", recurring: false, stackable: false, campaign: "", rules: "", description: "" };
-  const [f, setF] = useState(blank); const [picked, setPicked] = useState<string[]>([]); const [csv, setCsv] = useState(""); const [filter, setFilter] = useState("");
+  const [f, setF] = useState(blank); const [editId, setEditId] = useState<string | null>(null); const [editStatus, setEditStatus] = useState<"active" | "suspended" | "revoked">("active"); const [saving, setSaving] = useState(false); const [picked, setPicked] = useState<string[]>([]); const [csv, setCsv] = useState(""); const [filter, setFilter] = useState("");
   const [gen, setGen] = useState({ template: "", count: "100", prefix: "" });
+  const loadEdit = (r: CouponRow) => {
+    setEditId(r.id);
+    setEditStatus((r.status === "suspended" || r.status === "revoked" ? r.status : "active"));
+    setF({
+      code: r.code, kind: r.kind, benefit: r.benefit as Benefit, value: String(r.value),
+      cap: r.max_discount_paise ? String(r.max_discount_paise / 100) : "", min: r.min_purchase_paise ? String(r.min_purchase_paise / 100) : "",
+      plans: (r.plan_ids ?? []).join(", "), interval: r.intervals?.[0] ? String(r.intervals[0]) : "", scope: r.customer_scope || "any",
+      orgTypes: (r.org_types ?? ["business"]).join(", "), businesses: (r.business_ids ?? []).join(", "), countries: (r.countries ?? []).join(", "),
+      start: r.starts_at?.slice(0, 10) ?? "", end: r.expires_at?.slice(0, 10) ?? "", total: r.total_limit ? String(r.total_limit) : "",
+      per: String(r.per_business_limit ?? 1), recurring: Boolean(r.recurring), stackable: Boolean(r.stackable), campaign: r.campaign_id ?? "",
+      rules: r.rules ? JSON.stringify(r.rules) : "", description: r.description ?? "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   async function submit() {
+    setSaving(true);
     try {
       await save({ data: {
+        ...(editId ? { id: editId } : {}),
         code: f.code, campaign_id: f.campaign || null, kind: f.kind as "coupon", description: f.description, benefit: f.benefit, value: Number(f.value),
         max_discount_paise: f.cap ? Math.round(Number(f.cap) * 100) : null, min_purchase_paise: f.min ? Math.round(Number(f.min) * 100) : 0,
         plan_ids: f.plans.split(",").map((s) => s.trim()).filter(Boolean), intervals: f.interval ? [Number(f.interval) as 1 | 12] : [],
         org_types: f.orgTypes.split(",").map((s) => s.trim()).filter(Boolean) as ("business" | "agency" | "enterprise")[],
         business_ids: f.businesses.split(/[\s,]+/).filter(Boolean), group_ids: [], countries: f.countries.split(",").map((s) => s.trim()).filter(Boolean),
         starts_at: iso(f.start), expires_at: isoEnd(f.end), total_limit: f.total ? Number(f.total) : null, per_business_limit: Math.max(1, Number(f.per) || 1),
-        customer_scope: f.scope as "any", recurring: f.recurring, stackable: f.stackable, rules: f.rules.trim() ? f.rules : null, status: "active",
+        customer_scope: f.scope as "any", recurring: f.recurring, stackable: f.stackable, rules: f.rules.trim() ? f.rules : null, status: editId ? editStatus : "active",
       } });
-      toast.success("Code saved"); setF(blank); onDone();
-    } catch (e) { toast.error(errorMessage(e)); }
+      toast.success(editId ? "Code updated" : "Code saved"); setF(blank); setEditId(null); setEditStatus("active"); onDone();
+    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
   }
+  const removeIds = (ids: string[]) => {
+    if (!confirm(`Permanently delete ${ids.length} unused code(s)? Redeemed codes are protected (revoke them instead).`)) return;
+    void del({ data: { ids } }).then((r) => {
+      toast.success(`Deleted ${r.deleted} code(s)${r.blocked.length ? ` · ${r.blocked.length} kept (already used)` : ""}`);
+      setPicked([]); onDone();
+    }).catch((e) => toast.error(errorMessage(e)));
+  };
   const shown = rows.filter((r) => !filter || r.code.includes(filter.toUpperCase()) || r.status === filter);
   return (
     <div className="grid gap-4">
-      <SectionCard title={mode === "voucher" ? "New voucher or gift code" : "New coupon code"} description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
+      <SectionCard title={editId ? `Edit ${mode} code` : mode === "voucher" ? "New voucher or gift code" : "New coupon code"} description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
         <div className="grid gap-2 sm:grid-cols-4">
           <Input aria-label="Code" placeholder="CODE (4–40 letters/numbers)" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
           <select aria-label="Type" className={sel} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
@@ -172,7 +226,10 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
         </div>
         <div className="mt-2 grid gap-1.5"><Label htmlFor="cp-rules">Advanced conditions (optional, AND/OR)</Label>
           <Textarea id="cp-rules" rows={2} className="font-mono text-xs" placeholder='{"op":"and","items":[{"field":"new_customer","value":true},{"field":"interval","value":12}]}' value={f.rules} onChange={(e) => setF({ ...f, rules: e.target.value })} /></div>
-        <Button className="mt-3" variant="hero" onClick={() => void submit()}><Gift /> Save code</Button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button variant="hero" disabled={saving || f.code.trim().length < 4} onClick={() => void submit()}>{saving ? <Loader2 className="animate-spin" /> : <Gift />} {editId ? "Update code" : "Save code"}</Button>
+          {editId && <Button variant="ghost" onClick={() => { setEditId(null); setEditStatus("active"); setF(blank); }}>Cancel edit</Button>}
+        </div>
       </SectionCard>
 
       <SectionCard title="Bulk codes" description="Generate unique single-use codes copying a template code's rules, or import a CSV: code,benefit,value,expires_at(YYYY-MM-DD),total_limit">
@@ -191,12 +248,18 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
         <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Suspend</Button>
         <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Activate</Button>
         <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>
+        <Button size="sm" variant="destructive" disabled={!picked.length} onClick={() => removeIds(picked)}>Delete</Button>
         <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
-        <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[640px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th></tr></thead>
+        <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[740px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>{shown.slice(0, 500).map((r) => (
             <tr key={r.id} className="border-t border-border"><td><input type="checkbox" aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
               <td className="py-1 font-mono">{r.code}</td><td>{r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`}</td>
-              <td>{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td><StatusBadge value={r.status === "active" ? "active" : "inactive"} label={r.status} /></td></tr>))}</tbody></table></div>
+              <td>{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td><StatusBadge value={r.status === "active" ? "active" : "inactive"} label={r.status} /></td>
+              <td className="text-right space-x-1 whitespace-nowrap">
+                <Button size="sm" variant="ghost" onClick={() => loadEdit(r)}>Edit</Button>
+                {r.status !== "revoked" && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Revoke ${r.code}?`)) void status({ data: { ids: [r.id], status: "revoked" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>}
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => removeIds([r.id])}>Delete</Button>
+              </td></tr>))}</tbody></table></div>
       </SectionCard>
     </div>
   );
@@ -263,6 +326,8 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
   return (
     <SectionCard title="Wallet credits" description="Platform credit a business can use towards plan payments. Credits are not cash and never count as revenue. Entries are permanent; mistakes are fixed with a deduction.">
       <div className="flex gap-2"><BusinessIdInput aria-label="Business ID" className="max-w-48" value={biz} onResolve={setBiz} /><Button variant="glass" disabled={!isBusinessId(biz)} onClick={() => setOpen(biz)}><Wallet /> Open</Button></div>
+      {q.isLoading && <p className="mt-3 text-sm text-muted-foreground">Loading wallet ledger…</p>}
+      {q.error && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(q.error)}</p>}
       {q.data && <div className="mt-4 grid gap-3">
         <p className="text-sm"><span className="font-medium">{q.data.business?.name}</span> <span className="font-mono text-xs text-muted-foreground">{q.data.business?.bid}</span> · Balance <span className="font-semibold">{inr(q.data.balance)}</span></p>
         <div className="grid gap-2 sm:grid-cols-5 sm:items-end">
@@ -430,7 +495,7 @@ function Fraud({ rows, onDone }: { rows: FraudRow[]; onDone: () => void }) {
       {rows.length ? <ul className="grid gap-1 text-sm">{rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-2 border-t border-border py-1.5"><AlertTriangle className={`size-4 ${r.severity === "high" ? "text-destructive" : "text-warning"}`} /><span className="font-medium">{LABELS[r.kind] ?? r.kind}</span>
           {r.business_id && <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span>}<span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</span>
-          {r.resolved ? <StatusBadge value="active" label="Reviewed" /> : <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void resolve({ data: { id: r.id } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Mark reviewed</Button>}</li>))}</ul>
+          {r.resolved ? <span className="ml-auto flex items-center gap-2"><StatusBadge value="active" label="Reviewed" /><Button size="sm" variant="ghost" onClick={() => void resolve({ data: { id: r.id, resolved: false } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Reopen</Button></span> : <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void resolve({ data: { id: r.id, resolved: true } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Mark reviewed</Button>}</li>))}</ul>
         : <p className="text-sm text-muted-foreground">Nothing flagged.</p>}
     </SectionCard>
   );

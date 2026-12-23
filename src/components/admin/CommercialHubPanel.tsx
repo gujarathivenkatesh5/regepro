@@ -15,11 +15,22 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   assignMarketingPlan,
   createVouchers,
+  deleteCustomDeal,
+  deleteMarketingPlan,
+  deletePlatformDiscount,
+  deletePlatformVoucher,
   listCommercialHub,
+  redeemVoucherAdmin,
+  removeMarketingAssignment,
   saveCustomDeal,
   saveMarketingPlan,
   savePlatformDiscount,
+  setCustomDealStatus,
+  setMarketingAssignmentStatus,
+  setMarketingPlanStatus,
+  setPlatformVoucherStatus,
   toggleDiscountStatus,
+  updatePlatformVoucher,
 } from "@/lib/commercial.functions";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
@@ -30,20 +41,42 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
   const qc = useQueryClient();
   const fetchHub = useServerFn(listCommercialHub);
   const runCreateVouchers = useServerFn(createVouchers);
+  const runUpdateVoucher = useServerFn(updatePlatformVoucher);
+  const runSetVoucherStatus = useServerFn(setPlatformVoucherStatus);
+  const runDeleteVoucher = useServerFn(deletePlatformVoucher);
+  const runRedeemVoucher = useServerFn(redeemVoucherAdmin);
   const runSaveDiscount = useServerFn(savePlatformDiscount);
   const runToggleDiscount = useServerFn(toggleDiscountStatus);
+  const runDeleteDiscount = useServerFn(deletePlatformDiscount);
   const runSaveMarketingPlan = useServerFn(saveMarketingPlan);
+  const runSetMpStatus = useServerFn(setMarketingPlanStatus);
+  const runDeleteMp = useServerFn(deleteMarketingPlan);
   const runAssignMarketingPlan = useServerFn(assignMarketingPlan);
+  const runSetMpAssignStatus = useServerFn(setMarketingAssignmentStatus);
+  const runRemoveMpAssign = useServerFn(removeMarketingAssignment);
   const runSaveDeal = useServerFn(saveCustomDeal);
+  const runSetDealStatus = useServerFn(setCustomDealStatus);
+  const runDeleteDeal = useServerFn(deleteCustomDeal);
 
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["commercial-hub"], queryFn: () => fetchHub() });
 
+  const [vEditId, setVEditId] = useState<string | null>(null);
+  const [vDiscountType, setVDiscountType] = useState<"fixed" | "percent">("fixed");
+  const [vKind, setVKind] = useState<"gift" | "compensation" | "partner" | "promotional">("gift");
   const [vName, setVName] = useState("");
   const [vPrefix, setVPrefix] = useState("GIFT");
   const [vRupees, setVRupees] = useState("500");
+  const [vPercent, setVPercent] = useState("10");
   const [vCount, setVCount] = useState("1");
   const [vBiz, setVBiz] = useState("");
+  const [vMaxUses, setVMaxUses] = useState("1");
+  const [rvCode, setRvCode] = useState("");
+  const [rvOrder, setRvOrder] = useState("");
+  const [rvBiz, setRvBiz] = useState("");
+  const [rvRef, setRvRef] = useState("");
 
+  const [dEditId, setDEditId] = useState<string | null>(null);
+  const [dType, setDType] = useState<"percent" | "fixed">("percent");
   const [dName, setDName] = useState("");
   const [dCategory, setDCategory] = useState<"seasonal" | "festival" | "agency" | "enterprise" | "renewal" | "loyalty">("seasonal");
   const [dValue, setDValue] = useState("15");
@@ -58,6 +91,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
   const [assignBiz, setAssignBiz] = useState("");
   const [assignPlanId, setAssignPlanId] = useState("");
 
+  const [dealEditId, setDealEditId] = useState<string | null>(null);
   const [dealBiz, setDealBiz] = useState("");
   const [dealTitle, setDealTitle] = useState("");
   const [dealPrice, setDealPrice] = useState("9999");
@@ -65,30 +99,75 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["commercial-hub"] });
 
+  const resetVoucherForm = () => { setVEditId(null); setVDiscountType("fixed"); setVKind("gift"); setVName(""); setVPrefix("GIFT"); setVRupees("500"); setVPercent("10"); setVCount("1"); setVBiz(""); setVMaxUses("1"); };
+
   const createVoucherMut = useMutation({
     mutationFn: () => {
       const trimmedBiz = vBiz.trim();
       if (trimmedBiz && !BUSINESS_ID_RE.test(trimmedBiz)) {
         return Promise.reject(new Error("Target business ID must be a valid business ID (or leave blank for any business)."));
       }
+      if (vEditId) {
+        return runUpdateVoucher({
+          data: {
+            id: vEditId,
+            name: vName.trim(),
+            voucherKind: vKind,
+            discountType: vDiscountType,
+            valueRupees: vDiscountType === "fixed" ? Number(vRupees) || 0 : 0,
+            percentValue: vDiscountType === "percent" ? Number(vPercent) || 0 : null,
+            maxUses: Math.max(1, Math.floor(Number(vMaxUses) || 1)),
+            targetBusinessId: trimmedBiz || null,
+            expiresAt: null,
+          },
+        }).then(() => ({ created: [] as { id: string; code: string }[], updated: true }));
+      }
       return runCreateVouchers({
         data: {
           prefix: vPrefix.trim() || "GIFT",
           name: vName.trim(),
-          voucherKind: "gift",
-          discountType: "fixed",
-          valueRupees: Number(vRupees) || 0,
-          percentValue: null,
-          maxUses: 1,
+          voucherKind: vKind,
+          discountType: vDiscountType,
+          valueRupees: vDiscountType === "fixed" ? Number(vRupees) || 0 : 0,
+          percentValue: vDiscountType === "percent" ? Number(vPercent) || 0 : null,
+          maxUses: Math.max(1, Math.floor(Number(vMaxUses) || 1)),
           count: Math.max(1, Math.min(50, Number(vCount) || 1)),
           targetBusinessId: trimmedBiz || null,
           expiresAt: null,
         },
-      });
+      }).then((r) => ({ ...r, updated: false }));
     },
     onSuccess: (r) => {
-      toast.success(`Generated ${r.created.length} voucher(s)`);
-      setVName("");
+      toast.success(r.updated ? "Voucher updated" : `Generated ${r.created.length} voucher(s)`);
+      resetVoucherForm();
+      invalidate();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const voucherStatusMut = useMutation({
+    mutationFn: (p: { id: string; status: "active" | "paused" | "expired" | "archived" }) => runSetVoucherStatus({ data: p }),
+    onSuccess: () => { toast.success("Voucher status updated"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const deleteVoucherMut = useMutation({
+    mutationFn: (id: string) => runDeleteVoucher({ data: { id } }),
+    onSuccess: () => { toast.success("Voucher deleted"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const redeemVoucherMut = useMutation({
+    mutationFn: () => {
+      const trimmedBiz = rvBiz.trim();
+      if (trimmedBiz && !BUSINESS_ID_RE.test(trimmedBiz)) {
+        return Promise.reject(new Error("Enter a valid business ID or leave blank."));
+      }
+      return runRedeemVoucher({ data: { code: rvCode.trim(), orderRupees: Number(rvOrder) || 0, businessId: trimmedBiz || null, reference: rvRef.trim() } });
+    },
+    onSuccess: (r) => {
+      toast.success(`Voucher applied: ${formatInr(r.discountPaise)} off (remaining ${formatInr(r.remainingPaise)})`);
+      setRvCode(""); setRvOrder(""); setRvRef("");
       invalidate();
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -98,9 +177,10 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
     mutationFn: () =>
       runSaveDiscount({
         data: {
+          ...(dEditId ? { id: dEditId } : {}),
           name: dName.trim(),
           discountCategory: dCategory,
-          discountType: "percent",
+          discountType: dType,
           discountValue: Number(dValue) || 0,
           maxDiscountRupees: null,
           minOrderRupees: 0,
@@ -111,7 +191,8 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
         },
       }),
     onSuccess: () => {
-      toast.success("Discount rule saved");
+      toast.success(dEditId ? "Discount rule updated" : "Discount rule saved");
+      setDEditId(null);
       setDName("");
       invalidate();
     },
@@ -119,8 +200,14 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
   });
 
   const toggleDiscountMut = useMutation({
-    mutationFn: (p: { id: string; status: "active" | "paused" | "archived" }) => runToggleDiscount({ data: p }),
+    mutationFn: (p: { id: string; status: "active" | "paused" | "expired" | "archived" }) => runToggleDiscount({ data: p }),
     onSuccess: () => { toast.success("Discount status updated"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const deleteDiscountMut = useMutation({
+    mutationFn: (id: string) => runDeleteDiscount({ data: { id } }),
+    onSuccess: () => { toast.success("Discount deleted"); invalidate(); },
     onError: (e) => toast.error(errorMessage(e)),
   });
 
@@ -149,6 +236,18 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
     onError: (e) => toast.error(errorMessage(e)),
   });
 
+  const mpStatusMut = useMutation({
+    mutationFn: (p: { id: string; status: "active" | "inactive" | "archived" }) => runSetMpStatus({ data: p }),
+    onSuccess: () => { toast.success("Marketing plan status updated"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const deleteMpMut = useMutation({
+    mutationFn: (id: string) => runDeleteMp({ data: { id } }),
+    onSuccess: () => { toast.success("Marketing plan deleted"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
   const assignMpMut = useMutation({
     mutationFn: () =>
       runAssignMarketingPlan({
@@ -162,10 +261,23 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
     onError: (e) => toast.error(errorMessage(e)),
   });
 
+  const mpAssignStatusMut = useMutation({
+    mutationFn: (p: { id: string; status: "active" | "paused" | "expired" | "cancelled" }) => runSetMpAssignStatus({ data: p }),
+    onSuccess: () => { toast.success("Assignment updated"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const removeMpAssignMut = useMutation({
+    mutationFn: (id: string) => runRemoveMpAssign({ data: { id } }),
+    onSuccess: () => { toast.success("Assignment removed"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
   const saveDealMut = useMutation({
     mutationFn: () =>
       runSaveDeal({
         data: {
+          ...(dealEditId ? { id: dealEditId } : {}),
           businessId: BUSINESS_ID_RE.test(dealBiz.trim()) ? dealBiz.trim() : null,
           title: dealTitle.trim(),
           planId: null,
@@ -177,10 +289,24 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
         },
       }),
     onSuccess: () => {
-      toast.success("Custom pricing deal saved");
+      toast.success(dealEditId ? "Custom pricing deal updated" : "Custom pricing deal saved");
+      setDealEditId(null);
       setDealTitle("");
+      setDealBiz("");
       invalidate();
     },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const dealStatusMut = useMutation({
+    mutationFn: (p: { id: string; status: "active" | "used" | "expired" | "cancelled" }) => runSetDealStatus({ data: p }),
+    onSuccess: () => { toast.success("Deal status updated"); invalidate(); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const deleteDealMut = useMutation({
+    mutationFn: (id: string) => runDeleteDeal({ data: { id } }),
+    onSuccess: () => { toast.success("Custom deal deleted"); invalidate(); },
     onError: (e) => toast.error(errorMessage(e)),
   });
 
@@ -219,17 +345,34 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
         <TabsContent value="vouchers" className="space-y-4 mt-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">Generate Vouchers (Single or Bulk)</CardTitle></CardHeader>
-            <CardContent className="grid sm:grid-cols-5 gap-3 items-end">
+            <CardHeader><CardTitle className="text-base">{vEditId ? "Edit Voucher" : "Generate Vouchers (Single or Bulk)"}</CardTitle></CardHeader>
+            <CardContent className="grid sm:grid-cols-6 gap-3 items-end">
               <div><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Holiday Gift Credit" /></div>
-              <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value)} placeholder="GIFT" /></div>
-              <div><Label>Value (₹)</Label><Input type="number" value={vRupees} onChange={(e) => setVRupees(e.target.value)} /></div>
-              <div><Label>Quantity (1–50)</Label><Input type="number" value={vCount} onChange={(e) => setVCount(e.target.value)} /></div>
+              {!vEditId && <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value)} placeholder="GIFT" /></div>}
+              {vDiscountType === "percent"
+                ? <div><Label>Percent (%)</Label><Input type="number" min={1} max={100} value={vPercent} onChange={(e) => setVPercent(e.target.value)} /></div>
+                : <div><Label>Value (₹)</Label><Input type="number" min={1} value={vRupees} onChange={(e) => setVRupees(e.target.value)} /></div>}
+              <div><Label>Max Uses</Label><Input type="number" min={1} value={vMaxUses} onChange={(e) => setVMaxUses(e.target.value)} /></div>
+              {!vEditId && <div><Label>Quantity (1–50)</Label><Input type="number" min={1} max={50} value={vCount} onChange={(e) => setVCount(e.target.value)} /></div>}
               <div><Label>Business ID (optional)</Label><BusinessIdInput value={vBiz} onResolve={setVBiz} /></div>
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-6 flex flex-wrap gap-2">
                 <Button disabled={!vName.trim() || createVoucherMut.isPending} onClick={() => createVoucherMut.mutate()}>
-                  <Plus className="h-4 w-4 mr-1.5" />Generate Voucher(s)
+                  <Plus className="h-4 w-4 mr-1.5" />{vEditId ? "Save Changes" : "Generate Voucher(s)"}
                 </Button>
+                {vEditId && <Button variant="ghost" onClick={resetVoucherForm}>Cancel</Button>}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">Redeem Gift Voucher (Admin)</CardTitle></CardHeader>
+            <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
+              <div><Label>Voucher Code</Label><Input value={rvCode} onChange={(e) => setRvCode(e.target.value.toUpperCase())} placeholder="GIFT-XXXX" /></div>
+              <div><Label>Order Amount (₹)</Label><Input type="number" min={1} value={rvOrder} onChange={(e) => setRvOrder(e.target.value)} /></div>
+              <div><Label>Business ID (optional)</Label><BusinessIdInput value={rvBiz} onResolve={setRvBiz} /></div>
+              <div><Label>Reference</Label><Input value={rvRef} onChange={(e) => setRvRef(e.target.value)} placeholder="INV-101" /></div>
+              <div className="sm:col-span-4">
+                <Button variant="outline" disabled={!rvCode.trim() || !(Number(rvOrder) > 0) || redeemVoucherMut.isPending} onClick={() => redeemVoucherMut.mutate()}>Apply Voucher</Button>
               </div>
             </CardContent>
           </Card>
@@ -243,10 +386,15 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <span className="font-mono font-semibold mr-2">{v.code}</span>
                   <span className="text-muted-foreground">{v.name}</span>
                   {v.target_business_id && <Badge variant="outline" className="ml-2">Biz #{v.target_business_id}</Badge>}
+                  <div className="text-xs text-muted-foreground mt-0.5">{v.discount_type === "percent" ? <>Discount: <strong>{v.percent_value}%</strong></> : <>Balance: <strong>{formatInr(Number(v.remaining_paise))}</strong> / {formatInr(Number(v.value_paise))}</>} · Used {v.used_count}/{v.max_uses}</div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span>Balance: <strong>{formatInr(Number(v.remaining_paise))}</strong> / {formatInr(Number(v.value_paise))}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant={v.status === "active" ? "default" : "secondary"}>{v.status}</Badge>
+                  <Button size="sm" variant="outline" onClick={() => { setVEditId(v.id); setVDiscountType(v.discount_type as "fixed" | "percent"); setVKind(v.voucher_kind as "gift" | "compensation" | "partner" | "promotional"); setVName(v.name); setVRupees(String(Number(v.value_paise) / 100)); setVPercent(String(v.percent_value ?? 10)); setVMaxUses(String(v.max_uses)); setVBiz(v.target_business_id ?? ""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</Button>
+                  {v.status === "active" && <Button size="sm" variant="outline" disabled={voucherStatusMut.isPending} onClick={() => voucherStatusMut.mutate({ id: v.id, status: "paused" })}>Pause</Button>}
+                  {v.status !== "active" && v.status !== "exhausted" && <Button size="sm" variant="outline" disabled={voucherStatusMut.isPending} onClick={() => voucherStatusMut.mutate({ id: v.id, status: "active" })}>Activate</Button>}
+                  {v.status !== "archived" && <Button size="sm" variant="ghost" disabled={voucherStatusMut.isPending} onClick={() => { if (window.confirm(`Revoke & archive voucher ${v.code}?`)) voucherStatusMut.mutate({ id: v.id, status: "archived" }); }}>Revoke</Button>}
+                  <Button size="sm" variant="destructive" disabled={deleteVoucherMut.isPending} onClick={() => { if (window.confirm(`Permanently delete unused voucher ${v.code}?`)) deleteVoucherMut.mutate(v.id); }}>Delete</Button>
                 </div>
               </div>
             ))}
@@ -255,7 +403,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
         <TabsContent value="discounts" className="space-y-4 mt-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">Create Unified Discount Rule</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">{dEditId ? "Edit Discount Rule" : "Create Unified Discount Rule"}</CardTitle></CardHeader>
             <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
               <div><Label>Discount Name</Label><Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="Agency Partner 20%" /></div>
               <div>
@@ -269,15 +417,16 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <option value="loyalty">Loyalty</option>
                 </select>
               </div>
-              <div><Label>Percent (%)</Label><Input type="number" value={dValue} onChange={(e) => setDValue(e.target.value)} /></div>
+              <div><Label>{dType === "fixed" ? "Amount (₹)" : "Percent (%)"}</Label><Input type="number" min={0} max={dType === "percent" ? 100 : undefined} value={dValue} onChange={(e) => setDValue(e.target.value)} /></div>
               <div className="flex items-center gap-4 pb-2">
                 <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dAuto} onCheckedChange={(c) => setDAuto(c === true)} />Auto-apply</label>
                 <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dStackable} onCheckedChange={(c) => setDStackable(c === true)} />Stackable</label>
               </div>
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-4 flex flex-wrap gap-2">
                 <Button disabled={!dName.trim() || saveDiscountMut.isPending} onClick={() => saveDiscountMut.mutate()}>
-                  <Plus className="h-4 w-4 mr-1.5" />Save Discount
+                  <Plus className="h-4 w-4 mr-1.5" />{dEditId ? "Save Changes" : "Save Discount"}
                 </Button>
+                {dEditId && <Button variant="ghost" onClick={() => { setDEditId(null); setDType("percent"); setDName(""); }}>Cancel</Button>}
               </div>
             </CardContent>
           </Card>
@@ -290,13 +439,19 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-medium">{d.name}</span>
                   <Badge variant="outline">{d.discount_category}</Badge>
-                  <Badge variant="secondary">{d.discount_value}%</Badge>
+                  <Badge variant="secondary">{d.discount_type === "fixed" ? `₹${d.discount_value}` : `${d.discount_value}%`}</Badge>
+                  <Badge variant={d.status === "active" ? "default" : "secondary"}>{d.status}</Badge>
                   {d.stackable && <Badge variant="outline">Stackable</Badge>}
                   {d.auto_apply && <Badge variant="outline">Auto</Badge>}
                 </div>
-                <Button size="sm" variant="outline" onClick={() => toggleDiscountMut.mutate({ id: d.id, status: d.status === "active" ? "paused" : "active" })}>
-                  {d.status === "active" ? "Pause" : "Activate"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => { setDEditId(d.id); setDType(d.discount_type as "percent" | "fixed"); setDName(d.name); setDCategory(d.discount_category as typeof dCategory); setDValue(String(d.discount_value)); setDAuto(d.auto_apply); setDStackable(d.stackable); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</Button>
+                  <Button size="sm" variant="outline" disabled={toggleDiscountMut.isPending} onClick={() => toggleDiscountMut.mutate({ id: d.id, status: d.status === "active" ? "paused" : "active" })}>
+                    {d.status === "active" ? "Pause" : "Activate"}
+                  </Button>
+                  {d.status !== "archived" && <Button size="sm" variant="ghost" disabled={toggleDiscountMut.isPending} onClick={() => toggleDiscountMut.mutate({ id: d.id, status: "archived" })}>Archive</Button>}
+                  <Button size="sm" variant="destructive" disabled={deleteDiscountMut.isPending} onClick={() => { if (window.confirm(`Permanently delete discount "${d.name}"?`)) deleteDiscountMut.mutate(d.id); }}>Delete</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -350,14 +505,34 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
             </Card>
           </div>
 
-          <div className="divide-y divide-border border border-border rounded-md">{marketingPlans.map((m) => <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><div><strong>{m.name}</strong><p className="text-muted-foreground">Vouchers {m.voucher_limit ?? "Uncapped"} · Coupons {m.coupon_limit ?? "Uncapped"} · Campaigns {m.campaign_limit ?? "Uncapped"} · QR {m.qr_limit ?? "Uncapped"}</p></div><Button variant="outline" size="sm" onClick={() => { setMpId(m.id); setMpName(m.name); setMpTier(m.tier as typeof mpTier); setMpPrice(String(m.monthly_price)); setMpLimits({ voucher: m.voucher_limit === null ? "" : String(m.voucher_limit), coupon: m.coupon_limit === null ? "" : String(m.coupon_limit), campaign: m.campaign_limit === null ? "" : String(m.campaign_limit), qr: m.qr_limit === null ? "" : String(m.qr_limit), reach: m.reach_limit === null ? "" : String(m.reach_limit) }); }}>Edit</Button></div>)}</div>
+          <div className="divide-y divide-border border border-border rounded-md">
+            {marketingPlans.map((m) => (
+              <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                <div>
+                  <strong>{m.name}</strong> <Badge variant={m.status === "active" ? "default" : "secondary"} className="ml-1">{m.status}</Badge>
+                  <p className="text-muted-foreground">Vouchers {m.voucher_limit ?? "Uncapped"} · Coupons {m.coupon_limit ?? "Uncapped"} · Campaigns {m.campaign_limit ?? "Uncapped"} · QR {m.qr_limit ?? "Uncapped"}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant="outline" size="sm" onClick={() => { setMpId(m.id); setMpName(m.name); setMpTier(m.tier as typeof mpTier); setMpPrice(String(m.monthly_price)); setMpLimits({ voucher: m.voucher_limit === null ? "" : String(m.voucher_limit), coupon: m.coupon_limit === null ? "" : String(m.coupon_limit), campaign: m.campaign_limit === null ? "" : String(m.campaign_limit), qr: m.qr_limit === null ? "" : String(m.qr_limit), reach: m.reach_limit === null ? "" : String(m.reach_limit) }); }}>Edit</Button>
+                  <Button variant="outline" size="sm" disabled={mpStatusMut.isPending} onClick={() => mpStatusMut.mutate({ id: m.id, status: m.status === "active" ? "inactive" : "active" })}>{m.status === "active" ? "Pause" : "Activate"}</Button>
+                  {m.status !== "archived" && <Button variant="ghost" size="sm" disabled={mpStatusMut.isPending} onClick={() => mpStatusMut.mutate({ id: m.id, status: "archived" })}>Archive</Button>}
+                  <Button variant="destructive" size="sm" disabled={deleteMpMut.isPending} onClick={() => { if (window.confirm(`Delete marketing plan "${m.name}"?`)) deleteMpMut.mutate(m.id); }}>Delete</Button>
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="rounded-xl border border-border divide-y divide-border bg-card">
             {assignments.length === 0 ? (
               <p className="p-6 text-sm text-muted-foreground text-center">No businesses assigned to a marketing plan yet.</p>
             ) : assignments.map((a) => (
-              <div key={a.id} className="p-3.5 flex items-center justify-between text-sm">
+              <div key={a.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>Business <strong>#{a.business_id}</strong> → {(a.marketing_plans as { name?: string } | null)?.name ?? a.marketing_plan_id}</span>
-                <Badge>{a.status}</Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={a.status === "active" ? "default" : "secondary"}>{a.status}</Badge>
+                  <Button variant="outline" size="sm" disabled={mpAssignStatusMut.isPending} onClick={() => mpAssignStatusMut.mutate({ id: a.id, status: a.status === "active" ? "paused" : "active" })}>{a.status === "active" ? "Pause" : "Resume"}</Button>
+                  {a.status !== "cancelled" && <Button variant="ghost" size="sm" disabled={mpAssignStatusMut.isPending} onClick={() => mpAssignStatusMut.mutate({ id: a.id, status: "cancelled" })}>Cancel</Button>}
+                  <Button variant="destructive" size="sm" disabled={removeMpAssignMut.isPending} onClick={() => { if (window.confirm(`Remove marketing plan from business #${a.business_id}?`)) removeMpAssignMut.mutate(a.id); }}>Remove</Button>
+                </div>
               </div>
             ))}
           </div>
@@ -365,7 +540,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
         <TabsContent value="deals" className="space-y-4 mt-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">Create Account-Specific Custom Deal</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">{dealEditId ? "Edit Custom Deal" : "Create Account-Specific Custom Deal"}</CardTitle></CardHeader>
             <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
               <div><Label>Deal Title</Label><Input value={dealTitle} onChange={(e) => setDealTitle(e.target.value)} placeholder="Enterprise Annual Contract" /></div>
               <div><Label>Business ID (optional)</Label><BusinessIdInput value={dealBiz} onResolve={setDealBiz} /></div>
@@ -379,11 +554,12 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <option value="lifetime">Lifetime</option>
                 </select>
               </div>
-              <div><Label>Custom Price (₹)</Label><Input type="number" value={dealPrice} onChange={(e) => setDealPrice(e.target.value)} /></div>
-              <div className="sm:col-span-4">
+              <div><Label>Custom Price (₹)</Label><Input type="number" min={0} value={dealPrice} onChange={(e) => setDealPrice(e.target.value)} /></div>
+              <div className="sm:col-span-4 flex flex-wrap gap-2">
                 <Button disabled={!dealTitle.trim() || saveDealMut.isPending} onClick={() => saveDealMut.mutate()}>
-                  <Plus className="h-4 w-4 mr-1.5" />Create Custom Deal
+                  <Plus className="h-4 w-4 mr-1.5" />{dealEditId ? "Save Changes" : "Create Custom Deal"}
                 </Button>
+                {dealEditId && <Button variant="ghost" onClick={() => { setDealEditId(null); setDealTitle(""); setDealBiz(""); }}>Cancel</Button>}
               </div>
             </CardContent>
           </Card>
@@ -397,8 +573,14 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <span className="font-medium mr-2">{d.title}</span>
                   {d.business_id && <Badge variant="outline">Biz #{d.business_id}</Badge>}
                   <Badge variant="secondary" className="ml-2">{d.billing_cycle}</Badge>
+                  <Badge variant={d.status === "active" ? "default" : "secondary"} className="ml-2">{d.status}</Badge>
                 </div>
-                <span className="font-semibold">{formatInr(Number(d.custom_price_paise))}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold mr-2">{formatInr(Number(d.custom_price_paise))}</span>
+                  <Button size="sm" variant="outline" onClick={() => { setDealEditId(d.id); setDealTitle(d.title); setDealBiz(d.business_id ?? ""); setDealCycle(d.billing_cycle as typeof dealCycle); setDealPrice(String(Number(d.custom_price_paise) / 100)); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</Button>
+                  {d.status === "active" ? <Button size="sm" variant="ghost" disabled={dealStatusMut.isPending} onClick={() => dealStatusMut.mutate({ id: d.id, status: "cancelled" })}>Cancel</Button> : d.status === "cancelled" ? <Button size="sm" variant="outline" disabled={dealStatusMut.isPending} onClick={() => dealStatusMut.mutate({ id: d.id, status: "active" })}>Reactivate</Button> : null}
+                  <Button size="sm" variant="destructive" disabled={deleteDealMut.isPending} onClick={() => { if (window.confirm(`Permanently delete custom deal "${d.title}"?`)) deleteDealMut.mutate(d.id); }}>Delete</Button>
+                </div>
               </div>
             ))}
           </div>

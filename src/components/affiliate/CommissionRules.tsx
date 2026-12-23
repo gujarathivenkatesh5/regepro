@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { SectionCard } from "@/components/manage/shared";
 import { formatInr } from "@/lib/billing-rules";
 import { errorMessage } from "@/lib/db";
-import { commissionRulesData, saveCommissionRule, saveHoldDays } from "@/lib/commission-rules.functions";
+import { commissionRulesData, deleteCommissionRule, saveCommissionRule, saveHoldDays } from "@/lib/commission-rules.functions";
 
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 type Data = Awaited<ReturnType<typeof commissionRulesData>>;
@@ -22,7 +22,7 @@ const fromRule = (r: Rule) => ({ id: r.id, planId: r.plan_id ?? "", affiliateId:
 
 export function CommissionRules() {
   const qc = useQueryClient();
-  const load = useServerFn(commissionRulesData); const save = useServerFn(saveCommissionRule); const saveHold = useServerFn(saveHoldDays);
+  const load = useServerFn(commissionRulesData); const save = useServerFn(saveCommissionRule); const del = useServerFn(deleteCommissionRule); const saveHold = useServerFn(saveHoldDays);
   const { data, isLoading, error } = useQuery({ queryKey: ["commission-rules"], queryFn: () => load() });
   const [f, setF] = useState(blank);
   const [hold, setHold] = useState<string | null>(null);
@@ -36,6 +36,7 @@ export function CommissionRules() {
     onSuccess: () => { toast.success("Commission rule saved"); setF(blank); return refresh(); },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const d = useMutation({ mutationFn: (id: string) => del({ data: { id } }), onSuccess: () => { toast.success("Commission rule deleted"); return refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
   const h = useMutation({ mutationFn: (days: number) => saveHold({ data: { days } }), onSuccess: () => { toast.success("Holding period saved"); return refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
   if (isLoading) return <Loader2 className="animate-spin" aria-label="Loading" />;
   if (error || !data) return <p className="text-destructive">{errorMessage(error)}</p>;
@@ -76,7 +77,11 @@ export function CommissionRules() {
             {r.recurring ? ` · every renewal${r.recurring_payments ? ` (${r.recurring_payments} payments)` : ""}` : " · first payment"}
             {r.min_payment_paise ? ` · min ${formatInr(r.min_payment_paise)}` : ""}{r.hold_days != null ? ` · hold ${r.hold_days} days` : ""}
             {r.starts_on || r.ends_on ? ` · ${r.starts_on ?? "…"} to ${r.ends_on ?? "…"}` : ""}{r.active ? "" : " · off"}</span>
-          <Button size="sm" variant="ghost" onClick={() => setF(fromRule(r))}>Edit</Button></li>)}</ul>}
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" variant="ghost" onClick={() => setF(fromRule(r))}>Edit</Button>
+            <Button size="sm" variant="ghost" disabled={m.isPending} onClick={() => m.mutate({ ...fromRule(r), active: !r.active })}>{r.active ? "Pause" : "Activate"}</Button>
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={d.isPending} onClick={() => { if (window.confirm("Delete this commission rule? Past commissions are preserved.")) d.mutate(r.id); }}>Delete</Button>
+          </div></li>)}</ul>}
     </SectionCard>
   </div>;
 }

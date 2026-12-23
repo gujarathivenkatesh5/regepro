@@ -141,9 +141,77 @@ export const redeemVoucherAdmin = createServerFn({ method: "POST" })
     return { discountPaise: evalRes.discountPaise, remainingPaise: evalRes.newRemainingPaise };
   });
 
+export const updatePlatformVoucher = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    id: z.string().uuid(),
+    name: z.string().trim().min(1).max(120),
+    voucherKind: z.enum(["gift", "compensation", "partner", "promotional"]),
+    discountType: z.enum(["fixed", "percent"]),
+    valueRupees: z.number().min(0).max(10_000_000).default(0),
+    percentValue: z.number().min(0).max(100).nullable().default(null),
+    maxUses: z.number().int().min(1).max(1000).default(1),
+    targetBusinessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
+    expiresAt: z.string().nullable().default(null),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const cur = ok(await db.from("platform_vouchers").select("*").eq("id", data.id).maybeSingle());
+    if (!cur) throw new Error("Voucher not found.");
+    if (data.maxUses < cur.used_count) throw new Error("Max uses cannot be below existing redemptions.");
+    if (data.discountType === "percent" && (!data.percentValue || data.percentValue <= 0)) {
+      throw new Error("Percentage vouchers require a percentage greater than 0.");
+    }
+    if (data.discountType === "fixed" && data.valueRupees <= 0) {
+      throw new Error("Fixed vouchers require an amount greater than 0.");
+    }
+    const nextValuePaise = data.discountType === "fixed" ? Math.round(data.valueRupees * 100) : 0;
+    const spentPaise = Math.max(0, Number(cur.value_paise) - Number(cur.remaining_paise));
+    const nextRemainingPaise = data.discountType === "fixed" ? Math.max(0, nextValuePaise - spentPaise) : 0;
+    ok(await db.from("platform_vouchers").update({
+      name: data.name,
+      voucher_kind: data.voucherKind,
+      discount_type: data.discountType,
+      value_paise: nextValuePaise,
+      remaining_paise: nextRemainingPaise,
+      percent_value: data.discountType === "percent" ? data.percentValue : null,
+      max_uses: data.maxUses,
+      target_business_id: data.targetBusinessId,
+      expires_at: data.expiresAt || null,
+      updated_at: new Date().toISOString(),
+    }).eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.targetBusinessId, action: "voucher.updated", details: { id: data.id, code: cur.code, name: data.name } });
+    return { ok: true };
+  });
+
+export const setPlatformVoucherStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "paused", "expired", "archived"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const updated = ok(await db.from("platform_vouchers").update({ status: data.status, updated_at: new Date().toISOString() }).eq("id", data.id).select("id, code").maybeSingle());
+    if (!updated) throw new Error("Voucher not found.");
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.status_changed", details: { id: data.id, code: updated.code, status: data.status } });
+    return { ok: true };
+  });
+
+export const deletePlatformVoucher = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const cur = ok(await db.from("platform_vouchers").select("id, code, used_count").eq("id", data.id).maybeSingle());
+    if (!cur) throw new Error("Voucher not found.");
+    if (cur.used_count > 0) throw new Error("This voucher has already been redeemed — revoke/archive it instead to keep financial history.");
+    ok(await db.from("platform_vouchers").delete().eq("id", data.id).eq("used_count", 0));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.deleted", details: { id: data.id, code: cur.code } });
+    return { ok: true };
+  });
+
 export const savePlatformDiscount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
+    id: z.string().uuid().optional(),
     name: z.string().trim().min(1).max(120),
     discountCategory: z.enum(["seasonal", "festival", "early_bird", "bulk", "agency", "enterprise", "renewal", "loyalty", "upgrade", "custom"]).default("seasonal"),
     discountType: z.enum(["percent", "fixed"]).default("percent"),
@@ -157,7 +225,8 @@ export const savePlatformDiscount = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireAdmin(context);
-    const row = ok(await db.from("platform_discounts").insert({
+    if (data.discountType === "percent" && data.discountValue > 100) throw new Error("Percentage discount cannot exceed 100%.");
+    const payload = {
       name: data.name,
       discount_category: data.discountCategory,
       discount_type: data.discountType,
@@ -168,8 +237,14 @@ export const savePlatformDiscount = createServerFn({ method: "POST" })
       stackable: data.stackable,
       priority: data.priority,
       valid_until: data.validUntil || null,
-      created_by: context.userId,
-    }).select("id").single());
+      updated_at: new Date().toISOString(),
+    };
+    if (data.id) {
+      ok(await db.from("platform_discounts").update(payload).eq("id", data.id));
+      await db.from("audit_logs").insert({ actor_id: context.userId, action: "discount.updated", details: { id: data.id, name: data.name } });
+      return { ok: true, id: data.id };
+    }
+    const row = ok(await db.from("platform_discounts").insert({ ...payload, created_by: context.userId }).select("id").single());
     const id = row?.id ?? "";
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "discount.created", details: { id, name: data.name } });
     return { ok: true, id };
@@ -177,10 +252,23 @@ export const savePlatformDiscount = createServerFn({ method: "POST" })
 
 export const toggleDiscountStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "paused", "archived"]) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "paused", "expired", "archived"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireAdmin(context);
     ok(await db.from("platform_discounts").update({ status: data.status, updated_at: new Date().toISOString() }).eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "discount.status_changed", details: { id: data.id, status: data.status } });
+    return { ok: true };
+  });
+
+export const deletePlatformDiscount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const cur = ok(await db.from("platform_discounts").select("id, name").eq("id", data.id).maybeSingle());
+    if (!cur) throw new Error("Discount not found.");
+    ok(await db.from("platform_discounts").delete().eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "discount.deleted", details: { id: data.id, name: cur.name } });
     return { ok: true };
   });
 
@@ -241,9 +329,56 @@ export const assignMarketingPlan = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const setMarketingPlanStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().min(2).max(40), status: z.enum(["active", "inactive", "archived"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    ok(await db.from("marketing_plans").update({ status: data.status, updated_at: new Date().toISOString() }).eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "marketing_plan.status_changed", details: { id: data.id, status: data.status } });
+    return { ok: true };
+  });
+
+export const deleteMarketingPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().min(2).max(40) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const { count, error: cErr } = await db.from("business_marketing_plans").select("id", { count: "exact", head: true }).eq("marketing_plan_id", data.id);
+    if (cErr) throw new Error(cErr.message);
+    if ((count ?? 0) > 0) throw new Error("Businesses are still assigned to this plan — remove those assignments or archive the plan instead.");
+    ok(await db.from("marketing_plans").delete().eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "marketing_plan.deleted", details: { id: data.id } });
+    return { ok: true };
+  });
+
+export const setMarketingAssignmentStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "paused", "expired", "cancelled"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const row = ok(await db.from("business_marketing_plans").update({ status: data.status, updated_at: new Date().toISOString() }).eq("id", data.id).select("id, business_id").maybeSingle());
+    if (!row) throw new Error("Assignment not found.");
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.business_id, action: "marketing_plan.assignment_status", details: { id: data.id, status: data.status } });
+    return { ok: true };
+  });
+
+export const removeMarketingAssignment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const row = ok(await db.from("business_marketing_plans").select("id, business_id, marketing_plan_id").eq("id", data.id).maybeSingle());
+    if (!row) throw new Error("Assignment not found.");
+    ok(await db.from("business_marketing_plans").delete().eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.business_id, action: "marketing_plan.unassigned", details: { marketingPlanId: row.marketing_plan_id } });
+    return { ok: true };
+  });
+
 export const saveCustomDeal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
+    id: z.string().uuid().optional(),
     businessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
     title: z.string().trim().min(1).max(120),
     planId: z.string().max(40).nullable().default(null),
@@ -255,7 +390,7 @@ export const saveCustomDeal = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireAdmin(context);
-    const row = ok(await db.from("custom_pricing_deals").insert({
+    const payload = {
       business_id: data.businessId,
       title: data.title,
       plan_id: data.planId || null,
@@ -264,11 +399,40 @@ export const saveCustomDeal = createServerFn({ method: "POST" })
       discount_percent: data.discountPercent,
       valid_until: data.validUntil || null,
       notes: data.notes,
-      created_by: context.userId,
-    }).select("id").single());
+    };
+    if (data.id) {
+      ok(await db.from("custom_pricing_deals").update(payload).eq("id", data.id));
+      await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "custom_deal.updated", details: { id: data.id, title: data.title } });
+      return { ok: true, id: data.id };
+    }
+    const row = ok(await db.from("custom_pricing_deals").insert({ ...payload, created_by: context.userId }).select("id").single());
     const id = row?.id ?? "";
     await db.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "custom_deal.created", details: { id, title: data.title } });
     return { ok: true, id };
+  });
+
+export const setCustomDealStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "used", "expired", "cancelled"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const row = ok(await db.from("custom_pricing_deals").update({ status: data.status }).eq("id", data.id).select("id, business_id").maybeSingle());
+    if (!row) throw new Error("Custom deal not found.");
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.business_id, action: "custom_deal.status_changed", details: { id: data.id, status: data.status } });
+    return { ok: true };
+  });
+
+export const deleteCustomDeal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireAdmin(context);
+    const cur = ok(await db.from("custom_pricing_deals").select("id, title, business_id, status, used_count").eq("id", data.id).maybeSingle());
+    if (!cur) throw new Error("Custom deal not found.");
+    if (cur.status === "used" || cur.used_count > 0) throw new Error("This deal has already been used — cancel it instead to keep billing history.");
+    ok(await db.from("custom_pricing_deals").delete().eq("id", data.id));
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: cur.business_id, action: "custom_deal.deleted", details: { id: data.id, title: cur.title } });
+    return { ok: true };
   });
 
 export const getBusinessCommercialSummary = createServerFn({ method: "POST" })

@@ -57,10 +57,95 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
       planId: null, months: null, amountPaise: null, paidPayments: paid ?? 0, referred: !!referral, renewal: (paid ?? 0) > 0, usedByBusiness: usedMine ?? 0, usedTotal: usedTotal ?? 0,
     }, false);
     if (!ok.ok) { await record(false); throw new Error(ok.reason); }
-    const { data: res, error } = await sa.rpc("apply_benefit_coupon", { _coupon_id: c.id, _business_id: data.businessId, _actor: context.userId });
-    await record(!error);
-    if (error) throw new Error(error.message);
-    return res as { benefit: string; value: number };
+    const benefit = c.benefit;
+    if (!["trial_days", "free_months", "wallet_credit", "ai_credits"].includes(benefit)) {
+      await record(false);
+      throw new Error("This code is used at checkout");
+    }
+    // Atomically reserve a usage slot on the coupon row so concurrent requests cannot exceed total_limit.
+    let reserveQuery = sa.from("coupons")
+      .update({ used_count: c.used_count + 1 })
+      .eq("id", c.id)
+      .eq("status", "active")
+      .eq("used_count", c.used_count);
+    if (c.total_limit !== null) reserveQuery = reserveQuery.lt("used_count", c.total_limit);
+    const { data: reserved, error: resErr } = await reserveQuery.select("id, used_count").maybeSingle();
+    if (resErr) { await record(false); throw new Error(resErr.message); }
+    if (!reserved) { await record(false); throw new Error("This code was just redeemed or reached its limit. Please try again."); }
+    const releaseSlot = () => sa.from("coupons").update({ used_count: Math.max(0, reserved.used_count - 1) }).eq("id", c.id).eq("used_count", reserved.used_count);
+
+    try {
+      const { count: freshMine, error: mineErr } = await sa.from("coupon_redemptions").select("id", { count: "exact", head: true }).eq("coupon_id", c.id).eq("business_id", data.businessId).eq("status", "applied");
+      if (mineErr) throw new Error(mineErr.message);
+      const mine = freshMine ?? 0;
+      if (mine >= c.per_business_limit) throw new Error("You have already used this code");
+      const valInt = Math.floor(Number(c.value));
+      const now = new Date();
+      if (benefit === "trial_days") {
+        const { data: bRow, error: bErr } = await sa.from("businesses").select("demo_end_date").eq("id", data.businessId).single();
+        if (bErr) throw new Error(bErr.message);
+        const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+        const baseMs = bRow.demo_end_date ? Math.max(Date.parse(`${bRow.demo_end_date}T00:00:00Z`), todayMs) : todayMs;
+        const nextDate = new Date(baseMs + valInt * 86_400_000).toISOString().slice(0, 10);
+        const { error: uErr } = await sa.from("businesses").update({ demo_end_date: nextDate }).eq("id", data.businessId);
+        if (uErr) throw new Error(uErr.message);
+      } else if (benefit === "free_months") {
+        const { data: bRow, error: bErr } = await sa.from("businesses").select("paid_until").eq("id", data.businessId).single();
+        if (bErr) throw new Error(bErr.message);
+        const base = bRow.paid_until && Date.parse(bRow.paid_until) > now.getTime() ? new Date(bRow.paid_until) : new Date(now);
+        base.setUTCMonth(base.getUTCMonth() + valInt);
+        const { error: uErr } = await sa.from("businesses").update({ paid_until: base.toISOString(), subscription_status: "active" }).eq("id", data.businessId);
+        if (uErr) throw new Error(uErr.message);
+        if (c.plan_ids.length > 0) {
+          const { error: pErr } = await sa.from("business_plans").upsert({ business_id: data.businessId, plan_id: c.plan_ids[0]!, updated_by: context.userId, updated_at: now.toISOString() }, { onConflict: "business_id" });
+          if (pErr) throw new Error(pErr.message);
+        }
+      } else if (benefit === "wallet_credit") {
+        const { error: lErr } = await sa.from("promo_wallet_ledger").insert({
+          business_id: data.businessId, entry_type: "credit", credit_type: "promotional",
+          amount_paise: Math.round(Number(c.value) * 100), expires_at: c.expires_at,
+          source: "coupon", source_ref: c.code, idempotency_key: `coupon:${c.id}:${data.businessId}:${mine + 1}`,
+          note: `Coupon ${c.code}`, created_by: context.userId,
+        });
+        if (lErr) throw new Error(lErr.code === "23505" ? "You have already used this code" : lErr.message);
+      } else {
+        const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+        const { data: limRaw, error: limErr } = await sa.rpc("business_limit", { _business_id: data.businessId, _key: "ai_requests_month" });
+        if (limErr) throw new Error(limErr.message);
+        if (limRaw !== null && limRaw !== undefined) {
+          const { data: existingOv } = await sa.from("business_overrides").select("value_int, expires_at").eq("business_id", data.businessId).eq("kind", "limit").eq("key", "ai_requests_month").maybeSingle();
+          const newVal = (existingOv?.value_int ?? Number(limRaw)) + valInt;
+          const nextExp = existingOv?.expires_at && Date.parse(existingOv.expires_at) > Date.parse(nextMonth) ? existingOv.expires_at : nextMonth;
+          const { error: ovErr } = await sa.from("business_overrides").upsert({
+            business_id: data.businessId, kind: "limit", key: "ai_requests_month",
+            value_int: newVal, unlimited: false, reason: `AI credits from coupon ${c.code}`,
+            expires_at: nextExp, created_by: context.userId,
+          }, { onConflict: "business_id,kind,key" });
+          if (ovErr) throw new Error(ovErr.message);
+        }
+        const { error: lErr } = await sa.from("promo_wallet_ledger").insert({
+          business_id: data.businessId, entry_type: "credit", credit_type: "ai",
+          amount_paise: valInt, expires_at: nextMonth,
+          source: "coupon", source_ref: c.code, idempotency_key: `coupon:${c.id}:${data.businessId}:${mine + 1}`,
+          note: `${valInt} AI requests from ${c.code}`, created_by: context.userId,
+        });
+        if (lErr) throw new Error(lErr.code === "23505" ? "You have already used this code" : lErr.message);
+      }
+      const { error: crErr } = await sa.from("coupon_redemptions").insert({
+        coupon_id: c.id, business_id: data.businessId, benefit, discount_paise: 0, redeemed_by: context.userId,
+      });
+      if (crErr) throw new Error(crErr.message);
+      await sa.from("audit_logs").insert({
+        actor_id: context.userId, business_id: data.businessId, action: "growth.coupon_redeemed",
+        details: { code: c.code, benefit, value: c.value },
+      });
+      await record(true);
+      return { benefit, value: Number(c.value) };
+    } catch (e) {
+      await releaseSlot();
+      await record(false);
+      throw e;
+    }
   });
 
 /** A new owner attaches the referral code they signed up with (only within a day and before any payment). */

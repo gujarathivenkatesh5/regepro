@@ -2,17 +2,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-
-async function need(context: { supabase: { rpc: (fn: "has_platform_permission", a: { _perm: string }) => PromiseLike<{ data: unknown }> } }) {
-  const { data } = await context.supabase.rpc("has_platform_permission", { _perm: "growth.manage" });
-  if (!data) throw new Error("Missing permission: Growth & Revenue.");
-}
+import { requireGrowthAdmin } from "./growth-admin-auth.server";
 
 export const commissionRulesData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await need(context);
-    const db = context.supabase;
+    const { db } = await requireGrowthAdmin(context);
     const [rules, plans, affs, settings] = await Promise.all([
       db.from("affiliate_commission_rules").select("*").order("created_at", { ascending: false }).limit(500),
       db.from("plans").select("id, name").neq("status", "archived").order("position").limit(500),
@@ -35,17 +30,33 @@ export const saveCommissionRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.input<typeof ruleSchema>) => ruleSchema.parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     const row = {
       plan_id: data.planId, affiliate_id: data.affiliateId, commission_type: data.commissionType, percent: data.percent, fixed_paise: data.fixedPaise,
       recurring: data.recurring, recurring_payments: data.recurring ? data.recurringPayments : null, min_payment_paise: data.minPaymentPaise,
       hold_days: data.holdDays, starts_on: data.startsOn, ends_on: data.endsOn, active: data.active, note: data.note, updated_at: new Date().toISOString(),
     };
     const q = data.id
-      ? context.supabase.from("affiliate_commission_rules").update(row).eq("id", data.id)
-      : context.supabase.from("affiliate_commission_rules").insert({ ...row, created_by: context.userId });
+      ? db.from("affiliate_commission_rules").update(row).eq("id", data.id)
+      : db.from("affiliate_commission_rules").insert({ ...row, created_by: context.userId });
     const { error } = await q;
     if (error) throw new Error(error.message);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: data.id ? "growth.commission_rule_updated" : "growth.commission_rule_created",
+      details: { id: data.id, planId: data.planId, affiliateId: data.affiliateId, active: data.active },
+    });
+    return { ok: true };
+  });
+
+export const deleteCommissionRule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { db } = await requireGrowthAdmin(context);
+    const { error } = await db.from("affiliate_commission_rules").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.commission_rule_deleted", details: { id: data.id } });
     return { ok: true };
   });
 
@@ -53,8 +64,8 @@ export const saveHoldDays = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { days: number }) => z.object({ days: z.number().int().min(0).max(365) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    const { error } = await context.supabase.from("growth_settings").update({ affiliate_hold_days: data.days, updated_at: new Date().toISOString() }).eq("id", 1);
+    const { db } = await requireGrowthAdmin(context);
+    const { error } = await db.from("growth_settings").update({ affiliate_hold_days: data.days, updated_at: new Date().toISOString() }).eq("id", 1);
     if (error) throw new Error(error.message);
     return { ok: true };
   });

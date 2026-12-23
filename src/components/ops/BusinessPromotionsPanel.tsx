@@ -14,6 +14,14 @@ import { PromotionDetailsDialog } from "@/components/shared/PromotionDetailsDial
 import type { Tables } from "@/integrations/supabase/types";
 import { useServerFn } from "@tanstack/react-start";
 
+const NO_VALUE_TYPES: readonly DiscountType[] = ["free_service", "bogo"];
+function parseExpiryIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) throw new Error("Enter a valid expiry date and time.");
+  return d.toISOString();
+}
+
 export function PromotionsScreen({ businessId }: ModuleProps) {
   return <BusinessPromotionsPanel businessId={businessId} />;
 }
@@ -48,9 +56,13 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   const redeemMut = useMutation({
     mutationFn: () => {
+      const amountNum = Number(sale.amount);
+      if (!sale.amount.trim() || !Number.isFinite(amountNum) || amountNum < 0) {
+        return Promise.reject(new Error("Enter a valid sale amount."));
+      }
       const signature = JSON.stringify(sale);
       if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() };
-      return redeemPromotion({ data: { code: sale.code.trim(), customerKey: sale.customer.trim(), moduleKey: sale.module, orderAmountPaise: Math.round(Number(sale.amount) * 100), businessId, reference: sale.reference.trim(), idempotencyKey: retry.current.key } });
+      return redeemPromotion({ data: { code: sale.code.trim(), customerKey: sale.customer.trim(), moduleKey: sale.module, orderAmountPaise: Math.round(amountNum * 100), businessId, reference: sale.reference.trim(), idempotencyKey: retry.current.key } });
     },
     onSuccess: (result) => {
       if (!result.ok) { toast.error(result.error ?? "Could not redeem this offer."); return; }
@@ -77,17 +89,17 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
           kind,
           codePrefix: code.trim() || "OFFER10",
           codeMode: mode,
-          count: mode === "single" ? 1 : Number(quantity),
+          count: mode === "single" ? 1 : Math.max(1, Math.min(1000, Math.floor(Number(quantity) || 1))),
           title: title.trim() || "Special Offer",
           discountType,
-          discountValue: discountType === "percent" ? Number(discountValue) || 0 : Math.round((Number(discountValue) || 0) * 100),
-          maxUses: maxUses ? Number(maxUses) : null,
+          discountValue: NO_VALUE_TYPES.includes(discountType) ? 0 : discountType === "percent" ? Math.max(0, Math.min(100, Number(discountValue) || 0)) : Math.max(0, Math.round((Number(discountValue) || 0) * 100)),
+          maxUses: maxUses ? Math.max(1, Math.floor(Number(maxUses) || 1)) : null,
           applicableModules: ["shop", "bookings", "invoices", "services", "loyalty"],
           visibility,
           assignedCustomer: customer.trim(),
-          minPurchasePaise: Math.round(Number(minPurchase) * 100),
-          perCustomerLimit: Number(perCustomer),
-          expiresAt: expires ? new Date(expires).toISOString() : null,
+          minPurchasePaise: Math.max(0, Math.round((Number(minPurchase) || 0) * 100)),
+          perCustomerLimit: Math.max(1, Math.floor(Number(perCustomer) || 1)),
+          expiresAt: parseExpiryIso(expires),
         },
       }),
     onSuccess: (r) => { toast.success(r.regenerated ? `Code was taken — created ${r.firstCode}` : `Created ${r.firstCode}`); setCode(""); setTitle(""); refresh(); },
@@ -138,7 +150,7 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
             <div><Label htmlFor="biz-promo-code">Code</Label><Input id="biz-promo-code" maxLength={24} value={code} onChange={(e) => setCode(e.target.value)} placeholder="SAVE15" /></div>
             <div><Label htmlFor="biz-promo-title">Title</Label><Input id="biz-promo-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Weekend 15% Off" /></div>
             <div><Label htmlFor="biz-promo-discount">Discount</Label><Select value={discountType} onValueChange={(v) => setDiscountType(v as DiscountType)}><SelectTrigger id="biz-promo-discount"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percent">Percent (%)</SelectItem><SelectItem value="fixed">Fixed (₹)</SelectItem><SelectItem value="free_service">Free service</SelectItem><SelectItem value="bogo">Buy 1 Get 1</SelectItem></SelectContent></Select></div>
-            <div><Label htmlFor="biz-promo-value">{discountType === "percent" ? "Percent" : "Amount (₹)"}</Label><Input id="biz-promo-value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} /></div>
+            <div><Label htmlFor="biz-promo-value">{NO_VALUE_TYPES.includes(discountType) ? "Discount value" : discountType === "percent" ? "Percent" : "Amount (₹)"}</Label><Input id="biz-promo-value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} disabled={NO_VALUE_TYPES.includes(discountType)} value={NO_VALUE_TYPES.includes(discountType) ? "0" : discountValue} placeholder={NO_VALUE_TYPES.includes(discountType) ? "Applied automatically" : undefined} onChange={(e) => setDiscountValue(e.target.value)} /></div>
             <div><Label htmlFor="biz-promo-max">Max Uses</Label><Input id="biz-promo-max" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></div>
             <div className="sm:col-span-3"><Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>{createMut.isPending ? "Creating…" : "Create Offer"}</Button></div>
           </CardContent>
@@ -185,7 +197,10 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
       </section>}
       <section className="space-y-2">
         <h3 className="text-base font-semibold">Redemption history ({data.redemptions.length})</h3>
-        {data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{redemption.reference} · ₹{(redemption.discount_paise / 100).toLocaleString("en-IN")} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>}
+        {(() => {
+          const codeByOffer = new Map(data.offers.map((o) => [o.id, o.code]));
+          return data.redemptions.length === 0 ? <p className="text-sm text-muted-foreground">No redemptions recorded.</p> : <div className="max-h-96 overflow-auto divide-y divide-border">{data.redemptions.map((redemption) => <div key={redemption.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"><div><p className="font-medium">{codeByOffer.get(redemption.offer_id) ? <span className="font-mono mr-2">{codeByOffer.get(redemption.offer_id)}</span> : null}{redemption.reference} · ₹{(redemption.discount_paise / 100).toLocaleString("en-IN")} off</p><p className="text-muted-foreground">{redemption.customer_key} · {redemption.status}</p></div>{data.canManage && redemption.status === "applied" && <Button variant="outline" size="sm" disabled={reverseMut.isPending} onClick={() => reverseMut.mutate(redemption.id)}>Reverse</Button>}</div>)}</div>;
+        })()}
       </section>
     </div>
   );

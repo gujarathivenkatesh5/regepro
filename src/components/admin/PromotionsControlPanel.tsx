@@ -30,6 +30,20 @@ import type { Tables } from "@/integrations/supabase/types";
 import { useServerFn } from "@tanstack/react-start";
 
 const rupee = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const NO_VALUE_TYPES: readonly DiscountType[] = ["free_service", "bogo"];
+function toLocalDateTimeInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function parseExpiryIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (!Number.isFinite(d.getTime())) throw new Error("Enter a valid expiry date and time.");
+  return d.toISOString();
+}
 
 export function PromotionsControlPanel() {
   const qc = useQueryClient();
@@ -76,14 +90,14 @@ export function PromotionsControlPanel() {
           title: title.trim() || `${codePrefix} Offer`,
           campaignName: campaignName.trim(),
           discountType,
-          discountValue: discountType === "percent" ? Number(discountValue) || 0 : Math.round((Number(discountValue) || 0) * 100),
-          minPurchasePaise: Math.round((Number(minPurchase) || 0) * 100),
-          maxUses: maxUses ? Number(maxUses) : null,
+          discountValue: NO_VALUE_TYPES.includes(discountType) ? 0 : discountType === "percent" ? Number(discountValue) || 0 : Math.round((Number(discountValue) || 0) * 100),
+          minPurchasePaise: Math.max(0, Math.round((Number(minPurchase) || 0) * 100)),
+          maxUses: maxUses ? Math.max(1, Math.floor(Number(maxUses) || 1)) : null,
           applicableModules: modules,
           stackingPolicy,
           visibility,
           assignedCustomer: customer.trim(),
-          expiresAt: expires ? new Date(expires).toISOString() : null,
+          expiresAt: parseExpiryIso(expires),
         },
       }),
     onSuccess: (res) => {
@@ -167,7 +181,7 @@ export function PromotionsControlPanel() {
               <div><Label>Offer Title</Label><Input aria-label="Offer title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Festive 15% Off" /></div>
               <div><Label>Campaign Name</Label><Input aria-label="Campaign name" value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="Seasonal Launch" /></div>
               <div><Label>Discount Type</Label><Select value={discountType} onValueChange={(v) => setDiscountType(v as DiscountType)}><SelectTrigger aria-label="Discount type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="percent">Percentage (%)</SelectItem><SelectItem value="fixed">Fixed (₹)</SelectItem><SelectItem value="free_service">Free service</SelectItem><SelectItem value="bogo">Buy 1 Get 1</SelectItem><SelectItem value="cashback">Cashback (₹)</SelectItem><SelectItem value="wallet_credit">Wallet credit (₹)</SelectItem><SelectItem value="upgrade">Upgrade credit (₹)</SelectItem><SelectItem value="bundle">Bundle discount (₹)</SelectItem></SelectContent></Select></div>
-              <div><Label>{discountType === "percent" ? "Percent (0–100)" : "Amount (₹)"}</Label><Input aria-label="Discount value" type="number" min={0} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} /></div>
+              <div><Label>{NO_VALUE_TYPES.includes(discountType) ? "Discount value" : discountType === "percent" ? "Percent (0–100)" : "Amount (₹)"}</Label><Input aria-label="Discount value" type="number" min={0} max={discountType === "percent" ? 100 : undefined} disabled={NO_VALUE_TYPES.includes(discountType)} value={NO_VALUE_TYPES.includes(discountType) ? "0" : discountValue} placeholder={NO_VALUE_TYPES.includes(discountType) ? "Applied automatically" : undefined} onChange={(e) => setDiscountValue(e.target.value)} /></div>
               <div><Label>Min Purchase (₹)</Label><Input aria-label="Minimum purchase" type="number" min={0} value={minPurchase} onChange={(e) => setMinPurchase(e.target.value)} /></div>
               <div><Label>Max Uses (blank = unlimited)</Label><Input aria-label="Maximum uses" type="number" min={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} /></div>
               <div><Label>Stacking Policy</Label><Select value={stackingPolicy} onValueChange={(v) => setStackingPolicy(v as StackingPolicy)}><SelectTrigger aria-label="Stacking policy"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="no_stack">No stacking</SelectItem><SelectItem value="stack_loyalty">Stack with loyalty</SelectItem><SelectItem value="stack_platform">Stack with platform offers</SelectItem></SelectContent></Select></div>
@@ -191,7 +205,7 @@ export function PromotionsControlPanel() {
           <div className="flex flex-wrap gap-2">
             <Input aria-label="Search promotions" className="w-44" placeholder="Search code or campaign" value={search} onChange={(e) => setSearch(e.target.value)} />
             <Select value={kindFilter} onValueChange={setKindFilter}><SelectTrigger aria-label="Promotion filter" className="w-28"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All types</SelectItem><SelectItem value="voucher">Vouchers</SelectItem><SelectItem value="coupon">Coupons</SelectItem></SelectContent></Select>
-            <Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger aria-label="Promotion filter" className="w-28"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="paused">Paused</SelectItem><SelectItem value="revoked">Revoked</SelectItem></SelectContent></Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger aria-label="Promotion filter" className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All status</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="paused">Paused</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="expired">Expired</SelectItem><SelectItem value="revoked">Revoked</SelectItem><SelectItem value="archived">Archived</SelectItem></SelectContent></Select>
             {data.canExport && <Button variant="outline" size="sm" onClick={exportCsv}>Export CSV</Button>}
           </div>
         </CardHeader>
@@ -211,7 +225,7 @@ export function PromotionsControlPanel() {
                       <td className="py-2 flex flex-wrap gap-1">
                         <PromotionShareActions offer={o} />
                         <Button size="sm" variant="outline" onClick={() => setDetails(o)}>Details &amp; history</Button>
-                        {data.canWrite && <Button size="sm" variant="outline" onClick={() => { setCodePrefix(`${o.code.slice(0, 15)}-COPY`); setTitle(`${o.title} copy`.slice(0, 120)); setDiscountType(o.discount_type as DiscountType); setDiscountValue(String(o.discount_type === "percent" ? o.discount_value : o.discount_value / 100)); setMinPurchase(String(o.min_purchase_paise / 100)); setMaxUses(o.max_uses ? String(o.max_uses) : ""); setCampaignName(o.campaign_name); setBusinessId(o.business_id ?? "platform"); setCodeMode("single"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Duplicate</Button>}
+                        {data.canWrite && <Button size="sm" variant="outline" onClick={() => { setKind(o.kind as PromotionKind); setVisibility(o.visibility as typeof visibility); setCustomer(o.assigned_customer); setStackingPolicy(o.stacking_policy as StackingPolicy); setModules(o.applicable_modules.length ? [...o.applicable_modules] : ALL_MODULE_KEYS); setExpires(toLocalDateTimeInput(o.expires_at)); setCodePrefix(`${o.code.slice(0, 15)}-COPY`); setTitle(`${o.title} copy`.slice(0, 120)); setDiscountType(o.discount_type as DiscountType); setDiscountValue(String(o.discount_type === "percent" ? o.discount_value : o.discount_value / 100)); setMinPurchase(String(o.min_purchase_paise / 100)); setMaxUses(o.max_uses ? String(o.max_uses) : ""); setCampaignName(o.campaign_name); setBusinessId(o.business_id ?? "platform"); setCodeMode("single"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Duplicate</Button>}
                         {data?.canWrite && o.status === "active" && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "paused" })}>Pause</Button>}
                         {(data.canWrite || data.canApprove) && (o.status === "paused" || o.status === "scheduled" || o.status === "draft") && <Button size="sm" variant="outline" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "active" })}>Resume</Button>}
                         {data?.canWrite && o.status !== "revoked" && <Button size="sm" variant="destructive" disabled={statusMut.isPending} onClick={() => statusMut.mutate({ offerId: o.id, status: "revoked" })}>Revoke</Button>}

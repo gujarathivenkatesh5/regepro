@@ -1,17 +1,14 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 // Growth & Revenue admin: campaigns, coupons, wallet, referrals, affiliates, payouts and fraud review.
-// Every call runs as the signed-in admin; RLS and definer functions require the `growth.manage` permission.
+// Verifies Master Admin (`has_role`) or `growth.manage` via caller's JWT before running authorized queries.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { safeAffiliateRedirect } from "./affiliate-invite";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { COUPON_CODE_RE, normalizeCode, parseCouponCsv, parseRules } from "./growth-revenue";
-
-type Ctx = { supabase: { rpc: (fn: "has_platform_permission", args: { _perm: string }) => PromiseLike<{ data: unknown }> } };
-async function need(context: Ctx) {
-  const { data } = await context.supabase.rpc("has_platform_permission", { _perm: "growth.manage" });
-  if (!data) throw new Error("Missing permission: Growth & Revenue. The Super Admin can add it in Admin → Admin Team & Roles.");
-}
+import { readAllPages } from "./complete-read";
+import { buildAffiliateClickCounts, buildGrowthOverview, generateBatchCouponCode } from "./growth-overview";
+import { requireGrowthAdmin, userBelongsToBusiness } from "./growth-admin-auth.server";
 export type GrowthOverview = {
   coupons_total: number; coupons_active: number; coupons_expired: number; redemptions: number; pending_payments_with_coupon: number;
   discount_paise: number; credits_issued_paise: number; credits_used_paise: number; referrals_registered: number; referrals_successful: number;
@@ -22,17 +19,9 @@ export type GrowthOverview = {
 };
 const fail = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
 
-async function readAllPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, pageSize = 500): Promise<T[]> {
+async function readChunks<T>(ids: string[], fetchChunk: (chunk: string[]) => Promise<T[]>, size = 200): Promise<T[]> {
   const out: T[] = [];
-  let offset = 0;
-  for (;;) {
-    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
-    if (error) throw new Error(error.message);
-    const batch = data ?? [];
-    if (batch.length === 0) break;
-    out.push(...batch);
-    offset += batch.length;
-  }
+  for (let i = 0; i < ids.length; i += size) out.push(...(await fetchChunk(ids.slice(i, i + size))));
   return out;
 }
 
@@ -40,39 +29,74 @@ export const growthAdminData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { from?: string | null; to?: string | null }) => z.object({ from: z.string().datetime({ offset: true }).nullable().default(null), to: z.string().datetime({ offset: true }).nullable().default(null) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    const db = context.supabase;
-    const [overview, settings, campaigns, coupons, referrals, affiliates, commissions, payouts, fraud] = await Promise.all([
-      db.rpc("growth_overview", { ...(data.from ? { _from: data.from } : {}), ...(data.to ? { _to: data.to } : {}) }),
+    const { db } = await requireGrowthAdmin(context);
+    const [settings, campaigns, coupons, referrals, affiliates, commissions, payouts, fraud, requests, clicks, affCodes, couponRedemptions, payments, wallet] = await Promise.all([
       db.from("growth_settings").select("*").eq("id", 1).maybeSingle(),
-      readAllPages((from, to) => db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("coupons").select("*").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, code_id").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("affiliates").select("*").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("affiliate_commissions").select("id, affiliate_id, amount_paise, status, note, created_at, payment_id").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("payout_records").select("*").order("created_at", { ascending: false }).range(from, to)),
-      readAllPages((from, to) => db.from("fraud_events").select("*").order("created_at", { ascending: false }).range(from, to)),
-    ]);
-    const [requests, clicks, affCodes] = await Promise.all([
-      readAllPages((from, to) => db.from("affiliate_payout_requests").select("*").order("created_at", { ascending: false }).range(from, to)),
-      db.rpc("affiliate_click_counts"),
+      readAllPages((from, to) => db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("coupons").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("platform_referrals").select("id, status, reason, reward_paise, created_at, decided_at, referred_business_id, code_id").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("affiliates").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_commissions").select("id, affiliate_id, amount_paise, status, note, created_at, payment_id").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("payout_records").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("fraud_events").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_payout_requests").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("affiliate_link_clicks").select("affiliate_id, created_at").order("id").range(from, to)),
       readAllPages((from, to) => db.from("referral_codes").select("id, code, affiliate_id").not("affiliate_id", "is", null).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("coupon_redemptions").select("id, coupon_id, payment_id, status, discount_paise, created_at").order("id").range(from, to)),
+      readAllPages((from, to) => db.from("subscription_payments").select("id, business_id, status, coupon_id, gross_paise, amount_paise, refunded_paise, discount_paise, referral_discount_paise, paid_at, created_at").order("id").range(from, to)),
+      readAllPages((from, to) => db.from("promo_wallet_ledger").select("entry_type, credit_type, amount_paise, created_at").order("id").range(from, to)),
     ]);
-    fail(overview.error);
+    fail(settings.error);
     // platform_referrals has no foreign key to referral_codes, so join the codes here.
     const codeIds = [...new Set(referrals.map((r) => r.code_id).filter(Boolean))];
-    const codes: { id: string; code: string; business_id: string | null; group_id: string | null; affiliate_id: string | null }[] = [];
-    for (let i = 0; i < codeIds.length; i += 200) {
-      const chunk = codeIds.slice(i, i + 200);
-      const batch = await readAllPages((from, to) => db.from("referral_codes").select("id, code, business_id, group_id, affiliate_id").in("id", chunk).order("id").range(from, to));
-      codes.push(...batch);
-    }
+    const codes = await readChunks(codeIds, (chunk) =>
+      readAllPages((from, to) => db.from("referral_codes").select("id, code, business_id, group_id, affiliate_id").in("id", chunk).order("id").range(from, to)),
+    );
+    const bizIds = [...new Set(codes.map((c) => c.business_id).filter((x): x is string => Boolean(x)))];
+    const groupIds = [...new Set(codes.map((c) => c.group_id).filter((x): x is string => Boolean(x)))];
+    const [bizRows, groupRows] = await Promise.all([
+      readChunks(bizIds, async (chunk) => {
+        const res = await db.from("businesses").select("id, name").in("id", chunk);
+        fail(res.error);
+        return res.data ?? [];
+      }),
+      readChunks(groupIds, async (chunk) => {
+        const res = await db.from("business_groups").select("id, name").in("id", chunk);
+        fail(res.error);
+        return res.data ?? [];
+      }),
+    ]);
     const codeById = new Map(codes.map((c) => [c.id, c]));
     const referralRows = referrals.map(({ code_id, ...r }) => ({ ...r, referral_codes: codeById.get(code_id)! })).filter((r) => r.referral_codes);
+    const overview = buildGrowthOverview({
+      from: data.from,
+      to: data.to,
+      coupons,
+      redemptions: couponRedemptions,
+      payments,
+      wallet,
+      referrals,
+      commissions,
+      fraudOpen: fraud.filter((f) => !f.resolved).length,
+      campaigns,
+      codes,
+      businessNames: new Map(bizRows.map((b) => [b.id, b.name])),
+      groupNames: new Map(groupRows.map((g) => [g.id, g.name])),
+      affiliateNames: new Map(affiliates.map((a) => [a.id, a.name])),
+    });
     return {
-      overview: (overview.data ?? {}) as unknown as GrowthOverview, settings: settings.data, campaigns, coupons,
-      referrals: referralRows, affiliates, payoutRequests: requests,
-      affiliateClicks: (clicks.data ?? []) as { affiliate_id: string; total: number; last30: number }[], affiliateCodes: affCodes, commissions, payouts, fraud,
+      overview,
+      settings: settings.data,
+      campaigns,
+      coupons,
+      referrals: referralRows,
+      affiliates,
+      payoutRequests: requests,
+      affiliateClicks: buildAffiliateClickCounts(clicks),
+      affiliateCodes: affCodes,
+      commissions,
+      payouts,
+      fraud,
     };
   });
 
@@ -85,8 +109,8 @@ export const saveGrowthSettings = createServerFn({ method: "POST" })
     referral_credit_days: z.number().int().min(1).max(3650), affiliate_default_percent: z.number().min(0).max(90), tiers: z.array(tierSchema).max(10),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("growth_settings").update({ ...data, updated_by: context.userId, updated_at: new Date().toISOString() }).eq("id", 1)).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("growth_settings").update({ ...data, updated_by: context.userId, updated_at: new Date().toISOString() }).eq("id", 1)).error);
     return { ok: true };
   });
 
@@ -101,10 +125,24 @@ export const saveCampaign = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.input<typeof campaignSchema>) => campaignSchema.parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     const { id, ...row } = data;
-    if (id) fail((await context.supabase.from("growth_campaigns").update(row).eq("id", id)).error);
-    else fail((await context.supabase.from("growth_campaigns").insert({ ...row, created_by: context.userId })).error);
+    if (id) fail((await db.from("growth_campaigns").update(row).eq("id", id)).error);
+    else fail((await db.from("growth_campaigns").insert({ ...row, created_by: context.userId })).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: id ? "growth.campaign_updated" : "growth.campaign_created", details: { id: id ?? null, name: row.name, status: row.status } });
+    return { ok: true };
+  });
+
+export const deleteCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { db } = await requireGrowthAdmin(context);
+    const { data: camp, error: fErr } = await db.from("growth_campaigns").select("id, name, code").eq("id", data.id).maybeSingle();
+    fail(fErr);
+    if (!camp) throw new Error("Campaign not found.");
+    fail((await db.from("growth_campaigns").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.campaign_deleted", details: { id: data.id, name: camp.name, code: camp.code } });
     return { ok: true };
   });
 
@@ -125,7 +163,7 @@ export const saveCoupon = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.input<typeof couponSchema>) => couponSchema.parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     const code = normalizeCode(data.code);
     if (!COUPON_CODE_RE.test(code)) throw new Error("Code must be 4–40 letters, numbers or dashes");
     if (data.benefit === "percent" && data.value > 100) throw new Error("A percentage can't be more than 100");
@@ -133,9 +171,12 @@ export const saveCoupon = createServerFn({ method: "POST" })
     const rules = parseRules(data.rules);
     const { id, ...rest } = data;
     const row = { ...rest, code, rules: rules as never };
-    if (id) fail((await context.supabase.from("coupons").update(row).eq("id", id)).error);
-    else {
-      const { error } = await context.supabase.from("coupons").insert({ ...row, created_by: context.userId });
+    if (id) {
+      const { error } = await db.from("coupons").update(row).eq("id", id);
+      if (error?.code === "23505") throw new Error("That code already exists");
+      fail(error);
+    } else {
+      const { error } = await db.from("coupons").insert({ ...row, created_by: context.userId });
       if (error?.code === "23505") throw new Error("That code already exists");
       fail(error);
     }
@@ -146,38 +187,121 @@ export const setCouponStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { ids: string[]; status: "active" | "suspended" | "revoked" }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(5000), status: z.enum(["active", "suspended", "revoked"]) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("coupons").update({ status: data.status }).in("id", data.ids)).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("coupons").update({ status: data.status }).in("id", data.ids)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.coupon_status_changed", details: { count: data.ids.length, status: data.status } });
     return { ok: true };
+  });
+
+export const deleteCoupons = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { ids: string[] }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { db } = await requireGrowthAdmin(context);
+    const [{ data: rows, error: rErr }, { data: redemptions, error: rdErr }] = await Promise.all([
+      db.from("coupons").select("id, code, used_count").in("id", data.ids),
+      db.from("coupon_redemptions").select("coupon_id").in("coupon_id", data.ids),
+    ]);
+    fail(rErr);
+    fail(rdErr);
+    const usedIds = new Set((redemptions ?? []).map((r) => r.coupon_id));
+    for (const row of rows ?? []) {
+      if (row.used_count > 0) usedIds.add(row.id);
+    }
+    const deletable = (rows ?? []).filter((r) => !usedIds.has(r.id)).map((r) => r.id);
+    const blocked = (rows ?? []).filter((r) => usedIds.has(r.id)).map((r) => r.code);
+    if (!deletable.length) {
+      throw new Error(`Cannot delete redeemed code(s): ${blocked.slice(0, 5).join(", ")}. Revoke them instead to preserve financial history.`);
+    }
+    fail((await db.from("coupons").delete().in("id", deletable)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.coupons_deleted", details: { deleted: deletable.length, blocked: blocked.length } });
+    return { deleted: deletable.length, blocked };
   });
 
 export const generateCouponBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { templateId: string; count: number; prefix: string }) => z.object({ templateId: z.string().uuid(), count: z.number().int().min(1).max(5000), prefix: z.string().max(12) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    const { data: batch, error } = await context.supabase.rpc("generate_coupon_batch", { _template_id: data.templateId, _count: data.count, _prefix: data.prefix });
-    fail(error);
-    const { data: codes } = await context.supabase.from("coupons").select("code").eq("batch_id", String(batch)).limit(5000);
-    return { batchId: String(batch), codes: (codes ?? []).map((c) => c.code) };
+    const { db } = await requireGrowthAdmin(context);
+    const { data: tpl, error: tplErr } = await db.from("coupons").select("*").eq("id", data.templateId).maybeSingle();
+    fail(tplErr);
+    if (!tpl) throw new Error("Template not found");
+    const batchId = crypto.randomUUID();
+    const createdCodes: string[] = [];
+    const seen = new Set<string>();
+    let attempts = 0;
+    while (createdCodes.length < data.count && attempts < data.count * 3) {
+      const need = data.count - createdCodes.length;
+      const batch: string[] = [];
+      while (batch.length < Math.min(need, 500) && attempts < data.count * 3) {
+        attempts += 1;
+        const code = generateBatchCouponCode(data.prefix);
+        if (seen.has(code)) continue;
+        seen.add(code);
+        batch.push(code);
+      }
+      if (!batch.length) break;
+      const rows = batch.map((code) => ({
+        code,
+        campaign_id: tpl.campaign_id,
+        kind: tpl.kind,
+        description: tpl.description,
+        benefit: tpl.benefit,
+        value: tpl.value,
+        max_discount_paise: tpl.max_discount_paise,
+        min_purchase_paise: tpl.min_purchase_paise,
+        plan_ids: tpl.plan_ids,
+        intervals: tpl.intervals,
+        org_types: tpl.org_types,
+        business_ids: tpl.business_ids,
+        group_ids: tpl.group_ids,
+        countries: tpl.countries,
+        starts_at: tpl.starts_at,
+        expires_at: tpl.expires_at,
+        total_limit: 1,
+        per_business_limit: 1,
+        customer_scope: tpl.customer_scope,
+        recurring: tpl.recurring,
+        stackable: tpl.stackable,
+        rules: tpl.rules,
+        status: "active",
+        batch_id: batchId,
+        created_by: context.userId,
+      }));
+      const { data: inserted, error: insErr } = await db.from("coupons").insert(rows).select("code");
+      if (insErr) {
+        if (insErr.code === "23505") {
+          for (const row of rows) {
+            const single = await db.from("coupons").insert(row).select("code").maybeSingle();
+            if (!single.error && single.data) createdCodes.push(single.data.code);
+            else if (single.error && single.error.code !== "23505") fail(single.error);
+          }
+          continue;
+        }
+        fail(insErr);
+      }
+      createdCodes.push(...(inserted ?? []).map((r) => r.code));
+    }
+    return { batchId, codes: createdCodes };
   });
 
 export const importCoupons = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { csv: string; campaignId: string | null }) => z.object({ csv: z.string().max(500_000), campaignId: z.string().uuid().nullable() }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     const { rows, errors } = parseCouponCsv(data.csv);
     if (rows.length > 5000) throw new Error("Import up to 5,000 codes at a time");
     let added = 0; const dupes: string[] = [];
     for (let i = 0; i < rows.length; i += 500) {
       const chunk = rows.slice(i, i + 500);
-      const { data: existing } = await context.supabase.from("coupons").select("code").in("code", chunk.map((r) => r.code));
+      const { data: existing, error: exErr } = await db.from("coupons").select("code").in("code", chunk.map((r) => r.code));
+      fail(exErr);
       const taken = new Set((existing ?? []).map((e) => e.code.toUpperCase()));
       const fresh = chunk.filter((r) => !taken.has(r.code));
       dupes.push(...chunk.filter((r) => taken.has(r.code)).map((r) => r.code));
       if (fresh.length) {
-        const { error } = await context.supabase.from("coupons").insert(fresh.map((r) => ({ ...r, campaign_id: data.campaignId, created_by: context.userId })));
+        const { error } = await db.from("coupons").insert(fresh.map((r) => ({ ...r, campaign_id: data.campaignId, created_by: context.userId })));
         fail(error); added += fresh.length;
       }
     }
@@ -187,12 +311,38 @@ export const importCoupons = createServerFn({ method: "POST" })
 export const adjustWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; amountPaise: number; creditType: string; note: string; expiresAt: string | null }) => z.object({
-    businessId: z.string().regex(BUSINESS_ID_RE), amountPaise: z.number().int().refine((n) => n !== 0, "Enter an amount"),
-    creditType: z.enum(["promotional", "compensation", "loyalty", "campaign", "admin", "subscription"]), note: z.string().min(3).max(300), expiresAt: z.string().datetime({ offset: true }).nullable(),
+    businessId: z.string().regex(BUSINESS_ID_RE), amountPaise: z.number().int().refine((n) => n !== 0 && Math.abs(n) <= 100_000_000, "Enter a valid amount"),
+    creditType: z.enum(["promotional", "compensation", "loyalty", "campaign", "admin", "subscription"]), note: z.string().trim().min(3, "Add a reason").max(300), expiresAt: z.string().datetime({ offset: true }).nullable(),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.rpc("wallet_adjust", { _business_id: data.businessId, _amount_paise: data.amountPaise, _credit_type: data.creditType, _note: data.note, ...(data.expiresAt ? { _expires_at: data.expiresAt } : {}) })).error);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    if (data.amountPaise > 0 && !isMasterAdmin && (await userBelongsToBusiness(db, context.userId, data.businessId))) {
+      throw new Error("You can't add credit to a business you belong to. Ask another admin.");
+    }
+    if (data.amountPaise < 0) {
+      const { data: balRaw, error: balErr } = await db.rpc("promo_wallet_balance", { _business_id: data.businessId });
+      fail(balErr);
+      const bal = Number(balRaw ?? 0);
+      if (bal + data.amountPaise < 0) throw new Error(`Only ₹${(bal / 100).toLocaleString("en-IN")} is available to deduct`);
+    }
+    const { error: insErr } = await db.from("promo_wallet_ledger").insert({
+      business_id: data.businessId,
+      entry_type: data.amountPaise > 0 ? "credit" : "debit",
+      credit_type: data.creditType,
+      amount_paise: data.amountPaise,
+      expires_at: data.amountPaise > 0 ? data.expiresAt : null,
+      source: "admin",
+      idempotency_key: `admin:${crypto.randomUUID()}`,
+      note: data.note,
+      created_by: context.userId,
+    });
+    fail(insErr);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: data.businessId,
+      action: "growth.wallet_adjusted",
+      details: { amount_paise: data.amountPaise, type: data.creditType },
+    });
     return { ok: true };
   });
 
@@ -200,21 +350,85 @@ export const walletLedger = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string }) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    const [{ data: rows }, { data: balance }, { data: biz }] = await Promise.all([
-      context.supabase.from("promo_wallet_ledger").select("*").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(200),
-      context.supabase.rpc("promo_wallet_balance", { _business_id: data.businessId }),
-      context.supabase.from("businesses").select("name, bid").eq("id", data.businessId).maybeSingle(),
+    const { db } = await requireGrowthAdmin(context);
+    const [rowsRes, balRes, bizRes] = await Promise.all([
+      db.from("promo_wallet_ledger").select("*").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(200),
+      db.rpc("promo_wallet_balance", { _business_id: data.businessId }),
+      db.from("businesses").select("name, bid").eq("id", data.businessId).maybeSingle(),
     ]);
-    return { rows: rows ?? [], balance: Number(balance ?? 0), business: biz };
+    fail(rowsRes.error);
+    fail(balRes.error);
+    fail(bizRes.error);
+    return { rows: rowsRes.data ?? [], balance: Number(balRes.data ?? 0), business: bizRes.data };
   });
 
 export const decideReferral = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string; approve: boolean; reason: string }) => z.object({ id: z.string().uuid(), approve: z.boolean(), reason: z.string().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.rpc("decide_referral", { _referral_id: data.id, _approve: data.approve, _reason: data.reason })).error);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    const { data: ref, error: refErr } = await db.from("platform_referrals").select("*").eq("id", data.id).maybeSingle();
+    fail(refErr);
+    if (!ref || !["registered", "qualified"].includes(ref.status)) throw new Error("This referral has already been decided");
+    const reason = data.reason.trim().slice(0, 300);
+    if (!data.approve) {
+      const { data: updated, error: updErr } = await db
+        .from("platform_referrals")
+        .update({ status: "rejected", reason, decided_at: new Date().toISOString() })
+        .eq("id", ref.id)
+        .in("status", ["registered", "qualified"])
+        .select("id")
+        .maybeSingle();
+      fail(updErr);
+      if (!updated) throw new Error("This referral has already been decided");
+      const { error: commErr } = await db
+        .from("affiliate_commissions")
+        .update({ status: "rejected", note: `Referral rejected: ${reason}`.slice(0, 300), decided_by: context.userId, decided_at: new Date().toISOString() })
+        .eq("referral_id", ref.id)
+        .in("status", ["pending", "approved"]);
+      fail(commErr);
+      return { ok: true };
+    }
+    if (ref.status !== "qualified") throw new Error("Only referrals with a qualifying payment can be rewarded");
+    const [{ data: rc, error: rcErr }, { data: settings, error: sErr }] = await Promise.all([
+      db.from("referral_codes").select("business_id").eq("id", ref.code_id).maybeSingle(),
+      db.from("growth_settings").select("referral_credit_days").eq("id", 1).maybeSingle(),
+    ]);
+    fail(rcErr);
+    fail(sErr);
+    if (rc?.business_id && ref.reward_paise > 0) {
+      if (!isMasterAdmin && (await userBelongsToBusiness(db, context.userId, rc.business_id))) {
+        throw new Error("You can't approve a reward for a business you belong to. Ask another admin.");
+      }
+    }
+    const { data: claimed, error: claimErr } = await db
+      .from("platform_referrals")
+      .update({ status: "rewarded", reason, decided_at: new Date().toISOString() })
+      .eq("id", ref.id)
+      .eq("status", "qualified")
+      .select("id")
+      .maybeSingle();
+    fail(claimErr);
+    if (!claimed) throw new Error("This referral has already been decided");
+    if (rc?.business_id && ref.reward_paise > 0) {
+      const days = Math.max(1, Number(settings?.referral_credit_days ?? 365));
+      const { error: ledErr } = await db.from("promo_wallet_ledger").insert({
+        business_id: rc.business_id,
+        entry_type: "credit",
+        credit_type: "referral",
+        amount_paise: ref.reward_paise,
+        expires_at: new Date(Date.now() + days * 86_400_000).toISOString(),
+        source: "referral",
+        source_ref: ref.id,
+        idempotency_key: `referral:${ref.id}`,
+        note: "Referral reward (approved)",
+        created_by: context.userId,
+      });
+      if (ledErr && ledErr.code !== "23505") {
+        await db.from("platform_referrals").update({ status: "qualified", decided_at: null }).eq("id", ref.id);
+        fail(ledErr);
+      }
+    }
     return { ok: true };
   });
 
@@ -225,10 +439,10 @@ export const decideAffiliate = createServerFn({ method: "POST" })
     reason: z.string().max(500).optional(), adminNote: z.string().max(1000).optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    const { db } = await requireGrowthAdmin(context);
     if (data.commissionType === "percent" && data.commissionValue > 90) throw new Error("Commission can't be more than 90%");
     if (data.status !== "approved" && (data.reason ?? "").trim().length < 3) throw new Error("Give a reason the affiliate will see");
-    fail((await context.supabase.from("affiliates").update({
+    fail((await db.from("affiliates").update({
       status: data.status, commission_type: data.commissionType, commission_value: data.commissionValue, recurring: data.recurring,
       rejection_reason: data.status === "approved" ? "" : (data.reason ?? "").trim(), ...(data.adminNote !== undefined ? { admin_note: data.adminNote } : {}),
       decided_by: context.userId, decided_at: new Date().toISOString(),
@@ -244,7 +458,7 @@ export const addAffiliate = createServerFn({ method: "POST" })
     commissionType: z.enum(["percent", "fixed"]), commissionValue: z.number().min(0).max(100000), recurring: z.boolean(), redirectTo: z.string().url().max(300),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    await requireGrowthAdmin(context);
     const args = { _email: data.email, _name: data.name, _commission_type: data.commissionType, _commission_value: data.commissionValue, _recurring: data.recurring, _phone: data.phone };
     let res = await context.supabase.rpc("admin_add_affiliate", args);
     let invited = false;
@@ -263,7 +477,7 @@ export const decidePayoutRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string; approve: boolean; note: string; reference: string }) => z.object({ id: z.string().uuid(), approve: z.boolean(), note: z.string().max(500), reference: z.string().max(120) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
+    await requireGrowthAdmin(context);
     fail((await context.supabase.rpc("decide_affiliate_payout_request", { _id: data.id, _approve: data.approve, _note: data.note, _reference: data.reference })).error);
     return { ok: true };
   });
@@ -272,8 +486,8 @@ export const assignCouponAffiliate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { couponId: string; affiliateId: string | null }) => z.object({ couponId: z.string().uuid(), affiliateId: z.string().uuid().nullable() }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("coupons").update({ affiliate_id: data.affiliateId }).eq("id", data.couponId)).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("coupons").update({ affiliate_id: data.affiliateId }).eq("id", data.couponId)).error);
     return { ok: true };
   });
 
@@ -281,8 +495,8 @@ export const saveAffiliateMinPayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { paise: number }) => z.object({ paise: z.number().int().min(0).max(100_000_000) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("growth_settings").update({ affiliate_min_payout_paise: data.paise }).eq("id", 1)).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("growth_settings").update({ affiliate_min_payout_paise: data.paise }).eq("id", 1)).error);
     return { ok: true };
   });
 
@@ -290,8 +504,8 @@ export const decideCommissions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { ids: string[]; approve: boolean; note: string }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500), approve: z.boolean(), note: z.string().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("affiliate_commissions").update({ status: data.approve ? "approved" : "rejected", note: data.note, decided_by: context.userId, decided_at: new Date().toISOString() }).in("id", data.ids).eq("status", "pending")).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("affiliate_commissions").update({ status: data.approve ? "approved" : "rejected", note: data.note, decided_by: context.userId, decided_at: new Date().toISOString() }).in("id", data.ids).eq("status", "pending")).error);
     return { ok: true };
   });
 
@@ -300,16 +514,54 @@ export const recordPayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { affiliateId: string; commissionIds: string[]; method: string; reference: string }) => z.object({ affiliateId: z.string().uuid(), commissionIds: z.array(z.string().uuid()).min(1).max(500), method: z.string().min(2).max(40), reference: z.string().min(2).max(120) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.rpc("record_affiliate_payout", { _affiliate_id: data.affiliateId, _commission_ids: data.commissionIds, _method: data.method, _reference: data.reference })).error);
+    const { db } = await requireGrowthAdmin(context);
+    const { data: eligible, error: elErr } = await db
+      .from("affiliate_commissions")
+      .select("id, amount_paise")
+      .in("id", data.commissionIds)
+      .eq("affiliate_id", data.affiliateId)
+      .eq("status", "approved");
+    fail(elErr);
+    if (!eligible || eligible.length === 0) throw new Error("Choose approved commissions");
+    const total = eligible.reduce((sum, c) => sum + Number(c.amount_paise ?? 0), 0);
+    if (total <= 0) throw new Error("Choose approved commissions");
+    const ids = eligible.map((c) => c.id);
+    const { data: payout, error: pErr } = await db
+      .from("payout_records")
+      .insert({
+        affiliate_id: data.affiliateId,
+        amount_paise: total,
+        method: data.method.slice(0, 40),
+        reference: data.reference.slice(0, 120),
+        created_by: context.userId,
+      })
+      .select("id")
+      .single();
+    fail(pErr);
+    const { data: paidRows, error: uErr } = await db
+      .from("affiliate_commissions")
+      .update({ status: "paid", payout_id: payout!.id, decided_by: context.userId, decided_at: new Date().toISOString() })
+      .in("id", ids)
+      .eq("affiliate_id", data.affiliateId)
+      .eq("status", "approved")
+      .select("id");
+    if (uErr || (paidRows?.length ?? 0) !== ids.length) {
+      if (paidRows?.length) {
+        await db.from("affiliate_commissions").update({ status: "approved", payout_id: null }).in("id", paidRows.map((r) => r.id));
+      }
+      await db.from("payout_records").delete().eq("id", payout!.id);
+      if (uErr) fail(uErr);
+      throw new Error("Commissions changed while recording the payout; please try again");
+    }
     return { ok: true };
   });
 
 export const resolveFraud = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .inputValidator((d: { id: string; resolved?: boolean }) => z.object({ id: z.string().uuid(), resolved: z.boolean().default(true) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context);
-    fail((await context.supabase.from("fraud_events").update({ resolved: true, resolved_by: context.userId }).eq("id", data.id)).error);
+    const { db } = await requireGrowthAdmin(context);
+    fail((await db.from("fraud_events").update({ resolved: data.resolved, resolved_by: data.resolved ? context.userId : null }).eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: data.resolved ? "growth.fraud_reviewed" : "growth.fraud_reopened", details: { id: data.id } });
     return { ok: true };
   });

@@ -495,7 +495,7 @@ function analyzeHumanNaturalness(text: string): { humanScore: number; burstiness
   // Flag when 3+ sentences open with the exact same word ("I ... I ... I ...").
   const starters = new Map<string, number>();
   for (const s of sentences) {
-    const first = s.split(/\s+/)[0]?.toLowerCase().replace(/^["“'(\[]+|[,.;:!?]+$/g, "") ?? "";
+    const first = s.split(/\s+/)[0]?.toLowerCase().replace(/^["“'([]+|[,.;:!?]+$/g, "") ?? "";
     if (!first) continue;
     starters.set(first, (starters.get(first) ?? 0) + 1);
   }

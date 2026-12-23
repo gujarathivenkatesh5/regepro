@@ -27,6 +27,8 @@ AS $function$ SELECT ARRAY[
 ]::text[] $function$;
 
 -- Sync built-in role defaults so fresh/unmodified roles match BUILTIN_ROLE_DEFAULTS in src/lib/platform-admin.ts.
+-- Least-privilege only: sensitive, destructive, financial, AI-key, override, and security permissions
+-- remain off until Master Admin enables them temporarily (and can reset back to default anytime).
 -- Guarded against audit_logs so intentional Master Admin edits via Admin Team & Roles are never overwritten on deploy.
 -- (Master-exclusive tabs like businesses, deleted, brand, marketplace, categories,
 -- svg, qr_templates, and ads remain enforced as master-only in app/server guards.)
@@ -38,7 +40,18 @@ FROM (
     ('auditor', ARRAY['activity.view','businesses.view','payments.view','support.view']::text[]),
     ('finance_admin', ARRAY['businesses.view','payments.manage','payments.view']::text[]),
     ('support_admin', ARRAY['businesses.view','support.view','viewas.start']::text[]),
-    ('super_admin', (SELECT array_agg(DISTINCT p ORDER BY p) FROM unnest(public.platform_permission_catalog()) AS p))
+    ('super_admin', ARRAY[
+      'accounts.manage','activity.view','admins.manage','ai_logs.view',
+      'bulk.archive','bulk.audit.view','bulk.batches.manage','bulk.campaigns.manage',
+      'bulk.distribute','bulk.export','bulk.generate','bulk.leads.export','bulk.leads.manage',
+      'bulk.leads.view','bulk.notifications.view','bulk.pause','bulk.recall',
+      'bulk.recipients.manage','bulk.reports.view','bulk.requests.manage','bulk.settings.manage',
+      'bulk.view','businesses.manage','businesses.view','payments.view',
+      'promotions.export','promotions.view','redirects.view','revoked.export',
+      'revoked.history','revoked.view','smart.batch.archive','smart.batch.manage',
+      'smart.batch.pause','smart.qr.edit','smart.qr.export','smart.qr.generate',
+      'smart.qr.status','smart.view','support.view','templates.manage','viewas.start','wallets.view'
+    ]::text[])
 ) AS d(role_key, perms)
 WHERE r.key = d.role_key
   AND r.is_system = true

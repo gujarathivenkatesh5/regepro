@@ -87,7 +87,37 @@ describe("platform admin roles", () => {
     expect(readOnlyRoleAllows(BUILTIN_ROLE_DEFAULTS.auditor.permissions)).toBe(true);
     expect(BUILTIN_ROLE_DEFAULTS.finance_admin.permissions).toEqual(["businesses.view", "payments.manage", "payments.view"]);
     expect(BUILTIN_ROLE_DEFAULTS.support_admin.permissions).toEqual(["businesses.view", "support.view", "viewas.start"]);
-    expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions.length).toBe(PLATFORM_PERMISSIONS.length);
+    expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions.length).toBe(43);
+    // Super Admin default excludes high-risk destructive, override, credential, and financial-write permissions.
+    for (const excluded of [
+      "accounts.access",
+      "access.manage",
+      "ai.manage",
+      "ai_logs.delete",
+      "bulk.activated.override",
+      "bulk.batches.delete",
+      "bulk.campaigns.delete",
+      "bulk.delete",
+      "bulk.revoke",
+      "growth.manage",
+      "payments.manage",
+      "promotions.approve",
+      "promotions.manage",
+      "redirects.manage",
+      "revoked.delete",
+      "revoked.policy.manage",
+      "revoked.restore",
+      "security.manage",
+      "smart.batch.delete",
+      "smart.qr.delete",
+      "smart.qr.revoke",
+      "smart_connect.manage",
+      "viewas.assist",
+      "wallets.manage",
+    ]) {
+      expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions).not.toContain(excluded);
+    }
+    expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions).toContain("admins.manage");
     expect(builtinRoleDefault("custom_role")).toBeNull();
 
     const fullAccessDiff = rolePermissionDiff(

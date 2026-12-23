@@ -256,9 +256,65 @@ export const BUILTIN_ROLE_DEFAULTS: Record<BuiltinRoleKey, BuiltinRoleDefault> =
   super_admin: {
     key: "super_admin",
     name: "Super Admin",
-    description: "All 67 delegated platform permissions, including managing non-Super admins. Master-only areas stay reserved for Master Admins",
+    description: "Day-to-day platform operations and managing non-Super admins (43 least-privilege permissions). Destructive, financial, AI key, override, and security controls stay off until Master Admin grants them temporarily",
     readOnly: false,
-    permissions: cleanPermissions(PLATFORM_PERMISSIONS.map((p) => p.key)),
+    permissions: cleanPermissions([
+      // Businesses & customers (read-only wallets; no direct account login/access override)
+      "businesses.view",
+      "businesses.manage",
+      "accounts.manage",
+      "wallets.view",
+      // Payments (read-only; Master Admin grants payments.manage when needed)
+      "payments.view",
+      // Smart Connect (day-to-day ops; no wildcard, revoke, or delete)
+      "smart.view",
+      "smart.qr.generate",
+      "smart.qr.edit",
+      "smart.qr.status",
+      "smart.qr.export",
+      "smart.batch.manage",
+      "smart.batch.pause",
+      "smart.batch.archive",
+      // Bulk QR Distribution (day-to-day ops; no revoke, delete, or activated override)
+      "bulk.view",
+      "bulk.generate",
+      "bulk.campaigns.manage",
+      "bulk.batches.manage",
+      "bulk.recipients.manage",
+      "bulk.distribute",
+      "bulk.pause",
+      "bulk.recall",
+      "bulk.archive",
+      "bulk.settings.manage",
+      "bulk.reports.view",
+      "bulk.export",
+      "bulk.requests.manage",
+      "bulk.notifications.view",
+      "bulk.audit.view",
+      // Leads
+      "bulk.leads.view",
+      "bulk.leads.manage",
+      "bulk.leads.export",
+      // Revoked & retired records (read/export only; no restore, delete, or policy edit)
+      "revoked.view",
+      "revoked.history",
+      "revoked.export",
+      // Growth & promotions (read/export only; no coupon writes, credits, or payouts)
+      "promotions.view",
+      "promotions.export",
+      // AI management (logs read-only; no provider keys, routing, or log deletion)
+      "ai_logs.view",
+      // Support & View-As (read-only View-As; no assist actions)
+      "viewas.start",
+      // Security & audit (logs read-only; no access/feature overrides)
+      "activity.view",
+      "support.view",
+      // Platform configuration (checklist templates & redirect read-only; no security/jobs or redirect writes)
+      "templates.manage",
+      "redirects.view",
+      // Admin team (non-Super delegated admins only; Master Admin enforced server-side)
+      "admins.manage",
+    ]),
   },
 };
 

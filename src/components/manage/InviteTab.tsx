@@ -36,7 +36,7 @@ export function InviteTab({ business, team, services }: { business: Tables<"busi
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(invitationOrigin()), []);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 gap-4">
       <QrCodes businessId={business.id} businessBid={business.bid} businessName={business.name} businessType={business.business_type} origin={origin} team={team} services={services} />
       <DeletedQrCodes businessId={business.id} />
       <AssignedSmartQrCodes businessId={business.id} />
@@ -197,7 +197,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
             ]}
           />
         ) : (
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="qr-name">QR name</Label>
             <Input id="qr-name" list="qr-suggest" placeholder={kind === "custom" ? "e.g. Reception desk" : placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
           </div>
@@ -291,7 +291,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                     <td className="px-3 py-2.5 align-middle">
                       <span className="inline-flex rounded-full border border-border/70 bg-secondary/40 px-2 py-0.5 text-[11px] font-medium">{qrTypeLabel(c.kind)}</span>
                       {c.location_id && <div className="mt-1 text-[11px] text-muted-foreground">{placeName(c.location_id) || c.location_name}</div>}
-                      {c.purpose && <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-muted-foreground">{c.purpose}</div>}
+                      {c.purpose && <div className="mt-0.5 max-w-[220px] break-words text-[11px] text-muted-foreground">{c.purpose}</div>}
                       {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
                     </td>
                     <td className="px-2 py-2.5 text-right align-middle tabular-nums">{data?.scans.get(c.code) ?? 0}</td>
@@ -359,13 +359,15 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
   const recordHandoff = useServerFn(recordReviewInvitationHandoff);
   const sendEmailInv = useServerFn(sendReviewInvitationEmail);
   const key = ["invitations", business.id];
-  const { data } = useQuery({
+  const { data, error: loadError, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [inv, opt] = await Promise.all([
         supabase.from("review_invitations").select("*").eq("business_id", business.id).order("created_at", { ascending: false }).limit(200),
         supabase.from("contact_opt_outs").select("*").eq("business_id", business.id).order("created_at", { ascending: false }),
       ]);
+      if (inv.error) throw inv.error;
+      if (opt.error) throw opt.error;
       return { invitations: inv.data ?? [], optOuts: opt.data ?? [] };
     },
   });
@@ -464,17 +466,24 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
 
   return (
     <SectionCard title="Review invitations" description="Send a neutral request by email directly, or hand off to your own WhatsApp, SMS or email app. The message never asks for a positive rating.">
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="grid gap-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {loadError && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+          <span>Couldn&apos;t load invitation history or opt-outs. {loadError instanceof Error ? loadError.message : ""}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
+      <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+        <div className="grid min-w-0 content-start gap-3.5">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <SimpleSelect id="inv-ch" label="Channel" value={channel} onChange={(v) => { setChannel(v as typeof channel); setConsent(false); }} options={[{ value: "whatsapp", label: "WhatsApp" }, { value: "sms", label: "SMS" }, { value: "email", label: "Email" }, { value: "link", label: "Copy message (receipt, website…)" }]} />
             <SimpleSelect id="inv-lang" label="Language" value={language} onChange={(v) => { setLanguage(v as InviteLanguage); setEdited(false); }} options={INVITE_LANGUAGES.map((l) => ({ value: l, label: l }))} />
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="inv-to">{channel === "email" ? "Customer email" : "Customer phone"} {channel === "link" ? "(optional)" : "(required)"}</Label>
               <Input
                 id="inv-to"
+                className="w-full min-w-0"
                 type={channel === "email" ? "email" : "tel"}
                 placeholder={channel === "email" ? "customer@example.com" : "+91 98765 43210"}
                 value={recipient}
@@ -482,20 +491,20 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
                 maxLength={255}
               />
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="inv-name">Customer name (optional)</Label>
-              <Input id="inv-name" placeholder="e.g. Priya" value={name} onChange={(e) => { setName(e.target.value); setEdited(false); }} maxLength={60} />
+              <Input id="inv-name" className="w-full min-w-0" placeholder="e.g. Priya" value={name} onChange={(e) => { setName(e.target.value); setEdited(false); }} maxLength={60} />
             </div>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="inv-camp">Campaign name (optional, for tracking)</Label>
-            <Input id="inv-camp" value={campaign} onChange={(e) => { setCampaign(e.target.value); setEdited(false); }} maxLength={30} placeholder="e.g. November" />
+            <Input id="inv-camp" className="w-full min-w-0" value={campaign} onChange={(e) => { setCampaign(e.target.value); setEdited(false); }} maxLength={30} placeholder="e.g. November" />
             {link && (
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-secondary/30 px-2.5 py-1.5">
-                <span className="truncate font-mono text-[11px] text-muted-foreground">{link}</span>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-secondary/30 px-2.5 py-2">
+                <span className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-foreground/80">{link}</span>
                 <button
                   type="button"
-                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 hover:underline"
                   onClick={async () => (await copyText(link)) && toast.success("Tracking link copied")}
                 >
                   <Copy className="size-3" /> Copy link
@@ -503,27 +512,28 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
               </div>
             )}
           </div>
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="grid min-w-0 gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="inv-msg">Message</Label>
               {edited && (
-                <button type="button" className="text-xs text-primary hover:underline" onClick={() => setEdited(false)}>
+                <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setEdited(false)}>
                   Reset template
                 </button>
               )}
             </div>
-            <Textarea id="inv-msg" rows={5} maxLength={1500} value={message} onChange={(e) => { setMessage(e.target.value); setEdited(true); }} />
+            <Textarea id="inv-msg" className="w-full min-w-0" rows={5} maxLength={1500} value={message} onChange={(e) => { setMessage(e.target.value); setEdited(true); }} />
+            <p className="text-right text-[11px] tabular-nums text-muted-foreground">{message.length}/1500</p>
           </div>
           {(channel !== "link" || recipient.trim()) && (
-            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm leading-snug">
+            <label className="flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm leading-snug">
               <Switch className="shrink-0" checked={consent} onCheckedChange={setConsent} aria-label="Customer agreed to receive this invitation" />
-              <span>Customer agreed to receive this invitation</span>
+              <span className="min-w-0 break-words">Customer agreed to receive this invitation</span>
             </label>
           )}
           {block && (
-            <p className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p className="flex min-w-0 items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
               <Ban className="mt-0.5 size-4 shrink-0" />
-              <span>{invitationBlockMessage(block)}</span>
+              <span className="min-w-0 break-words">{invitationBlockMessage(block)}</span>
             </p>
           )}
           <p className="text-xs leading-relaxed text-muted-foreground">
@@ -532,18 +542,18 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
               : "Opening an app or copying a message is a handoff only; this screen cannot confirm that it was sent or delivered."}
           </p>
           {channel === "email" ? (
-            <div className="grid gap-2">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void sendDirectEmail()}>
-                  {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Sending…" : "Send invitation email"}
+            <div className="grid min-w-0 gap-2">
+              <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                <Button variant="hero" className="h-auto min-h-9 w-full whitespace-normal py-2 text-center" disabled={busy || !!block || !message.trim()} onClick={() => void sendDirectEmail()}>
+                  {busy ? <Loader2 className="shrink-0 animate-spin" /> : <Send className="shrink-0" />} {busy ? "Sending…" : "Send invitation email"}
                 </Button>
-                <Button variant="outline" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff("email")}>
-                  <Mail /> Open email app
+                <Button variant="outline" className="h-auto min-h-9 w-full whitespace-normal py-2 text-center" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff("email")}>
+                  <Mail className="shrink-0" /> Open email app
                 </Button>
               </div>
               {emailFallbackMsg && (
-                <div role="status" className="grid gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
-                  <p>{emailFallbackMsg}</p>
+                <div role="status" className="grid min-w-0 gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
+                  <p className="break-words">{emailFallbackMsg}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff("email")}>
                       <Mail /> Open email app instead
@@ -556,16 +566,16 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
               )}
             </div>
           ) : (
-            <Button variant="hero" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
-              {busy ? <Loader2 className="animate-spin" /> : channel === "whatsapp" ? <MessageCircle /> : channel === "sms" ? <MessageSquare /> : <Copy />}
+            <Button variant="hero" className="h-auto min-h-9 w-full whitespace-normal py-2 text-center" disabled={busy || !!block || !message.trim()} onClick={() => void openHandoff()}>
+              {busy ? <Loader2 className="shrink-0 animate-spin" /> : channel === "whatsapp" ? <MessageCircle className="shrink-0" /> : channel === "sms" ? <MessageSquare className="shrink-0" /> : <Copy className="shrink-0" />}
               {busy ? "Preparing…" : channel === "link" ? "Copy message" : `Open ${channel === "whatsapp" ? "WhatsApp" : "SMS"}`}
             </Button>
           )}
         </div>
-        <div className="grid content-start gap-4">
-          <div className="rounded-xl border border-border/70 bg-secondary/15 p-3.5">
+        <div className="grid min-w-0 content-start gap-4">
+          <div className="min-w-0 rounded-xl border border-border/70 bg-secondary/15 p-3.5">
             <h4 className="mb-2 text-sm font-semibold">Opt-outs</h4>
-            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+            <div className="flex min-w-0 flex-wrap gap-2 sm:flex-nowrap">
               <Input
                 className="min-w-0 flex-1"
                 placeholder="Phone or email that asked not to be contacted"
@@ -576,31 +586,49 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
               />
               <Button variant="glass" className="shrink-0" onClick={() => void addOptOut()}><Ban /> Add</Button>
             </div>
-            {(data?.optOuts ?? []).length === 0 ? (
+            {isLoading ? (
+              <p className="mt-2 text-xs text-muted-foreground">Loading opt-outs…</p>
+            ) : (data?.optOuts ?? []).length === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">No opted-out contacts.</p>
             ) : (
               <ul className="mt-2.5 flex flex-wrap gap-2">
                 {(data?.optOuts ?? []).map((o) => (
-                  <li key={o.id} className="flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-xs">
-                    <span className="max-w-[200px] truncate">{o.contact}</span>
-                    <button type="button" className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button>
+                  <li key={o.id} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-xs">
+                    <span className="min-w-0 break-all">{o.contact}</span>
+                    <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button>
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <div className="rounded-xl border border-border/70 bg-secondary/15 p-3.5">
-            <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><QrCode className="size-4 text-primary" /> Invitation history</h4>
-            {(data?.invitations ?? []).length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : (
-              <ul className="grid max-h-80 divide-y divide-border/70 overflow-y-auto text-sm">
+          <div className="min-w-0 rounded-xl border border-border/70 bg-secondary/15 p-3.5">
+            <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><QrCode className="size-4 shrink-0 text-primary" /> Invitation history {(data?.invitations ?? []).length > 0 ? `(${data!.invitations.length})` : ""}</h4>
+            {isLoading ? (
+              <p className="text-xs text-muted-foreground">Loading history…</p>
+            ) : (data?.invitations ?? []).length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : (
+              <ul className="grid max-h-96 divide-y divide-border/70 overflow-y-auto text-sm">
                 {data!.invitations.map((i) => {
                   const statusLabel = i.status === "handoff_opened"
                     ? (i.channel === "email" ? "Sent / opened" : "Handoff opened")
                     : i.consent_at ? "Prepared" : "Not recorded";
                   return (
-                    <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium">{i.recipient || "(general link)"} · <span className="font-normal text-muted-foreground">{i.channel} · {i.language}</span></span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">{statusLabel} · {new Date(i.created_at).toLocaleDateString()}</span>
+                    <li key={i.id} className="grid min-w-0 gap-1 py-2.5">
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 break-all text-xs font-medium text-foreground">{i.recipient || "(general link)"}</span>
+                        <span className="shrink-0 rounded-full border border-border/70 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{statusLabel}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                        <span className="capitalize">{i.channel}</span>
+                        <span>·</span>
+                        <span>{i.language}</span>
+                        <span>·</span>
+                        <span>{new Date(i.created_at).toLocaleString()}</span>
+                      </div>
+                      {i.message && (
+                        <p className="whitespace-pre-wrap break-words rounded-md bg-background/70 px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                          {i.message}
+                        </p>
+                      )}
                     </li>
                   );
                 })}

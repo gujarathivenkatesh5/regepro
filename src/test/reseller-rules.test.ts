@@ -21,6 +21,9 @@ describe("SaaS white-label reseller rules", () => {
   });
 
   it("generates TXT and CNAME verification records", () => {
+    const def = domainVerificationRecords("app.mybrand.com", "rgp-verify-abc123");
+    expect(def[1]?.value).toBe("reviewgeniepro.in");
+
     const recs = domainVerificationRecords("app.mybrand.com", "rgp-verify-abc123", "reviewgeniepro.app");
     expect(recs).toHaveLength(2);
     expect(recs[0]?.type).toBe("TXT");

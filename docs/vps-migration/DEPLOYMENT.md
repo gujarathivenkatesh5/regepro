@@ -1,6 +1,6 @@
 # ReviewGeniePro — Hostinger KVM 4 VPS Deployment Runbook
 
-Target domain: **`https://reviewgeniepro.app`**  
+Target domain: **`https://reviewgeniepro.in`** *(optional future secondary domain: `reviewgeniepro.app` — not linked yet)*  
 Target server: **Hostinger KVM 4 VPS** (Ubuntu 24.04 LTS, 4 vCPU, 16 GB RAM, NVMe)
 
 ## Architecture
@@ -9,7 +9,7 @@ Target server: **Hostinger KVM 4 VPS** (Ubuntu 24.04 LTS, 4 vCPU, 16 GB RAM, NVM
 Internet (HTTPS 443)
    │
    ▼
-Nginx + Let's Encrypt SSL (reviewgeniepro.app)
+Nginx + Let's Encrypt SSL (reviewgeniepro.in)
    ├── /rest/v1/*      ──► PostgREST (127.0.0.1:3001) ──► PostgreSQL 16 (127.0.0.1:5432)
    ├── /auth/v1/*      ──► GoTrue    (127.0.0.1:9999) ──► PostgreSQL 16 (auth schema)
    ├── /storage/v1/*   ──► Node.js Storage Handler    ──► PostgreSQL RLS + /var/lib/reviewgeniepro/storage
@@ -35,17 +35,17 @@ PostgreSQL (5432), PostgREST (3001), GoTrue (9999), Redis (6379), and the Node s
 
 ## 1-Click Deployment (Recommended on Fresh Hostinger KVM 4 VPS)
 
-After pushing this repository (including `package-lock.json`) to GitHub and pointing DNS `A` records for `reviewgeniepro.app` and `www.reviewgeniepro.app` to your VPS IP:
+After pushing this repository (including `package-lock.json`) to GitHub and pointing DNS `A` records for `reviewgeniepro.in` and `www.reviewgeniepro.in` to your VPS IP:
 
 ```bash
 sudo git clone https://github.com/gujarathivenkatesh5/regepro.git /opt/reviewgeniepro/repo
 sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/one-click-deploy.sh \
-  --domain reviewgeniepro.app \
-  --email admin@reviewgeniepro.app \
-  --admin-email you@reviewgeniepro.app
+  --domain reviewgeniepro.in \
+  --email admin@reviewgeniepro.in \
+  --admin-email you@reviewgeniepro.in
 ```
 
-> Add `--skip-ssl` if DNS isn't propagated yet, or `--ai-keys-secret "<original>"` if migrating existing encrypted AI/OAuth credentials.
+> Optional later: pass `--secondary-domain reviewgeniepro.app` once its DNS points to this VPS. Add `--skip-ssl` if DNS isn't propagated yet, or `--ai-keys-secret "<original>"` if migrating existing encrypted AI/OAuth credentials.
 
 ---
 
@@ -54,7 +54,7 @@ sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/one-click-deploy.sh \
 ### 0. Prerequisites & Backup Gate
 - **CRITICAL:** Before touching existing production data, export a full backup from Lovable (`More → Database → Manage → Settings → Export data`) and store it safely off-server.
 - Copy your existing `AI_KEYS_SECRET` if you want to preserve encrypted BYOK AI provider keys, OAuth grants, and webhook secrets.
-- Point DNS `A` records for `reviewgeniepro.app` and `www.reviewgeniepro.app` to the VPS public IPv4 address.
+- Point DNS `A` records for `reviewgeniepro.in` and `www.reviewgeniepro.in` to the VPS public IPv4 address.
 
 ### 1. Clone Repository & Run Base Installer
 ```bash
@@ -109,7 +109,7 @@ Confirm:
 
 ### 6. Provision Let's Encrypt SSL & Nginx
 ```bash
-sudo bash infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.app
+sudo bash infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.in
 ```
 
 ### 7. Build & Launch App + BullMQ Worker
@@ -138,10 +138,10 @@ In GitHub → **Settings → Secrets and variables → Actions**, add:
 - `VPS_SSH_KEY` — dedicated ED25519 private key authorized on the VPS
 
 ### 10. Update External Webhook & OAuth Callbacks
-- **Razorpay Dashboard:** point webhook URL to `https://reviewgeniepro.app/api/public/razorpay-webhook`
-- **Google Cloud Console (Sign-in OAuth):** add redirect URI `https://reviewgeniepro.app/auth/v1/callback`
-- **Google Business Profile / Social OAuth apps:** add `https://reviewgeniepro.app/api/public/oauth/<provider>/return`
-- **Apple Wallet / PassKit:** verify pass webServiceURL points to `https://reviewgeniepro.app/api/public/passkit`
+- **Razorpay Dashboard:** point webhook URL to `https://reviewgeniepro.in/api/public/razorpay-webhook`
+- **Google Cloud Console (Sign-in OAuth):** add redirect URI `https://reviewgeniepro.in/auth/v1/callback`
+- **Google Business Profile / Social OAuth apps:** add `https://reviewgeniepro.in/api/public/oauth/<provider>/return`
+- **Apple Wallet / PassKit:** verify pass webServiceURL points to `https://reviewgeniepro.in/api/public/passkit`
 
 ## Verification Matrix (Honest Status)
 

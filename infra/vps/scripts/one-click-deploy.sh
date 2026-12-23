@@ -5,10 +5,11 @@
 #
 # Usage (from cloned repo on fresh Hostinger KVM 4 VPS):
 #   sudo bash infra/vps/scripts/one-click-deploy.sh \
-#     --domain reviewgeniepro.app \
-#     --email admin@reviewgeniepro.app
+#     --domain reviewgeniepro.in \
+#     --email admin@reviewgeniepro.in
 #
 # Optional flags:
+#   --secondary-domain <host>   Optional future secondary domain (e.g. reviewgeniepro.app once DNS is linked)
 #   --branch main               Git branch to deploy (default: main)
 #   --repo <git-url>            Override repo URL if /opt/reviewgeniepro/repo doesn't exist
 #   --skip-ssl                  Skip Certbot TLS setup (for IP-only / pre-DNS testing)
@@ -19,7 +20,7 @@
 set -euo pipefail
 
 DOMAIN="reviewgeniepro.in"
-SECONDARY_DOMAIN="reviewgeniepro.app"
+SECONDARY_DOMAIN=""
 EMAIL=""
 BRANCH="main"
 REPO_URL="https://github.com/gujarathivenkatesh5/regepro.git"

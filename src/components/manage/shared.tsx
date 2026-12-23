@@ -70,7 +70,7 @@ export function SimpleSelect({
   className?: string;
 }) {
   return (
-    <div className={`grid gap-1.5 ${className ?? ""}`}>
+    <div className={`grid min-w-0 gap-1.5 ${className ?? ""}`}>
       {label && <Label htmlFor={id}>{label}</Label>}
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger id={id} aria-label={label}>

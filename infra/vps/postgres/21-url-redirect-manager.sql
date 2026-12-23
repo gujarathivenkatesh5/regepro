@@ -65,12 +65,12 @@ INSERT INTO public.redirect_domains (domain, scope, business_id, path_prefix, al
 VALUES
   ('reviewgeniepro.in', 'platform', NULL, '/', true, true, 50000, 'Domain 1 — Main Website'),
   ('www.reviewgeniepro.in', 'platform', NULL, '/', true, true, 50000, 'Domain 1 — Main Website (www)'),
-  ('reviewgeniepro.app', 'platform', NULL, '/', true, true, 50000, 'Domain 2 — App Domain'),
-  ('www.reviewgeniepro.app', 'platform', NULL, '/', true, true, 50000, 'Domain 2 — App Domain (www)'),
   ('localhost', 'platform', NULL, '/', true, true, 50000, 'Local development host'),
   ('127.0.0.1', 'platform', NULL, '/', true, true, 50000, 'Local loopback host')
 ON CONFLICT ((lower(domain)), (lower(path_prefix))) DO UPDATE
 SET notes = EXCLUDED.notes, verified = true, scope = 'platform';
+-- Optional future secondary domain (e.g. reviewgeniepro.app) is NOT auto-seeded here;
+-- add it via Admin → URL Redirects → Authorized domains or set PUBLIC_ORIGIN once DNS is linked.
 
 -- 4. Redirect rules
 CREATE TABLE IF NOT EXISTS public.url_redirects (

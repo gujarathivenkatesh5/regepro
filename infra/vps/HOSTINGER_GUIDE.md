@@ -2,8 +2,8 @@
 
 Simple, step-by-step guide to deploy **ReviewGeniePro** on your **Hostinger KVM 4 VPS** (Ubuntu 24.04 LTS) with **no Supabase Cloud account required** — everything runs on your own server.
 
-- **Domain 1 (Main Website):** `reviewgeniepro.in` & `www.reviewgeniepro.in`
-- **Domain 2 (App Domain):** `reviewgeniepro.app` & `www.reviewgeniepro.app`
+- **Domain 1 (Main Website — Active):** `reviewgeniepro.in` & `www.reviewgeniepro.in`
+- **Domain 2 (Optional Future Secondary Domain):** `reviewgeniepro.app` & `www.reviewgeniepro.app` *(not linked yet — skip until DNS points to the VPS)*
 - **Repository:** `https://github.com/gujarathivenkatesh5/regepro.git`
 
 ---
@@ -16,9 +16,9 @@ Simple, step-by-step guide to deploy **ReviewGeniePro** on your **Hostinger KVM 
 
 ---
 
-## 2. Point Both Domains From Lovable to Your VPS
+## 2. Point Your Domain to Your VPS
 
-Do this for **both** `reviewgeniepro.in` and `reviewgeniepro.app` in **Hostinger hPanel → Domains → Manage → DNS / Nameservers**:
+Do this for `reviewgeniepro.in` (and optionally later for `reviewgeniepro.app` once you want to link it) in **Hostinger hPanel → Domains → Manage → DNS / Nameservers**:
 
 1. **Remove** the old Lovable `A` record(s) for `@` and `www` (or old Lovable `CNAME` for `www`).
    - **Keep** all email records (`MX`, `TXT` SPF/DKIM/DMARC, verification `TXT`).
@@ -32,7 +32,9 @@ Do this for **both** `reviewgeniepro.in` and `reviewgeniepro.app` in **Hostinger
 3. Wait 5–30 minutes, then confirm all 4 return your VPS IP:
 
 ```bash
-dig +short reviewgeniepro.in www.reviewgeniepro.in reviewgeniepro.app www.reviewgeniepro.app
+dig +short reviewgeniepro.in www.reviewgeniepro.in
+# Optional later, after linking reviewgeniepro.app:
+# dig +short reviewgeniepro.app www.reviewgeniepro.app
 ```
 
 > Full DNS cutover details: `infra/vps/HOSTINGER_DOMAIN_CUTOVER.md`.
@@ -54,22 +56,25 @@ ssh root@YOUR_VPS_IP
 Paste this **single command** on the VPS:
 
 ```bash
-git clone https://github.com/gujarathivenkatesh5/regepro.git && cd regepro && sudo bash infra/vps/scripts/one-click-deploy.sh --domain reviewgeniepro.in --secondary-domain reviewgeniepro.app --email admin@reviewgeniepro.in
+git clone https://github.com/gujarathivenkatesh5/regepro.git && cd regepro && sudo bash infra/vps/scripts/one-click-deploy.sh --domain reviewgeniepro.in --email admin@reviewgeniepro.in
+# Optional later once reviewgeniepro.app DNS is linked:
+# --secondary-domain reviewgeniepro.app
 ```
 
 What this automatically does for you:
 1. Installs Node.js 22, Docker, Nginx, Certbot (SSL), UFW firewall, Fail2ban, swap, logrotate, and systemd services.
 2. Generates every self-hosted secret in `/etc/reviewgeniepro/.env` (Postgres, Redis, JWT, PostgREST, GoTrue, Cron, Encryption).
 3. Starts PostgreSQL 16, Redis 7, GoTrue (Auth), and PostgREST.
-4. Applies all database migrations (`01`–`21`), including the **Universal URL Redirect Manager**, and auto-verifies both `.in` and `.app` (+ `www`).
-5. Issues free Let's Encrypt **HTTPS SSL** certificates with automatic renewal for both domains.
+4. Applies all database migrations, including the **Universal URL Redirect Manager**, and auto-verifies `reviewgeniepro.in` (+ `www`).
+5. Issues free Let's Encrypt **HTTPS SSL** certificates with automatic renewal for `reviewgeniepro.in` (and optionally `--secondary-domain` if provided).
 6. Builds and starts the web app (`:3000`) and BullMQ background worker with health checks and automatic rollback.
 7. Installs daily backup (`1:15 AM UTC`) and 5-minute health monitor cron jobs.
 
 > If DNS isn't ready yet, add `--skip-ssl` now and run SSL later:
 > ```bash
 > sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.in
-> sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.app
+> # Optional future secondary domain (only after DNS points to this VPS):
+> # sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.app
 > ```
 
 ---
@@ -110,9 +115,9 @@ If you are migrating your existing backup (e.g. `rudraads_261221.backup`):
 
 Open in your browser:
 - `https://reviewgeniepro.in/api/health` → `{"status":"ok",...}`
-- `https://reviewgeniepro.app/api/health` → `{"status":"ok",...}`
 - `https://reviewgeniepro.in` → Main Website (HTTPS padlock)
-- `https://reviewgeniepro.in/admin` → Check **URL Redirects → Authorized domains** (`.in`, `www.in`, `.app`, `www.app` all **Verified**)
+- `https://reviewgeniepro.in/admin` → Check **URL Redirects → Authorized domains** (`reviewgeniepro.in` & `www.reviewgeniepro.in` **Verified**)
+- *(Optional future: once `reviewgeniepro.app` DNS is linked, provision SSL and verify `https://reviewgeniepro.app/api/health`.)*
 
 Once verified, remove the custom domains inside **Lovable → Project Settings → Domains**.
 

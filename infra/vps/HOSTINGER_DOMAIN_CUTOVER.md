@@ -1,9 +1,9 @@
 # Connect Your Hostinger Domains (Lovable -> New Hostinger VPS)
 
-Simple step-by-step guide to move **both** domains you bought in Hostinger from **Lovable** to your new **Hostinger KVM 4 VPS**:
+Simple step-by-step guide to move your Hostinger domain to your new **Hostinger KVM 4 VPS**:
 
-- **Domain 1 (Main Website):** `reviewgeniepro.in` and `www.reviewgeniepro.in`
-- **Domain 2 (App Domain):** `reviewgeniepro.app` and `www.reviewgeniepro.app`
+- **Domain 1 (Main Website — Active):** `reviewgeniepro.in` and `www.reviewgeniepro.in`
+- **Domain 2 (Optional Future Secondary Domain):** `reviewgeniepro.app` and `www.reviewgeniepro.app` *(not linked yet — skip until ready)*
 
 > **Important:** You do **not** need a Supabase Cloud account. All database, auth, storage, Redis, and background workers run directly on your VPS.
 
@@ -18,7 +18,7 @@ Simple step-by-step guide to move **both** domains you bought in Hostinger from 
 
 ## Step 2: Update DNS Records in Hostinger (Remove Lovable Target)
 
-Do this for **both** `reviewgeniepro.in` and `reviewgeniepro.app`:
+Do this for `reviewgeniepro.in` (and optionally later for `reviewgeniepro.app` if you decide to link it):
 
 1. Go to **Hostinger hPanel** -> **Domains** -> click **Manage** next to the domain -> **DNS / Nameservers**.
 2. **Delete** the old Lovable `A` record(s) for `@` and `www` (or the old Lovable `CNAME` record for `www`).
@@ -30,11 +30,11 @@ Do this for **both** `reviewgeniepro.in` and `reviewgeniepro.app`:
 | `A` | `@` | `YOUR_VPS_IP` | `300` (5 min) |
 | `A` | `www` | `YOUR_VPS_IP` | `300` (5 min) |
 
-4. Repeat Steps 2–3 for the second domain (`reviewgeniepro.app`).
+4. *(Optional future)* Repeat Steps 2–3 for `reviewgeniepro.app` only if you want to link it later.
 5. **Wait 5–30 minutes** for DNS to update globally.
 
 ### Optional: Disconnect in Lovable
-After DNS points to your VPS (and you confirm the VPS site works), open **Lovable** -> **Project Settings -> Domains** and remove `reviewgeniepro.in` / `reviewgeniepro.app` there so Lovable stops trying to manage them.
+After DNS points to your VPS (and you confirm the VPS site works), open **Lovable** -> **Project Settings -> Domains** and remove `reviewgeniepro.in` (and `reviewgeniepro.app` if connected there) so Lovable stops trying to manage it.
 
 ---
 
@@ -45,11 +45,12 @@ From your computer or VPS terminal:
 ```bash
 dig +short reviewgeniepro.in
 dig +short www.reviewgeniepro.in
-dig +short reviewgeniepro.app
-dig +short www.reviewgeniepro.app
+# Optional future (only after linking reviewgeniepro.app):
+# dig +short reviewgeniepro.app
+# dig +short www.reviewgeniepro.app
 ```
 
-All 4 lines should print **your `YOUR_VPS_IP`**.
+Both active lines should print **your `YOUR_VPS_IP`**.
 
 ---
 
@@ -64,26 +65,27 @@ ssh root@YOUR_VPS_IP
 Then run **one command**:
 
 ```bash
-git clone https://github.com/gujarathivenkatesh5/regepro.git && cd regepro && sudo bash infra/vps/scripts/one-click-deploy.sh --domain reviewgeniepro.in --secondary-domain reviewgeniepro.app --email admin@reviewgeniepro.in
+git clone https://github.com/gujarathivenkatesh5/regepro.git && cd regepro && sudo bash infra/vps/scripts/one-click-deploy.sh --domain reviewgeniepro.in --email admin@reviewgeniepro.in
 ```
 
 This single script automatically:
 - Installs Docker, Nginx, Node 22, firewall, fail2ban, and swap
 - Generates all self-hosted Postgres/GoTrue/PostgREST/Redis keys in `/etc/reviewgeniepro/.env`
-- Runs all migrations (`01`–`21`), including the **Universal URL Redirect Manager**
-- Seeds and verifies both `reviewgeniepro.in` (+ `www`) and `reviewgeniepro.app` (+ `www`)
-- Provisions free Let's Encrypt **HTTPS SSL** certificates (with auto-renewal) for both domains
+- Runs all migrations, including the **Universal URL Redirect Manager**
+- Seeds and verifies `reviewgeniepro.in` (+ `www`), plus any optional `--secondary-domain` you pass later
+- Provisions free Let's Encrypt **HTTPS SSL** certificates (with auto-renewal) for `reviewgeniepro.in`
 - Builds and starts the web app + background worker with automatic health check & rollback
 
 ---
 
 ## Step 5: Already Deployed Before DNS Finished? (SSL Only)
 
-If you ran `one-click-deploy.sh --skip-ssl` earlier before DNS propagated, enable HTTPS on both domains once `dig` shows your VPS IP:
+If you ran `one-click-deploy.sh --skip-ssl` earlier before DNS propagated, enable HTTPS once `dig` shows your VPS IP:
 
 ```bash
 sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.in
-sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.app
+# Optional future secondary domain (skip until DNS points to this VPS):
+# sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewgeniepro.in reviewgeniepro.app
 ```
 
 ---
@@ -93,9 +95,8 @@ sudo bash /opt/reviewgeniepro/repo/infra/vps/scripts/ssl-setup.sh admin@reviewge
 Open these URLs in your browser:
 
 - `https://reviewgeniepro.in/api/health` -> should return `{"status":"ok",...}`
-- `https://reviewgeniepro.app/api/health` -> should return `{"status":"ok",...}`
 - `https://reviewgeniepro.in` -> main website loads with HTTPS padlock
-- `https://reviewgeniepro.in/admin` -> **URL Redirects -> Authorized domains** shows both `.in` and `.app` (+ `www`) as **Verified**
+- `https://reviewgeniepro.in/admin` -> **URL Redirects -> Authorized domains** shows `reviewgeniepro.in` and `www.reviewgeniepro.in` as **Verified**
 
 ---
 

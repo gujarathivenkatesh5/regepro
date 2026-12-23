@@ -82,9 +82,9 @@ cd /opt/reviewgeniepro/repo
 
 sudo bash infra/vps/scripts/one-click-deploy.sh \
   --repo https://github.com/gujarathivenkatesh5/regepro.git \
-  --domain reviewgeniepro.app \
-  --email admin@reviewgeniepro.app \
-  --admin-email admin@reviewgeniepro.app
+  --domain reviewgeniepro.in \
+  --email admin@reviewgeniepro.in \
+  --admin-email admin@reviewgeniepro.in
 ```
 
 Flags:
@@ -102,7 +102,7 @@ Then restart and verify:
 
 ```bash
 sudo systemctl restart reviewgeniepro-web reviewgeniepro-worker
-curl https://reviewgeniepro.app/api/health
+curl https://reviewgeniepro.in/api/health
 ```
 
 ### Updating an Existing VPS Deployment

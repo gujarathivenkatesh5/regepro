@@ -63,7 +63,7 @@ export function normalizeCustomDomain(
 export function domainVerificationRecords(
   domain: string,
   token: string,
-  targetHost = "reviewgeniepro.app",
+  targetHost = "reviewgeniepro.in",
 ) {
   const clean = domain.trim().toLowerCase();
   return [

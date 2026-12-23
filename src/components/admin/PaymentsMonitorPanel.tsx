@@ -37,7 +37,7 @@ export function PaymentsMonitorPanel() {
           {c.verifyError && <span className="text-destructive">{c.verifyError}</span>}
         </div>
         <p className="mt-2 text-xs text-muted-foreground">{data.webhook.lastEvent ? `Last webhook received ${new Date(data.webhook.lastEvent).toLocaleString("en-IN")}.` : "No webhook received yet."} Payments are only marked paid after the order is re-read from Razorpay, whatever the browser or webhook says.</p>
-        <p className="mt-2 text-xs text-muted-foreground">Webhook address: https://reviewgeniepro.app/api/public/razorpay-webhook — events: payment.captured, payment.authorized, payment.failed, order.paid, refund.created, refund.processed, refund.failed. Unsigned events are rejected; configure the same signing secret in the app and Razorpay.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Webhook address: https://reviewgeniepro.in/api/public/razorpay-webhook — events: payment.captured, payment.authorized, payment.failed, order.paid, refund.created, refund.processed, refund.failed. Unsigned events are rejected; configure the same signing secret in the app and Razorpay.</p>
       </SectionCard>
       <SectionCard title="Finance totals (last 90 days)" description="From the finance ledger: only payments confirmed by Razorpay and refunds Razorpay has processed. Pending or failed refunds never reduce the totals. This is cash received, not accounting revenue.">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

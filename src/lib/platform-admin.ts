@@ -244,7 +244,7 @@ export const BUILTIN_ROLE_DEFAULTS: Record<BuiltinRoleKey, BuiltinRoleDefault> =
     name: "Finance Admin",
     description: "Plans, payments, bills and renewals. No HR files, staff documents or security settings",
     readOnly: false,
-    permissions: cleanPermissions(["businesses.view", "payments.view"]),
+    permissions: cleanPermissions(["businesses.view", "payments.manage", "payments.view"]),
   },
   support_admin: {
     key: "support_admin",

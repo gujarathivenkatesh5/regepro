@@ -681,9 +681,21 @@ export function AdminTeamPanel() {
                 <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">
                   {r.permissions.length} permission(s): {r.permissions.map(permLabel).join(" · ") || "No access"}
                 </p>
-                {def && modified && (
+                {def && modified && diff && (
                   <p className="mt-1 text-[11px] text-muted-foreground">
                     Default: {def.permissions.length} permission(s)
+                    {diff.added.length > 0 && (
+                      <>
+                        {" "}· Extra: {diff.added.slice(0, 3).map(permLabel).join(", ")}
+                        {diff.added.length > 3 ? ` +${diff.added.length - 3} more` : ""}
+                      </>
+                    )}
+                    {diff.removed.length > 0 && (
+                      <>
+                        {" "}· Missing: {diff.removed.slice(0, 3).map(permLabel).join(", ")}
+                        {diff.removed.length > 3 ? ` +${diff.removed.length - 3} more` : ""}
+                      </>
+                    )}
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-1">
@@ -872,11 +884,11 @@ export function AdminTeamPanel() {
             <div className="space-y-3">
               <div>
                 <Label htmlFor="role-name">Name</Label>
-                <Input id="role-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                <Input id="role-name" disabled={Boolean(draft.is_system && !isMaster)} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
               </div>
               <div>
                 <Label htmlFor="role-desc">Description</Label>
-                <Input id="role-desc" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+                <Input id="role-desc" disabled={Boolean(draft.is_system && !isMaster)} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </div>
               {draft.is_system && !isMaster && (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
@@ -947,7 +959,7 @@ export function AdminTeamPanel() {
                       </Button>
                       {draft.read_only && (
                         <span className="w-full text-[11px] text-muted-foreground">
-                          Read-only role: only view permissions can be saved.
+                          Read-only role: only view permissions can be saved (use Duplicate to create a custom role with edit permissions).
                         </span>
                       )}
                     </>
@@ -965,78 +977,84 @@ export function AdminTeamPanel() {
                 />
               </div>
               <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-1">
-                {filteredPermGroups.map(({ group: g, perms }) => {
-                  const all = perms.every((p) => draft.permissions.includes(p.key));
-                  const reads = perms.filter((p) => p.read);
-                  return (
-                    <fieldset key={g} className="rounded-md border border-border p-2">
-                      <legend className="px-1 text-sm font-semibold">{g}</legend>
-                      <div className="mb-1 flex flex-wrap gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              permissions: all
-                                ? draft.permissions.filter((x) => !perms.some((p) => p.key === x))
-                                : [...new Set([...draft.permissions, ...perms.map((p) => p.key)])],
-                            })
-                          }
-                        >
-                          {all ? "Clear group" : "Allow all in group"}
-                        </Button>
-                        {reads.length > 0 && (
+                {(() => {
+                  const locked = Boolean(draft.is_system && !isMaster);
+                  return filteredPermGroups.map(({ group: g, perms }) => {
+                    const all = perms.every((p) => draft.permissions.includes(p.key));
+                    const reads = perms.filter((p) => p.read);
+                    return (
+                      <fieldset key={g} disabled={locked} className="rounded-md border border-border p-2 disabled:opacity-75">
+                        <legend className="px-1 text-sm font-semibold">{g}</legend>
+                        <div className="mb-1 flex flex-wrap gap-1">
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
+                            disabled={locked}
                             onClick={() =>
                               setDraft({
                                 ...draft,
-                                permissions: [
-                                  ...new Set([
-                                    ...draft.permissions.filter((x) => !perms.some((p) => p.key === x)),
-                                    ...reads.map((p) => p.key),
-                                  ]),
-                                ],
+                                permissions: all
+                                  ? draft.permissions.filter((x) => !perms.some((p) => p.key === x))
+                                  : [...new Set([...draft.permissions, ...perms.map((p) => p.key)])],
                               })
                             }
                           >
-                            Read-only
+                            {all ? "Clear group" : "Allow all in group"}
                           </Button>
-                        )}
-                      </div>
-                      {perms.map((p) => (
-                        <label key={p.key} className="flex items-start gap-2 py-0.5 text-sm">
-                          <Checkbox
-                            checked={draft.permissions.includes(p.key)}
-                            onCheckedChange={(v) =>
-                              setDraft({
-                                ...draft,
-                                permissions: v
-                                  ? [...draft.permissions, p.key]
-                                  : draft.permissions.filter((x) => x !== p.key),
-                              })
-                            }
-                          />
-                          <span>
-                            <span className="font-medium">{p.label}</span>
-                            {p.read && <span className="ml-1 text-xs text-muted-foreground">(read-only)</span>}
-                            <span className="block text-xs text-muted-foreground">{p.hint}</span>
-                          </span>
-                        </label>
-                      ))}
-                    </fieldset>
-                  );
-                })}
+                          {reads.length > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={locked}
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  permissions: [
+                                    ...new Set([
+                                      ...draft.permissions.filter((x) => !perms.some((p) => p.key === x)),
+                                      ...reads.map((p) => p.key),
+                                    ]),
+                                  ],
+                                })
+                              }
+                            >
+                              Read-only
+                            </Button>
+                          )}
+                        </div>
+                        {perms.map((p) => (
+                          <label key={p.key} className="flex items-start gap-2 py-0.5 text-sm">
+                            <Checkbox
+                              disabled={locked}
+                              checked={draft.permissions.includes(p.key)}
+                              onCheckedChange={(v) =>
+                                setDraft({
+                                  ...draft,
+                                  permissions: v
+                                    ? [...draft.permissions, p.key]
+                                    : draft.permissions.filter((x) => x !== p.key),
+                                })
+                              }
+                            />
+                            <span>
+                              <span className="font-medium">{p.label}</span>
+                              {p.read && <span className="ml-1 text-xs text-muted-foreground">(read-only)</span>}
+                              <span className="block text-xs text-muted-foreground">{p.hint}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    );
+                  });
+                })()}
                 {filteredPermGroups.length === 0 && (
                   <p className="py-4 text-center text-xs text-muted-foreground">No permissions match &ldquo;{permQuery}&rdquo;.</p>
                 )}
               </div>
               <label className="flex items-center gap-2 text-sm">
-                <Switch checked={draft.active} onCheckedChange={(v) => setDraft({ ...draft, active: v })} />
+                <Switch disabled={Boolean(draft.is_system && !isMaster)} checked={draft.active} onCheckedChange={(v) => setDraft({ ...draft, active: v })} />
                 Role switched on
               </label>
             </div>

@@ -1,11 +1,11 @@
 -- =============================================================================
 -- 24-roles-access-sync.sql
 -- Sync platform_permission_catalog() with all 67 PLATFORM_PERMISSIONS keys
--- (adds redirects.view & redirects.manage), grant the built-in super_admin role
--- every catalog permission, and prevent staff-row must_change_password flags
+-- (adds redirects.view & redirects.manage), sync built-in role defaults for
+-- super_admin, finance_admin, support_admin, and auditor (only when unmodified
+-- by a Master Admin), and prevent staff-row must_change_password flags
 -- from locking out Master Admin or active Super Admin accounts.
--- Safe, additive, idempotent. Leaves support_admin, auditor, and finance_admin
--- permissions untouched.
+-- Safe, additive, idempotent.
 -- =============================================================================
 
 CREATE OR REPLACE FUNCTION public.platform_permission_catalog()
@@ -26,17 +26,21 @@ AS $function$ SELECT ARRAY[
   'wallets.view','wallets.manage'
 ]::text[] $function$;
 
--- Sync built-in super_admin role so fresh/unmodified Super Admins hold every platform permission.
--- Guarded against audit_logs so intentional future edits to super_admin are never overwritten on deploy.
+-- Sync built-in role defaults so fresh/unmodified roles match BUILTIN_ROLE_DEFAULTS in src/lib/platform-admin.ts.
+-- Guarded against audit_logs so intentional Master Admin edits via Admin Team & Roles are never overwritten on deploy.
 -- (Master-exclusive tabs like businesses, deleted, brand, marketplace, categories,
 -- svg, qr_templates, and ads remain enforced as master-only in app/server guards.)
 UPDATE public.platform_admin_roles r
-SET permissions = (
-      SELECT array_agg(DISTINCT p ORDER BY p)
-      FROM unnest(public.platform_permission_catalog()) AS p
-    ),
+SET permissions = d.perms,
     updated_at = now()
-WHERE r.key = 'super_admin'
+FROM (
+  VALUES
+    ('auditor', ARRAY['activity.view','businesses.view','payments.view','support.view']::text[]),
+    ('finance_admin', ARRAY['businesses.view','payments.manage','payments.view']::text[]),
+    ('support_admin', ARRAY['businesses.view','support.view','viewas.start']::text[]),
+    ('super_admin', (SELECT array_agg(DISTINCT p ORDER BY p) FROM unnest(public.platform_permission_catalog()) AS p))
+) AS d(role_key, perms)
+WHERE r.key = d.role_key
   AND r.is_system = true
   AND NOT EXISTS (
     SELECT 1
@@ -44,10 +48,7 @@ WHERE r.key = 'super_admin'
     WHERE al.action = 'platform_role.saved'
       AND al.details ->> 'role' = r.id::text
   )
-  AND r.permissions IS DISTINCT FROM (
-    SELECT array_agg(DISTINCT p ORDER BY p)
-    FROM unnest(public.platform_permission_catalog()) AS p
-  );
+  AND r.permissions IS DISTINCT FROM d.perms;
 
 -- Prevent a test staff row's must_change_password flag from locking out the
 -- Master Admin or an active delegated Super Admin from managing businesses.

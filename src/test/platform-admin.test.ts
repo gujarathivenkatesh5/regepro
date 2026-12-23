@@ -33,12 +33,16 @@ describe("platform admin roles", () => {
     expect(canOpenTab(acc(["revoked.view"]), "smart")).toBe(true);
     expect(canOpenTab(acc(["revoked.view"]), "businesses")).toBe(false);
   });
-  it("finance admin sees payments but not HR-adjacent or security areas", () => {
-    const f = acc(["businesses.view", "payments.view"]);
+  it("finance admin sees payments and bills but not HR-adjacent or security areas", () => {
+    const f = acc(BUILTIN_ROLE_DEFAULTS.finance_admin.permissions);
     expect(canOpenTab(f, "finance")).toBe(true);
+    expect(canOpenTab(f, "billing")).toBe(true);
+    expect(canOpenTab(f, "plans")).toBe(true);
     expect(canOpenTab(f, "team")).toBe(false);
     expect(canOpenTab(f, "health")).toBe(false);
     expect(canOpenTab(f, "businesses")).toBe(false);
+    expect(canOpenTab(f, "access")).toBe(false);
+    expect(canOpenTab(f, "ai")).toBe(false);
   });
   it("Loyalty Centre opens for directory or growth admins only", () => {
     expect(canOpenTab(acc(["growth.manage"]), "loyalty")).toBe(true);
@@ -81,7 +85,7 @@ describe("platform admin roles", () => {
       "support_admin",
     ]);
     expect(readOnlyRoleAllows(BUILTIN_ROLE_DEFAULTS.auditor.permissions)).toBe(true);
-    expect(BUILTIN_ROLE_DEFAULTS.finance_admin.permissions).toEqual(["businesses.view", "payments.view"]);
+    expect(BUILTIN_ROLE_DEFAULTS.finance_admin.permissions).toEqual(["businesses.view", "payments.manage", "payments.view"]);
     expect(BUILTIN_ROLE_DEFAULTS.support_admin.permissions).toEqual(["businesses.view", "support.view", "viewas.start"]);
     expect(BUILTIN_ROLE_DEFAULTS.super_admin.permissions.length).toBe(PLATFORM_PERMISSIONS.length);
     expect(builtinRoleDefault("custom_role")).toBeNull();
@@ -91,7 +95,7 @@ describe("platform admin roles", () => {
       BUILTIN_ROLE_DEFAULTS.finance_admin.permissions,
     );
     expect(fullAccessDiff.isDefault).toBe(false);
-    expect(fullAccessDiff.added.length).toBe(PLATFORM_PERMISSIONS.length - 2);
+    expect(fullAccessDiff.added.length).toBe(PLATFORM_PERMISSIONS.length - 3);
     expect(fullAccessDiff.removed).toEqual([]);
 
     const exactDiff = rolePermissionDiff(

@@ -4,8 +4,8 @@ export const BRAND = {
   tagline: "Business Growth OS",
   website: "https://reviewgeniepro.in/",
   colors: { cyan: "#26D9E8", blue: "#5574FF", navy: "#101827", white: "#FFFFFF" },
-  /** Automated sender only; replies are not monitored. */
-  sender: { name: "ReviewGeniePro", email: "noreply@reviewgeniepro.app" },
+  /** Official ReviewGeniePro contact & outgoing email address. */
+  sender: { name: "ReviewGeniePro", email: "hello@reviewgeniepro.in" },
   logoSvg: "/reviewgeniepro-logo.svg",
   iconSvg: "/favicon.svg",
 } as const;

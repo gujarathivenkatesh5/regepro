@@ -5,7 +5,7 @@ export const COMPANY = {
   city: "Mumbai",
   region: "Maharashtra",
   country: "India",
-  email: "gujarathivenkatesh5@gmail.com",
+  email: "hello@reviewgeniepro.in",
   phone: "+91 88852 88817",
   lastUpdated: "23 November 2026",
 } as const;

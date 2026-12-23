@@ -27,7 +27,7 @@ export const emailCenterStatus = createServerFn({ method: "POST" })
     const senderDomain = (
       data.domain?.trim() ||
       from.email.split("@")[1] ||
-      "reviewgeniepro.app"
+      "reviewgeniepro.in"
     ).toLowerCase();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const logsRes = await supabaseAdmin

@@ -30,6 +30,43 @@ export function isMobileLoginEmail(email: string): boolean {
   return email.toLowerCase().endsWith(`@${MOBILE_LOGIN_DOMAIN}`);
 }
 
+/** Formats an internal mobile login address back into a human-readable phone number, or null for real emails. */
+export function formatMobileFromLoginEmail(email: string): string | null {
+  if (!isMobileLoginEmail(email)) return null;
+  const digits = email.slice(1, email.indexOf("@"));
+  if (!/^m/.test(email.toLowerCase()) || !/^\d{10,15}$/.test(digits)) return null;
+  return digits.startsWith("91") && digits.length === 12
+    ? `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`
+    : `+${digits}`;
+}
+
+/**
+ * Normalizes a mobile number using an optional selected country dial code (defaults to India "91").
+ * Numbers written with "+" or "00" keep their own country code regardless of the selected dropdown.
+ */
+export function normalizeMobileWithDialCode(input: string, dialCode = "91"): string {
+  const trimmed = input.trim();
+  const rawDigits = trimmed.replace(/\D/g, "");
+  if (!rawDigits) return "";
+  if (trimmed.startsWith("+")) return rawDigits;
+  if (trimmed.startsWith("00") && rawDigits.length > 2) return rawDigits.slice(2);
+  const cc = dialCode.replace(/\D/g, "") || "91";
+  const national = rawDigits.startsWith("0") && rawDigits.length >= 10 ? rawDigits.slice(1) : rawDigits;
+  if (national.length >= 11 && national.length <= 15) return national;
+  if (cc === "91" && national.length === 10) return `91${national}`;
+  if (national.startsWith(cc) && national.length >= cc.length + 7 && national.length <= 15) return national;
+  return `${cc}${national}`;
+}
+
+/** Validates normalized digits for customer wallet mobile login across India and international numbers. */
+export function isValidWalletMobile(normalizedDigits: string): boolean {
+  if (!/^[1-9]\d{9,14}$/.test(normalizedDigits)) return false;
+  if (normalizedDigits.startsWith("91") && normalizedDigits.length === 12) {
+    return /^91[6-9]\d{9}$/.test(normalizedDigits);
+  }
+  return true;
+}
+
 /** At least 8 characters with a letter and a number. */
 export function passwordStrongEnough(pw: string): boolean {
   return pw.length >= MIN_PASSWORD_LENGTH && /[A-Za-z]/.test(pw) && /\d/.test(pw);

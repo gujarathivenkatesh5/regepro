@@ -22,7 +22,7 @@ export interface WebPushSendResult {
   gone?: boolean;
 }
 
-const DEFAULT_VAPID_SUBJECT = "mailto:support@reviewgeniepro.app";
+const DEFAULT_VAPID_SUBJECT = "mailto:hello@reviewgeniepro.in";
 
 function getVapidConfig(): { publicKey: string; privateKey: string; subject: string } | null {
   const publicKey = (process.env["VAPID_PUBLIC_KEY"] ?? "").trim();

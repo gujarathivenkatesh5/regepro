@@ -77,7 +77,7 @@ export function EmailDomainAdminPanel() {
             <p className="text-xs text-muted-foreground">
               Active sender:{" "}
               <span className="font-mono text-foreground">
-                {s?.from.email ?? "noreply@reviewgeniepro.app"}
+                {s?.from.email ?? "hello@reviewgeniepro.in"}
               </span>
             </p>
             <div className="flex flex-wrap gap-2">
@@ -152,7 +152,7 @@ export function EmailDomainAdminPanel() {
                 type="email"
                 value={testTo}
                 onChange={(e) => setTestTo(e.target.value)}
-                placeholder="you@reviewgeniepro.app"
+                placeholder="hello@reviewgeniepro.in"
               />
             </div>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">

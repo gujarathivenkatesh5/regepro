@@ -37,7 +37,7 @@ export const BRAND_DEFAULTS: BrandSettings = {
   whatsapp_target: "primary",
   whatsapp_enabled: true,
   whatsapp_message: "Hi ReviewGeniePro team, I would like to know more about growing my business with you.",
-  brand_email: "",
+  brand_email: "hello@reviewgeniepro.in",
   tagline: "Grow Your Business With Us",
   announcement: "Request a free consultation — call or WhatsApp our team",
   announcement_enabled: true,

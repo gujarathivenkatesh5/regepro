@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import QRCode from "qrcode";
 import { toast } from "sonner";
-import { ChevronDown, Gift, Loader2, LogOut, Mail, Plus, Stamp, Wallet } from "lucide-react";
+import { ChevronDown, Gift, Loader2, LogOut, Mail, Phone, Plus, Stamp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,8 +14,11 @@ import { CounterCode, cardAccent } from "@/components/loyalty/CustomerCardParts"
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-auth";
 import { db } from "@/lib/db";
+import { formatMobileFromLoginEmail, isValidWalletMobile, normalizeMobileWithDialCode, passwordStrongEnough } from "@/lib/account-rules";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
+import { walletSignInWithMobile, walletSignUpWithMobile } from "@/lib/wallet-auth.functions";
+import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
 import { publicOrigin } from "@/lib/public-origin";
 
@@ -42,11 +46,20 @@ function WalletPage() {
 }
 
 function WalletSignIn({ add }: { add?: string | undefined }) {
+  const signInMobile = useServerFn(walletSignInWithMobile);
+  const signUpMobile = useServerFn(walletSignUpWithMobile);
+  const [method, setMethod] = useState<"mobile" | "email">("mobile");
+  const [mobileMode, setMobileMode] = useState<"signin" | "signup">("signin");
+  const [countryIso, setCountryIso] = useState("IN");
+  const [mobile, setMobile] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const selectedDial = ALL_COUNTRY_OPTIONS.find((c) => c.iso === countryIso)?.dialCode ?? "91";
   const back = () => { const u = new URL("/wallet", window.location.origin); if (add) u.searchParams.set("add", add); return u.toString(); };
-  async function submit(e: FormEvent) {
+  async function submitEmail(e: FormEvent) {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("Please enter a valid email address"); return; }
     setBusy(true);
@@ -55,14 +68,103 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
     if (error) toast.error(/rate|seconds/i.test(error.message) ? "Please wait a minute before asking for another link." : "Couldn't send the sign-in link. Please try again.");
     else setSent(true);
   }
+  async function submitMobile(e: FormEvent) {
+    e.preventDefault();
+    const normalized = normalizeMobileWithDialCode(mobile, selectedDial);
+    if (!isValidWalletMobile(normalized)) {
+      toast.error("Please enter a valid mobile number");
+      return;
+    }
+    if (mobileMode === "signup" && !passwordStrongEnough(password)) {
+      toast.error("Use at least 8 characters with a letter and a number");
+      return;
+    }
+    if (!password) {
+      toast.error("Enter your password");
+      return;
+    }
+    setBusy(true);
+    try {
+      const tokens = mobileMode === "signup"
+        ? await signUpMobile({ data: { mobile, dialCode: selectedDial, password, name: name.trim() } })
+        : await signInMobile({ data: { mobile, dialCode: selectedDial, password } });
+      const { error } = await supabase.auth.setSession(tokens);
+      if (error) throw error;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't sign in");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <PublicShell title="My loyalty wallet" subtitle="All your stamp cards and rewards, on any phone or computer">
       <InstallApp />
       {add && <p className="glass rounded-2xl p-4 text-center text-sm">Sign in to save card <span className="code-text">{add}</span> to your wallet.</p>}
-      {sent ? (
+      <div className="glass grid grid-cols-2 gap-1.5 rounded-2xl p-1.5" role="tablist" aria-label="Sign in method">
+        <Button type="button" role="tab" aria-selected={method === "mobile"} variant={method === "mobile" ? "default" : "ghost"} onClick={() => { setMethod("mobile"); setSent(false); }}>
+          <Phone className="size-4" /> Mobile number
+        </Button>
+        <Button type="button" role="tab" aria-selected={method === "email"} variant={method === "email" ? "default" : "ghost"} onClick={() => setMethod("email")}>
+          <Mail className="size-4" /> Email link
+        </Button>
+      </div>
+      {method === "mobile" ? (
+        <form onSubmit={submitMobile} className="glass grid gap-3 rounded-2xl p-5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/50 p-1">
+            <Button type="button" size="sm" variant={mobileMode === "signin" ? "secondary" : "ghost"} onClick={() => setMobileMode("signin")}>Sign in</Button>
+            <Button type="button" size="sm" variant={mobileMode === "signup" ? "secondary" : "ghost"} onClick={() => setMobileMode("signup")}>Create wallet</Button>
+          </div>
+          {mobileMode === "signup" && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="w-name">Your name (optional)</Label>
+              <Input id="w-name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+          )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="w-mobile">Mobile number</Label>
+            <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2">
+              <select
+                aria-label="Country dial code"
+                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                value={countryIso}
+                onChange={(e) => setCountryIso(e.target.value)}
+              >
+                {ALL_COUNTRY_OPTIONS.map((c) => (
+                  <option key={c.iso} value={c.iso}>{c.iso} (+{c.dialCode})</option>
+                ))}
+              </select>
+              <Input
+                id="w-mobile"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder={countryIso === "IN" ? "98765 43210" : "Phone number"}
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">Works for India and international numbers (you can also type +country code).</p>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="w-password">Password</Label>
+            <Input
+              id="w-password"
+              type="password"
+              autoComplete={mobileMode === "signup" ? "new-password" : "current-password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {mobileMode === "signup" && <p className="text-xs text-muted-foreground">At least 8 characters with a letter and a number.</p>}
+          </div>
+          <Button type="submit" variant="hero" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />} {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to my wallet"}
+          </Button>
+          <p className="text-xs text-muted-foreground">You don't need an account to collect stamps. Cards are added using your private card code so nobody can view your cards just by typing your number.</p>
+        </form>
+      ) : sent ? (
         <div className="glass grid gap-2 rounded-2xl p-5 text-center"><Mail className="mx-auto h-8 w-8 text-primary" /><p className="font-medium">Check your email</p><p className="text-sm text-muted-foreground">We sent a sign-in link to {email}. Open it on this device to see your wallet.</p><Button variant="ghost" onClick={() => setSent(false)}>Use another email</Button></div>
       ) : (
-        <form onSubmit={submit} className="glass grid gap-3 rounded-2xl p-5">
+        <form onSubmit={submitEmail} className="glass grid gap-3 rounded-2xl p-5">
           <div className="grid gap-1.5"><Label htmlFor="w-email">Email</Label><Input id="w-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
           <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Email me a sign-in link</Button>
           <p className="text-xs text-muted-foreground">No password needed. You don't need an account to collect stamps; the wallet just keeps your cards together.</p>
@@ -107,7 +209,7 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
   const cards = data ?? [];
   const sum = (k: "stamps" | "rewards_available" | "rewards_redeemed") => cards.reduce((a, c) => a + c[k], 0);
   return (
-    <PublicShell title="My loyalty wallet" subtitle={email}>
+    <PublicShell title="My loyalty wallet" subtitle={formatMobileFromLoginEmail(email) ?? email}>
       <InstallApp />
       <div className="grid grid-cols-3 gap-2 text-center">
         {[["Cards", cards.length], ["Rewards ready", sum("rewards_available")], ["Rewards used", sum("rewards_redeemed")]].map(([l, v]) => (

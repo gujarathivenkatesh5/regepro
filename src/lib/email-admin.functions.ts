@@ -21,8 +21,17 @@ export const emailCenterStatus = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireAdminPerm(context.supabase);
-    const { activeEmailProvider, checkEmailDns, defaultFromAddress, emailConfigured } =
-      await import("./email.server");
+    const {
+      activeEmailProvider,
+      checkEmailDns,
+      configuredEmailProviders,
+      defaultFromAddress,
+      emailConfigured,
+      fallbackEmailProvider,
+      resendConfigured,
+      smtpConfigured,
+    } = await import("./email.server");
+    const { redisConfigured } = await import("./redis.server");
     const from = defaultFromAddress();
     const senderDomain = (
       data.domain?.trim() ||
@@ -52,12 +61,24 @@ export const emailCenterStatus = createServerFn({ method: "POST" })
     }>;
 
     const dns = data.checkDns ? await checkEmailDns(senderDomain) : null;
+    const smtpHostSet = Boolean((process.env["SMTP_HOST"] ?? "").trim());
+    const smtpFromSet = Boolean(
+      (process.env["SMTP_FROM"] || process.env["EMAIL_FROM"] || "").trim(),
+    );
     return {
       configured: emailConfigured(),
       provider: activeEmailProvider(),
+      fallbackProvider: fallbackEmailProvider(),
+      providers: {
+        ordered: configuredEmailProviders(),
+        smtp: smtpConfigured(),
+        resend: resendConfigured(),
+        missingSmtpFrom: smtpHostSet && !smtpFromSet,
+        queueConfigured: redisConfigured(),
+      },
       from,
       senderDomain,
-      smtpHost: (process.env["SMTP_HOST"] ?? "").trim() ? "Configured" : "",
+      smtpHost: smtpHostSet ? "Configured" : "",
       dns,
       stats: {
         total: logs.length,
@@ -105,6 +126,9 @@ export const sendAdminTestEmail = createServerFn({ method: "POST" })
         ok: true,
         mode: r.queued ? "queued" : "direct",
         ...(r.jobId ? { jobId: r.jobId } : {}),
+        ...(r.provider ? { provider: r.provider } : {}),
+        fallbackUsed: Boolean(r.fallbackUsed),
+        ...(r.primaryError ? { primaryError: r.primaryError } : {}),
       };
     }
     const r = await sendEmail(payload);
@@ -112,6 +136,8 @@ export const sendAdminTestEmail = createServerFn({ method: "POST" })
       ok: true,
       mode: "direct",
       provider: r.provider,
+      fallbackUsed: r.fallbackUsed,
+      ...(r.primaryError ? { primaryError: r.primaryError } : {}),
       ...(r.messageId ? { messageId: r.messageId } : {}),
     };
   });

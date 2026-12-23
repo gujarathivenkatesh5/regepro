@@ -30,20 +30,33 @@ export function onCloudRecovered(listener: () => void): () => void {
   return () => { recoveryListeners.delete(listener); };
 }
 
-async function probe(): Promise<boolean> {
-  const url = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
-  if (!url || !key) return false;
+async function fetchOk(url: string, headers?: Record<string, string>): Promise<boolean> {
   const controller = new AbortController();
   const abort = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/health`, { headers: { apikey: key }, cache: "no-store", signal: controller.signal });
+    const response = await fetch(url, {
+      ...(headers ? { headers } : {}),
+      cache: "no-store",
+      signal: controller.signal,
+    });
     return response.ok;
   } catch {
     return false;
   } finally {
     clearTimeout(abort);
   }
+}
+
+async function probe(): Promise<boolean> {
+  const url = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
+  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined;
+  // Prefer same-origin /api/health when GoTrue health is unavailable or rate-limited
+  // so auth throttling or CORS quirks never trigger a false "cloud unavailable" banner.
+  if (url && key) {
+    const authOk = await fetchOk(`${url.replace(/\/+$/, "")}/auth/v1/health`, { apikey: key });
+    if (authOk) return true;
+  }
+  return fetchOk("/api/health");
 }
 
 function schedule() {
@@ -118,7 +131,16 @@ function watchFetch() {
     } catch { /* unreadable request: not watched */ }
     try {
       const response = await original(input, init);
-      if (answerSuggestsOutage(watched, response.status)) suspectCloudFailure();
+      if (watched && response.ok && state.status === "cloud_unavailable") {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        attempt = 0;
+        timeouts = 0;
+        set({ status: "ok", since: null, checking: false });
+        recoveryListeners.forEach((listener) => listener());
+      } else if (answerSuggestsOutage(watched, response.status)) {
+        suspectCloudFailure();
+      }
       return response;
     } catch (error) {
       const aborted = error instanceof DOMException && error.name === "AbortError";

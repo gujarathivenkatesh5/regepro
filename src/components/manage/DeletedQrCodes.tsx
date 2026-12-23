@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import { canRestore, daysLeft, purgeEligible, recoveryEndsAt, DEFAULT_QR_RETENTION_DAYS } from "@/lib/qr-retention";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { SectionCard } from "./shared";
 
 export function DeletedQrCodes({ businessId }: { businessId?: string }) {
   const qc = useQueryClient();
@@ -103,18 +104,65 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
   const now = new Date();
   const purgeRows = (query.data ?? []).filter((r) => purgeIds?.includes(r.id));
   const needsOverride = purgeRows.some((r) => r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days));
-  return <section className="space-y-3">
-    <h3 className="text-lg font-semibold">Deleted QR Codes{!businessId ? " · Review links" : ""}</h3>
-    <div className="flex flex-wrap gap-2"><Search className="my-auto size-4 text-muted-foreground" /><Input aria-label="Search deleted QR codes" className="max-w-sm" value={search} onChange={(e) => { setSearch(e.target.value); setSelected(new Set()); }} placeholder="Search name, QR ID or type" /><Button variant="outline" disabled={!selected.size || restore.isPending} onClick={() => restore.mutate([...selected])}><RotateCcw /> Restore selected</Button><Button variant="outline" disabled={!selected.size || purge.isPending} onClick={() => setPurgeIds([...selected])}><Trash2 /> Delete permanently</Button></div>
-    <p className="text-sm text-muted-foreground">Deleted QR codes can be restored for {days} days. After that they are permanently deleted automatically, and their QR IDs are never reused.</p>
-    {adminView && <div className="flex flex-wrap items-end gap-2"><label className="grid gap-1 text-sm">Recovery period (days)<Input type="number" min={1} max={3650} className="w-32" value={daysDraft || String(days)} onChange={(e) => setDaysDraft(e.target.value)} /></label><Button variant="outline" disabled={saveDays.isPending || !daysDraft || Number(daysDraft) === days} onClick={() => { const n = Math.round(Number(daysDraft)); if (!(n >= 1 && n <= 3650)) { toast.error("Enter between 1 and 3650 days"); return; } saveDays.mutate(n); }}>Save period</Button></div>}
-    {query.error ? <div role="alert"><p className="text-destructive">Deleted QR codes could not be loaded.</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></div> : query.isLoading ? <p className="text-muted-foreground">Loading…</p> : rows.length === 0 ? <p className="text-sm text-muted-foreground">No deleted QR codes.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="text-muted-foreground"><th><Checkbox aria-label="Select all deleted QR codes" checked={rows.length > 0 && rows.every((r) => selected.has(r.id))} onCheckedChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th><th>QR name / ID</th>{!businessId && <th>Business</th>}<th>Type</th><th>Deleted</th><th>Recovery</th><th>Previous state</th><th>Actions</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-3"><Checkbox aria-label={`Select deleted ${r.code}`} checked={selected.has(r.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(r.id); else next.delete(r.id); return next; })} /></td><td><p className="font-medium">{r.label}</p><p className="font-mono text-xs">{r.code}</p></td>{!businessId && <td className="font-mono text-xs break-all">{r.business_id}</td>}<td>{r.kind}</td><td className="max-w-64"><p>{r.deleted_at ? new Date(r.deleted_at).toLocaleString() : "—"}</p><p className="break-all text-xs text-muted-foreground">By {r.deleted_by ?? "Unknown"}</p><p className="text-xs">{r.deletion_reason}</p></td><td className="text-xs">{r.deleted_at ? (purgeEligible(r.deleted_at, r.recovery_until, now, days) ? <span className="text-destructive">Ended — ready for permanent deletion</span> : <span>{daysLeft(r.deleted_at, r.recovery_until, now, days)} days left<br /><span className="text-muted-foreground">until {recoveryEndsAt(r.deleted_at, r.recovery_until, days).toLocaleDateString()}</span></span>) : "—"}</td><td>{r.active_before_delete ? "Active" : "Inactive"}</td><td><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Deletion history ${r.code}`} onClick={() => setHistoryId(r.id)}><History /></Button><Button variant="outline" disabled={restore.isPending || !r.deleted_at || !canRestore(r.deleted_at, r.recovery_until, adminView, now, days)} title={r.deleted_at && !canRestore(r.deleted_at, r.recovery_until, adminView, now, days) ? "The recovery period has ended" : undefined} onClick={() => restore.mutate([r.id])}><RotateCcw /> Restore</Button><Button variant="ghost" size="icon" disabled={purge.isPending || (!adminView && !!r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days))} title={!adminView && r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days) ? "Available when the recovery period ends" : "Delete permanently"} aria-label={`Permanently delete ${r.code}`} onClick={() => setPurgeIds([r.id])}><Trash2 /></Button></div></td></tr>)}</tbody></table></div>}
-    <Dialog open={!!historyId} onOpenChange={(open) => { if (!open) setHistoryId(null); }}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>QR deletion history</DialogTitle></DialogHeader>{history.error ? <p role="alert" className="text-destructive">History could not be loaded.</p> : history.isLoading ? <p>Loading…</p> : <pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(history.data, null, 2)}</pre>}</DialogContent></Dialog>
+  return <SectionCard
+    title={`Deleted QR Codes${!businessId ? " · Review links" : ""}`}
+    description={`Deleted QR codes can be restored for ${days} days. After that they are permanently deleted automatically, and their QR IDs are never reused.`}
+  >
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label="Search deleted QR codes" className="pl-9" value={search} onChange={(e) => { setSearch(e.target.value); setSelected(new Set()); }} placeholder="Search name, QR ID or type" />
+        </div>
+        <Button size="sm" variant="outline" disabled={!selected.size || restore.isPending} onClick={() => restore.mutate([...selected])}><RotateCcw /> Restore selected</Button>
+        <Button size="sm" variant="outline" disabled={!selected.size || purge.isPending} onClick={() => setPurgeIds([...selected])}><Trash2 /> Delete permanently</Button>
+      </div>
+      {adminView && <div className="flex flex-wrap items-end gap-2"><label className="grid gap-1 text-sm">Recovery period (days)<Input type="number" min={1} max={3650} className="w-32" value={daysDraft || String(days)} onChange={(e) => setDaysDraft(e.target.value)} /></label><Button size="sm" variant="outline" disabled={saveDays.isPending || !daysDraft || Number(daysDraft) === days} onClick={() => { const n = Math.round(Number(daysDraft)); if (!(n >= 1 && n <= 3650)) { toast.error("Enter between 1 and 3650 days"); return; } saveDays.mutate(n); }}>Save period</Button></div>}
+      {query.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">Deleted QR codes could not be loaded.</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Retry</Button></div> : query.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : rows.length === 0 ? <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">No deleted QR codes.</p> : (
+        <div className="overflow-x-auto rounded-xl border border-border/70">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="bg-secondary/35 text-xs font-medium text-muted-foreground">
+              <tr>
+                <th className="w-10 px-3 py-2.5"><Checkbox aria-label="Select all deleted QR codes" checked={rows.length > 0 && rows.every((r) => selected.has(r.id))} onCheckedChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+                <th className="px-3 py-2.5">QR name / ID</th>
+                {!businessId && <th className="px-3 py-2.5">Business</th>}
+                <th className="px-3 py-2.5">Type</th>
+                <th className="px-3 py-2.5">Deleted</th>
+                <th className="px-3 py-2.5">Recovery</th>
+                <th className="px-3 py-2.5">Previous state</th>
+                <th className="px-3 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {rows.map((r) => (
+                <tr key={r.id} className="transition-colors hover:bg-muted/30">
+                  <td className="px-3 py-2.5"><Checkbox aria-label={`Select deleted ${r.code}`} checked={selected.has(r.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(r.id); else next.delete(r.id); return next; })} /></td>
+                  <td className="px-3 py-2.5"><p className="font-medium">{r.label}</p><p className="font-mono text-[11px] text-muted-foreground">{r.code}</p></td>
+                  {!businessId && <td className="px-3 py-2.5 font-mono text-xs break-all">{r.business_id}</td>}
+                  <td className="px-3 py-2.5"><span className="inline-flex rounded-full border border-border/70 bg-secondary/40 px-2 py-0.5 text-[11px] font-medium capitalize">{r.kind}</span></td>
+                  <td className="max-w-64 px-3 py-2.5"><p className="text-xs">{r.deleted_at ? new Date(r.deleted_at).toLocaleString() : "—"}</p><p className="truncate text-[11px] text-muted-foreground">{r.deletion_reason || "Removed"}</p></td>
+                  <td className="px-3 py-2.5 text-xs">{r.deleted_at ? (purgeEligible(r.deleted_at, r.recovery_until, now, days) ? <span className="text-destructive">Ended — ready for permanent deletion</span> : <span>{daysLeft(r.deleted_at, r.recovery_until, now, days)} days left<br /><span className="text-muted-foreground">until {recoveryEndsAt(r.deleted_at, r.recovery_until, days).toLocaleDateString()}</span></span>) : "—"}</td>
+                  <td className="px-3 py-2.5 text-xs">{r.active_before_delete ? "Active" : "Inactive"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <Button variant="ghost" size="icon" className="size-8" title="History" aria-label={`Deletion history ${r.code}`} onClick={() => setHistoryId(r.id)}><History className="size-4" /></Button>
+                      <Button size="sm" variant="outline" disabled={restore.isPending || !r.deleted_at || !canRestore(r.deleted_at, r.recovery_until, adminView, now, days)} title={r.deleted_at && !canRestore(r.deleted_at, r.recovery_until, adminView, now, days) ? "The recovery period has ended" : undefined} onClick={() => restore.mutate([r.id])}><RotateCcw className="size-3.5" /> Restore</Button>
+                      <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={purge.isPending || (!adminView && !!r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days))} title={!adminView && r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days) ? "Available when the recovery period ends" : "Delete permanently"} aria-label={`Permanently delete ${r.code}`} onClick={() => setPurgeIds([r.id])}><Trash2 className="size-4" /></Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+    <Dialog open={!!historyId} onOpenChange={(open) => { if (!open) setHistoryId(null); }}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>QR deletion history</DialogTitle></DialogHeader>{history.error ? <p role="alert" className="text-destructive">History could not be loaded.</p> : history.isLoading ? <p>Loading…</p> : <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">{JSON.stringify(history.data, null, 2)}</pre>}</DialogContent></Dialog>
     <Dialog open={!!purgeIds} onOpenChange={(open) => { if (!open) { setPurgeIds(null); setPurgeReason(""); } }}><DialogContent><DialogHeader><DialogTitle>Delete {purgeIds?.length ?? 0} QR code{purgeIds?.length === 1 ? "" : "s"} permanently?</DialogTitle></DialogHeader>
       <p className="text-sm">This cannot be undone. The QR codes stop working for good and their QR IDs are reserved so they are never reused. Reviews, customers and other records are kept.</p>
       {needsOverride && (adminView ? <p className="text-sm text-destructive">Some of these are still in their recovery period. As Master Admin you can delete them early; give a reason (it is saved in the activity log).</p> : <p className="text-sm text-destructive">Some of these are still in their recovery period and will be skipped.</p>)}
       {adminView && needsOverride && <Textarea aria-label="Reason for early deletion" value={purgeReason} onChange={(e) => setPurgeReason(e.target.value)} placeholder="Reason (at least 5 characters)" />}
       <DialogFooter><Button variant="outline" onClick={() => setPurgeIds(null)}>Cancel</Button><Button variant="destructive" disabled={purge.isPending || (adminView && needsOverride && purgeReason.trim().length < 5)} onClick={() => purgeIds && purge.mutate({ ids: purgeIds, override: adminView && needsOverride, reason: purgeReason.trim() || "Recovery period ended" })}>Delete permanently</Button></DialogFooter>
     </DialogContent></Dialog>
-  </section>;
+  </SectionCard>;
 }

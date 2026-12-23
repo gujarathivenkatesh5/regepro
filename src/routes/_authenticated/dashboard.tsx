@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AppHeader } from "@/components/AppHeader";
 import { RegisterBusinessDialog } from "@/components/RegisterBusinessDialog";
-import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useWorkplaces } from "@/hooks/use-workplaces";
 import { getBusinessType } from "@/lib/business-types";
@@ -56,24 +57,28 @@ function Dashboard() {
   const selectedPlanName =
     PUBLIC_PLANS.find((item) => item.id === selectedPlan)?.name ?? selectedPlan;
   const { user } = useSession();
-  const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data: isAdmin, isLoading: adminLoading } = useIsAdmin(user?.id);
+  const { data: access, isLoading: accessLoading } = usePlatformAccess(user?.id);
+  const hasAdmin = !!isAdmin || (!!access && hasAnyAdminAccess(access));
   const { data = [], isLoading, error } = usePortfolio();
   const { data: workplaces, isLoading: wpLoading } = useWorkplaces();
   const navigate = useNavigate();
-  // Team members who don't own a business land on their work page instead of an empty list.
+  // Team members who don't own a business or hold platform admin access land on their work page.
   useEffect(() => {
     if (
       !selectedPlan &&
       !isLoading &&
       !wpLoading &&
+      !adminLoading &&
+      !accessLoading &&
       !error &&
       data.length === 0 &&
-      !isAdmin &&
+      !hasAdmin &&
       (workplaces?.length ?? 0) > 0
     ) {
       navigate({ to: "/work", replace: true });
     }
-  }, [selectedPlan, isLoading, wpLoading, error, data.length, isAdmin, workplaces, navigate]);
+  }, [selectedPlan, isLoading, wpLoading, adminLoading, accessLoading, error, data.length, hasAdmin, workplaces, navigate]);
 
   // Finishes a /register sign-up that waited for email confirmation: creates the saved business once and applies the partner referral.
   const attach = useServerFn(attachReferral);
@@ -149,9 +154,9 @@ function Dashboard() {
             <Button asChild variant="ghost">
               <Link to="/affiliate">Affiliate programme</Link>
             </Button>
-            {isAdmin && (
+            {hasAdmin && (
               <Button asChild variant="glass">
-                <Link to="/admin">Admin: create for a client</Link>
+                <Link to="/admin">{isAdmin ? "Admin: create for a client" : "Open Admin Control Tower"}</Link>
               </Button>
             )}
             <RegisterBusinessDialog

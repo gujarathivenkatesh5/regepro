@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   generateTempPassword,
+  isMobileLoginEmail,
   isValidMobile,
   mobileLoginEmail,
   normalizeMobile,
@@ -64,7 +65,12 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
-      .object({ businessId, password: z.string().max(200).default(""), owner: ownerFields })
+      .object({
+        businessId,
+        password: z.string().max(200).default(""),
+        sendEmail: z.boolean().default(true),
+        owner: ownerFields,
+      })
       .refine((v) => !v.password || passwordStrongEnough(v.password), {
         message: "Initial password needs 8+ characters with a letter and a number (or leave it empty to generate one).",
       })
@@ -98,13 +104,24 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
         const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
         if (link.error) throw new Error("Couldn't link this owner to the business. Please try again.");
         await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "owner.linked_existing_account", details: { email } });
-        return { linkedExisting: true, loginEmail: email, mobile, password: null as string | null };
+        return {
+          linkedExisting: true,
+          loginEmail: email,
+          mobile,
+          password: null as string | null,
+          emailSent: false,
+          emailError: null as string | null,
+          emailProvider: null as string | null,
+          fallbackUsed: false,
+        };
       }
       console.error("createUser failed", created.error?.message);
       throw new Error("Couldn't create the owner login. Please check the details and try again.");
     }
 
     const userId = created.data.user.id;
+    const { data: biz } = await admin.from("businesses").select("name").eq("id", data.businessId).maybeSingle();
+    const canEmail = data.sendEmail && !isMobileLoginEmail(email);
     const ins = await admin.from("owner_accounts").insert({
       user_id: userId,
       business_id: data.businessId,
@@ -113,6 +130,7 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
       mobile,
       must_change_password: true,
       temp_password_expires_at: expiry(),
+      credentials_delivered: false,
     });
     if (ins.error) {
       await admin.auth.admin.deleteUser(userId);
@@ -120,33 +138,80 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     }
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
     if (link.error) throw new Error("Owner login was created, but linking it to the business failed. Please try again.");
+    const mail = canEmail
+      ? await sendCredentialsEmail({
+          to: email,
+          badge: "Owner Login",
+          heading: `Welcome to ${biz?.name?.trim() || "ReviewGeniePro"}`,
+          subject: `Your owner login for ${biz?.name?.trim() || "ReviewGeniePro"}`,
+          greeting: data.owner.fullName ? `Hi ${data.owner.fullName},` : "Hello,",
+          intro: `Your owner login for ${biz?.name?.trim() || "your business"} (${data.businessId}) is ready.`,
+          password,
+          note: `Please change this temporary password at first sign-in (expires in ${TEMP_PASSWORD_DAYS} days).`,
+          template: "owner_login",
+          actorId: context.userId,
+        })
+      : { emailSent: false, emailError: null as string | null, emailProvider: null as string | null, fallbackUsed: false };
+    if (mail.emailSent) {
+      await admin.from("owner_accounts").update({ credentials_delivered: true }).eq("user_id", userId);
+    }
     await admin.from("audit_logs").insert({
       actor_id: context.userId,
       business_id: data.businessId,
       action: "owner.created",
-      details: { email, mobile, generated_password: !data.password },
+      details: { email, mobile, generated_password: !data.password, email_sent: mail.emailSent, provider: mail.emailProvider, fallback_used: mail.fallbackUsed },
     });
-    return { linkedExisting: false, loginEmail: email, mobile, password };
+    return { linkedExisting: false, loginEmail: email, mobile, password, ...mail };
   });
 
-/** Issue a new temporary password (reset, never reveal). Shown once to the admin. */
+/** Issue a new temporary password (reset, never reveal). Optionally emails it and always returns once as fallback. */
 export const resetOwnerPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ businessId, sendEmail: z.boolean().default(true) }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
-    const { data: acc } = await admin.from("owner_accounts").select("user_id").eq("business_id", data.businessId).maybeSingle();
+    const [{ data: acc }, { data: biz }] = await Promise.all([
+      admin.from("owner_accounts").select("user_id, full_name, login_email").eq("business_id", data.businessId).maybeSingle(),
+      admin.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
+    ]);
     if (!acc) throw new Error("This business has no owner login yet.");
     const password = generateTempPassword();
     const { error } = await admin.auth.admin.updateUserById(acc.user_id, { password });
     if (error) throw new Error("Couldn't reset the password. Please try again.");
+    const canEmail = data.sendEmail && !isMobileLoginEmail(acc.login_email);
+    const mail = canEmail
+      ? await sendCredentialsEmail({
+          to: acc.login_email,
+          badge: "Password Reset",
+          heading: `Your ${biz?.name?.trim() || "ReviewGeniePro"} password was reset`,
+          subject: `New temporary password for ${biz?.name?.trim() || "ReviewGeniePro"}`,
+          greeting: acc.full_name ? `Hi ${acc.full_name},` : "Hello,",
+          intro: `An administrator issued a new temporary password for ${biz?.name?.trim() || "your business"} (${data.businessId}).`,
+          password,
+          note: `Please change this temporary password at sign-in (expires in ${TEMP_PASSWORD_DAYS} days).`,
+          template: "owner_password_reset",
+          actorId: context.userId,
+        })
+      : { emailSent: false, emailError: null as string | null, emailProvider: null as string | null, fallbackUsed: false };
     const upd = await admin
       .from("owner_accounts")
-      .update({ must_change_password: true, temp_password_expires_at: expiry(), credentials_delivered: false, updated_at: new Date().toISOString() })
+      .update({
+        must_change_password: true,
+        temp_password_expires_at: expiry(),
+        credentials_delivered: mail.emailSent,
+        updated_at: new Date().toISOString(),
+      })
       .eq("user_id", acc.user_id);
     if (upd.error) throw new Error("The password was reset, but saving the temporary-password status failed. Please try again.");
-    await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "owner.password_reset" });
-    return { password };
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: data.businessId,
+      action: "owner.password_reset",
+      details: { email_sent: mail.emailSent, provider: mail.emailProvider, fallback_used: mail.fallbackUsed },
+    });
+    return { password, ...mail };
   });
 
 /** Change the owner's name, login email or mobile. */
@@ -240,10 +305,124 @@ export const purgeBusiness = createServerFn({ method: "POST" })
     return { qrRetired: qr ?? 0, filesRemoved: hrRemoved + receiptsRemoved, filesLeft, verified: deletionVerified(verification), hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft === 0 };
   });
 
+const PRIMARY_ROOT_ADMIN_EMAIL = "gujarathivenkatesh5@gmail.com";
+
+async function listAllAuthUsers(admin: AdminDb) {
+  const users: Array<{
+    id: string;
+    email?: string | null;
+    email_confirmed_at?: string | null;
+    last_sign_in_at?: string | null;
+    created_at?: string | null;
+    user_metadata?: Record<string, unknown>;
+  }> = [];
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new Error(error.message);
+    const batch = data?.users ?? [];
+    users.push(...batch);
+    if (batch.length < 1000) break;
+  }
+  return users;
+}
+
+async function sendCredentialsEmail(args: {
+  to: string;
+  badge: string;
+  heading: string;
+  subject: string;
+  greeting: string;
+  intro: string;
+  password?: string | null;
+  note?: string;
+  ctaLabel?: string;
+  template: string;
+  actorId: string;
+}): Promise<{
+  emailSent: boolean;
+  emailError: string | null;
+  emailProvider: string | null;
+  fallbackUsed: boolean;
+}> {
+  try {
+    const { emailConfigured, sendEmail } = await import("./email.server");
+    if (!emailConfigured()) {
+      return {
+        emailSent: false,
+        emailError: "Email sending (SMTP/Resend) is not configured on this server. Share the details manually using Copy.",
+        emailProvider: null,
+        fallbackUsed: false,
+      };
+    }
+    const { BRAND } = await import("./brand");
+    const { renderBrandedEmailHtml } = await import("./email-layout");
+    const origin = (process.env["APP_ORIGIN"] || BRAND.website).replace(/\/+$/, "");
+    const loginUrl = `${origin}/auth`;
+    const body =
+      `${args.greeting}\n\n` +
+      `${args.intro}\n` +
+      (args.note ? `${args.note}\n` : "") +
+      `\nSign in at: ${loginUrl}\nEmail: ${args.to}\n` +
+      (args.password
+        ? `One-time temporary password: ${args.password}\n\nPlease change this password after signing in.`
+        : `\nSign in using your existing password (or use Forgot password if needed).`);
+    const result = await sendEmail({
+      to: args.to,
+      subject: args.subject,
+      text: body,
+      html: renderBrandedEmailHtml({
+        badge: args.badge,
+        heading: args.heading,
+        previewText: args.subject,
+        body,
+        cta: { label: args.ctaLabel ?? "Sign in", url: loginUrl },
+        meta: `Login email: ${args.to}`,
+      }),
+      template: args.template,
+      createdBy: args.actorId,
+    });
+    return {
+      emailSent: true,
+      emailError: null,
+      emailProvider: result.provider,
+      fallbackUsed: result.fallbackUsed,
+    };
+  } catch (err) {
+    return {
+      emailSent: false,
+      emailError: err instanceof Error ? err.message : "Could not send email.",
+      emailProvider: null,
+      fallbackUsed: false,
+    };
+  }
+}
+
+async function sendAdminAccessEmail(args: {
+  to: string;
+  roleLabel: string;
+  password?: string | null;
+  note?: string;
+  actorId: string;
+}) {
+  const { BRAND } = await import("./brand");
+  return sendCredentialsEmail({
+    to: args.to,
+    badge: args.roleLabel,
+    heading: `${args.roleLabel} Access Granted`,
+    subject: `Your ${BRAND.name} ${args.roleLabel} access`,
+    greeting: "Hello,",
+    intro: `You have been granted ${args.roleLabel} access on ${BRAND.name}.`,
+    ...(args.password !== undefined ? { password: args.password } : {}),
+    ...(args.note ? { note: `Note: ${args.note}` } : {}),
+    ctaLabel: "Sign in to Admin",
+    template: "admin_invite",
+    actorId: args.actorId,
+  });
+}
+
 /**
- * Create or reset the login password for a platform admin (Super Admin, Finance Admin, Auditor, or custom role).
- * Because OAuth is disconnected, the admin can set or generate a temporary password directly, auto-confirm email,
- * and share the credentials once. The password is never stored or logged by the app.
+ * Create or reset the login password for a platform admin (Master Admin, Super Admin, Finance Admin, Auditor, or custom role).
+ * Optionally emails the one-time credentials via configured SMTP/Resend and honestly reports delivery outcome.
  */
 export const setPlatformAdminPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -254,6 +433,8 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
           message: "Enter a valid admin email.",
         }),
         password: z.string().max(200).default(""),
+        sendEmail: z.boolean().default(true),
+        roleLabel: z.string().trim().max(80).default("Admin"),
       })
       .refine((v) => !v.password || passwordStrongEnough(v.password), {
         message: "Password needs 8+ characters with a letter and a number (or leave empty to generate one).",
@@ -263,9 +444,8 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
     const password = data.password || generateTempPassword();
-    const { data: listed, error: listErr } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (listErr) throw new Error(listErr.message);
-    const existing = (listed?.users ?? []).find((u) => (u.email ?? "").toLowerCase() === data.email);
+    const users = await listAllAuthUsers(admin);
+    const existing = users.find((u) => (u.email ?? "").toLowerCase() === data.email);
     let created = false;
     if (existing) {
       const { error } = await admin.auth.admin.updateUserById(existing.id, {
@@ -282,5 +462,328 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       created = true;
     }
-    return { email: data.email, password, created };
+    const mail = data.sendEmail
+      ? await sendAdminAccessEmail({
+          to: data.email,
+          roleLabel: data.roleLabel || "Admin",
+          password,
+          actorId: context.userId,
+        })
+      : { emailSent: false, emailError: null, emailProvider: null, fallbackUsed: false };
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "platform_admin.password_set",
+      details: { email: data.email, created, email_sent: mail.emailSent },
+    });
+    return { email: data.email, password, created, ...mail };
+  });
+
+/**
+ * Invite or add ANY platform admin — including Master Admin (__master__, Main Admin only!) —
+ * whether or not they already have an account. Sends a branded invite email when SMTP/Resend is configured.
+ */
+export const invitePlatformAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().trim().toLowerCase().max(255).refine((v) => EMAIL_RE.test(v), {
+          message: "Enter a valid email address.",
+        }),
+        roleId: z.string().min(1).max(64),
+        note: z.string().trim().max(300).default(""),
+        sendEmail: z.boolean().default(true),
+        resetPassword: z.boolean().default(false),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const rpc = context.supabase.rpc.bind(context.supabase) as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => PromiseLike<{ data: boolean | null }>;
+    const [isMasterRes, canManageRes] = await Promise.all([
+      rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+      rpc("has_platform_permission", { _perm: "admins.manage" }),
+    ]);
+    const isCallerMaster = isMasterRes.data === true;
+    const isMasterGrant = data.roleId === "__master__";
+    if (isMasterGrant && !isCallerMaster) {
+      throw new Error("Only a Master Admin can invite another Master Admin.");
+    }
+    if (!isCallerMaster && canManageRes.data !== true) {
+      throw new Error("Only a Super Admin or Master Admin can invite admins.");
+    }
+
+    const { supabaseAdmin: admin } = await import("@/integrations/supabase/client.server");
+    let roleLabel = "Master Admin";
+    if (!isMasterGrant) {
+      const { data: roleRow } = await admin
+        .from("platform_admin_roles")
+        .select("id, name, permissions, active")
+        .eq("id", data.roleId)
+        .maybeSingle();
+      if (!roleRow) throw new Error("Selected role was not found.");
+      if (!roleRow.active) throw new Error("That role is switched off.");
+      const grantsSuper = (roleRow.permissions ?? []).includes("admins.manage");
+      if (grantsSuper && !isCallerMaster) {
+        throw new Error("Only a Master Admin can grant a Super Admin role.");
+      }
+      roleLabel = roleRow.name;
+    }
+
+    const users = await listAllAuthUsers(admin);
+    const existing = users.find((u) => (u.email ?? "").toLowerCase() === data.email);
+    let targetUserId = existing?.id ?? "";
+    let created = false;
+    let password: string | null = null;
+
+    if (existing) {
+      if (existing.id === context.userId) {
+        throw new Error("You cannot change your own admin access.");
+      }
+      if (!existing.email_confirmed_at || data.resetPassword) {
+        if (data.resetPassword) password = generateTempPassword();
+        const { error: updErr } = await admin.auth.admin.updateUserById(existing.id, {
+          email_confirm: true,
+          ...(password ? { password } : {}),
+        });
+        if (updErr) throw new Error(updErr.message);
+      }
+    } else {
+      password = generateTempPassword();
+      const { data: made, error: createErr } = await admin.auth.admin.createUser({
+        email: data.email,
+        password,
+        email_confirm: true,
+      });
+      if (createErr || !made.user) throw new Error(createErr?.message || "Could not create user login.");
+      targetUserId = made.user.id;
+      created = true;
+    }
+
+    if (isMasterGrant) {
+      const { error: urErr } = await admin
+        .from("user_roles")
+        .upsert({ user_id: targetUserId, role: "admin" }, { onConflict: "user_id,role" });
+      if (urErr) throw new Error(urErr.message);
+      // Clean up any lower delegated admin row if promoted to Master Admin.
+      await admin.from("platform_admins").delete().eq("user_id", targetUserId);
+    } else {
+      // Ensure we don't accidentally downgrade a Master Admin via delegated invite.
+      const { data: alreadyMaster } = await admin
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", targetUserId)
+        .eq("role", "admin")
+        .maybeSingle();
+      if (alreadyMaster) {
+        throw new Error("This account already holds Master Admin access.");
+      }
+      const { error: paErr } = await admin.from("platform_admins").upsert(
+        {
+          user_id: targetUserId,
+          email: data.email,
+          role_id: data.roleId,
+          note: data.note,
+          active: true,
+          granted_by: context.userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+      if (paErr) throw new Error(paErr.message);
+    }
+
+    const mail = data.sendEmail
+      ? await sendAdminAccessEmail({
+          to: data.email,
+          roleLabel,
+          password,
+          note: data.note,
+          actorId: context.userId,
+        })
+      : { emailSent: false, emailError: null, emailProvider: null, fallbackUsed: false };
+
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: isMasterGrant ? "platform_admin.master_invited" : "platform_admin.invited",
+      details: { email: data.email, role: roleLabel, created, email_sent: mail.emailSent },
+    });
+
+    return {
+      email: data.email,
+      roleLabel,
+      isMaster: isMasterGrant,
+      created,
+      password,
+      ...mail,
+    };
+  });
+
+/** Lists every account holding Master Admin (user_roles.role='admin'). Main Admin only. */
+export const listMasterAdmins = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const admin = await adminClient(context);
+    const [{ data: roles, error }, users] = await Promise.all([
+      admin.from("user_roles").select("id, user_id, role").eq("role", "admin"),
+      listAllAuthUsers(admin),
+    ]);
+    if (error) throw new Error(error.message);
+    const byId = new Map(users.map((u) => [u.id, u]));
+    return (roles ?? []).map((r) => {
+      const u = byId.get(r.user_id);
+      const email = (u?.email ?? "").toLowerCase();
+      return {
+        id: r.id,
+        userId: r.user_id,
+        email: email || r.user_id,
+        confirmed: Boolean(u?.email_confirmed_at),
+        lastSignInAt: u?.last_sign_in_at ?? null,
+        isRoot: email === PRIMARY_ROOT_ADMIN_EMAIL,
+        isSelf: r.user_id === context.userId,
+      };
+    });
+  });
+
+/** Removes a co-Master Admin role (never self or the primary root admin email). */
+export const removeMasterAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ userId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const admin = await adminClient(context);
+    if (data.userId === context.userId) throw new Error("You cannot remove your own Master Admin access.");
+    const { data: targetUser } = await admin.auth.admin.getUserById(data.userId);
+    const email = (targetUser?.user?.email ?? "").toLowerCase();
+    if (email === PRIMARY_ROOT_ADMIN_EMAIL) {
+      throw new Error("The primary root Master Admin account cannot be removed.");
+    }
+    const { error } = await admin.from("user_roles").delete().eq("user_id", data.userId).eq("role", "admin");
+    if (error) throw new Error(error.message);
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "platform_admin.master_removed",
+      details: { user_id: data.userId, email },
+    });
+    return { ok: true };
+  });
+
+/** Lists auth accounts so Master Admin can safely find and delete stuck logins for clean re-registration. */
+export const listAuthAccountsForDeletion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ search: z.string().max(160).default("") }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const admin = await adminClient(context);
+    const [users, userRolesRes, pAdminsRes, pRolesRes, ownersRes, staffRes] = await Promise.all([
+      listAllAuthUsers(admin),
+      admin.from("user_roles").select("user_id, role").eq("role", "admin"),
+      admin.from("platform_admins").select("user_id, role_id, active"),
+      admin.from("platform_admin_roles").select("id, name"),
+      admin.from("owner_accounts").select("user_id, business_id"),
+      admin.from("staff_members").select("user_id, business_id").not("user_id", "is", null).is("deleted_at", null),
+    ]);
+    const masterSet = new Set((userRolesRes.data ?? []).map((r) => r.user_id));
+    const roleNameById = new Map((pRolesRes.data ?? []).map((r) => [r.id, r.name]));
+    const pAdminByUser = new Map((pAdminsRes.data ?? []).map((a) => [a.user_id, a]));
+    const ownerCounts = new Map<string, number>();
+    for (const o of ownersRes.data ?? []) ownerCounts.set(o.user_id, (ownerCounts.get(o.user_id) ?? 0) + 1);
+    const staffCounts = new Map<string, number>();
+    for (const s of staffRes.data ?? []) {
+      if (s.user_id) staffCounts.set(s.user_id, (staffCounts.get(s.user_id) ?? 0) + 1);
+    }
+
+    const q = data.search.trim().toLowerCase();
+    return users
+      .map((u) => {
+        const email = (u.email ?? "").toLowerCase();
+        const pa = pAdminByUser.get(u.id);
+        const fullName = String(u.user_metadata?.["full_name"] ?? "");
+        const isRoot = email === PRIMARY_ROOT_ADMIN_EMAIL;
+        const isSelf = u.id === context.userId;
+        return {
+          userId: u.id,
+          email,
+          fullName,
+          confirmed: Boolean(u.email_confirmed_at),
+          lastSignInAt: u.last_sign_in_at ?? null,
+          createdAt: u.created_at ?? null,
+          isMaster: masterSet.has(u.id),
+          platformRole: pa ? `${roleNameById.get(pa.role_id) ?? "Admin"}${pa.active ? "" : " (off)"}` : null,
+          ownerBusinesses: ownerCounts.get(u.id) ?? 0,
+          staffCount: staffCounts.get(u.id) ?? 0,
+          isProtected: isRoot || isSelf,
+          isRoot,
+          isSelf,
+        };
+      })
+      .filter((r) => !q || `${r.email} ${r.fullName} ${r.platformRole ?? ""}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .slice(0, 100);
+  });
+
+/**
+ * Permanently removes a user's auth login and conflicting role/link records so they can
+ * cleanly create a fresh account again. Preserves all businesses, reviews, feedback, and audit logs.
+ */
+export const deleteAuthAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        userId: z.string().uuid(),
+        confirmEmail: z.string().trim().toLowerCase().max(255),
+        removeOwnerLinks: z.boolean().default(true),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await adminClient(context);
+    if (data.userId === context.userId) {
+      throw new Error("You cannot delete your own account.");
+    }
+    const { data: targetRes, error: getErr } = await admin.auth.admin.getUserById(data.userId);
+    if (getErr || !targetRes?.user) throw new Error("Account not found.");
+    const email = (targetRes.user.email ?? "").toLowerCase();
+    if (email === PRIMARY_ROOT_ADMIN_EMAIL) {
+      throw new Error("The primary root Master Admin account cannot be deleted.");
+    }
+    if (email !== data.confirmEmail) {
+      throw new Error(`Type the exact email (${email}) to confirm deletion.`);
+    }
+
+    // Clear all auth-linked role/membership/staff pointers first so re-registration has zero clashes.
+    await Promise.all([
+      admin.from("platform_admins").delete().eq("user_id", data.userId),
+      admin.from("user_roles").delete().eq("user_id", data.userId),
+      admin.from("owner_accounts").delete().eq("user_id", data.userId),
+      admin.from("business_members").delete().eq("user_id", data.userId),
+      admin.from("account_controls").delete().eq("user_id", data.userId),
+      admin.from("user_preferences").delete().eq("user_id", data.userId),
+      admin
+        .from("staff_members")
+        .update({
+          user_id: null,
+          status: "invited",
+          login_email: "",
+          login_mobile: "",
+          login_created_here: false,
+          must_change_password: false,
+          temp_password_expires_at: null,
+        })
+        .eq("user_id", data.userId),
+    ]);
+    if (data.removeOwnerLinks && email) {
+      await admin.from("business_owners").delete().ilike("email", email);
+    }
+
+    const { error: delErr } = await admin.auth.admin.deleteUser(data.userId);
+    if (delErr) throw new Error(`Could not delete login: ${delErr.message}`);
+
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "account.deleted_for_reregister",
+      details: { deleted_user_id: data.userId, email, removed_owner_links: data.removeOwnerLinks },
+    });
+    return { ok: true, email };
   });

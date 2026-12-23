@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, KeyRound, Loader2, Pencil, Plus, Search, UserPlus, UserX } from "lucide-react";
+import { Copy, KeyRound, Loader2, Mail, Pencil, Plus, Search, Trash2, UserPlus, UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,7 +62,7 @@ export function StaffTab({
   const qc = useQueryClient();
   const refs = usePeopleRefs(businessId);
   const key = ["staff", businessId];
-  const { data: staff = [], isLoading } = useQuery({
+  const { data: staff = [], isLoading, error: staffError, refetch: refetchStaff } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -86,11 +86,20 @@ export function StaffTab({
   const [form, setForm] = useState<typeof empty | null>(null);
   const [editing, setEditing] = useState<Staff | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "invited" | "inactive" | "revoked">("all");
+  const [deleteTarget, setDeleteTarget] = useState<Staff | null>(null);
   const [loginFor, setLoginFor] = useState<Staff | null>(null);
-  const [secret, setSecret] = useState<{ name: string; login: string; password: string } | null>(
-    null,
-  );
+  const [secret, setSecret] = useState<{
+    name: string;
+    login: string;
+    password: string;
+    emailSent?: boolean | undefined;
+    emailError?: string | null | undefined;
+    emailProvider?: string | null | undefined;
+    fallbackUsed?: boolean | undefined;
+  } | null>(null);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["staff-options", businessId] });
@@ -164,8 +173,8 @@ export function StaffTab({
     };
     setBusy(true);
     const res = editing
-      ? await supabase.from("staff_members").update(values).eq("id", editing.id)
-      : await supabase.from("staff_members").insert({ ...values, business_id: businessId });
+      ? await supabase.from("staff_members").update(values).eq("id", editing.id).select("id, status").single()
+      : await supabase.from("staff_members").insert({ ...values, business_id: businessId }).select("id, status").single();
     setBusy(false);
     if (res.error) {
       toast.error(res.error.message);
@@ -174,9 +183,11 @@ export function StaffTab({
     toast.success(
       editing
         ? "Saved"
-        : values.email
-          ? "Staff added. They get access when they sign in with that email."
-          : "Staff added",
+        : res.data?.status === "active"
+          ? "Staff added and linked to their existing account."
+          : values.email
+            ? "Staff added. They get access when they sign in with that email (or use Create login)."
+            : "Staff added",
     );
     setForm(null);
     refresh();
@@ -188,12 +199,27 @@ export function StaffTab({
       !confirm(`Remove ${s.full_name}'s access? Their attendance history is kept.`)
     )
       return;
+    setBusyId(s.id);
     const { error } = await supabase.from("staff_members").update({ status }).eq("id", s.id);
+    setBusyId(null);
     if (error) toast.error(error.message);
     else {
-      toast.success("Updated");
+      toast.success(status === "revoked" ? `${s.full_name}'s access was removed` : "Updated");
       refresh();
     }
+  }
+
+  async function deleteStaff(s: Staff) {
+    setBusyId(s.id);
+    const { error } = await supabase.from("staff_members").delete().eq("id", s.id);
+    setBusyId(null);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`${s.full_name} deleted from your staff list`);
+    setDeleteTarget(null);
+    refresh();
   }
 
   const resetPw = useServerFn(resetStaffPassword);
@@ -201,24 +227,39 @@ export function StaffTab({
     if (!confirm(`Give ${s.full_name} a new temporary password? Their old password stops working.`))
       return;
     try {
-      const res = await resetPw({ data: { staffId: s.id } });
+      const res = await resetPw({ data: { staffId: s.id, sendEmail: true } });
       setSecret({
         name: s.full_name,
         login: s.login_mobile ? `+${s.login_mobile}` : s.login_email,
         password: res.password,
+        emailSent: res.emailSent,
+        emailError: res.emailError,
+        emailProvider: res.emailProvider,
+        fallbackUsed: res.fallbackUsed,
       });
+      if (res.emailSent)
+        toast.success(`New temporary password emailed${res.fallbackUsed ? " via fallback" : ""}`);
       refresh();
     } catch (err) {
       toast.error(errorText(err));
     }
   }
 
+  if (staffError) {
+    return (
+      <div role="alert" className="glass rounded-2xl p-6 text-center">
+        <p className="text-sm text-destructive">{staffError.message || "Could not load staff."}</p>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => void refetchStaff()}>Retry</Button>
+      </div>
+    );
+  }
   if (isLoading || !r) return <div className="glass h-48 animate-pulse rounded-2xl" />;
-  const visible = staff.filter((s) =>
-    `${s.full_name} ${s.job_title} ${s.email} ${s.employee_code}`
+  const visible = staff.filter((s) => {
+    if (statusFilter !== "all" && s.status !== statusFilter) return false;
+    return `${s.full_name} ${s.job_title} ${s.email} ${s.employee_code}`
       .toLowerCase()
-      .includes(q.toLowerCase()),
-  );
+      .includes(q.toLowerCase());
+  });
   const counted = staff.filter((s) => s.status !== "revoked").length;
   const lim = usage ? limitState(counted, usage.max_staff) : null;
   const opts = (list: { id: string; name: string }[], none: string) => [
@@ -289,15 +330,42 @@ export function StaffTab({
             <Progress value={lim.percent} className="mt-1.5 h-2" />
           </div>
         )}
-        <div className="relative mb-3 max-w-sm">
-          <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-          <Input
-            className="pl-8"
-            placeholder="Search staff"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="Search staff"
-          />
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="pl-8"
+              placeholder="Search staff"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="Search staff"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                ["all", "All"],
+                ["active", "Active"],
+                ["invited", "Invited"],
+                ["inactive", "Inactive"],
+                ["revoked", "Removed"],
+              ] as const
+            ).map(([id, lbl]) => {
+              const cnt = id === "all" ? staff.length : staff.filter((s) => s.status === id).length;
+              return (
+                <Button
+                  key={id}
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === id ? "secondary" : "ghost"}
+                  className="h-7 rounded-full px-2.5 text-xs"
+                  onClick={() => setStatusFilter(id)}
+                >
+                  {lbl} ({cnt})
+                </Button>
+              );
+            })}
+          </div>
         </div>
         {visible.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -379,10 +447,19 @@ export function StaffTab({
                       </Button>
                     )}
                     {s.status !== "revoked" && (
-                      <Button size="sm" variant="ghost" onClick={() => setStatus(s, "revoked")}>
+                      <Button size="sm" variant="ghost" disabled={busyId === s.id} onClick={() => setStatus(s, "revoked")}>
                         <UserX /> Remove access
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={busyId === s.id}
+                      onClick={() => setDeleteTarget(s)}
+                    >
+                      <Trash2 /> Delete
+                    </Button>
                   </div>
                 )}
               </li>
@@ -575,6 +652,27 @@ export function StaffTab({
         />
       )}
 
+      <Dialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {deleteTarget?.full_name} permanently?</DialogTitle>
+            <DialogDescription>
+              This removes the staff profile from your list and frees their email, employee code, and plan seat. Their personal login account and customer reviews are kept. Use &ldquo;Remove access&rdquo; instead if you want to keep attendance or payroll history.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              disabled={!deleteTarget || busyId === deleteTarget.id}
+              onClick={() => deleteTarget && void deleteStaff(deleteTarget)}
+            >
+              {busyId === deleteTarget?.id && <Loader2 className="animate-spin" />} Delete staff
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!secret} onOpenChange={(o) => !o && setSecret(null)}>
         <DialogContent>
           <DialogHeader>
@@ -585,22 +683,35 @@ export function StaffTab({
             </DialogDescription>
           </DialogHeader>
           {secret && (
-            <div className="grid gap-2 rounded-xl border border-border p-4 font-mono text-sm">
-              <p>Login: {secret.login}</p>
-              <p>Temporary password: {secret.password}</p>
-              <Button
-                variant="glass"
-                size="sm"
-                className="justify-self-start font-sans"
-                onClick={() => {
-                  navigator.clipboard.writeText(
-                    `Login: ${secret.login}\nTemporary password: ${secret.password}\nSign in at ${invitationOrigin()}/auth`,
-                  );
-                  toast.success("Copied");
-                }}
-              >
-                <Copy /> Copy
-              </Button>
+            <div className="space-y-3">
+              {secret.emailSent ? (
+                <p className="rounded-lg bg-success/10 px-3 py-2 text-xs text-foreground">
+                  Login details emailed to {secret.login}
+                  {secret.emailProvider ? ` via ${secret.emailProvider.toUpperCase()}` : ""}
+                  {secret.fallbackUsed ? " (automatic fallback)" : ""}.
+                </p>
+              ) : secret.emailError ? (
+                <p className="rounded-lg bg-warning/15 px-3 py-2 text-xs text-foreground">
+                  {secret.emailError}
+                </p>
+              ) : null}
+              <div className="grid gap-2 rounded-xl border border-border p-4 font-mono text-sm">
+                <p>Login: {secret.login}</p>
+                <p>Temporary password: {secret.password}</p>
+                <Button
+                  variant="glass"
+                  size="sm"
+                  className="justify-self-start font-sans"
+                  onClick={() => {
+                    navigator.clipboard.writeText(
+                      `Login: ${secret.login}\nTemporary password: ${secret.password}\nSign in at ${invitationOrigin()}/auth`,
+                    );
+                    toast.success("Copied");
+                  }}
+                >
+                  <Copy /> Copy
+                </Button>
+              </div>
             </div>
           )}
         </DialogContent>
@@ -616,12 +727,23 @@ function CreateLoginDialog({
 }: {
   staff: Staff;
   onClose: () => void;
-  onCreated: (s: { name: string; login: string; password: string } | null) => void;
+  onCreated: (
+    s: {
+      name: string;
+      login: string;
+      password: string;
+      emailSent?: boolean | undefined;
+      emailError?: string | null | undefined;
+      emailProvider?: string | null | undefined;
+      fallbackUsed?: boolean | undefined;
+    } | null,
+  ) => void;
 }) {
   const create = useServerFn(createStaffLogin);
   const [email, setEmail] = useState(staff.email);
   const [mobile, setMobile] = useState(staff.phone);
   const [useMobile, setUseMobile] = useState(!staff.email);
+  const [sendMail, setSendMail] = useState(true);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -634,6 +756,7 @@ function CreateLoginDialog({
           email: useMobile ? "" : email,
           mobile: useMobile ? mobile : "",
           password: "",
+          sendEmail: !useMobile && sendMail,
         },
       });
       if (res.password)
@@ -641,6 +764,10 @@ function CreateLoginDialog({
           name: staff.full_name,
           login: res.mobile ? `+${res.mobile}` : res.loginEmail,
           password: res.password,
+          emailSent: res.emailSent,
+          emailError: res.emailError,
+          emailProvider: res.emailProvider,
+          fallbackUsed: res.fallbackUsed,
         });
       else {
         toast.success("Linked to their existing account — they keep their own password.");
@@ -693,15 +820,26 @@ function CreateLoginDialog({
               />
             </div>
           ) : (
-            <div className="grid gap-1.5">
-              <Label htmlFor="lg-email">Email</Label>
-              <Input
-                id="lg-email"
-                type="email"
-                maxLength={255}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+            <div className="grid gap-2">
+              <div className="grid gap-1.5">
+                <Label htmlFor="lg-email">Email</Label>
+                <Input
+                  id="lg-email"
+                  type="email"
+                  maxLength={255}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={sendMail}
+                  onChange={(e) => setSendMail(e.target.checked)}
+                />
+                <Mail className="size-3.5 text-primary" />
+                <span>Email login details &amp; temporary password</span>
+              </label>
             </div>
           )}
         </form>

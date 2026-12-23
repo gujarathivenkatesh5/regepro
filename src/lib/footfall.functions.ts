@@ -951,7 +951,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
             status: pushed ? "sent" : "failed",
             provider_error: pushed ? null : "Web Push delivery failed",
           });
-          alertDispatched = { channel: "web_push", status: pushed ? "sent" : "failed" };
+          if (pushed) {
+            alertDispatched = { channel: "web_push", status: "sent" };
+          }
         }
       }
 
@@ -959,32 +961,49 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
         const { enqueueEmail, emailConfigured } = await import("./email.server");
         const { renderBrandedEmailHtml } = await import("./email-layout");
         if (emailConfigured()) {
-          const r = await enqueueEmail({
-            to: customer.email,
-            subject: title,
-            text: body,
-            html: renderBrandedEmailHtml({
-              heading: title,
+          try {
+            const r = await enqueueEmail({
+              to: customer.email,
+              subject: title,
+              text: body,
+              html: renderBrandedEmailHtml({
+                heading: title,
+                body,
+                badge: "Nearby Offer",
+                whiteLabel: true,
+              }),
+              template: "geofence_alert",
+              createdBy: userId,
+            });
+            const status = r.queued ? "queued" : "sent";
+            await db.from("loyalty_notification_log").insert({
+              business_id: data.businessId,
+              customer_id: customer.id,
+              campaign_id: data.campaignId,
+              channel: "email",
+              category: "promotional",
+              recipient: customer.email,
+              subject: title,
               body,
-              badge: "Nearby Offer",
-              whiteLabel: true,
-            }),
-            template: "geofence_alert",
-            createdBy: userId,
-          });
-          const status = r.queued ? "queued" : "sent";
-          await db.from("loyalty_notification_log").insert({
-            business_id: data.businessId,
-            customer_id: customer.id,
-            campaign_id: data.campaignId,
-            channel: "email",
-            category: "promotional",
-            recipient: customer.email,
-            subject: title,
-            body,
-            status,
-          });
-          alertDispatched = { channel: "email", status };
+              status,
+            });
+            alertDispatched = { channel: "email", status };
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            await db.from("loyalty_notification_log").insert({
+              business_id: data.businessId,
+              customer_id: customer.id,
+              campaign_id: data.campaignId,
+              channel: "email",
+              category: "promotional",
+              recipient: customer.email,
+              subject: title,
+              body,
+              status: "failed",
+              provider_error: msg.slice(0, 300),
+            });
+            alertDispatched = { channel: "email", status: "failed" };
+          }
         }
       }
 
@@ -1665,32 +1684,49 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           continue;
         }
         const { renderBrandedEmailHtml } = await import("./email-layout");
-        const res = await enqueueEmail({
-          to: c.email,
-          subject,
-          text: rendered,
-          html: renderBrandedEmailHtml({
-            heading: subject,
+        try {
+          const res = await enqueueEmail({
+            to: c.email,
+            subject,
+            text: rendered,
+            html: renderBrandedEmailHtml({
+              heading: subject,
+              body: rendered,
+              whiteLabel: true,
+            }),
+            template: "footfall_campaign",
+            createdBy: userId,
+          });
+          const status = res.queued ? "queued" : "sent";
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "email",
+            category: "promotional",
+            recipient: c.email,
+            subject,
             body: rendered,
-            whiteLabel: true,
-          }),
-          template: "footfall_campaign",
-          createdBy: userId,
-        });
-        const status = res.queued ? "queued" : "sent";
-        await db.from("loyalty_notification_log").insert({
-          business_id: data.businessId,
-          customer_id: c.id,
-          campaign_id: camp.id,
-          channel: "email",
-          category: "promotional",
-          recipient: c.email,
-          subject,
-          body: rendered,
-          status,
-        });
-        if (res.queued) queued++;
-        else sent++;
+            status,
+          });
+          if (res.queued) queued++;
+          else sent++;
+        } catch (err) {
+          failed++;
+          const msg = err instanceof Error ? err.message : String(err);
+          await db.from("loyalty_notification_log").insert({
+            business_id: data.businessId,
+            customer_id: c.id,
+            campaign_id: camp.id,
+            channel: "email",
+            category: "promotional",
+            recipient: c.email,
+            subject,
+            body: rendered,
+            status: "failed",
+            provider_error: msg.slice(0, 300),
+          });
+        }
       } else if (data.channel === "web_push") {
         if (!con?.promo_push || con?.opted_out_at) {
           skippedNoConsent++;

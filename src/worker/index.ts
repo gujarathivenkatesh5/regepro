@@ -1,13 +1,13 @@
 // Standalone BullMQ Worker + Repeatable Scheduler process for ReviewGeniePro on Hostinger KVM 4 VPS.
 // Start with: node --import tsx src/worker/index.ts   (or compiled dist/worker/index.mjs)
 // Concurrency is intentionally tuned low for shared KVM 4 vCPU/RAM limits.
-import { Worker, type Job } from "bullmq";
+import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { createRedisConnection, closeRedis, redisConfigured } from "../lib/redis.server";
 import { closePg, getPg } from "../lib/pg.server";
 import { closeAllQueues, getQueue, QUEUE_NAMES } from "./queues";
 import { runBackgroundJob } from "../lib/background-job-runner.server";
 import type { RunnableJob } from "../lib/background-jobs";
-import { sendEmail, type SendEmailInput } from "../lib/email.server";
+import { emailConfigured, sendEmail, type SendEmailInput } from "../lib/email.server";
 
 const SCHEDULED_APP_JOBS: Array<{ name: RunnableJob; pattern: string }> = [
   { name: "wallet-sync", pattern: "33 2 * * *" },
@@ -106,6 +106,11 @@ async function handleSchedulerJob(job: Job) {
 
 async function handleNotificationJob(job: Job) {
   if (job.name === "email") {
+    if (!emailConfigured()) {
+      throw new UnrecoverableError(
+        "Email delivery is not configured (set SMTP_HOST + SMTP_FROM or RESEND_API_KEY).",
+      );
+    }
     return sendEmail(job.data as SendEmailInput);
   }
   if (job.name === "whatsapp") {

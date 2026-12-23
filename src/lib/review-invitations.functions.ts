@@ -153,7 +153,7 @@ export const sendReviewInvitationEmail = createServerFn({ method: "POST" })
     const businessName = biz?.name?.trim() || "Us";
     const { renderBrandedEmailHtml } = await import("./email-layout");
     const subject = `Your feedback for ${businessName}`;
-    await sendEmail({
+    const sent = await sendEmail({
       to,
       subject,
       text: row.message,
@@ -180,5 +180,5 @@ export const sendReviewInvitationEmail = createServerFn({ method: "POST" })
     if (updateError) {
       console.warn("[review-invitation] email sent but status update failed:", updateError.message);
     }
-    return { ok: true, email: to, status: "handoff_opened" as const };
+    return { ok: true, email: to, provider: sent.provider, fallbackUsed: sent.fallbackUsed, status: "handoff_opened" as const };
   });

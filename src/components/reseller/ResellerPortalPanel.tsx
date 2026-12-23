@@ -831,13 +831,17 @@ export function ResellerPortalPanel({ groupId, isAdmin }: { groupId: string; isA
                             void pitchFn({ data: { groupId, leadId: lead.id } })
                               .then((r) => {
                                 toast.success(
-                                  r.queued ? "Pitch email queued via BullMQ!" : "Pitch email sent!",
+                                  r.queued
+                                    ? "Pitch email queued via BullMQ!"
+                                    : r.fallbackUsed
+                                      ? `Pitch email sent via ${r.provider?.toUpperCase() ?? "fallback"} provider!`
+                                      : "Pitch email sent!",
                                 );
                                 void q.refetch();
                               })
                               .catch((e) =>
                                 toast.error(
-                                  e instanceof Error ? e.message : "Could not send pitch email",
+                                  `${e instanceof Error ? e.message : "Could not send pitch email"} Use Copy pitch instead.`,
                                 ),
                               )
                           }

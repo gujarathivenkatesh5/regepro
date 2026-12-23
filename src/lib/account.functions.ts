@@ -73,7 +73,16 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
       .limit(1);
     const sl = staffLogin?.[0];
     if (sl && tempPasswordExpired(sl.must_change_password, sl.temp_password_expires_at, new Date())) {
-      { await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your manager for a new one."); }
+      // Never lock out a Master Admin or active platform admin because of a test staff record.
+      const [masterRole, platformAdmin] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("id").eq("user_id", auth.session.user.id).eq("role", "admin").limit(1),
+        supabaseAdmin.from("platform_admins").select("id").eq("user_id", auth.session.user.id).eq("active", true).limit(1),
+      ]);
+      const isPlatformAdmin = (masterRole.data?.length ?? 0) > 0 || (platformAdmin.data?.length ?? 0) > 0;
+      if (!isPlatformAdmin) {
+        await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
+        throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
+      }
     }
 
     return { access_token: auth.session.access_token, refresh_token: auth.session.refresh_token };

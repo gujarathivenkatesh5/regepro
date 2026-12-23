@@ -24,7 +24,7 @@ export function AppHeader() {
   const { data: account } = useOwnerAccount(user?.id);
   const { data: workplaces = [] } = useWorkplaces();
   const mustChange =
-    !!account?.must_change_password || workplaces.some((w) => w.must_change_password);
+    !!account?.must_change_password || (!showAdmin && workplaces.some((w) => w.must_change_password));
   const { data: orgs = [] } = useQuery({
     queryKey: ["my-orgs"],
     enabled: !!user,
@@ -34,7 +34,7 @@ export function AppHeader() {
       return data ?? [];
     },
   });
-  const home = dashboardHome({ master: !!access?.master, orgs });
+  const home = dashboardHome({ master: !!access?.master, hasAdminAccess: showAdmin, orgs });
   const signOut = useSignOut();
   const navigate = useNavigate();
   const { pathname } = useLocation();

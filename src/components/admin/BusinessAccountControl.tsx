@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { SectionCard } from "@/components/manage/shared";
 import { PlanEditor } from "@/components/plans/PlansAdminPanel";
-import { PasswordOnce } from "@/components/admin/OwnerAccountDialog";
+import { PasswordOnce, type CredentialMailMeta } from "@/components/admin/OwnerAccountDialog";
 import {
   ACCOUNT_STATUSES,
   EMAIL_RE,
@@ -100,8 +100,9 @@ export function BusinessAccountControl({
     mobile: string;
   } | null>(null);
   const [initialPassword, setInitialPassword] = useState("");
+  const [sendOwnerMail, setSendOwnerMail] = useState(true);
   const [legacyEmailDraft, setLegacyEmailDraft] = useState<string | null>(null);
-  const [shown, setShown] = useState<{ password: string; login: string } | null>(null);
+  const [shown, setShown] = useState<({ password: string; login: string } & CredentialMailMeta) | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -478,6 +479,16 @@ export function BusinessAccountControl({
               </div>
             )}
 
+            {ow.email.trim().includes("@") && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={sendOwnerMail}
+                  onChange={(e) => setSendOwnerMail(e.target.checked)}
+                />
+                <span>Email login details &amp; temporary password (copy fallback always shown)</span>
+              </label>
+            )}
             {account && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm">
                 <span>
@@ -508,11 +519,19 @@ export function BusinessAccountControl({
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
-                          const r = await resetOwner({ data: { businessId } });
+                          const r = await resetOwner({ data: { businessId, sendEmail: sendOwnerMail } });
                           const login = account.mobile
                             ? `${isMobileLoginEmail(account.login_email) ? "" : `${account.login_email} or `}+${account.mobile}`
                             : account.login_email;
-                          setShown({ password: r.password, login });
+                          setShown({
+                            password: r.password,
+                            login,
+                            emailSent: r.emailSent,
+                            emailError: r.emailError,
+                            emailProvider: r.emailProvider,
+                            fallbackUsed: r.fallbackUsed,
+                          });
+                          if (r.emailSent) toast.success(`New password emailed${r.fallbackUsed ? " via fallback" : ""}`);
                         })
                       }
                     >
@@ -597,7 +616,7 @@ export function BusinessAccountControl({
                     onClick={() =>
                       void run(async () => {
                         const r = await createOwner({
-                          data: { businessId, password: initialPassword, owner: ow },
+                          data: { businessId, password: initialPassword, sendEmail: sendOwnerMail, owner: ow },
                         });
                         if (r.linkedExisting) {
                           toast.success(
@@ -608,10 +627,17 @@ export function BusinessAccountControl({
                         const login = [ow.email.trim(), r.mobile ? `+${r.mobile}` : ""]
                           .filter(Boolean)
                           .join(" or ");
-                        setShown({ password: r.password ?? "", login });
+                        setShown({
+                          password: r.password ?? "",
+                          login,
+                          emailSent: r.emailSent,
+                          emailError: r.emailError,
+                          emailProvider: r.emailProvider,
+                          fallbackUsed: r.fallbackUsed,
+                        });
                         setInitialPassword("");
                         setOwnerDraft(null);
-                        toast.success("Owner login created");
+                        toast.success(r.emailSent ? `Owner login created & emailed${r.fallbackUsed ? " via fallback" : ""}` : "Owner login created");
                       })
                     }
                   >

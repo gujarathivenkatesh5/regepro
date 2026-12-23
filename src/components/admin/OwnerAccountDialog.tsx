@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Copy, KeyRound, Loader2, UserMinus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, KeyRound, Loader2, Mail, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,8 +19,27 @@ export type OwnerAccountRow = {
   credentials_delivered: boolean;
 } | null;
 
+export type CredentialMailMeta = {
+  emailSent?: boolean | undefined;
+  emailError?: string | null | undefined;
+  emailProvider?: string | null | undefined;
+  fallbackUsed?: boolean | undefined;
+};
+
 /** Shows a password exactly once, right after it was created or reset. */
-export function PasswordOnce({ password, login, businessId }: { password: string; login: string; businessId?: string }) {
+export function PasswordOnce({
+  password,
+  login,
+  businessId,
+  emailSent,
+  emailError,
+  emailProvider,
+  fallbackUsed,
+}: {
+  password: string;
+  login: string;
+  businessId?: string;
+} & CredentialMailMeta) {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const loginUrl = origin ? `${origin}/auth` : "/auth";
   const reviewUrl = businessId ? (origin ? `${origin}/r/${businessId}` : `/r/${businessId}`) : "";
@@ -32,6 +51,20 @@ export function PasswordOnce({ password, login, businessId }: { password: string
   ].join("\n");
   return (
     <div className="grid gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+      {emailSent ? (
+        <p className="flex items-start gap-2 rounded-lg bg-success/10 px-2.5 py-2 text-xs text-foreground">
+          <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
+          <span>
+            Login credentials emailed{emailProvider ? ` via ${emailProvider.toUpperCase()}` : ""}
+            {fallbackUsed ? " (automatic fallback)" : ""}.
+          </span>
+        </p>
+      ) : emailError ? (
+        <p className="flex items-start gap-2 rounded-lg bg-background/70 px-2.5 py-2 text-xs text-foreground">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+          <span>{emailError}</span>
+        </p>
+      ) : null}
       <p className="font-medium">Give these to the owner now — the password is not shown again.</p>
       <p className="break-all text-xs text-muted-foreground">Login URL: <span className="font-mono text-foreground">{loginUrl}</span></p>
       {reviewUrl && (
@@ -60,8 +93,9 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
   const [email, setEmail] = useState(account && !isMobileLoginEmail(account.login_email) ? account.login_email : "");
   const [mobile, setMobile] = useState(account?.mobile ?? "");
   const [password, setPassword] = useState("");
+  const [sendMail, setSendMail] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState<{ password: string; login: string } | null>(null);
+  const [shown, setShown] = useState<({ password: string; login: string } & CredentialMailMeta) | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const done = () => qc.invalidateQueries({ queryKey: ["admin-businesses"] });
@@ -93,6 +127,17 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
               <Input id="ow-pw" type="text" autoComplete="off" maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to generate a secure one" />
             </div>
           )}
+          {email.trim().includes("@") && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={sendMail}
+                onChange={(e) => setSendMail(e.target.checked)}
+              />
+              <Mail className="size-3.5 text-primary" />
+              <span>Email login details &amp; temporary password (copy fallback always shown)</span>
+            </label>
+          )}
           {account && (
             <div className="grid gap-2 rounded-xl border border-border p-3 text-sm">
               <p>Password: {account.must_change_password ? "temporary — owner hasn't changed it yet" : "set by the owner"}</p>
@@ -109,8 +154,16 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
             <>
               <div className="flex gap-2">
                 <Button variant="glass" disabled={busy} onClick={() => act(async () => {
-                  const r = await reset({ data: { businessId } });
-                  setShown({ password: r.password, login: account.mobile ? `${isMobileLoginEmail(account.login_email) ? "" : account.login_email + " or "}+${account.mobile}` : account.login_email });
+                  const r = await reset({ data: { businessId, sendEmail: sendMail } });
+                  setShown({
+                    password: r.password,
+                    login: account.mobile ? `${isMobileLoginEmail(account.login_email) ? "" : account.login_email + " or "}+${account.mobile}` : account.login_email,
+                    emailSent: r.emailSent,
+                    emailError: r.emailError,
+                    emailProvider: r.emailProvider,
+                    fallbackUsed: r.fallbackUsed,
+                  });
+                  if (r.emailSent) toast.success(`New password emailed${r.fallbackUsed ? " via fallback" : ""}`);
                   await done();
                 })}><KeyRound /> Reset password</Button>
                 <Button variant="ghost" disabled={busy} onClick={() => confirmRemove ? act(async () => { await remove({ data: { businessId } }); await done(); toast.success("Owner access removed"); onClose(); }) : setConfirmRemove(true)}>
@@ -123,12 +176,19 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
             </>
           ) : (
             <Button variant="hero" disabled={busy || shown !== null} onClick={() => act(async () => {
-              const r = await create({ data: { businessId, password, owner } });
+              const r = await create({ data: { businessId, password, sendEmail: sendMail, owner } });
               await done();
               if (r.linkedExisting) { toast.success("This person already had an account — the business is now linked to it. They use their own password."); onClose(); return; }
               const login = [email.trim(), r.mobile ? `+${r.mobile}` : ""].filter(Boolean).join(" or ");
-              setShown({ password: r.password ?? "", login });
-              toast.success("Owner login created");
+              setShown({
+                password: r.password ?? "",
+                login,
+                emailSent: r.emailSent,
+                emailError: r.emailError,
+                emailProvider: r.emailProvider,
+                fallbackUsed: r.fallbackUsed,
+              });
+              toast.success(r.emailSent ? `Owner login created & emailed${r.fallbackUsed ? " via fallback" : ""}` : "Owner login created");
             })}>{busy && <Loader2 className="animate-spin" />} Create owner login</Button>
           )}
         </DialogFooter>

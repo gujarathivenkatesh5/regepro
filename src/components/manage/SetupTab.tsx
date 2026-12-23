@@ -358,6 +358,7 @@ export function SetupTab({
   );
 
   const set = <K extends keyof Business>(k: K, v: Business[K]) => setB((x) => ({ ...x, [k]: v }));
+  const [presetOpen, setPresetOpen] = useState(false);
   const typeInfo = getBusinessType(b.business_type);
 
   async function runAi() {
@@ -1117,10 +1118,11 @@ export function SetupTab({
             <div>
               <h4 className="text-sm font-semibold">Industry &amp; business model</h4>
               <p className="text-xs text-muted-foreground">
-                Controls recommended modules, setup checklists, and service suggestions.
+                Pick what best describes your business — we automatically set up matching team
+                roles, service ideas, and recommended modules.
               </p>
             </div>
-            <div className="rounded-xl border border-border bg-surface-alt/40 p-4">
+            <div className="rounded-2xl border border-border bg-surface-alt/40 p-4">
               <IndustryPicker
                 value={classification}
                 onChange={(patch) => setB((x) => ({ ...x, ...patch }))}
@@ -1135,29 +1137,53 @@ export function SetupTab({
                 }
               />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Tools &amp; suggestions based on *">
-                <Select value={b.business_type} onValueChange={(v) => set("business_type", v)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {BUSINESS_TYPES.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        <CategoryIcon id={t.id} className="size-4 text-primary" /> {t.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              {b.business_type === "custom" && (
-                <Field label="Custom business type *">
-                  <Input
-                    value={b.custom_business_type_name}
-                    maxLength={80}
-                    onChange={(e) => set("custom_business_type_name", e.target.value)}
-                  />
-                </Field>
+            <div className="rounded-xl border border-border/80 bg-background px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <CategoryIcon id={typeInfo.id} className="size-4 shrink-0 text-primary" />
+                  <span className="text-muted-foreground">Auto-selected setup preset:</span>
+                  <span className="truncate font-semibold text-foreground">{typeInfo.label}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  onClick={() => setPresetOpen((v) => !v)}
+                >
+                  {presetOpen || b.business_type === "custom" ? "Hide preset options" : "Change preset"}
+                </Button>
+              </div>
+              {(presetOpen || b.business_type === "custom") && (
+                <div className="mt-3 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                  <Field
+                    label="Tools &amp; suggestions based on *"
+                    hint="Override only if your business fits a different module preset."
+                  >
+                    <Select value={b.business_type} onValueChange={(v) => set("business_type", v)}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {BUSINESS_TYPES.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            <CategoryIcon id={t.id} className="size-4 text-primary" /> {t.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  {b.business_type === "custom" && (
+                    <Field label="Custom business type *">
+                      <Input
+                        value={b.custom_business_type_name}
+                        maxLength={80}
+                        placeholder="e.g. Endocrine & Diabetes Clinic"
+                        onChange={(e) => set("custom_business_type_name", e.target.value)}
+                      />
+                    </Field>
+                  )}
+                </div>
               )}
             </div>
           </div>

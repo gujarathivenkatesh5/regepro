@@ -1,8 +1,16 @@
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import nodemailer from "nodemailer";
 import { resolveBuiltinAiConfig, builtinAiConfigured, GatewayError } from "@/lib/ai-builtin.server";
 import { razorpayConfigured, razorpayEnv } from "@/lib/razorpay.server";
 import { cronSecretConfigured, authenticateCronRequest } from "@/lib/cron-auth.server";
-import { emailConfigured } from "@/lib/email.server";
+import {
+  activeEmailProvider,
+  configuredEmailProviders,
+  emailConfigured,
+  fallbackEmailProvider,
+  sendEmail,
+  smtpConfigured,
+} from "@/lib/email.server";
 import { validCallback } from "@/lib/social/providers";
 
 const SAVED = { ...process.env };
@@ -30,11 +38,20 @@ function resetEnv() {
     "LOVABLE_CRON_SECRET",
     "LOVABLE_CRON_SECRET_PREVIOUS",
     "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_SECURE",
+    "SMTP_USER",
+    "SMTP_PASS",
     "SMTP_FROM",
+    "EMAIL_FROM",
+    "EMAIL_PROVIDER_ORDER",
     "RESEND_API_KEY",
+    "RESEND_FROM",
+    "DATABASE_URL",
   ]) {
     delete process.env[k];
   }
+  vi.restoreAllMocks();
 }
 
 beforeEach(resetEnv);
@@ -124,11 +141,99 @@ describe("self-hosted cron authentication", () => {
 });
 
 describe("self-hosted email configuration & OAuth callback domain", () => {
-  it("detects SMTP and Resend email configuration", () => {
+  it("detects SMTP and Resend email configuration and requires sender for SMTP", () => {
     expect(emailConfigured()).toBe(false);
+    expect(activeEmailProvider()).toBe("none");
+    expect(fallbackEmailProvider()).toBe("none");
+
     process.env["SMTP_HOST"] = "smtp.example.com";
-    process.env["SMTP_FROM"] = "noreply@reviewgeniepro.app";
+    expect(smtpConfigured()).toBe(false);
+    expect(emailConfigured()).toBe(false);
+
+    process.env["SMTP_FROM"] = "noreply@reviewgeniepro.in";
+    expect(smtpConfigured()).toBe(true);
     expect(emailConfigured()).toBe(true);
+    expect(activeEmailProvider()).toBe("smtp");
+    expect(fallbackEmailProvider()).toBe("none");
+
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    expect(configuredEmailProviders()).toEqual(["smtp", "resend"]);
+    expect(fallbackEmailProvider()).toBe("resend");
+
+    process.env["EMAIL_PROVIDER_ORDER"] = "resend,smtp";
+    expect(configuredEmailProviders()).toEqual(["resend", "smtp"]);
+    expect(activeEmailProvider()).toBe("resend");
+    expect(fallbackEmailProvider()).toBe("smtp");
+  });
+
+  it("automatically falls back from SMTP to Resend when primary SMTP fails", async () => {
+    process.env["SMTP_HOST"] = "smtp.hostinger.com";
+    process.env["SMTP_FROM"] = "hello@reviewgeniepro.in";
+    process.env["RESEND_API_KEY"] = "re_fallback_key";
+    process.env["RESEND_FROM"] = "hello@reviewgeniepro.in";
+
+    const sendMail = vi.fn().mockRejectedValue(new Error("SMTP timeout"));
+    vi.spyOn(nodemailer, "createTransport").mockReturnValue({
+      sendMail,
+    } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: "re_msg_123" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const res = await sendEmail({
+      to: "user@example.com",
+      subject: "Test failover",
+      html: "<p>Hello</p>",
+      text: "Hello",
+      template: "test",
+    });
+
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(res).toMatchObject({
+      ok: true,
+      provider: "resend",
+      messageId: "re_msg_123",
+      fallbackUsed: true,
+    });
+    expect(res.primaryError).toContain("SMTP timeout");
+  });
+
+  it("reports combined failure when both SMTP and Resend fail", async () => {
+    process.env["SMTP_HOST"] = "smtp.hostinger.com";
+    process.env["SMTP_FROM"] = "hello@reviewgeniepro.in";
+    process.env["RESEND_API_KEY"] = "re_fallback_key";
+
+    vi.spyOn(nodemailer, "createTransport").mockReturnValue({
+      sendMail: vi.fn().mockRejectedValue(new Error("SMTP 535 auth failed")),
+    } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("invalid api key", { status: 401 }),
+    );
+
+    await expect(
+      sendEmail({
+        to: "user@example.com",
+        subject: "Test both fail",
+        html: "<p>Hello</p>",
+      }),
+    ).rejects.toThrow(/All email providers failed.*smtp: SMTP 535 auth failed.*resend: Resend delivery failed \(401\)/);
+  });
+
+  it("throws a clear error when SMTP_HOST is set without SMTP_FROM", async () => {
+    process.env["SMTP_HOST"] = "smtp.hostinger.com";
+    await expect(
+      sendEmail({
+        to: "user@example.com",
+        subject: "Incomplete SMTP",
+        html: "<p>Hello</p>",
+      }),
+    ).rejects.toThrow(/SMTP_HOST is set without SMTP_FROM/);
   });
 
   it("accepts reviewgeniepro.app and preserves reviewgeniepro.in OAuth callbacks", () => {

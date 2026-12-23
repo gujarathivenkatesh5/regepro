@@ -165,7 +165,7 @@ function AuthPage() {
       toast.error(
         /rate|seconds/i.test(error.message)
           ? "Please wait a minute before asking for another reset email."
-          : "Couldn't send the reset email. Please try again.",
+          : "Couldn't send the reset email right now. If you already received a code, tap 'I already have a 6-digit reset code', or contact hello@reviewgeniepro.in.",
       );
       return false;
     }

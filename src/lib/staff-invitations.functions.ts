@@ -93,8 +93,8 @@ export const sendStaffInvitationEmail = createServerFn({ method: "POST" })
       actor_id: context.userId,
       business_id: inv.business_id,
       action: "staff.invitation_emailed",
-      details: { invitation_id: inv.id, email, provider: res.provider },
+      details: { invitation_id: inv.id, email, provider: res.provider, fallback_used: res.fallbackUsed },
     });
 
-    return { ok: true, email, provider: res.provider };
+    return { ok: true, email, provider: res.provider, fallbackUsed: res.fallbackUsed, inviteUrl };
   });

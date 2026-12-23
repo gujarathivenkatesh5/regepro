@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Briefcase, ChevronRight } from "lucide-react";
+import { Briefcase, ChevronRight, Shield, Store } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { Button } from "@/components/ui/button";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { useWorkplaces } from "@/hooks/use-workplaces";
+import { hasAnyAdminAccess } from "@/lib/platform-admin";
 
 export const Route = createFileRoute("/_authenticated/work/")({
   staticData: { sitemap: false },
@@ -19,11 +22,29 @@ export const Route = createFileRoute("/_authenticated/work/")({
 });
 
 function WorkList() {
+  const { user } = useSession();
+  const { data: access } = usePlatformAccess(user?.id);
+  const showAdmin = !!access && hasAnyAdminAccess(access);
   const { data = [], isLoading } = useWorkplaces();
   return (
     <div className="min-h-screen">
       <AppHeader />
       <main className="mx-auto max-w-3xl px-4 py-8">
+        {showAdmin && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/[0.06] px-4 py-2.5 text-sm">
+            <span className="font-medium text-foreground">
+              Viewing staff workspace{access?.role ? ` (${access.role})` : ""}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm" variant="hero">
+                <Link to="/admin"><Shield className="size-3.5" /> Admin Control Tower</Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/dashboard"><Store className="size-3.5" /> Businesses</Link>
+              </Button>
+            </div>
+          </div>
+        )}
         <h1 className="text-3xl font-bold">My work</h1>
         <p className="mt-1 text-muted-foreground">Businesses where you are part of the team.</p>
         {isLoading ? <div className="glass mt-6 h-32 animate-pulse rounded-2xl" /> : data.length === 0 ? (

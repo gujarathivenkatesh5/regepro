@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin, QrCode } from "lucide-react";
+import { ArrowLeft, Clock, Loader2, LogIn, LogOut, MapPin, QrCode, Shield } from "lucide-react";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { attendanceCodeFrom, scanMessage } from "@/lib/attendance-qr";
 import { AppHeader } from "@/components/AppHeader";
@@ -48,6 +48,8 @@ import { LiveOpsDeskBanner } from "@/components/ops/LiveOpsDeskBanner";
 import { getGoogleStatus } from "@/lib/google-reviews.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkplaces } from "@/hooks/use-workplaces";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import {
   can,
   canAny,
@@ -422,15 +424,27 @@ function WorkPage() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
+  const { user } = useSession();
+  const { data: access } = usePlatformAccess(user?.id);
+  const showAdmin = !!access && hasAnyAdminAccess(access);
   return (
     <div className="min-h-screen">
       <AppHeader />
       <main className="mx-auto max-w-5xl px-4 py-6">
-        <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
-          <Link to="/work">
-            <ArrowLeft /> My work
-          </Link>
-        </Button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <Button asChild variant="ghost" size="sm" className="-ml-2">
+            <Link to="/work">
+              <ArrowLeft /> My work
+            </Link>
+          </Button>
+          {showAdmin && (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin">
+                <Shield className="size-3.5" /> Back to Admin Control Tower
+              </Link>
+            </Button>
+          )}
+        </div>
         {children}
       </main>
     </div>

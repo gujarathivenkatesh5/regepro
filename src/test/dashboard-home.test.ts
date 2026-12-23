@@ -5,6 +5,9 @@ describe("dashboardHome", () => {
   it("sends the Master Admin to the admin dashboard", () => {
     expect(dashboardHome({ master: true, orgs: [{ id: "o1", kind: "agency" }] })).toEqual({ to: "/admin" });
   });
+  it("sends a delegated platform admin (Super Admin) to the admin dashboard", () => {
+    expect(dashboardHome({ master: false, hasAdminAccess: true, orgs: [] })).toEqual({ to: "/admin" });
+  });
   it("sends an agency member to their agency dashboard", () => {
     expect(dashboardHome({ master: false, orgs: [{ id: "o1", kind: "agency" }] })).toEqual({ to: "/organizations/$orgId", params: { orgId: "o1" } });
   });

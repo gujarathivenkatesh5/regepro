@@ -30,19 +30,53 @@ export type SendEmailInput = {
 export type AuthEmailType =
   "signup" | "invite" | "magiclink" | "recovery" | "email_change" | "reauthentication";
 
-export function activeEmailProvider(): "smtp" | "resend" | "none" {
-  if (
+export type EmailProvider = "smtp" | "resend";
+
+export type SendEmailResult = {
+  ok: true;
+  messageId?: string;
+  provider: EmailProvider;
+  fallbackUsed: boolean;
+  primaryError?: string;
+};
+
+export function smtpConfigured(): boolean {
+  return Boolean(
     process.env["SMTP_HOST"]?.trim() &&
-    (process.env["SMTP_FROM"]?.trim() || process.env["EMAIL_FROM"]?.trim())
-  ) {
-    return "smtp";
+      (process.env["SMTP_FROM"]?.trim() || process.env["EMAIL_FROM"]?.trim()),
+  );
+}
+
+export function resendConfigured(): boolean {
+  return Boolean(process.env["RESEND_API_KEY"]?.trim());
+}
+
+/** Ordered list of configured delivery providers (primary first, fallback second). */
+export function configuredEmailProviders(): EmailProvider[] {
+  const smtp = smtpConfigured();
+  const resend = resendConfigured();
+  const rawOrder = (process.env["EMAIL_PROVIDER_ORDER"] ?? "smtp,resend")
+    .split(",")
+    .map((p) => p.trim().toLowerCase());
+  const order: EmailProvider[] = [];
+  for (const p of rawOrder) {
+    if ((p === "smtp" || p === "resend") && !order.includes(p)) order.push(p);
   }
-  if (process.env["RESEND_API_KEY"]?.trim()) return "resend";
-  return "none";
+  if (!order.includes("smtp")) order.push("smtp");
+  if (!order.includes("resend")) order.push("resend");
+  return order.filter((p) => (p === "smtp" ? smtp : resend));
+}
+
+export function activeEmailProvider(): EmailProvider | "none" {
+  return configuredEmailProviders()[0] ?? "none";
+}
+
+export function fallbackEmailProvider(): EmailProvider | "none" {
+  return configuredEmailProviders()[1] ?? "none";
 }
 
 export function emailConfigured(): boolean {
-  return activeEmailProvider() !== "none";
+  return configuredEmailProviders().length > 0;
 }
 
 export function defaultFromAddress(): { name: string; email: string } {
@@ -55,18 +89,27 @@ export function defaultFromAddress(): { name: string; email: string } {
 let cachedTransporterKey = "";
 let cachedTransporter: Transporter | null = null;
 
+function resetTransporter() {
+  cachedTransporter = null;
+  cachedTransporterKey = "";
+}
+
 function getTransporter(): Transporter {
   const host = (process.env["SMTP_HOST"] ?? "").trim();
   const port = Number(process.env["SMTP_PORT"] ?? 587);
   const secure = process.env["SMTP_SECURE"] === "true" || port === 465;
   const user = (process.env["SMTP_USER"] ?? "").trim();
   const pass = process.env["SMTP_PASS"] ?? "";
-  const keyHash = createHash("sha256").update(`${host}|${port}|${secure}|${user}|${pass}`).digest("hex");
+  const rejectUnauthorized = process.env["SMTP_TLS_REJECT_UNAUTHORIZED"] !== "false";
+  const keyHash = createHash("sha256")
+    .update(`${host}|${port}|${secure}|${user}|${pass}|${rejectUnauthorized}`)
+    .digest("hex");
   if (cachedTransporter && cachedTransporterKey === keyHash) return cachedTransporter;
   cachedTransporter = nodemailer.createTransport({
     host,
     port,
     secure,
+    tls: { rejectUnauthorized },
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
     socketTimeout: 25_000,
@@ -88,23 +131,37 @@ async function logEmailRow(row: {
   created_by?: string | null;
   sent_at?: string | null;
   log_id?: string | null;
+  only_if_queued?: boolean;
 }): Promise<string | null> {
   try {
     const { getPg, pgConfigured } = await import("./pg.server");
     if (!pgConfigured()) return null;
     const sql = getPg();
     if (row.log_id) {
-      const updated = (await sql`
-        UPDATE public.email_logs
-        SET provider = ${row.provider},
-            status = ${row.status},
-            message_id = ${row.message_id ?? null},
-            error = ${row.error ? row.error.slice(0, 500) : null},
-            sent_at = ${row.sent_at ?? null}
-        WHERE id = ${row.log_id}::uuid
-        RETURNING id
-      `) as unknown as Array<{ id: string }>;
-      if (updated.length > 0) return updated[0]!.id;
+      const updated = (
+        row.only_if_queued
+          ? await sql`
+              UPDATE public.email_logs
+              SET provider = ${row.provider},
+                  status = ${row.status},
+                  message_id = ${row.message_id ?? null},
+                  error = ${row.error ? row.error.slice(0, 500) : null},
+                  sent_at = ${row.sent_at ?? null}
+              WHERE id = ${row.log_id}::uuid AND status = 'queued'
+              RETURNING id
+            `
+          : await sql`
+              UPDATE public.email_logs
+              SET provider = ${row.provider},
+                  status = ${row.status},
+                  message_id = ${row.message_id ?? null},
+                  error = ${row.error ? row.error.slice(0, 500) : null},
+                  sent_at = ${row.sent_at ?? null}
+              WHERE id = ${row.log_id}::uuid
+              RETURNING id
+            `
+      ) as unknown as Array<{ id: string }>;
+      if (updated.length > 0 || row.only_if_queued) return updated[0]?.id ?? row.log_id;
     }
     const inserted = (await sql`
       INSERT INTO public.email_logs (recipient, subject, template, provider, status, message_id, error, group_id, created_by, sent_at)
@@ -129,131 +186,165 @@ async function logEmailRow(row: {
   }
 }
 
-export async function sendEmail(
+async function sendViaSmtp(
   input: SendEmailInput,
-): Promise<{ ok: boolean; messageId?: string; provider: string }> {
+  from: string,
+): Promise<{ messageId?: string }> {
+  const transporter = getTransporter();
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      ...(input.text ? { text: input.text } : {}),
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+    });
+    return info.messageId ? { messageId: info.messageId } : {};
+  } catch (err) {
+    // Discard cached socket/auth pool on error so the next send reconnects cleanly.
+    resetTransporter();
+    throw err;
+  }
+}
+
+async function sendViaResend(
+  input: SendEmailInput,
+  fromName: string,
+  defaultFromEmail: string,
+): Promise<{ messageId?: string }> {
+  const resendKey = (process.env["RESEND_API_KEY"] ?? "").trim();
+  const resendFromEmail = (process.env["RESEND_FROM"]?.trim() || defaultFromEmail).slice(0, 255);
+  const from = `${fromName} <${resendFromEmail}>`;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${resendKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [input.to],
+      subject: input.subject,
+      html: input.html,
+      ...(input.text ? { text: input.text } : {}),
+      ...(input.replyTo ? { reply_to: input.replyTo } : {}),
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    const msg = `Resend delivery failed (${res.status}): ${(await res.text()).slice(0, 200)}`;
+    throw new Error(msg);
+  }
+  const data = (await res.json()) as { id?: string };
+  return data.id ? { messageId: data.id } : {};
+}
+
+export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
   const defaults = defaultFromAddress();
   const fromEmail = (input.fromEmail?.trim() || defaults.email).slice(0, 255);
   const fromName = (input.fromName?.trim() || defaults.name).slice(0, 120);
-  const from = `${fromName} <${fromEmail}>`;
+  const smtpFrom = `${fromName} <${fromEmail}>`;
   const template = input.template ?? "custom";
+  const providers = configuredEmailProviders();
 
-  if (process.env["SMTP_HOST"]?.trim()) {
+  if (providers.length === 0) {
+    const errMsg = process.env["SMTP_HOST"]?.trim()
+      ? "Email delivery is incomplete: SMTP_HOST is set without SMTP_FROM/EMAIL_FROM (or configure RESEND_API_KEY)."
+      : "Email delivery is not configured. Set SMTP_HOST + SMTP_FROM or RESEND_API_KEY in .env.";
+    await logEmailRow({
+      recipient: input.to,
+      subject: input.subject,
+      template,
+      provider: "none",
+      status: "failed",
+      error: errMsg,
+      group_id: input.groupId ?? null,
+      created_by: input.createdBy ?? null,
+      log_id: input.logId ?? null,
+    });
+    throw new Error(errMsg);
+  }
+
+  const failures: Array<{ provider: EmailProvider; message: string }> = [];
+  for (let i = 0; i < providers.length; i++) {
+    const provider = providers[i]!;
+    const hasNext = i < providers.length - 1;
     try {
-      const transporter = getTransporter();
-      const info = await transporter.sendMail({
-        from,
-        to: input.to,
-        subject: input.subject,
-        html: input.html,
-        ...(input.text ? { text: input.text } : {}),
-        ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-      });
+      const sent =
+        provider === "smtp"
+          ? await sendViaSmtp(input, smtpFrom)
+          : await sendViaResend(input, fromName, fromEmail);
       await logEmailRow({
         recipient: input.to,
         subject: input.subject,
         template,
-        provider: "smtp",
+        provider,
         status: "sent",
-        message_id: info.messageId ?? null,
+        message_id: sent.messageId ?? null,
+        error: failures.length > 0 ? `Delivered via fallback after ${failures[0]!.provider} failed: ${failures[0]!.message}` : null,
         group_id: input.groupId ?? null,
         created_by: input.createdBy ?? null,
         sent_at: new Date().toISOString(),
         log_id: input.logId ?? null,
       });
-      return { ok: true, messageId: info.messageId, provider: "smtp" };
+      return {
+        ok: true,
+        ...(sent.messageId ? { messageId: sent.messageId } : {}),
+        provider,
+        fallbackUsed: failures.length > 0,
+        ...(failures.length > 0 ? { primaryError: `${failures[0]!.provider}: ${failures[0]!.message}` } : {}),
+      };
     } catch (err) {
-      await logEmailRow({
-        recipient: input.to,
-        subject: input.subject,
-        template,
-        provider: "smtp",
-        status: "failed",
-        error: err instanceof Error ? err.message : String(err),
-        group_id: input.groupId ?? null,
-        created_by: input.createdBy ?? null,
-        log_id: input.logId ?? null,
-      });
-      throw err;
-    }
-  }
-
-  const resendKey = (process.env["RESEND_API_KEY"] ?? "").trim();
-  if (resendKey) {
-    try {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${resendKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          from,
-          to: [input.to],
+      const message = err instanceof Error ? err.message : String(err);
+      failures.push({ provider, message });
+      if (hasNext) {
+        console.warn(`[email] ${provider} failed, trying fallback ${providers[i + 1]}:`, message);
+        // Log the primary failure separately so input.logId stays available for the fallback attempt.
+        await logEmailRow({
+          recipient: input.to,
           subject: input.subject,
-          html: input.html,
-          ...(input.text ? { text: input.text } : {}),
-          ...(input.replyTo ? { reply_to: input.replyTo } : {}),
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) {
-        const msg = `Email delivery failed (${res.status}): ${(await res.text()).slice(0, 200)}`;
-        throw new Error(msg);
+          template,
+          provider,
+          status: "failed",
+          error: `Fallback triggered (${providers[i + 1]}): ${message}`,
+          group_id: input.groupId ?? null,
+          created_by: input.createdBy ?? null,
+        });
       }
-      const data = (await res.json()) as { id?: string };
-      await logEmailRow({
-        recipient: input.to,
-        subject: input.subject,
-        template,
-        provider: "resend",
-        status: "sent",
-        message_id: data.id ?? null,
-        group_id: input.groupId ?? null,
-        created_by: input.createdBy ?? null,
-        sent_at: new Date().toISOString(),
-        log_id: input.logId ?? null,
-      });
-      return { ok: true, ...(data.id ? { messageId: data.id } : {}), provider: "resend" };
-    } catch (err) {
-      await logEmailRow({
-        recipient: input.to,
-        subject: input.subject,
-        template,
-        provider: "resend",
-        status: "failed",
-        error: err instanceof Error ? err.message : String(err),
-        group_id: input.groupId ?? null,
-        created_by: input.createdBy ?? null,
-        log_id: input.logId ?? null,
-      });
-      throw err;
     }
   }
 
-  const errMsg =
-    "Email delivery is not configured. Set SMTP_HOST/SMTP_FROM or RESEND_API_KEY in .env.";
+  const combined = failures.map((f) => `${f.provider}: ${f.message}`).join(" | ");
+  const lastProvider = failures[failures.length - 1]?.provider ?? "none";
   await logEmailRow({
     recipient: input.to,
     subject: input.subject,
     template,
-    provider: "none",
+    provider: lastProvider,
     status: "failed",
-    error: errMsg,
+    error: combined,
     group_id: input.groupId ?? null,
     created_by: input.createdBy ?? null,
     log_id: input.logId ?? null,
   });
-  throw new Error(errMsg);
+  throw new Error(failures.length > 1 ? `All email providers failed (${combined})` : failures[0]!.message);
 }
 
 /**
  * Enqueues email on BullMQ `rgp-notifications` queue when Redis is available;
- * falls back to direct send when running without Redis.
+ * falls back to direct send (with SMTP -> Resend failover) when running without Redis.
  */
 export async function enqueueEmail(
   input: SendEmailInput,
-): Promise<{ queued: boolean; jobId?: string; sent?: boolean }> {
+): Promise<{
+  queued: boolean;
+  jobId?: string;
+  sent?: boolean;
+  provider?: EmailProvider;
+  fallbackUsed?: boolean;
+  primaryError?: string;
+}> {
   let queuedLogId: string | null = null;
   try {
     const { enqueueJob, QUEUE_NAMES } = await import("../worker/queues");
@@ -275,6 +366,7 @@ export async function enqueueEmail(
     );
     if (jobId) {
       if (queuedLogId) {
+        // Guard with status = 'queued' so a fast worker finishing before this update is never overwritten.
         await logEmailRow({
           recipient: input.to,
           subject: input.subject,
@@ -285,6 +377,7 @@ export async function enqueueEmail(
           group_id: input.groupId ?? null,
           created_by: input.createdBy ?? null,
           log_id: queuedLogId,
+          only_if_queued: true,
         });
       }
       return { queued: true, jobId };
@@ -295,8 +388,14 @@ export async function enqueueEmail(
       err instanceof Error ? err.message : err,
     );
   }
-  await sendEmail(queuedLogId ? { ...input, logId: queuedLogId } : input);
-  return { queued: false, sent: true };
+  const result = await sendEmail(queuedLogId ? { ...input, logId: queuedLogId } : input);
+  return {
+    queued: false,
+    sent: true,
+    provider: result.provider,
+    fallbackUsed: result.fallbackUsed,
+    ...(result.primaryError ? { primaryError: result.primaryError } : {}),
+  };
 }
 
 export type EmailDnsStatus = {

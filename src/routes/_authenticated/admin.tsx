@@ -78,6 +78,7 @@ import { ViewAsSessionsPanel } from "@/components/view-as/ViewAsSessionsPanel";
 import {
   ADMIN_TABS,
   hasAnyAdminAccess,
+  hasPerm,
   visibleAdminTabs,
   type AdminTab,
 } from "@/lib/platform-admin";
@@ -180,7 +181,7 @@ const STATUS_TONE: Record<SubscriptionStatus, "default" | "secondary" | "destruc
 function AdminPage() {
   const { user } = useSession();
   const { data: isAdmin, isLoading: adminLoading } = useIsAdmin(user?.id);
-  const { data: access, isLoading: accessLoading } = usePlatformAccess(user?.id);
+  const { data: access, isLoading: accessLoading, error: accessError, refetch: refetchAccess } = usePlatformAccess(user?.id);
   const roleLoading = adminLoading || accessLoading;
   const qc = useQueryClient();
   const urlSearch = Route.useSearch();
@@ -361,6 +362,22 @@ function AdminPage() {
         <AppHeader />
       </div>
     );
+  if (accessError) {
+    return (
+      <div className="min-h-screen">
+        <AppHeader />
+        <main className="mx-auto max-w-xl px-4 py-16 text-center">
+          <h1 className="text-2xl font-bold">Could not verify admin access</h1>
+          <p className="mt-2 text-muted-foreground">
+            {accessError instanceof Error ? accessError.message : "Please check your connection and try again."}
+          </p>
+          <Button className="mt-4" variant="outline" onClick={() => void refetchAccess()}>
+            Retry
+          </Button>
+        </main>
+      </div>
+    );
+  }
   if (!access || !hasAnyAdminAccess(access)) {
     return (
       <div className="min-h-screen">
@@ -443,7 +460,7 @@ function AdminPage() {
                 : `${access.role ?? "Admin"} — only the areas your role allows.`}
             </p>
           </div>
-          {isAdmin && (
+          {(isAdmin || hasPerm(access, "bulk.notifications.view")) && (
             <div className="flex flex-wrap gap-2">
               <AdminNotificationBell
                 onOpen={() => {
@@ -451,12 +468,16 @@ function AdminPage() {
                   setBulkFocus({ section: "notifications", n: Date.now() });
                 }}
               />
-              <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
-                <Download /> Export CSV
-              </Button>
-              <Button variant="hero" onClick={() => setCreateOpen(true)}>
-                <Plus /> New business
-              </Button>
+              {isAdmin && (
+                <>
+                  <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
+                    <Download /> Export CSV
+                  </Button>
+                  <Button variant="hero" onClick={() => setCreateOpen(true)}>
+                    <Plus /> New business
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>

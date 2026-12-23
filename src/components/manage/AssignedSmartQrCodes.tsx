@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Archive, Copy, History, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Copy, History, RotateCcw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { copyText } from "@/components/review/copy-text";
+import { SectionCard } from "./shared";
 
 export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
@@ -47,21 +48,63 @@ export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
     } finally { setBusy(false); }
   }
   const rows = (codes.data ?? []).filter((r) => `${r.code} ${r.label} ${r.destination_kind}`.toLowerCase().includes(search.toLowerCase()));
-  return <section className="space-y-3">
-    <h3 className="text-lg font-semibold">Assigned Smart QR &amp; NFC</h3>
+  return <SectionCard
+    title="Assigned Smart QR & NFC"
+    description="Manage physical Smart QR stickers and NFC cards assigned to your business."
+  >
     <Tabs value={tab} onValueChange={(v) => { setTab(v); setSelection(new Set()); }} className="space-y-3">
       <div className="overflow-x-auto pb-1">
-        <TabsList className="min-w-full sm:min-w-0">
+        <TabsList className="w-max">
           <TabsTrigger value="inventory">Inventory</TabsTrigger>
           <TabsTrigger value="archived"><Archive className="size-3.5" /> Archived</TabsTrigger>
           <TabsTrigger value="deleted"><Trash2 className="size-3.5" /> Deleted QR Codes</TabsTrigger>
         </TabsList>
       </div>
       {["inventory", "archived", "deleted"].map((view) => <TabsContent key={view} value={view} className="space-y-3">
-        <div className="flex flex-wrap gap-2"><Input className="max-w-sm" aria-label="Search assigned QR codes" placeholder="Search QR ID, name or destination" value={search} onChange={(e) => { setSearch(e.target.value); setSelection(new Set()); }} /><Button variant="outline" disabled={busy || !selection.size} onClick={() => void lifecycle([...selection], tab === "inventory" ? "soft_delete" : "restore")}>{tab === "inventory" ? <Trash2 /> : <RotateCcw />}{tab === "inventory" ? "Delete selected" : "Restore selected"}</Button></div>
-        {codes.error ? <div role="alert"><p className="text-destructive">Assigned QR codes could not be loaded.</p><Button variant="outline" onClick={() => void codes.refetch()}>Retry</Button></div> : codes.isLoading ? <p>Loading…</p> : !rows.length ? <p className="text-sm text-muted-foreground">No {tab === "inventory" ? "assigned" : tab} QR codes.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead><tr><th><Checkbox aria-label="Select all assigned QR codes" checked={rows.every((r) => selection.has(r.id))} onCheckedChange={(v) => setSelection(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th><th>QR ID / name</th><th>Destination</th><th>Status</th><th>Actions</th></tr></thead><tbody>{rows.map((r) => <tr key={r.id} className="border-t border-border"><td><Checkbox aria-label={`Select assigned ${r.code}`} checked={selection.has(r.id)} onCheckedChange={(v) => setSelection((old) => { const next = new Set(old); if (v) next.add(r.id); else next.delete(r.id); return next; })} /></td><td className="py-3"><p className="font-mono">{r.code}</p><p>{r.label}</p>{r.removed_at && <p className="text-xs text-muted-foreground">{new Date(r.removed_at).toLocaleString()} · {r.remove_reason}</p>}</td><td>{r.destination_kind}</td><td>{r.removed_at ? r.status_before_remove : r.status}</td><td><div className="flex gap-1"><Button size="icon" variant="outline" aria-label={`History assigned ${r.code}`} onClick={() => setHistoryId(r.id)}><History /></Button>{tab === "inventory" ? <><Button size="icon" variant="outline" aria-label={`Copy assigned ${r.code}`} onClick={async () => { if (await copyText(`${invitationOrigin()}/s/${r.code}`)) toast.success("Link copied"); }}><Copy /></Button><Button size="icon" variant="outline" aria-label={`Archive assigned ${r.code}`} disabled={busy} onClick={() => void lifecycle([r.id], "archive")}><Archive /></Button><Button size="icon" variant="destructive" aria-label={`Delete assigned ${r.code}`} disabled={busy} onClick={() => void lifecycle([r.id], "soft_delete")}><Trash2 /></Button></> : <Button variant="outline" disabled={busy} onClick={() => void lifecycle([r.id], "restore")}><RotateCcw />Restore</Button>}</div></td></tr>)}</tbody></table></div>}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="pl-9" aria-label="Search assigned QR codes" placeholder="Search QR ID, name or destination" value={search} onChange={(e) => { setSearch(e.target.value); setSelection(new Set()); }} />
+          </div>
+          <Button size="sm" variant="outline" disabled={busy || !selection.size} onClick={() => void lifecycle([...selection], tab === "inventory" ? "soft_delete" : "restore")}>{tab === "inventory" ? <Trash2 /> : <RotateCcw />}{tab === "inventory" ? "Delete selected" : "Restore selected"}</Button>
+        </div>
+        {codes.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">Assigned QR codes could not be loaded.</p><Button size="sm" variant="outline" onClick={() => void codes.refetch()}>Retry</Button></div> : codes.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !rows.length ? <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">No {tab === "inventory" ? "assigned" : tab} QR codes.</p> : (
+          <div className="overflow-x-auto rounded-xl border border-border/70">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead className="bg-secondary/35 text-xs font-medium text-muted-foreground">
+                <tr>
+                  <th className="w-10 px-3 py-2.5"><Checkbox aria-label="Select all assigned QR codes" checked={rows.length > 0 && rows.every((r) => selection.has(r.id))} onCheckedChange={(v) => setSelection(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+                  <th className="px-3 py-2.5">QR ID / name</th>
+                  <th className="px-3 py-2.5">Destination</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {rows.map((r) => (
+                  <tr key={r.id} className="transition-colors hover:bg-muted/30">
+                    <td className="px-3 py-2.5"><Checkbox aria-label={`Select assigned ${r.code}`} checked={selection.has(r.id)} onCheckedChange={(v) => setSelection((old) => { const next = new Set(old); if (v) next.add(r.id); else next.delete(r.id); return next; })} /></td>
+                    <td className="px-3 py-2.5"><p className="font-mono text-xs font-medium">{r.code}</p><p className="text-xs text-muted-foreground">{r.label}</p>{r.removed_at && <p className="text-[11px] text-muted-foreground">{new Date(r.removed_at).toLocaleString()} · {r.remove_reason}</p>}</td>
+                    <td className="px-3 py-2.5 text-xs capitalize">{r.destination_kind}</td>
+                    <td className="px-3 py-2.5"><span className="inline-flex rounded-full border border-border/70 bg-secondary/40 px-2 py-0.5 text-[11px] font-medium capitalize">{r.removed_at ? r.status_before_remove : r.status}</span></td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button size="icon" variant="ghost" className="size-8" title="History" aria-label={`History assigned ${r.code}`} onClick={() => setHistoryId(r.id)}><History className="size-4" /></Button>
+                        {tab === "inventory" ? <>
+                          <Button size="icon" variant="ghost" className="size-8" title="Copy link" aria-label={`Copy assigned ${r.code}`} onClick={async () => { if (await copyText(`${invitationOrigin()}/s/${r.code}`)) toast.success("Link copied"); }}><Copy className="size-4" /></Button>
+                          <Button size="icon" variant="ghost" className="size-8" title="Archive" aria-label={`Archive assigned ${r.code}`} disabled={busy} onClick={() => void lifecycle([r.id], "archive")}><Archive className="size-4" /></Button>
+                          <Button size="icon" variant="ghost" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="Delete" aria-label={`Delete assigned ${r.code}`} disabled={busy} onClick={() => void lifecycle([r.id], "soft_delete")}><Trash2 className="size-4" /></Button>
+                        </> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void lifecycle([r.id], "restore")}><RotateCcw className="size-3.5" /> Restore</Button>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </TabsContent>)}
     </Tabs>
-    <Dialog open={!!historyId} onOpenChange={(open) => { if (!open) setHistoryId(null); }}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Assigned QR history</DialogTitle></DialogHeader>{history.error ? <p role="alert" className="text-destructive">History could not be loaded.</p> : history.isLoading ? <p>Loading…</p> : <ul className="space-y-3">{history.data?.map((r, i) => <li key={i} className="border-t border-border pt-2 text-sm"><p className="font-medium">{r.action}</p><p className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</p><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(r.details, null, 2)}</pre></li>)}</ul>}</DialogContent></Dialog>
-  </section>;
+    <Dialog open={!!historyId} onOpenChange={(open) => { if (!open) setHistoryId(null); }}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Assigned QR history</DialogTitle></DialogHeader>{history.error ? <p role="alert" className="text-destructive">History could not be loaded.</p> : history.isLoading ? <p>Loading…</p> : <ul className="space-y-3">{history.data?.map((r, i) => <li key={i} className="border-t border-border pt-2 text-sm"><p className="font-medium">{r.action}</p><p className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</p><pre className="mt-1 whitespace-pre-wrap break-all rounded-lg bg-muted p-2.5 text-xs">{JSON.stringify(r.details, null, 2)}</pre></li>)}</ul>}</DialogContent></Dialog>
+  </SectionCard>;
 }

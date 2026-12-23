@@ -53,7 +53,19 @@ export function EmailDomainAdminPanel() {
     setSending(true);
     try {
       const r = await testFn({ data: { to: testTo.trim(), useQueue } });
-      toast.success(r.mode === "queued" ? "Test email queued via BullMQ!" : "Test email sent!");
+      if (r.mode === "queued") {
+        toast.success("Test email queued via BullMQ!");
+      } else if (r.fallbackUsed) {
+        toast.warning(
+          `Primary provider failed; test email delivered via ${r.provider?.toUpperCase()} fallback!`,
+        );
+      } else if (useQueue && r.mode === "direct") {
+        toast.success(
+          `Queue unavailable — delivered directly via ${r.provider?.toUpperCase() ?? "email"}!`,
+        );
+      } else {
+        toast.success(`Test email sent via ${r.provider?.toUpperCase() ?? "email"}!`);
+      }
       void q.refetch();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to send test email");
@@ -80,13 +92,37 @@ export function EmailDomainAdminPanel() {
       >
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat
-            label="Transport"
+            label="Primary transport"
             value={s ? (s.configured ? s.provider.toUpperCase() : "Unconfigured") : "…"}
           />
+          <Stat
+            label="Fallback transport"
+            value={
+              s
+                ? s.fallbackProvider !== "none"
+                  ? s.fallbackProvider.toUpperCase()
+                  : s.providers.queueConfigured
+                    ? "Direct send"
+                    : "None"
+                : "…"
+            }
+          />
           <Stat label="Sent (last 50)" value={s?.stats.sent ?? 0} />
-          <Stat label="Queued" value={s?.stats.queued ?? 0} />
-          <Stat label="Failed" value={s?.stats.failed ?? 0} />
+          <Stat label="Queued / Failed" value={`${s?.stats.queued ?? 0} / ${s?.stats.failed ?? 0}`} />
         </div>
+        {s && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant={s.providers.smtp ? "default" : "outline"}>
+              SMTP: {s.providers.smtp ? "Ready" : s.providers.missingSmtpFrom ? "Missing SMTP_FROM" : "Off"}
+            </Badge>
+            <Badge variant={s.providers.resend ? "default" : "outline"}>
+              Resend fallback: {s.providers.resend ? "Ready" : "Off"}
+            </Badge>
+            <Badge variant={s.providers.queueConfigured ? "default" : "outline"}>
+              BullMQ queue: {s.providers.queueConfigured ? "Ready (direct fallback on)" : "Direct send fallback"}
+            </Badge>
+          </div>
+        )}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {/* Sender DNS verification */}
@@ -194,10 +230,21 @@ export function EmailDomainAdminPanel() {
             </Button>
             {s && !s.configured && (
               <p className="text-xs text-muted-foreground">
-                Configure <span className="font-mono">SMTP_HOST</span> +{" "}
-                <span className="font-mono">SMTP_FROM</span> (or{" "}
-                <span className="font-mono">RESEND_API_KEY</span>) in your server{" "}
-                <span className="font-mono">.env</span> and restart to send live emails.
+                {s.providers.missingSmtpFrom ? (
+                  <>
+                    <span className="font-mono">SMTP_HOST</span> is set, but{" "}
+                    <span className="font-mono">SMTP_FROM</span> /{" "}
+                    <span className="font-mono">EMAIL_FROM</span> is missing. Add it (or{" "}
+                    <span className="font-mono">RESEND_API_KEY</span>) and restart.
+                  </>
+                ) : (
+                  <>
+                    Configure <span className="font-mono">SMTP_HOST</span> +{" "}
+                    <span className="font-mono">SMTP_FROM</span> (and optionally{" "}
+                    <span className="font-mono">RESEND_API_KEY</span> as automatic failover) in your
+                    server <span className="font-mono">.env</span> and restart.
+                  </>
+                )}
               </p>
             )}
           </div>

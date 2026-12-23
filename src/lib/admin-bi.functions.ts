@@ -13,12 +13,33 @@ import {
 
 export type DatePreset = "today" | "yesterday" | "7d" | "30d" | "90d" | "this_month" | "prev_month" | "this_year" | "custom";
 
-async function assertAdmin(
-  supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: boolean | null; error: { message: string } | null }> },
-  userId: string,
-) {
-  const { data: ok, error } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !ok) throw new Error("Missing permission: Master Admin overview (main admin, or an admin role with business, payment or activity access). Ask the Super Admin in Admin → Admin Team & Roles.");
+type BiRpc = {
+  rpc: {
+    (
+      fn: "has_role",
+      args: { _user_id: string; _role: "admin" },
+    ): PromiseLike<{ data: boolean | null; error: { message: string } | null }>;
+    (
+      fn: "has_platform_permission",
+      args: { _perm: string },
+    ): PromiseLike<{ data: boolean | null; error: { message: string } | null }>;
+  };
+};
+
+async function assertAdmin(supabase: BiRpc, userId: string) {
+  const [master, biz, pay, act] = await Promise.all([
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_platform_permission", { _perm: "businesses.view" }),
+    supabase.rpc("has_platform_permission", { _perm: "payments.view" }),
+    supabase.rpc("has_platform_permission", { _perm: "activity.view" }),
+  ]);
+  if (master.data === true || biz.data === true || pay.data === true || act.data === true) return;
+  if (master.error && biz.error && pay.error && act.error) {
+    throw new Error("Could not verify your admin permissions. Please try again.");
+  }
+  throw new Error(
+    "Missing permission: Master Admin overview (main admin, or an admin role with business, payment or activity access). Ask the Super Admin in Admin → Admin Team & Roles.",
+  );
 }
 
 function resolveWindow(preset: DatePreset, customFrom?: string, customTo?: string) {

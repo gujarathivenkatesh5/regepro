@@ -224,3 +224,11 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/22-backfill
   echo "[migrate] Backfilling newly added per-business tables for existing businesses..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/22-backfill-existing-businesses.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/23-ad-tracking.sql" ]]; then
+  echo "[migrate] Applying Universal Ad Tracking & Attribution schema..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/23-ad-tracking.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/24-roles-access-sync.sql" ]]; then
+  echo "[migrate] Applying platform roles, permission catalog & grant sync patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/24-roles-access-sync.sql" >/dev/null
+fi

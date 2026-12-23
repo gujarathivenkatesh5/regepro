@@ -74,6 +74,7 @@ export function ReviewDialog({
   trackingRef.current = onTrack;
   const returnTarget = useRef<{ platform: SharePlatform; away: boolean } | null>(null);
   const [handoff, setHandoff] = useState<{ id: string; copied: boolean; opened: boolean } | null>(null);
+  const handoffRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [refining, setRefining] = useState<RefineAction | null>(null);
   const [typingTarget, setTypingTarget] = useState<string | null>(null);
@@ -259,7 +260,10 @@ export function ReviewDialog({
   }, []);
 
   useEffect(() => {
-    if (handoff && platform && handoff.id === platform.id) record("review_instructions", platform);
+    if (handoff && platform && handoff.id === platform.id) {
+      record("review_instructions", platform);
+      handoffRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
   }, [handoff?.id, platform?.id]);
 
   // An edit or a different platform makes the last copy stale, so the confirmation is withdrawn.
@@ -309,264 +313,299 @@ export function ReviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent ref={contentRef} className="glass max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl p-4 sm:w-full sm:p-6">
-        <DialogHeader className="text-left">
-          <div className="flex items-start gap-3 pr-6">
-            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm" aria-hidden>
-              <Sparkles className={loading ? "size-5 animate-pulse motion-reduce:animate-none" : "size-5"} />
+      <DialogContent ref={contentRef} className="glass flex max-h-[90dvh] w-[calc(100vw-1.25rem)] max-w-lg flex-col gap-0 overflow-hidden overscroll-contain rounded-3xl p-0 sm:w-full">
+        <div className="shrink-0 space-y-2.5 border-b border-border/60 px-4 pb-3 pt-4 sm:px-6 sm:pt-5">
+          <DialogHeader className="text-left">
+            <div className="flex items-start gap-3 pr-7">
+              <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand text-primary-foreground shadow-sm" aria-hidden>
+                <Sparkles className={loading ? "size-5 animate-pulse motion-reduce:animate-none" : "size-5"} />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <DialogTitle className="text-base font-semibold leading-tight sm:text-lg">
+                  {loading ? "Crafting your review…" : "Your review draft"}
+                </DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed">
+                  {loading
+                    ? "Your draft streams in live — built only from what you picked or said."
+                    : "Edit anything you like, then tap the button below to copy & post on your chosen site."}
+                </DialogDescription>
+              </div>
             </div>
-            <div className="min-w-0 space-y-0.5">
-              <DialogTitle className="text-lg font-semibold leading-tight">
-                {loading ? "Crafting your review…" : "Your review draft"}
-              </DialogTitle>
-              <DialogDescription className="text-xs leading-relaxed sm:text-sm">
-                {loading
-                  ? "Your draft streams in live — built only from what you picked or said."
-                  : "Read it over, tweak any word you like, then copy and post it yourself. Nothing is posted for you."}
-              </DialogDescription>
-            </div>
-          </div>
-        </DialogHeader>
+          </DialogHeader>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-secondary/25 px-3 py-2">
-          <div className="flex items-center gap-1" aria-label={`${rating} out of 5 stars`}>
-            {[1, 2, 3, 4, 5].map((i) => (
-              <Star key={i} className={i <= rating ? "size-4 fill-star text-star" : "size-4 text-muted-foreground/35"} />
-            ))}
-            <span className="ml-1 text-xs font-semibold text-foreground">{rating}/5</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/60 bg-secondary/25 px-3 py-1.5">
+            <div className="flex items-center gap-1" aria-label={`${rating} out of 5 stars`}>
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Star key={i} className={i <= rating ? "size-4 fill-star text-star" : "size-4 text-muted-foreground/35"} />
+              ))}
+              <span className="ml-1 text-xs font-semibold text-foreground">{rating}/5</span>
+            </div>
+            <Badge variant="outline" className="inline-flex items-center gap-1 rounded-full bg-card text-[11px] font-medium">
+              <Globe className="size-3 text-primary" aria-hidden />
+              <span>{languageLabel(options.language)}</span>
+              {!showLanguageChoice && <span className="text-[10px] text-primary">· Auto</span>}
+            </Badge>
           </div>
-          <Badge variant="outline" className="inline-flex items-center gap-1 rounded-full bg-card text-[11px] font-medium">
-            <Globe className="size-3 text-primary" aria-hidden />
-            <span>{languageLabel(options.language)}</span>
-            {!showLanguageChoice && <span className="text-[10px] text-primary">· Auto</span>}
-          </Badge>
         </div>
 
-        {loading && (
-          <div className="space-y-3 rounded-2xl border border-primary/30 bg-gradient-to-b from-primary/[0.08] via-primary/[0.04] to-card p-4 shadow-xs" aria-live="polite">
-            {live.text ? (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="flex items-center gap-2 text-sm font-medium text-primary">
-                    <Sparkles className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
-                  </p>
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-6">
+          {loading && (
+            <div className="space-y-3 rounded-2xl border border-primary/30 bg-gradient-to-b from-primary/[0.08] via-primary/[0.04] to-card p-4 shadow-xs" aria-live="polite">
+              {live.text ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-2 text-sm font-medium text-primary">
+                      <Sparkles className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden /> {live.status === "generating" || live.status === "waiting" ? "Writing your review live…" : "Finishing your draft…"}
+                    </p>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
+                      <X className="size-3.5" /> Stop
+                    </Button>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/70 bg-card/85 px-3.5 py-3 text-sm leading-relaxed" aria-live="polite">
+                    {live.text.slice(0, liveShown)}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} />
                   <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
                     <X className="size-3.5" /> Stop
                   </Button>
                 </div>
-                <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border/70 bg-card/85 px-3.5 py-3 text-sm leading-relaxed" aria-live="polite">
-                  {live.text.slice(0, liveShown)}<span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
-                </div>
-              </>
-            ) : (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                <AiThinking context="review" connecting={live.status === "connecting" || live.status === "idle"} />
-                <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={() => live.stop()}>
-                  <X className="size-3.5" /> Stop
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-        {error && !loading && (
-          <div className="grid gap-2 rounded-lg bg-destructive/15 p-3 text-sm text-destructive">
-            <p>{error}</p>
-            <Button variant="glass" size="sm" className="justify-self-start" onClick={onRegenerate}>
-              <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Try again"}
-            </Button>
-          </div>
-        )}
-        {data && data.review.trim() && (
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="review-draft">{isTyping ? "Writing your review…" : "Your review draft is ready"}</Label>
-                {!isTyping && edited && <Badge variant="secondary" className="text-[11px]">Edited</Badge>}
-                {!isTyping && data.partial && <Badge variant="outline" className="text-[11px]">Partial draft</Badge>}
-                {!isTyping && !data.partial && !edited && text.trim() && (
-                  <Badge variant="outline" className="gap-1 border-success/45 bg-success/12 text-[11px] font-medium text-foreground">
-                    <Sparkles className="size-3 text-success" aria-hidden />
-                    Ready to share
-                  </Badge>
-                )}
-              </div>
-              {isTyping && (
-                <button type="button" className="text-xs text-primary hover:underline" onClick={() => { setShown(text.length); setTypingTarget(null); }}>
-                  Show full draft
-                </button>
               )}
             </div>
-            {isTyping ? (
-              <div
-                ref={previewRef}
-                dir={textDir}
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  userScrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
-                }}
-                className="min-h-[12rem] max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md border border-primary/40 bg-secondary/30 px-3 py-2 text-sm leading-relaxed"
-                aria-live="polite"
-              >
-                {text.slice(0, shown)}
-                <span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
-              </div>
-            ) : (
-              <Textarea
-                id="review-draft"
-                dir={textDir}
-                rows={7}
-                maxLength={MAX_REVIEW_CHARS}
-                value={text}
-                onChange={(e) => {
-                  setText(e.target.value);
-                  setCopied(false);
-                }}
-                className="rounded-2xl border-border/80 bg-card/90 px-3.5 py-3 text-[15px] leading-relaxed shadow-xs focus-visible:ring-primary/40"
-              />
-            )}
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                {wordCount} {wordCount === 1 ? "word" : "words"} · {text.length}/{MAX_REVIEW_CHARS} chars
-              </span>
-              <div className="flex items-center gap-3">
-                {text.trim() && (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                    onClick={() => { setText(""); setCopied(false); }}
-                  >
-                    <Eraser className="size-3" /> Clear
-                  </button>
-                )}
-                {edited && (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-primary hover:underline"
-                    onClick={() => setText(data.review)}
-                  >
-                    <RotateCcw className="size-3" /> Reset to AI draft
-                  </button>
-                )}
-              </div>
+          )}
+          {error && !loading && (
+            <div className="grid gap-2 rounded-lg bg-destructive/15 p-3 text-sm text-destructive">
+              <p>{error}</p>
+              <Button variant="glass" size="sm" className="justify-self-start" onClick={onRegenerate}>
+                <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Try again"}
+              </Button>
             </div>
-          </div>
-        )}
-
-        {data && data.review.trim() && !loading && onRefine && (
-          <div className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/20 p-3">
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Wand2 className="size-3.5 text-primary" aria-hidden /> Quick polish (keeps only your facts)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {REFINE_ACTIONS.map((a) => (
-                <Button
-                  key={a.id}
-                  type="button"
-                  variant="glass"
-                  size="sm"
-                  className="h-8 rounded-full px-3 text-xs"
-                  disabled={!!refining || !text.trim()}
-                  onClick={() => runRefine(a.id)}
+          )}
+          {data && data.review.trim() && (
+            <div className="grid gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="review-draft">{isTyping ? "Writing your review…" : "Your review draft is ready"}</Label>
+                  {!isTyping && edited && <Badge variant="secondary" className="text-[11px]">Edited</Badge>}
+                  {!isTyping && data.partial && <Badge variant="outline" className="text-[11px]">Partial draft</Badge>}
+                  {!isTyping && !data.partial && !edited && text.trim() && (
+                    <Badge variant="outline" className="gap-1 border-success/45 bg-success/12 text-[11px] font-medium text-foreground">
+                      <Sparkles className="size-3 text-success" aria-hidden />
+                      Ready to post
+                    </Badge>
+                  )}
+                </div>
+                {isTyping && (
+                  <button type="button" className="text-xs text-primary hover:underline" onClick={() => { setShown(text.length); setTypingTarget(null); }}>
+                    Show full draft
+                  </button>
+                )}
+              </div>
+              {isTyping ? (
+                <div
+                  ref={previewRef}
+                  dir={textDir}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    userScrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
+                  }}
+                  className="min-h-[9rem] max-h-52 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-primary/40 bg-secondary/30 px-3.5 py-2.5 text-sm leading-relaxed"
+                  aria-live="polite"
                 >
-                  {refining === a.id && <Loader2 className="size-3.5 animate-spin" />}
-                  {a.id === "translate" ? `Translate to ${languageLabel(options.language)}` : a.label}
-                </Button>
-              ))}
+                  {text.slice(0, shown)}
+                  <span className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 bg-primary animate-live-caret" aria-hidden />
+                </div>
+              ) : (
+                <Textarea
+                  id="review-draft"
+                  dir={textDir}
+                  rows={5}
+                  maxLength={MAX_REVIEW_CHARS}
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setCopied(false);
+                  }}
+                  className="min-h-[8rem] rounded-2xl border-border/80 bg-card/90 px-3.5 py-2.5 text-[15px] leading-relaxed shadow-xs focus-visible:ring-primary/40"
+                />
+              )}
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  {wordCount} {wordCount === 1 ? "word" : "words"} · {text.length}/{MAX_REVIEW_CHARS} chars
+                </span>
+                <div className="flex items-center gap-3">
+                  {text.trim() && (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                      onClick={() => { setText(""); setCopied(false); }}
+                    >
+                      <Eraser className="size-3" /> Clear
+                    </button>
+                  )}
+                  {edited && (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                      onClick={() => setText(data.review)}
+                    >
+                      <RotateCcw className="size-3" /> Reset to AI draft
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {!loading && (showLanguageChoice || settings?.allowLengthChoice || settings?.allowToneChoice) && (
-          <div className="grid gap-2.5 rounded-2xl border border-primary/20 bg-secondary/20 p-3">
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Globe className="size-3.5 text-primary" aria-hidden />
-              {showLanguageChoice ? "Language, length & tone" : "Length & tone"}
-            </p>
-            <ReviewOptions
-              value={options}
-              onChange={onOptionsChange}
-              idPrefix="dlg"
-              showLanguageChoice={showLanguageChoice}
-              {...(settings ? { settings } : {})}
-            />
-          </div>
-        )}
-
-        {data && !loading && platforms.length > 1 && (
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-semibold">Where would you like to share your review?</legend>
-            <div role="radiogroup" aria-label="Review platform" className="grid gap-2 sm:grid-cols-2">
-              {platforms.map((p) => {
-                const on = p.id === platform?.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => setPlatformId(p.id)}
-                    className={`grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors active:scale-[0.98] ${on ? "border-primary bg-primary/10" : "border-border hover:bg-muted/50"}`}
+          {/* Post review destinations sit right beneath the draft so links are immediately visible. */}
+          {data && !loading && platforms.length > 0 && (
+            <div className="grid gap-2 rounded-2xl border border-primary/30 bg-primary/[0.04] p-3">
+              {platforms.length > 1 ? (
+                <fieldset className="grid gap-2">
+                  <legend className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <ExternalLink className="size-3.5 text-primary" aria-hidden />
+                    Where would you like to post your review?
+                  </legend>
+                  <div role="radiogroup" aria-label="Review platform" className="grid gap-2 sm:grid-cols-2">
+                    {platforms.map((p) => {
+                      const on = p.id === platform?.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          onClick={() => setPlatformId(p.id)}
+                          className={`grid min-h-11 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors active:scale-[0.98] ${on ? "border-primary bg-card shadow-xs ring-1 ring-primary/30" : "border-border bg-card/60 hover:bg-card"}`}
+                        >
+                          <span aria-hidden className={`grid size-7 place-items-center rounded-lg text-xs font-bold ${on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{p.name.slice(0, 1).toUpperCase()}</span>
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium">{p.name}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{p.branch || p.host}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ) : platform ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-xs font-bold text-primary-foreground">{platform.name.slice(0, 1).toUpperCase()}</span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">Post on {platform.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{platform.branch || platform.host}</p>
+                    </div>
+                  </div>
+                  <a
+                    href={platform.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => { record("review_platform_open", platform); returnTarget.current = { platform, away: false }; }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-card px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10"
                   >
-                    <span aria-hidden className={`grid size-7 place-items-center rounded-lg text-xs font-bold ${on ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{p.name.slice(0, 1).toUpperCase()}</span>
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{p.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{p.branch || p.host}</span>
-                    </span>
-                  </button>
-                );
-              })}
+                    Open link <ExternalLink className="size-3" />
+                  </a>
+                </div>
+              ) : null}
+              {handoff && platform && handoff.id === platform.id && (
+                <div ref={handoffRef} role="status" className="mt-1 grid gap-2 rounded-xl border border-border bg-card p-3 text-sm">
+                  <p>
+                    {!handoff.copied
+                      ? "We couldn't copy the review automatically. Press and hold the text above to copy it, then continue."
+                      : handoff.opened
+                        ? `Review copied, and ${platform.name} opened in a new tab. Paste it there and submit it yourself. Nothing is posted for you.`
+                        : `Review copied. Your browser didn't open ${platform.name}, so tap the button below, then paste and submit it there yourself.`}
+                  </p>
+                  <Button variant="glass" className="min-h-11" asChild>
+                    <a href={platform.url} target="_blank" rel="noopener noreferrer" onClick={() => { record("review_platform_open", platform); returnTarget.current = { platform, away: false }; setHandoff({ ...handoff, opened: true }); }}>
+                      <ExternalLink /> {handoff.opened ? `Open ${platform.name} again` : `Continue to ${platform.name}`}
+                    </a>
+                  </Button>
+                  {returned[platform.id] && <p className="text-xs text-muted-foreground">Returned to your review page.</p>}
+                  {handoff.opened && (confirmed[platform.id]
+                    ? <p className="text-xs font-medium text-success">Submission Confirmed (Customer Reported). We haven't independently verified publication.</p>
+                    : <Button variant="glass" onClick={() => { record("review_submission_confirmed", platform); setConfirmed(c => ({ ...c, [platform.id]: true })); }}>I submitted my review on {platform.name}</Button>)}
+                  <p className="text-[11px] text-muted-foreground">An open attempt doesn't prove the platform loaded or the review was submitted.</p>
+                </div>
+              )}
+              {platform?.note && <p className="text-[11px] text-muted-foreground">{platform.note}</p>}
             </div>
-          </fieldset>
-        )}
+          )}
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          {platform ? (
-            <Button
-              variant="hero"
-              size="lg"
-              className="h-auto min-h-12 whitespace-normal sm:col-span-2"
-              disabled={!data || loading || !text.trim()}
-              onClick={copyAndGo}
-            >
-              {copied && handoff ? <Check /> : <ExternalLink />} Copy &amp; continue to {platform.name}
-            </Button>
-          ) : (
-            <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground sm:col-span-2">
-              This business hasn't added a public review link yet. You can still copy your review.
-            </p>
+          {data && data.review.trim() && !loading && onRefine && (
+            <div className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/20 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Wand2 className="size-3.5 text-primary" aria-hidden /> Quick polish (keeps only your facts)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {REFINE_ACTIONS.map((a) => (
+                  <Button
+                    key={a.id}
+                    type="button"
+                    variant="glass"
+                    size="sm"
+                    className="h-8 rounded-full px-3 text-xs"
+                    disabled={!!refining || !text.trim()}
+                    onClick={() => runRefine(a.id)}
+                  >
+                    {refining === a.id && <Loader2 className="size-3.5 animate-spin" />}
+                    {a.id === "translate" ? `Translate to ${languageLabel(options.language)}` : a.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
           )}
-          <Button variant="glass" disabled={!data || loading || !text.trim()} onClick={copyOnly}>
-            <Copy /> Copy only
-          </Button>
-          {!(error && data?.canRetry === false) && (
-            <Button variant="glass" disabled={loading} onClick={onRegenerate}>
-              <RefreshCw /> {data?.canRetry === false ? "Check original request" : "Write another"}
-            </Button>
+
+          {!loading && (showLanguageChoice || settings?.allowLengthChoice || settings?.allowToneChoice) && (
+            <div className="grid gap-2.5 rounded-2xl border border-primary/20 bg-secondary/20 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Globe className="size-3.5 text-primary" aria-hidden />
+                {showLanguageChoice ? "Language, length & tone" : "Length & tone"}
+              </p>
+              <ReviewOptions
+                value={options}
+                onChange={onOptionsChange}
+                idPrefix="dlg"
+                showLanguageChoice={showLanguageChoice}
+                {...(settings ? { settings } : {})}
+              />
+            </div>
           )}
+
+          {trackingError && <div role="alert" className="grid gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><p>Your review is safe here, but some progress updates haven't been saved.</p><Button variant="glass" size="sm" onClick={() => { const pending = failedWrites.current.splice(0); setTrackingError(false); for (const save of pending) writes.current = writes.current.then(async () => { try { await save(); } catch { failedWrites.current.push(save); setTrackingError(true); } }); }}>Retry saving progress</Button></div>}
         </div>
-        {handoff && platform && handoff.id === platform.id && (
-          <div role="status" className="grid gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
-            <p>
-              {!handoff.copied
-                ? "We couldn't copy the review automatically. Press and hold the text above to copy it, then continue."
-                : handoff.opened
-                  ? `Review copied, and ${platform.name} opened in a new tab. Paste it there and submit it yourself. Nothing is posted for you.`
-                  : `Review copied. Your browser didn't open ${platform.name}, so tap the button below, then paste and submit it there yourself.`}
-            </p>
-            <Button variant="glass" className="min-h-11" asChild>
-              <a href={platform.url} target="_blank" rel="noopener noreferrer" onClick={() => { record("review_platform_open", platform); returnTarget.current = { platform, away: false }; setHandoff({ ...handoff, opened: true }); }}>
-                <ExternalLink /> {handoff.opened ? `Open ${platform.name} again` : `Continue to ${platform.name}`}
-              </a>
-            </Button>
-            {returned[platform.id] && <p>Returned to your review page.</p>}
-            {handoff.opened && (confirmed[platform.id]
-              ? <p>Submission Confirmed (Customer Reported). We haven't independently verified publication.</p>
-              : <Button variant="glass" onClick={() => { record("review_submission_confirmed", platform); setConfirmed(c => ({ ...c, [platform.id]: true })); }}>I submitted my review on {platform.name}</Button>)}
-            <p className="text-xs text-muted-foreground">An open attempt doesn't prove the platform loaded or the review was submitted.</p>
+
+        {/* Sticky bottom bar: copy & post CTA is ALWAYS reachable without scrolling. */}
+        <div className="shrink-0 border-t border-border/80 bg-card/95 px-4 py-3 backdrop-blur-md shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.16)] sm:px-6">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {platform ? (
+              <Button
+                variant="hero"
+                size="lg"
+                className="h-auto min-h-12 whitespace-normal sm:col-span-2"
+                disabled={!data || loading || !text.trim()}
+                onClick={copyAndGo}
+              >
+                {copied && handoff ? <Check /> : <ExternalLink />} Copy &amp; continue to {platform.name}
+              </Button>
+            ) : (
+              <p className="rounded-xl border border-border px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
+                This business hasn't added a public review link yet. You can still copy your review.
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+              <Button variant="glass" className="min-w-0" disabled={!data || loading || !text.trim()} onClick={copyOnly}>
+                {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy only"}
+              </Button>
+              <Button variant="glass" className="min-w-0" disabled={loading} onClick={onRegenerate}>
+                <RefreshCw /> {error && data?.canRetry === false ? "Check request" : "Write another"}
+              </Button>
+            </div>
           </div>
-        )}
-        {trackingError && <div role="alert" className="grid gap-2 text-sm"><p>Your review is safe here, but some progress updates haven't been saved.</p><Button variant="glass" onClick={() => { const pending = failedWrites.current.splice(0); setTrackingError(false); for (const save of pending) writes.current = writes.current.then(async () => { try { await save(); } catch { failedWrites.current.push(save); setTrackingError(true); } }); }}>Retry saving progress</Button></div>}
-        {platform?.note && <p className="text-xs text-muted-foreground">{platform.note}</p>}
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -90,13 +90,28 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
   const sendInviteFn = useServerFn(sendStaffInvitationEmail);
   const [sendingId, setSendingId] = useState<string | null>(null);
 
-  async function emailInvite(id: string, email: string) {
+  async function emailInvite(id: string, email: string, token?: string) {
     setSendingId(id);
     try {
-      await sendInviteFn({ data: { businessId, invitationId: id } });
-      toast.success(`Invitation email sent to ${email}`);
+      const res = await sendInviteFn({ data: { businessId, invitationId: id } });
+      toast.success(
+        `Invitation email sent to ${email}${res.fallbackUsed ? ` via ${res.provider.toUpperCase()} fallback` : ""}`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not send invitation email. Use Copy Link instead.");
+      const msg = err instanceof Error ? err.message : "Could not send invitation email.";
+      if (token) {
+        const url = `${origin}/invite/${token}`;
+        toast.error(msg, {
+          action: {
+            label: "Copy link",
+            onClick: () => {
+              void navigator.clipboard.writeText(url).then(() => toast.success("Invite link copied"));
+            },
+          },
+        });
+      } else {
+        toast.error(`${msg} Use the Link button to copy the invite manually.`);
+      }
     } finally {
       setSendingId((cur) => (cur === id ? null : cur));
     }
@@ -113,9 +128,9 @@ export function InvitationsScreen({ businessId, perms }: ModuleProps) {
       { key: "expires_at", label: "Expires", type: "datetime", list: true, form: false },
     ]}
     transform={(v) => ({ ...v, email: String(v["email"] ?? "").trim().toLowerCase() })}
-    onCreated={(r) => emailInvite(r.id, String(r["email"] ?? ""))}
+    onCreated={(r) => emailInvite(r.id, String(r["email"] ?? ""), String(r["token"] ?? ""))}
     rowActions={(r, reload) => r["status"] !== "pending" ? null : <>
-      <Button size="sm" variant="ghost" disabled={sendingId === r.id} onClick={() => void emailInvite(r.id, String(r["email"] ?? ""))}>
+      <Button size="sm" variant="ghost" disabled={sendingId === r.id} onClick={() => void emailInvite(r.id, String(r["email"] ?? ""), String(r["token"] ?? ""))}>
         {sendingId === r.id ? <Loader2 className="animate-spin" /> : <Mail />} Send email
       </Button>
       <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(`${origin}/invite/${String(r["token"])}`); toast.success("Invite link copied"); }}><Copy /> Link</Button>

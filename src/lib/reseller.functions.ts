@@ -555,7 +555,12 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
       .eq("id", lead.id)
       .eq("group_id", data.groupId);
 
-    return { ok: true, queued: r.queued };
+    return {
+      ok: true,
+      queued: r.queued,
+      ...(r.provider ? { provider: r.provider } : {}),
+      fallbackUsed: Boolean(r.fallbackUsed),
+    };
   });
 
 export const adminUpdateResellerLimits = createServerFn({ method: "POST" })

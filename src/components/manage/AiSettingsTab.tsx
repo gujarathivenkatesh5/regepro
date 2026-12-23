@@ -24,14 +24,16 @@ import type { Json } from "@/integrations/supabase/types";
 import { REVIEW_ANGLES } from "@/lib/review-prompt";
 import {
   DEFAULT_REVIEW_SETTINGS,
+  includeAllIndianLanguages,
   INDIAN_REVIEW_LANGUAGES,
   INTERNATIONAL_LANGUAGES,
+  isInternationalLanguage,
   isMixedLanguage,
   languagesFor,
-  REVIEW_LANGUAGES,
   REVIEW_LENGTHS_OPTIONS,
   REVIEW_TONES,
   resolveWriterChoice,
+  toggleAllowedLanguage,
   type ReviewSettings,
 } from "@/lib/review-rules";
 
@@ -186,10 +188,56 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
         </div>
 
         <fieldset className="grid gap-3">
-          <legend className="mb-1 text-sm font-medium">
-            Languages customers can pick{" "}
-            <span className="font-normal text-muted-foreground">(none selected = all Indian languages)</span>
-          </legend>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="text-sm font-medium">
+              Languages customers can pick{" "}
+              <span className="font-normal text-muted-foreground">
+                {f.allowedLanguages.length === 0
+                  ? "(all Indian languages enabled by default)"
+                  : `(${f.allowedLanguages.filter((l) => !isInternationalLanguage(l)).length} Indian · ${f.allowedLanguages.filter((l) => isInternationalLanguage(l)).length} international selected)`}
+              </span>
+            </legend>
+            {f.allowedLanguages.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() =>
+                    setF({
+                      ...f,
+                      allowedLanguages: includeAllIndianLanguages(f.allowedLanguages, f.allowMixed),
+                    })
+                  }
+                >
+                  + All Indian
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() =>
+                    setF({
+                      ...f,
+                      allowedLanguages: [],
+                      defaultLanguage: isInternationalLanguage(f.defaultLanguage)
+                        ? "English"
+                        : f.defaultLanguage,
+                    })
+                  }
+                >
+                  Indian only (default)
+                </Button>
+              </div>
+            )}
+          </div>
+          {f.allowedLanguages.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              All Indian languages stay enabled automatically. Tap any international language below to add it alongside them, or tap specific Indian languages to restrict the list.
+            </p>
+          )}
           <div className="flex flex-wrap gap-1.5">
             {INDIAN_REVIEW_LANGUAGES.filter((l) => f.allowMixed || !isMixedLanguage(l)).map((l) => (
               <button
@@ -197,7 +245,12 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
                 type="button"
                 aria-pressed={f.allowedLanguages.includes(l)}
                 className={`${chip} ${f.allowedLanguages.includes(l) ? on : off}`}
-                onClick={() => setF({ ...f, allowedLanguages: toggle(f.allowedLanguages, l) })}
+                onClick={() =>
+                  setF({
+                    ...f,
+                    allowedLanguages: toggleAllowedLanguage(f.allowedLanguages, l, f.allowMixed),
+                  })
+                }
               >
                 {languageLabel(l)}
               </button>
@@ -205,7 +258,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           </div>
           <div className="border-t border-border/60 pt-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">
-              International languages (optional — tap to enable for your customers)
+              International languages (optional — tap to add alongside your Indian languages)
             </p>
             <div className="flex flex-wrap gap-1.5">
               {INTERNATIONAL_LANGUAGES.map((l) => (
@@ -214,7 +267,12 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
                   type="button"
                   aria-pressed={f.allowedLanguages.includes(l)}
                   className={`${chip} ${f.allowedLanguages.includes(l) ? on : off}`}
-                  onClick={() => setF({ ...f, allowedLanguages: toggle(f.allowedLanguages, l) })}
+                  onClick={() =>
+                    setF({
+                      ...f,
+                      allowedLanguages: toggleAllowedLanguage(f.allowedLanguages, l, f.allowMixed),
+                    })
+                  }
                 >
                   {languageLabel(l)}
                 </button>

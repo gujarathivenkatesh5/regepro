@@ -447,6 +447,41 @@ export function isInternationalLanguage(language: string): boolean {
   return INTERNATIONAL_SET.has(language);
 }
 
+/**
+ * Toggles a language inside `allowedLanguages` without wiping out Indian defaults when an owner
+ * opts into one or more international languages from the default (`[]` = all Indian languages) state.
+ */
+export function toggleAllowedLanguage(
+  current: string[],
+  language: string,
+  allowMixed: boolean,
+): string[] {
+  const activeIndian = INDIAN_REVIEW_LANGUAGES.filter((l) => allowMixed || !isMixedLanguage(l));
+  // Starting from default ("all Indian languages") and tapping an international language adds it
+  // ON TOP of all active Indian languages instead of replacing them with only that one language.
+  if (current.length === 0 && isInternationalLanguage(language)) {
+    return [...activeIndian, language];
+  }
+  const next = current.includes(language)
+    ? current.filter((x) => x !== language)
+    : [...current, language];
+  // If every active Indian language is selected and no international language remains,
+  // collapse back to [] (the canonical "all Indian languages" default).
+  const hasIntl = next.some((l) => isInternationalLanguage(l));
+  if (!hasIntl && activeIndian.length > 0 && activeIndian.every((l) => next.includes(l))) {
+    return [];
+  }
+  return next;
+}
+
+/** Adds all active Indian languages while preserving any selected international languages. */
+export function includeAllIndianLanguages(current: string[], allowMixed: boolean): string[] {
+  const selectedIntl = current.filter((l) => isInternationalLanguage(l));
+  if (selectedIntl.length === 0) return [];
+  const activeIndian = INDIAN_REVIEW_LANGUAGES.filter((l) => allowMixed || !isMixedLanguage(l));
+  return [...activeIndian, ...selectedIntl];
+}
+
 /** Mixed-language and Romanized styles can be switched off by the owner as one group. */
 export function isMixedLanguage(language: string): boolean {
   const mode = languageMode(language);

@@ -15,11 +15,16 @@ import {
   filterStaffForServices,
   formatStaffNames,
   hasEnoughToWrite,
+  includeAllIndianLanguages,
+  INDIAN_REVIEW_LANGUAGES,
   aiGatePassed,
+  isMixedLanguage,
   isPrivateFeedbackRating,
+  languagesFor,
   respectfulTitle,
   reviewDestination,
   reviewDraftTextFits,
+  toggleAllowedLanguage,
 } from "@/lib/review-rules";
 import { buildReviewPrompt, serviceDirectionRule } from "@/lib/review-prompt";
 
@@ -431,5 +436,41 @@ describe("owner role & multi-staff selection & specialty auto-matching", () => {
     expect(prompt).toContain("Customer's note about Dr. Ramesh");
     expect(prompt).toContain("Customer's Additional Answers");
     expect(prompt).toContain("Transparent weighing machine");
+  });
+});
+
+describe("international language opt-in preserves Indian languages", () => {
+  it("adds an international language on top of all active Indian languages when starting from default []", () => {
+    const next = toggleAllowedLanguage([], "Arabic", true);
+    expect(next).toContain("Arabic");
+    for (const l of INDIAN_REVIEW_LANGUAGES) expect(next).toContain(l);
+    expect(
+      languagesFor({ allowedLanguages: next, allowMixed: true, defaultLanguage: "English" }),
+    ).toEqual(expect.arrayContaining(["English", "Telugu", "Hindi", "Arabic"]));
+
+    // Adding a second international language preserves both Indian defaults and Arabic.
+    const next2 = toggleAllowedLanguage(next, "French", true);
+    expect(next2).toEqual(expect.arrayContaining(["Telugu", "Hindi", "Arabic", "French"]));
+
+    // Removing the only international language collapses cleanly back to default [].
+    const back = toggleAllowedLanguage(next, "Arabic", true);
+    expect(back).toEqual([]);
+  });
+
+  it("respects allowMixed=false when adding an international language from default []", () => {
+    const next = toggleAllowedLanguage([], "Spanish", false);
+    expect(next).toContain("Spanish");
+    expect(next).toContain("Telugu");
+    expect(next.some((l) => isMixedLanguage(l))).toBe(false);
+  });
+
+  it("keeps explicit Indian subset intact and restores all Indian languages via includeAllIndianLanguages", () => {
+    const subset = toggleAllowedLanguage(["English", "Telugu"], "French", true);
+    expect(subset).toEqual(["English", "Telugu", "French"]);
+
+    const restored = includeAllIndianLanguages(["Arabic"], true);
+    expect(restored).toContain("Arabic");
+    for (const l of INDIAN_REVIEW_LANGUAGES) expect(restored).toContain(l);
+    expect(includeAllIndianLanguages(["English", "Telugu"], true)).toEqual([]);
   });
 });

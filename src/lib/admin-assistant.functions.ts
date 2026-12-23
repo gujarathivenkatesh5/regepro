@@ -7,6 +7,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchSettings, settingHref, SETTINGS } from "./settings-registry";
 import { hourlyAiLimitReached } from "./ai-hub-rules";
+import type { UntypedDbClient } from "./untyped-db";
 
 type Rpc = { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 const HOURLY_LIMIT = 30;
@@ -15,7 +16,7 @@ export const askAdminAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { question: string; businessId: string | null }) => z.object({ question: z.string().trim().min(3).max(400), businessId: z.string().regex(BUSINESS_ID_RE).nullable() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase as unknown as Rpc & { from: (t: string) => any };
+    const db = context.supabase as unknown as Rpc & UntypedDbClient;
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     // Per-user hourly limit, counted from the activity log.
     const since = new Date(Date.now() - 3_600_000).toISOString();

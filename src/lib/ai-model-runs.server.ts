@@ -2,6 +2,7 @@ import { readAllPages } from "./complete-read";
 import { assignTestedModels, modelRunItems, modelRunMustPause, modelRunReservationExpired, type ModelRunProgress, type RunCandidate, type RunItem, type RunKey } from "./ai-model-runs";
 import { classifyAiError, isRunnableTextGenerationModel, redactErrorText, type BusinessAiAccess } from "./ai-hub-rules";
 import { runModelTest } from "./ai-model-test.server";
+import { asUntypedDb } from "./untyped-db";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -87,7 +88,7 @@ export async function stepModelRun(db: Db, actor: string, businessId: string | n
     check(await db.rpc("finish_ai_model_test", { _run: id, _actor: actor, _lease: lease, _ok: false, _skip: true }));
   } else {
     try {
-      const r = await runModelTest(db, item.model_id, item.key_id, { businessId, scope: businessId ? "business" : "platform" });
+      const r = await runModelTest(asUntypedDb(db), item.model_id, item.key_id, { businessId, scope: businessId ? "business" : "platform" });
       const stop = !r.ok && modelRunMustPause(r.errorKind ?? "other") ? r.error || "The provider did not confirm a result. Check request history before starting another run." : null;
       check(await db.rpc("finish_ai_model_test", { _run: id, _actor: actor, _lease: lease, _ok: r.ok, _skip: false, ...(stop ? { _stop: stop } : {}) }));
     } catch (e) {

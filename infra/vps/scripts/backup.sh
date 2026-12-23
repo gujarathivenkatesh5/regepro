@@ -55,7 +55,13 @@ if [[ -d "${MEDIA_STORAGE_PATH}" && "${MEDIA_STORAGE_PATH}" != "${STORAGE_ROOT}"
 fi
 
 echo "[backup] 4/5 Archiving Nginx config (env backup included ONLY when encrypted via BACKUP_PASSPHRASE)..."
-tar -czf "${DEST}/nginx-config.tar.gz" /etc/nginx/sites-available/reviewgeniepro.app 2>/dev/null || true
+NGINX_SITE_FILES=()
+for cand in /etc/nginx/sites-available/reviewgeniepro.in /etc/nginx/sites-available/reviewgeniepro.app; do
+  [[ -f "${cand}" ]] && NGINX_SITE_FILES+=("${cand}")
+done
+if [[ ${#NGINX_SITE_FILES[@]} -gt 0 ]]; then
+  tar -czf "${DEST}/nginx-config.tar.gz" "${NGINX_SITE_FILES[@]}" 2>/dev/null || true
+fi
 if [[ -n "${BACKUP_PASSPHRASE:-}" ]] && command -v gpg >/dev/null 2>&1 && [[ -f "${ENV_FILE}" ]]; then
   gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "${BACKUP_PASSPHRASE}" \
     -o "${DEST}/env.backup.gpg" "${ENV_FILE}"

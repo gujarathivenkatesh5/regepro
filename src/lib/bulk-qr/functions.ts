@@ -3,6 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { whatsappNumberField } from "../whatsapp";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { readAllPages } from "../complete-read";
 import { registrationSchema, type Invitation, type BulkBrand, type BulkProfile } from "./rules";
 import { CATALOG } from "../catalog";
@@ -124,13 +126,13 @@ export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:u
 });
 // "My QR" = activated codes the signed-in user owns directly OR that point at a business they may manage
 // (login-free activation leaves owner_id empty, so ownership comes from the business).
-async function managedBusinessIds(supabase:any):Promise<string[]>{
+async function managedBusinessIds(supabase: SupabaseClient<Database>): Promise<string[]> {
   const rows=await readAllPages((a,b)=>supabase.from("businesses").select("id").is("deleted_at",null).order("id").range(a,b));
   const ids=(rows as {id:string}[]).map(r=>r.id);
   const checks=await Promise.all(ids.map(async id=>{const r=await supabase.rpc("can_manage_business",{_business_id:id});return r.error||r.data!==true?null:id;}));
   return checks.filter((v):v is string=>!!v);
 }
-async function ownedQr(context:{supabase:any;userId:string},id:string){
+async function ownedQr(context: { supabase: SupabaseClient<Database>; userId: string }, id: string) {
   const {supabaseAdmin:db}=await import("@/integrations/supabase/client.server");
   const own=await db.from("bulk_qr_inventory").select("business_id,owner_id").eq("id",id).is("deleted_at",null).eq("status","activated").maybeSingle();
   if(own.error||!own.data?.business_id)throw new Error("Owned QR unavailable");

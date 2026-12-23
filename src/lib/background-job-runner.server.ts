@@ -2,9 +2,10 @@
 // Called by the scheduled routes in src/routes/api/public/jobs/* and by Master Admin "Run now".
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { RunnableJob } from "./background-jobs";
+import type { UntypedDbClient } from "./untyped-db";
 
 type Work = { summary: string; detail: unknown };
-type Loose = { from: (t: string) => any };
+type Loose = UntypedDbClient;
 const runs = () => (supabaseAdmin as unknown as Loose).from("background_job_runs");
 
 async function walletSync(): Promise<Work> {
@@ -31,7 +32,7 @@ async function aiModelSync(): Promise<Work> {
   if (error) throw new Error("AI discovery settings unavailable");
   if (s && !s.sync_enabled) return { summary: "Skipped: automatic model refresh is switched off", detail: { skipped: true } };
   const { syncAllProviderModels } = await import("@/lib/ai-admin.functions");
-  const r = await syncAllProviderModels(supabaseAdmin as unknown as { from: (t: string) => any }, "schedule");
+  const r = await syncAllProviderModels(supabaseAdmin as unknown as UntypedDbClient, "schedule");
   // Speed checks for "fastest model" selection, at the admin-chosen frequency.
   let speed: unknown = null;
   const { data: sp } = await supabaseAdmin.from("ai_platform_settings").select("model_selection, speed_check_hours, last_speed_check_at").eq("id", 1).maybeSingle();
@@ -39,7 +40,7 @@ async function aiModelSync(): Promise<Work> {
   if (sp?.model_selection === "fastest" && speedCheckDue(sp.last_speed_check_at, sp.speed_check_hours)) {
     const { runSpeedChecks } = await import("@/lib/ai-speed.server");
     try {
-      speed = await runSpeedChecks(supabaseAdmin as unknown as { from: (t: string) => any });
+      speed = await runSpeedChecks(supabaseAdmin as unknown as UntypedDbClient);
       await supabaseAdmin.from("ai_platform_settings").update({ last_speed_check_at: new Date().toISOString() }).eq("id", 1);
     } catch (e) {
       console.error("AI speed checks failed; keeping previous last_speed_check_at", e instanceof Error ? e.message : e);
@@ -229,7 +230,7 @@ export async function runBackgroundJob(job: RunnableJob, trigger: "schedule" | "
   const now = Date.now();
   if (trigger === "schedule") {
     // Paused by Master Admin: the scheduled start does nothing. "Run now" still works.
-    const sw = await (supabaseAdmin as unknown as Loose).from("background_job_settings").select("enabled").eq("job", job).maybeSingle();
+    const sw = await (supabaseAdmin as unknown as Loose).from<{ enabled: boolean }>("background_job_settings").select("enabled").eq("job", job).maybeSingle();
     if (sw.error) throw new Error("The job switch couldn't be read, so the job was not run.");
     if (sw.data && sw.data.enabled === false) return { status: "paused" };
   }
@@ -239,7 +240,8 @@ export async function runBackgroundJob(job: RunnableJob, trigger: "schedule" | "
     if (started.error.code === "23505") return { status: "already_running" };
     throw new Error("The job start couldn't be recorded, so the job was not run.");
   }
-  const id = started.data.id as string;
+  if (!started.data) throw new Error("The job start couldn't be recorded, so the job was not run.");
+  const id = started.data["id"] as string;
   const finish = async (ok: boolean, summary: string) => {
     const saved = await runs().update({ finished_at: new Date().toISOString(), ok, summary: summary.slice(0, 500) }).eq("id", id);
     if (saved.error) console.error("Background job result could not be recorded", job);

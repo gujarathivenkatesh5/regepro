@@ -1,7 +1,8 @@
 // Loads the admin's AI mode switches for an account (fails closed). Used by every AI path so there is one policy.
 import { enabledModes, levelsForBusiness, type AccountLevel, type EnabledModes, type ModePolicyRow } from "./ai-access-modes";
+import type { UntypedDbClient } from "./untyped-db";
 
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
 export type ModePolicy = { levels: AccountLevel[]; enabled: EnabledModes; parentKinds: string[] };
 
 export async function loadModePolicy(db: Db, businessId: string | null): Promise<ModePolicy> {

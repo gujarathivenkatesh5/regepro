@@ -26,17 +26,28 @@ AS $function$ SELECT ARRAY[
   'wallets.view','wallets.manage'
 ]::text[] $function$;
 
--- Sync built-in super_admin role so Super Admins hold every platform permission.
+-- Sync built-in super_admin role so fresh/unmodified Super Admins hold every platform permission.
+-- Guarded against audit_logs so intentional future edits to super_admin are never overwritten on deploy.
 -- (Master-exclusive tabs like businesses, deleted, brand, marketplace, categories,
 -- svg, qr_templates, and ads remain enforced as master-only in app/server guards.)
-UPDATE public.platform_admin_roles
+UPDATE public.platform_admin_roles r
 SET permissions = (
       SELECT array_agg(DISTINCT p ORDER BY p)
       FROM unnest(public.platform_permission_catalog()) AS p
     ),
     updated_at = now()
-WHERE key = 'super_admin'
-  AND is_system = true;
+WHERE r.key = 'super_admin'
+  AND r.is_system = true
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.audit_logs al
+    WHERE al.action = 'platform_role.saved'
+      AND al.details ->> 'role' = r.id::text
+  )
+  AND r.permissions IS DISTINCT FROM (
+    SELECT array_agg(DISTINCT p ORDER BY p)
+    FROM unnest(public.platform_permission_catalog()) AS p
+  );
 
 -- Prevent a test staff row's must_change_password flag from locking out the
 -- Master Admin or an active delegated Super Admin from managing businesses.

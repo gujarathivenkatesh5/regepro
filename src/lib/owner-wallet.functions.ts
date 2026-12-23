@@ -2,30 +2,31 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "./complete-read";
+import type { UntypedDbClient } from "./untyped-db";
 const schema = z.object({ code:z.string().regex(/^[A-Za-z0-9]{6,12}$/),kind:z.enum(["card","pack","voucher","account"]) });
 const source = {card:["loyalty_cards","wallet_passes","wallet_sync_queue","card_id"],pack:["loyalty_visit_packs","visit_pack_wallet_passes","visit_pack_wallet_queue","pack_id"],voucher:["customer_vouchers","customer_voucher_wallet_passes","customer_voucher_wallet_queue","voucher_id"],account:["loyalty_accounts","loyalty_account_wallet_passes","loyalty_account_wallet_queue","account_id"]} as const;
 // Dynamic names come only from the fixed source map. Caller-scoped reads and SQL permissions precede every privileged write.
-type Client = { from:(t:string)=>any; rpc:(f:string,a?:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}> };
+type Client = UntypedDbClient & { rpc:(f:string,a?:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}> };
 export const ownerWalletStatus = createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>schema.parse(d)).handler(async({data,context})=>{
  const [table,passes,queue,key]=source[data.kind]; const client=context.supabase as unknown as Client;
- const row=await client.from(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
+ const row=await client.from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
  if(row.error||!row.data) throw new Error("Card not found for this business.");
  const permission=await client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"});
  if(permission.data!==true) throw new Error("Only loyalty managers can view synchronization details.");
  const {supabaseAdmin}=await import("@/integrations/supabase/client.server"); const sa=supabaseAdmin as unknown as Client;
- let pq=sa.from(passes).select("status,last_synced_at").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google");
- const [p,q]=await Promise.all([pq.maybeSingle(),sa.from(queue).select("attempts,queued_at,last_error").eq(key,row.data.id).maybeSingle()]);
+ let pq=sa.from<{status:string;last_synced_at?:string|null}>(passes).select("status,last_synced_at").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google");
+ const [p,q]=await Promise.all([pq.maybeSingle(),sa.from<{attempts:number;queued_at:string;last_error:string|null}>(queue).select("attempts,queued_at,last_error").eq(key,row.data.id).maybeSingle()]);
  if(p.error||q.error) throw new Error("Couldn't load synchronization status.");
  return {exists:!!p.data,status:String(p.data?.status??"not_issued"),lastSynced:p.data?.last_synced_at as string|null|undefined,pending:!!q.data,attempts:Number(q.data?.attempts??0),failed:!!q.data?.last_error};
 });
 export const retryOwnerWallet = createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>schema.parse(d)).handler(async({data,context})=>{
  const [table,passes,queue,key]=source[data.kind]; const client=context.supabase as unknown as Client;
- const row=await client.from(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
+ const row=await client.from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
  if(row.error||!row.data) throw new Error("Card not found for this business.");
  const [permission,viewAs]=await Promise.all([client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"}),client.rpc("view_as_active_for",{_business_id:row.data.business_id})]);
  if(permission.data!==true||viewAs.data===true) throw new Error("Only loyalty managers can retry synchronization.");
  const {supabaseAdmin}=await import("@/integrations/supabase/client.server"); const sa=supabaseAdmin as unknown as Client;
- let pq=sa.from(passes).select("status").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google"); const pass=await pq.maybeSingle();
+ let pq=sa.from<{status:string}>(passes).select("status").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google"); const pass=await pq.maybeSingle();
  if(pass.error) throw new Error("Couldn't read Wallet status."); if(!pass.data) return {ok:true,message:"The customer hasn't requested a Wallet pass yet."};
  const {googleConfig}=await import("./wallet-config.server"); const config=googleConfig(); if(!config) return {ok:false,message:"Google Wallet isn't configured. The web card still works."};
  const queued=new Date().toISOString(); const enqueue=await sa.from(queue).upsert({[key]:row.data.id,queued_at:queued,attempts:0,last_error:null,next_attempt_at:queued}); if(enqueue.error) throw new Error("Couldn't queue the update.");
@@ -102,7 +103,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
       const [cards, packs, vouchers, accounts] = await Promise.all([
         readAllPages<HolderRow>((from, to) =>
           sa
-            .from("loyalty_cards")
+            .from<HolderRow>("loyalty_cards")
             .select("id, code, name")
             .eq("business_id", data.businessId)
             .order("id")
@@ -110,7 +111,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         readAllPages<HolderRow>((from, to) =>
           sa
-            .from("loyalty_visit_packs")
+            .from<HolderRow>("loyalty_visit_packs")
             .select("id, code, name")
             .eq("business_id", data.businessId)
             .order("id")
@@ -118,7 +119,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         readAllPages<HolderRow>((from, to) =>
           sa
-            .from("customer_vouchers")
+            .from<HolderRow>("customer_vouchers")
             .select("id, code, name")
             .eq("business_id", data.businessId)
             .order("id")
@@ -126,7 +127,7 @@ export const listBusinessWalletPasses = createServerFn({ method: "POST" })
         ),
         readAllPages<HolderRow>((from, to) =>
           sa
-            .from("loyalty_accounts")
+            .from<HolderRow>("loyalty_accounts")
             .select("id, code, customer_name")
             .eq("business_id", data.businessId)
             .order("id")

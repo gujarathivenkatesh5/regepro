@@ -70,11 +70,11 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: "9999"
-      API_EXTERNAL_URL: ${APP_ORIGIN:-https://reviewgeniepro.app}/auth/v1
+      API_EXTERNAL_URL: ${APP_ORIGIN:-https://reviewgeniepro.in}/auth/v1
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-reviewgeniepro}?search_path=auth
-      GOTRUE_SITE_URL: ${APP_ORIGIN:-https://reviewgeniepro.app}
-      GOTRUE_URI_ALLOW_LIST: ${GOTRUE_URI_ALLOW_LIST:-https://reviewgeniepro.app/*,https://www.reviewgeniepro.app/*,https://reviewgeniepro.in/*}
+      GOTRUE_SITE_URL: ${APP_ORIGIN:-https://reviewgeniepro.in}
+      GOTRUE_URI_ALLOW_LIST: ${GOTRUE_URI_ALLOW_LIST:-https://reviewgeniepro.in/*,https://www.reviewgeniepro.in/*}
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
@@ -108,7 +108,7 @@ services:
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${GOTRUE_EXTERNAL_GOOGLE_ENABLED:-false}
       GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
-      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${APP_ORIGIN:-https://reviewgeniepro.app}/auth/v1/callback
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${APP_ORIGIN:-https://reviewgeniepro.in}/auth/v1/callback
     ports:
       - "127.0.0.1:9999:9999"
     mem_limit: 512m

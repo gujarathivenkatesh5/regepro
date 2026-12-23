@@ -12,13 +12,14 @@ import { loadModePolicy } from "./ai-access-policy.server";
 import { confirmedReviewRejection, safeReviewRetryDelay } from "./review-job";
 import { needsPlaceProtection, repairPlaceSpellings, withPlaceProtection } from "./place-names";
 import { loadProtectedPlaces } from "./place-names.server";
+import type { UntypedDbClient } from "./untyped-db";
 
 export const TEXT_MODEL = "openai/gpt-6-astra" as const;
 
 /** Live-writing hooks: when onDelta is set, text is streamed piece by piece from the provider. */
 export type AiStreamHooks = { onDelta: (text: string) => void; onRoute?: (info: { provider: string; model: string; streaming: boolean }) => void; signal?: AbortSignal | undefined };
 export type AiCallOptions = { /** Force place-name protection for a feature outside the review/reply list (e.g. the Studio translator). */ protectPlaces?: boolean; businessId?: string | null; branchId?: string | null; feature?: string; requestKey?: string; singleAttempt?: boolean; onRequestClaim?: (key: string) => Promise<void>; onProviderStart?: () => void; taskSettings?: AiTaskPromptSettings | undefined; stream?: AiStreamHooks | undefined };
-type Db = { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+type Db = UntypedDbClient & { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type Route = { task: string; provider_id: string | null; model: string; fallback_to_builtin: boolean; active: boolean };
 type KeyRow = { id: string; ciphertext: string; iv: string; active: boolean; priority: number; monthly_limit: number | null; used_month: string; used_count: number; last_test_ok: boolean | null; daily_limit: number | null; used_day: string; used_today: number; allowed_models: string[] } & KeyExtra;
 type Target = { providerId: string; model: string; scope: "platform" | "business" };
@@ -75,7 +76,15 @@ async function tryTarget(db: Db, secret: string, t: Target, input: string, ctx: 
   if (!provider || provider.catalogue_only || isCircuitOpen(provider.circuit_open_until)) { ctx.onError("provider_inactive"); return null; }
   if (!provider.active && (t.scope === "platform" || (provider as ProviderFull & { business_owned?: boolean }).business_owned)) { ctx.onError("provider_inactive"); return null; }
   // Approval gate: only admin-approved models run, for platform and business keys alike.
-  const { data: m } = await db.from("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle();
+  const { data: m } = await db.from<{
+    id: string;
+    status: string | null;
+    test_status: string | null;
+    tested_key_id: string | null;
+    model_type: string | null;
+    price_in_per_m: number | null;
+    price_out_per_m: number | null;
+  }>("ai_models").select("id, status, test_status, tested_key_id, model_type, price_in_per_m, price_out_per_m").eq("provider_id", t.providerId).eq("model_id", t.model).maybeSingle();
   if (!m || !modelApproved(m.status) || !isTextGenerationModelType(m.model_type)) { ctx.onError("unverified"); return null; }
   const { decryptSecret, monthKey } = await import("./ai-crypto");
   const { providerGenerateFull, providerStreamFull, ProviderResponseFailure } = await import("./ai-providers.server");

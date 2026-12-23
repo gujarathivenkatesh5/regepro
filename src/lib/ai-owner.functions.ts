@@ -13,10 +13,11 @@ import { DEFAULT_AI_HUB_PERMISSIONS, aiHubPermissionAllowed, canManageBusinessAi
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
 import { applyModePolicy, modeBlockMessage, type EnabledModes } from "./ai-access-modes";
 import type { CatalogProvider } from "./ai-catalog";
+import type { UntypedDbClient } from "./untyped-db";
 
 const bid = z.string().regex(BUSINESS_ID_RE);
 type Ctx = { supabase: unknown; userId: string };
-type Db = { from: (t: string) => any; rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+type Db = UntypedDbClient & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 
 async function manager(context: Ctx, businessId: string, required: AiHubPermission | readonly AiHubPermission[] = "view"): Promise<Db> {
   const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("can_manage_business", { _business_id: businessId });
@@ -40,7 +41,14 @@ const audit = (db: Db, ctx: Ctx, businessId: string, action: string, details: Re
  * An owner's still-working choice is never overwritten. Failures here never undo the key change. */
 async function syncOwnDefaultModel(db: Db, ctx: Ctx, businessId: string): Promise<{ providerId: string; model: string } | null> {
   try {
-    const { data: a, error } = await db.from("business_ai_access").select("business_id, allow_byok, default_provider, default_model, allowed_provider_ids, allowed_model_ids").eq("business_id", businessId).maybeSingle();
+    const { data: a, error } = await db.from<{
+      business_id: string;
+      allow_byok: boolean;
+      default_provider: string | null;
+      default_model: string | null;
+      allowed_provider_ids: string[];
+      allowed_model_ids: string[];
+    }>("business_ai_access").select("business_id, allow_byok, default_provider, default_model, allowed_provider_ids, allowed_model_ids").eq("business_id", businessId).maybeSingle();
     if (error || !a?.allow_byok) return null;
     const { loadOwnKeys, resolveOwnKeyRoute } = await import("./ai-own-route.server");
     const keys = await loadOwnKeys(db, businessId);
@@ -76,15 +84,15 @@ async function access(db: Db, businessId: string) {
 /** Platform providers with an address are usable with the business's own tested keys even before the admin switches
  * them on for platform keys; business gateways must be verified (active). */
 async function usableProvider(db: Db, businessId: string, providerId: string) {
-  const { data: p } = await db.from("ai_providers").select("*").eq("id", providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+  const { data: p } = await db.from<import("./ai-providers.server").ProviderRow & { business_owned: boolean; business_id: string | null; active: boolean }>("ai_providers").select("*").eq("id", providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
   if (!p || (p.business_owned ? p.business_id !== businessId || !p.active : false)) throw new Error("This AI provider isn't available.");
-  return p as import("./ai-providers.server").ProviderRow & { business_owned: boolean };
+  return p;
 }
 
 async function testableProvider(db: Db, businessId: string, providerId: string) {
-  const { data: p, error } = await db.from("ai_providers").select("*").eq("id", providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+  const { data: p, error } = await db.from<import("./ai-providers.server").ProviderRow & { business_owned: boolean; business_id: string | null }>("ai_providers").select("*").eq("id", providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
   if (error || !p || (p.business_owned && p.business_id !== businessId)) throw new Error("This AI provider isn't available for testing.");
-  return p as import("./ai-providers.server").ProviderRow & { business_owned: boolean; business_id: string | null };
+  return p;
 }
 
 async function requireBusinessTextModel(db: Db, businessId: string, providerId: string | null, model: string) {
@@ -93,7 +101,7 @@ async function requireBusinessTextModel(db: Db, businessId: string, providerId: 
   if (!providerAllowedForBusiness(a, providerId)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
   if (!modelAllowedForBusiness(a, model)) throw new Error("This AI model is not allowed for your business. Request it in Settings → Access & permissions.");
   await usableProvider(db, businessId, providerId);
-  const { data: row, error } = await db.from("ai_models").select("id,provider_id,model_id,status,test_status,model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle();
+  const { data: row, error } = await db.from<{ id: string; provider_id: string; model_id: string; status: string; test_status: string; model_type: string }>("ai_models").select("id,provider_id,model_id,status,test_status,model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle();
   if (error || !row) throw new Error("AI model could not be loaded.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { scopedModelRows } = await import("./ai-model-runs.server");
@@ -118,7 +126,7 @@ export const myBusinessAi = createServerFn({ method: "POST" }).middleware([requi
       can("logs") ? db.from("ai_call_logs").select("id, created_at, feature, provider, model, ok, ms, input_tokens, output_tokens, est_cost, error_kind").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(50) : Promise.resolve({ data: [] }),
       can("keys") ? db.from("branches").select("id, name").eq("business_id", data.businessId).is("deleted_at", null).is("archived_at", null).order("name") : Promise.resolve({ data: [] }),
     ]);
-    for (const result of [c, k, p, own, r, l, br]) if (result.error) throw new Error("AI configuration could not be loaded.");
+    for (const result of [c, k, p, own, r, l, br]) if ("error" in result && result.error) throw new Error("AI configuration could not be loaded.");
     // Root cause of the old "only Gemini" list: it showed only providers switched on for platform keys.
     // The catalogue now lists every provider; keys can be added to any connectable one allowed for this business.
     const catalog = ((p.data ?? []) as CatalogProvider[]).filter((x) => providerAllowedForBusiness(a, x.id));
@@ -390,7 +398,7 @@ export const myAiOverview = createServerFn({ method: "POST" }).middleware([requi
     if (!isValidAiAnalyticsDateRange(data.from, data.to)) throw new Error("Choose a valid date range of up to 366 days.");
     const [summaryResult, st] = await Promise.all([
       db.rpc("ai_usage_summary", { _from_date: data.from, _to_date: data.to, _provider: data.provider || null, _model: data.model || null, _business_id: data.businessId, _feature: data.feature || null, _ok: data.status === "all" ? null : data.status === "success" }),
-      db.from("ai_platform_settings").select("platform_fallback_enabled").eq("id", 1).maybeSingle(),
+      db.from<{ platform_fallback_enabled: boolean | null }>("ai_platform_settings").select("platform_fallback_enabled").eq("id", 1).maybeSingle(),
     ]);
     if (summaryResult.error || st.error || !summaryResult.data) throw new Error("AI usage could not be loaded.");
     const a = await access(db, data.businessId);
@@ -473,7 +481,7 @@ export const testMyModel = createServerFn({ method: "POST" }).middleware([requir
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
     const current = await access(db, data.businessId);
     if (!canManageBusinessAiKeys(current)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
-    const { data: m } = await db.from("ai_models").select("status, model_type, provider_id, model_id").eq("id", data.modelId).maybeSingle();
+    const { data: m } = await db.from<{ status: string; model_type: string; provider_id: string; model_id: string }>("ai_models").select("status, model_type, provider_id, model_id").eq("id", data.modelId).maybeSingle();
     if (!m || m.status === "rejected" || m.status === "disabled" || !isTextGenerationModelType(m.model_type)) throw new Error("Choose an enabled text-generation model.");
     if (!providerAllowedForBusiness(current, m.provider_id) || !modelAllowedForBusiness(current, m.model_id)) throw new Error("This provider or model isn't allowed for your business.");
     const { runModelTest } = await import("./ai-model-test.server");

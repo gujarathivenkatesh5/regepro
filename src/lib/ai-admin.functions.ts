@@ -9,9 +9,10 @@ import { AI_FEATURE_IDS, KEY_STRATEGIES } from "./ai-features";
 import { AI_MODEL_TYPES, canSelectAiMode, classifyAiError, hasVerifiedActiveKey, isRunnableTextGenerationModel, isSecretHeaderName, isTransientAiFailure, redactErrorText, redactSecretHeaders, stripSecretHeaders, AI_HUB_PERMISSION_IDS, DEFAULT_AI_HUB_PERMISSIONS } from "./ai-hub-rules";
 import { providerConnectionChanged } from "./ai-discovery-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
+import type { UntypedDbClient } from "./untyped-db";
 
 type Ctx = { supabase: unknown; userId: string };
-type AdminDb = { from: (table: string) => any; rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+type AdminDb = UntypedDbClient & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 async function admin(context: Ctx): Promise<AdminDb> {
   // Main admin, or a platform admin whose role includes "Manage AI providers".
   const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_platform_permission", { _perm: "ai.manage" });
@@ -54,11 +55,11 @@ export const listAiSetup = createServerFn({ method: "POST" }).middleware([requir
   const [p, k, m, r, l, fr, st] = await Promise.all([
     db.from("ai_providers").select("*").is("deleted_at", null).eq("catalogue_only", false).order("position"),
     db.from("ai_provider_keys").select("id, provider_id, label, last4, priority, active, monthly_limit, used_month, used_count, last_test_ok, last_test_at, last_error, created_at, role, last_success_at, last_used_at, rotated_at, daily_limit").eq("scope", "platform").order("priority"),
-    readAllPages<AdminRec>((from, to) => db.from("ai_models").select("*").order("model_id").order("id").range(from, to)).then((data) => ({ data, error: null })),
+    readAllPages<AdminRec>((from, to) => db.from<AdminRec>("ai_models").select("*").order("model_id").order("id").range(from, to)).then((data) => ({ data, error: null })),
     db.from("ai_routes").select("*"),
     db.from("ai_call_logs").select("id, task, provider, model, ms, ok, error_kind, created_at").order("created_at", { ascending: false }).limit(50),
     db.from("ai_feature_routes").select("*").is("business_id", null),
-    db.from("ai_platform_settings").select("strategy").eq("id", 1).maybeSingle(),
+    db.from<{ strategy: string | null }>("ai_platform_settings").select("strategy").eq("id", 1).maybeSingle(),
   ]);
   const providers: AdminRec[] = (check(p) as AdminRec[]).map((row) => ({
     ...row,
@@ -325,7 +326,7 @@ export const listAiCatalogue = createServerFn({ method: "POST" }).middleware([re
   });
 
 /** Refreshes model lists for every active provider that has a working key. Shared with the daily job. */
-export async function syncAllProviderModels(db: { from: (t: string) => any }, trigger: "schedule" | "manual") {
+export async function syncAllProviderModels(db: UntypedDbClient, trigger: "schedule" | "manual") {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { refreshAllKeyScopes } = await import("./ai-discovery.server");
   const result = await refreshAllKeyScopes(supabaseAdmin);
@@ -461,7 +462,7 @@ export const aiHubOverview = createServerFn({ method: "POST" }).middleware([requ
   const to = new Date().toISOString().slice(0, 10);
   const [summaryResult, st, prov] = await Promise.all([
     db.rpc("ai_usage_summary", { _from_date: from, _to_date: to, _provider: null, _model: null, _business_id: null, _feature: null, _ok: null }),
-    db.from("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model").eq("id", 1).maybeSingle(),
+    db.from<{ platform_fallback_enabled: boolean | null; fallback_provider_id: string | null; fallback_model: string | null }>("ai_platform_settings").select("strategy, platform_fallback_enabled, fallback_provider_id, fallback_model").eq("id", 1).maybeSingle(),
     db.from("ai_providers").select("id, name, active").eq("catalogue_only", false).is("deleted_at", null).eq("business_owned", false).order("position"),
   ]);
   if (summaryResult.error || st.error || prov.error || !summaryResult.data) throw new Error("AI overview could not be loaded.");

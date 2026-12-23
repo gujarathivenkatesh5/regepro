@@ -44,6 +44,9 @@ export interface UntypedQueryBuilder<T = DbRow> extends PromiseLike<DbListRespon
   lte: (column: string, value: unknown) => UntypedQueryBuilder<T>;
   gt: (column: string, value: unknown) => UntypedQueryBuilder<T>;
   lt: (column: string, value: unknown) => UntypedQueryBuilder<T>;
+  ilike: (column: string, pattern: string) => UntypedQueryBuilder<T>;
+  or: (filters: string) => UntypedQueryBuilder<T>;
+  contains: (column: string, value: unknown) => UntypedQueryBuilder<T>;
   order: (
     column: string,
     options?: { ascending?: boolean; nullsFirst?: boolean },

@@ -5,8 +5,13 @@ import { modelTestResponseValid, modelTestStatus, testMayEnable } from "./ai-fea
 import { isTestableTextModel } from "./ai-model-runs";
 import { modelTestStages } from "./ai-test-stages";
 import { redactDiagnosticText } from "./ai-diagnostic-redaction";
+import type { UntypedDbClient } from "./untyped-db";
+import type { ProviderRow } from "./ai-providers.server";
 
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
+type TestModelRow = { id: string; provider_id: string; model_id: string; status: string; model_type: string };
+type TestKeyRow = { id: string; provider_id: string; ciphertext: string; iv: string; scope: string; business_id: string | null; rotated_at: string | null; discovery_status: string | null };
+type TestProviderRow = ProviderRow & { id: string; name: string; deleted_at: string | null; catalogue_only: boolean; business_owned: boolean; business_id: string | null };
 export type ModelTestStageStatus = "ok" | "failed" | "untested";
 export type ModelTestResult = {
   ok: boolean; status: "ok" | "failed" | "unsupported"; provider: string; model: string; actualModel: string;
@@ -25,14 +30,14 @@ function checked(result: { error: { message: string } | null }, step = "write") 
 export async function runModelTest(db: Db, modelRowId: string, keyId: string, opts: { businessId: string | null; scope: "platform" | "business" }): Promise<ModelTestResult> {
   const secret = process.env["AI_KEYS_SECRET"];
   if (!secret) throw new Error("AI keys can't be used right now (encryption secret missing).");
-  const { data: m } = await db.from("ai_models").select("id, provider_id, model_id, status, model_type").eq("id", modelRowId).maybeSingle();
+  const { data: m } = await db.from<TestModelRow>("ai_models").select("id, provider_id, model_id, status, model_type").eq("id", modelRowId).maybeSingle();
   if (!m) throw new Error("Model not found");
-  let kq = db.from("ai_provider_keys").select("id, provider_id, ciphertext, iv, scope, business_id, rotated_at, discovery_status").eq("id", keyId).eq("provider_id", m.provider_id);
+  let kq = db.from<TestKeyRow>("ai_provider_keys").select("id, provider_id, ciphertext, iv, scope, business_id, rotated_at, discovery_status").eq("id", keyId).eq("provider_id", m.provider_id);
   kq = kq.eq("scope", opts.scope);
   kq = opts.scope === "business" ? kq.eq("business_id", opts.businessId) : kq.is("business_id", null);
   const { data: k } = await kq.maybeSingle();
   if (!k) throw new Error("Pick a key for this model's provider.");
-  const { data: p } = await db.from("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
+  const { data: p } = await db.from<TestProviderRow>("ai_providers").select("*").eq("id", m.provider_id).maybeSingle();
   if (!p || p.deleted_at || p.catalogue_only || (p.business_owned && p.business_id !== opts.businessId)) throw new Error("Provider not available in this scope");
   const { decryptSecret } = await import("./ai-crypto");
   const { providerStreamFull } = await import("./ai-providers.server");

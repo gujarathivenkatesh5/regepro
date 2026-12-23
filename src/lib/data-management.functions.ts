@@ -6,9 +6,14 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MAX_AI_LOG_RETENTION_DAYS, MIN_AI_LOG_RETENTION_DAYS } from "./log-rules";
 import { deletionVerified, storageRemovalCounts } from "./deletion-rules";
+import type { UntypedDbClient } from "./untyped-db";
 
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
-type AnyDb = { from: (t: string) => any; storage: any };
+type StorageBucket = {
+  remove: (paths: string[]) => PromiseLike<{ error: { message: string } | null }>;
+  list: (path?: string, options?: { limit?: number }) => PromiseLike<{ data: Array<{ name: string }> | null; error: { message: string } | null }>;
+};
+type AnyDb = UntypedDbClient & { storage: { from: (bucket: string) => StorageBucket } };
 
 async function perm(context: { supabase: unknown }, p: string) {
   const { data } = await (context.supabase as Rpc).rpc("has_platform_permission", { _perm: p });
@@ -136,7 +141,7 @@ export const aiLogManagementInfo = createServerFn({ method: "GET" })
     const db = await serviceDb();
     const [runs, settings] = await Promise.all([
       db.from("ai_log_cleanup_runs").select("id, mode, filters, reason, deleted_count, protected_count, status, created_at").order("created_at", { ascending: false }).limit(25),
-      db.from("ai_platform_settings").select("log_retention_days").eq("id", 1).maybeSingle(),
+      db.from<{ log_retention_days: number | null }>("ai_platform_settings").select("log_retention_days").eq("id", 1).maybeSingle(),
     ]);
     if (runs.error || settings.error) throw new Error("Cleanup history or retention settings could not be loaded.");
     return {

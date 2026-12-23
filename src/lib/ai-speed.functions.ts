@@ -3,9 +3,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { classifyHealth, eligibleForAuto, isPaused, median, parseModelSelection, successRate, type HealthRow, type HealthStatus } from "./ai-health";
+import type { UntypedDbClient } from "./untyped-db";
 
 type Ctx = { supabase: unknown };
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
 async function aiAdmin(context: Ctx): Promise<Db> {
   const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_platform_permission", { _perm: "ai.manage" });
   if (!data) throw new Error("Only an admin with AI access can do this.");

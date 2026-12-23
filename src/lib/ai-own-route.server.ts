@@ -3,8 +3,9 @@
 import { modelAllowedForBusiness, providerAllowedForBusiness, isRunnableTextGenerationModel, isTextGenerationModelType, type BusinessAiAccess } from "./ai-hub-rules";
 import { pickOwnKeyRoute, verifiedKeyProviders, type OwnKeyRef, type OwnModelRef, type OwnRoute } from "./ai-features";
 import { readAllPages } from "./complete-read";
+import type { UntypedDbClient } from "./untyped-db";
 
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
 
 export async function loadOwnKeys(db: Db, businessId: string): Promise<OwnKeyRef[]> {
   const { data, error } = await db.from("ai_provider_keys").select("provider_id, priority, active, last_test_ok").eq("business_id", businessId).eq("scope", "business");
@@ -17,7 +18,7 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   const providerIds = verifiedKeyProviders(own);
   if (!providerIds.length) return null;
   const [models, providers] = await Promise.all([
-    readAllPages<OwnModelRef & { id: string }>((from, to) => db.from("ai_models").select("id,provider_id,model_id,status,test_status,model_type").in("provider_id", providerIds).eq("status", "enabled").order("id").range(from, to)).then((data) => ({ data, error: null })),
+    readAllPages<OwnModelRef & { id: string }>((from, to) => db.from<OwnModelRef & { id: string }>("ai_models").select("id,provider_id,model_id,status,test_status,model_type").in("provider_id", providerIds).eq("status", "enabled").order("id").range(from, to)).then((data) => ({ data, error: null })),
     db.from("ai_providers").select("id, default_model, business_owned, business_id").in("id", providerIds).is("deleted_at", null),
   ]);
   if (models.error || providers.error) return null;
@@ -35,7 +36,14 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
     last_latency_ms: number | null;
   }>((from, to) =>
     db
-      .from("ai_model_key_tests")
+      .from<{
+        model_id: string;
+        key_id: string;
+        test_status: string;
+        last_ttft_ms: number | null;
+        avg_latency_ms: number | null;
+        last_latency_ms: number | null;
+      }>("ai_model_key_tests")
       .select("model_id,key_id,test_status,last_ttft_ms,avg_latency_ms,last_latency_ms")
       .eq("business_id", businessId)
       .eq("scope", "business")
@@ -45,7 +53,7 @@ export async function resolveOwnKeyRoute(db: Db, businessId: string, access: Pic
   );
   const activeKeys = await readAllPages<{ id: string }>((from, to) =>
     db
-      .from("ai_provider_keys")
+      .from<{ id: string }>("ai_provider_keys")
       .select("id")
       .eq("business_id", businessId)
       .eq("scope", "business")

@@ -8,15 +8,6 @@ import { RecoveryEmail } from '@/lib/email-templates/recovery'
 import { EmailChangeEmail } from '@/lib/email-templates/email-change'
 import { ReauthenticationEmail } from '@/lib/email-templates/reauthentication'
 
-const EMAIL_TEMPLATES: Record<string, React.ComponentType<any>> = {
-  signup: SignupEmail,
-  invite: InviteEmail,
-  magiclink: MagicLinkEmail,
-  recovery: RecoveryEmail,
-  email_change: EmailChangeEmail,
-  reauthentication: ReauthenticationEmail,
-}
-
 // Configuration
 const SITE_NAME = "ReviewGeniePro"
 
@@ -26,41 +17,52 @@ const SITE_NAME = "ReviewGeniePro"
 const SAMPLE_PROJECT_URL = "https://reviewgeniepro.in"
 const SAMPLE_EMAIL = "user@example.test"
 const SAMPLE_TOKEN = "482916"
-const SAMPLE_DATA: Record<string, object> = {
-  signup: {
-    siteName: SITE_NAME,
-    siteUrl: SAMPLE_PROJECT_URL,
-    recipient: SAMPLE_EMAIL,
-    confirmationUrl: `${SAMPLE_PROJECT_URL}/auth`,
-    token: SAMPLE_TOKEN,
-  },
-  magiclink: {
-    siteName: SITE_NAME,
-    confirmationUrl: `${SAMPLE_PROJECT_URL}/wallet`,
-    token: SAMPLE_TOKEN,
-  },
-  recovery: {
-    siteName: SITE_NAME,
-    confirmationUrl: `${SAMPLE_PROJECT_URL}/reset-password`,
-    token: SAMPLE_TOKEN,
-  },
-  invite: {
-    siteName: SITE_NAME,
-    siteUrl: SAMPLE_PROJECT_URL,
-    confirmationUrl: `${SAMPLE_PROJECT_URL}/auth`,
-    token: SAMPLE_TOKEN,
-  },
-  email_change: {
-    siteName: SITE_NAME,
-    oldEmail: SAMPLE_EMAIL,
-    email: SAMPLE_EMAIL,
-    newEmail: "new@example.test",
-    confirmationUrl: `${SAMPLE_PROJECT_URL}/account`,
-    token: SAMPLE_TOKEN,
-  },
-  reauthentication: {
-    token: SAMPLE_TOKEN,
-  },
+
+function createSampleEmailElement(type: string): React.ReactElement | null {
+  switch (type) {
+    case "signup":
+      return React.createElement(SignupEmail, {
+        siteName: SITE_NAME,
+        siteUrl: SAMPLE_PROJECT_URL,
+        recipient: SAMPLE_EMAIL,
+        confirmationUrl: `${SAMPLE_PROJECT_URL}/auth`,
+        token: SAMPLE_TOKEN,
+      })
+    case "magiclink":
+      return React.createElement(MagicLinkEmail, {
+        siteName: SITE_NAME,
+        confirmationUrl: `${SAMPLE_PROJECT_URL}/wallet`,
+        token: SAMPLE_TOKEN,
+      })
+    case "recovery":
+      return React.createElement(RecoveryEmail, {
+        siteName: SITE_NAME,
+        confirmationUrl: `${SAMPLE_PROJECT_URL}/reset-password`,
+        token: SAMPLE_TOKEN,
+      })
+    case "invite":
+      return React.createElement(InviteEmail, {
+        siteName: SITE_NAME,
+        siteUrl: SAMPLE_PROJECT_URL,
+        confirmationUrl: `${SAMPLE_PROJECT_URL}/auth`,
+        token: SAMPLE_TOKEN,
+      })
+    case "email_change":
+      return React.createElement(EmailChangeEmail, {
+        siteName: SITE_NAME,
+        oldEmail: SAMPLE_EMAIL,
+        email: SAMPLE_EMAIL,
+        newEmail: "new@example.test",
+        confirmationUrl: `${SAMPLE_PROJECT_URL}/account`,
+        token: SAMPLE_TOKEN,
+      })
+    case "reauthentication":
+      return React.createElement(ReauthenticationEmail, {
+        token: SAMPLE_TOKEN,
+      })
+    default:
+      return null
+  }
 }
 
 export const Route = createFileRoute("/lovable/email/auth/preview")({
@@ -97,17 +99,16 @@ export const Route = createFileRoute("/lovable/email/auth/preview")({
           )
         }
 
-        const EmailTemplate = EMAIL_TEMPLATES[type]
+        const element = createSampleEmailElement(type)
 
-        if (!EmailTemplate) {
+        if (!element) {
           return Response.json(
             { error: `Unknown email type: ${type}` },
             { status: 400 }
           )
         }
 
-        const sampleData = SAMPLE_DATA[type] || {}
-        const html = await render(React.createElement(EmailTemplate, sampleData))
+        const html = await render(element)
 
         return new Response(html, {
           status: 200,

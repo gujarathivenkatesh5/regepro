@@ -17,12 +17,12 @@ import {
   type RedirectSettings,
   type UrlRedirectRule,
 } from "./url-redirects";
+import type { UntypedDbClient } from "./untyped-db";
 
 type RpcClient = {
   rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
-type AnyDb = {
-  from: (t: string) => any;
+type AnyDb = UntypedDbClient & {
   rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
 

@@ -1,7 +1,8 @@
 // Loads the business's own saved location for place-name protection (server only, service role).
 import { protectedPlaces, type PlaceSource, type ProtectedPlaces } from "./place-names";
+import type { UntypedDbClient } from "./untyped-db";
 
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
 
 const EMPTY: ProtectedPlaces = { names: [], places: [], summary: "" };
 

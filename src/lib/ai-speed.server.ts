@@ -3,8 +3,9 @@
 import { nextLatency, type ModelPoolEntry } from "./ai-features";
 import { rankModels, type RankRow } from "./ai-health";
 import { isTextGenerationModelType, modelAllowedForBusiness, providerAllowedForBusiness, type BusinessAiAccess } from "./ai-hub-rules";
+import type { UntypedDbClient } from "./untyped-db";
 
-type Db = { from: (t: string) => any };
+type Db = UntypedDbClient;
 type TestRow = { key_id: string; model_id: string; business_id: string | null; avg_latency_ms: number | null; speed_checked_at: string | null;
   test_status: string; recent_latencies: number[] | null; recent_ttfts: number[] | null; recent_outcomes: boolean[] | null; consecutive_failures: number | null; last_failure_kind: string | null; excluded_until: string | null;
   ai_models: { provider_id: string; model_id: string; status: string; model_type: string; price_in_per_m: number | null; price_out_per_m: number | null } | null;

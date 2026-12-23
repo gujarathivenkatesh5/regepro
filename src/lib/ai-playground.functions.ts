@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { aiHubPermissionAllowed, classifyAiError, DEFAULT_ACCESS, estimateCost, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, type BusinessAiAccess } from "./ai-hub-rules";
 import { redactDiagnosticText, redactDiagnosticValue } from "./ai-diagnostic-redaction";
+import type { UntypedDbClient } from "./untyped-db";
 
 const playgroundInput = z.object({
   scope: z.enum(["platform", "business"]),
@@ -48,7 +49,7 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
   .handler(async ({ data, context }): Promise<PlaygroundResponse> => {
     const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as unknown as { from: (t: string) => any };
+    const db = supabaseAdmin as unknown as UntypedDbClient;
     const businessId = data.scope === "business" ? data.businessId ?? null : null;
 
     if (data.scope === "platform") {
@@ -74,15 +75,15 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
     const secret = process.env["AI_KEYS_SECRET"];
     if (!secret) throw new Error("AI key encryption is unavailable.");
 
-    let kq = db.from("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
+    let kq = db.from<{ id: string; provider_id: string; ciphertext: string; iv: string; scope: string; business_id: string | null }>("ai_provider_keys").select("id,provider_id,ciphertext,iv,scope,business_id").eq("id", data.keyId).eq("provider_id", data.providerId).eq("scope", data.scope);
     kq = businessId ? kq.eq("business_id", businessId) : kq.is("business_id", null);
     const { data: keyRow } = await kq.maybeSingle();
     if (!keyRow) throw new Error("The selected API key is not available in this scope.");
 
-    const { data: p } = await db.from("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
+    const { data: p } = await db.from<import("./ai-providers.server").ProviderRow & { id: string; name: string; business_owned: boolean; business_id: string | null; extra_headers: Record<string, string> | null }>("ai_providers").select("*").eq("id", data.providerId).eq("catalogue_only", false).is("deleted_at", null).maybeSingle();
     if (!p || (p.business_owned && p.business_id !== businessId)) throw new Error("The selected provider is not available.");
 
-    const { data: modelRow } = await db.from("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
+    const { data: modelRow } = await db.from<{ price_in_per_m: number | null; price_out_per_m: number | null }>("ai_models").select("price_in_per_m,price_out_per_m").eq("provider_id", data.providerId).eq("model_id", data.modelId).maybeSingle();
     const { decryptSecret } = await import("./ai-crypto");
     const { providerGenerateFull } = await import("./ai-providers.server");
     const apiKey = await decryptSecret(keyRow.ciphertext, keyRow.iv, secret);

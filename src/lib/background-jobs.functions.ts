@@ -4,9 +4,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { JOB_CATALOGUE, RUNNABLE_JOBS } from "./background-jobs";
+import type { UntypedDbClient } from "./untyped-db";
 
-type Caller = {
-  from: (t: string) => any;
+type Caller = UntypedDbClient & {
   rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 };
 const jobSchema = z.object({ job: z.enum(RUNNABLE_JOBS) });

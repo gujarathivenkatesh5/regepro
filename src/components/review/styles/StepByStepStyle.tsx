@@ -284,16 +284,6 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               </fieldset>
             )}
 
-            <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <button type="button" onClick={() => goToStep("express")} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
-                <Mic className="size-3.5 text-primary" aria-hidden />
-                Just speak or type instead
-              </button>
-              <Button type="button" variant="hero" size="lg" className="min-h-12 w-full rounded-2xl font-semibold sm:w-auto sm:min-w-[10rem]" onClick={goNext}>
-                {s.serviceIds.length > 0 ? `Next (${s.serviceIds.length} picked)` : "Skip & continue"}
-                <ArrowRight className="size-4" aria-hidden />
-              </Button>
-            </div>
           </>
         )}
 
@@ -352,15 +342,6 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-4">
-              <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
-                <ArrowLeft className="size-4" aria-hidden /> Back
-              </Button>
-              <Button type="button" variant="hero" size="lg" className="min-h-12 flex-1 rounded-2xl font-semibold sm:flex-none sm:min-w-[10.5rem]" onClick={goNext}>
-                {s.highlightCount > 0 ? `Next (${s.highlightCount} picked)` : "Skip & continue"}
-                <ArrowRight className="size-4" aria-hidden />
-              </Button>
-            </div>
           </>
         )}
 
@@ -418,16 +399,6 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
             </button>
 
             <SelectedStaffDetails s={s} idPrefix="sbs" />
-
-            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-4">
-              <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
-                <ArrowLeft className="size-4" aria-hidden /> Back
-              </Button>
-              <Button type="button" variant="hero" size="lg" className="min-h-12 flex-1 rounded-2xl font-semibold sm:flex-none sm:min-w-[10.5rem]" onClick={goNext}>
-                {s.selectedStaff.length > 0 ? "Next — almost done!" : "Skip & finish"}
-                <ArrowRight className="size-4" aria-hidden />
-              </Button>
-            </div>
           </>
         )}
 
@@ -515,29 +486,99 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
         )}
       </div>
 
-      {activeStep === "express" && (
-        <div className="sticky bottom-0 z-20 -mx-4 -mb-4 grid gap-2.5 rounded-b-3xl border-t border-border/75 bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:-mb-6 sm:px-6 sm:pt-3 sm:pb-4">
-          <QuickOptionsStrip s={s} idPrefix="sbs-bar" />
-          <WriteDraftButton s={s} />
-          <div className="flex items-center justify-between gap-2">
-            {stepIndex > 0 ? (
-              <button type="button" onClick={goBack} className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
-                <ArrowLeft className="size-3.5" aria-hidden /> Back
-              </button>
-            ) : <span />}
+      <div className="sticky bottom-0 z-20 -mx-4 -mb-4 grid gap-2.5 rounded-b-3xl border-t border-border/75 bg-background/95 px-4 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:-mb-6 sm:px-6 sm:pt-3 sm:pb-4">
+        {activeStep === "services" && (
+          <div className="flex flex-col-reverse gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
             <button
               type="button"
-              onClick={() => {
-                s.resetSelections();
-                goToStep(stepOrder[0] ?? "express");
-              }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+              onClick={() => goToStep("express")}
+              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
             >
-              <RotateCcw className="size-3" aria-hidden /> Start over
+              <Mic className="size-3.5 text-primary" aria-hidden />
+              Just speak or type instead
             </button>
+            <Button
+              type="button"
+              variant="hero"
+              size="lg"
+              className={cn(
+                "min-h-12 w-full rounded-2xl font-semibold shadow-glow sm:w-auto sm:min-w-[10.5rem]",
+                s.serviceIds.length > 0 && "btn-shimmer",
+              )}
+              onClick={goNext}
+            >
+              {s.serviceIds.length > 0 ? `Next (${s.serviceIds.length} picked)` : "Skip & continue"}
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
           </div>
-        </div>
-      )}
+        )}
+
+        {activeStep === "highlights" && (
+          <div className="flex items-center justify-between gap-2">
+            <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
+              <ArrowLeft className="size-4" aria-hidden /> Back
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              size="lg"
+              className={cn(
+                "min-h-12 flex-1 rounded-2xl font-semibold shadow-glow sm:flex-none sm:min-w-[10.5rem]",
+                s.highlightCount > 0 && "btn-shimmer",
+              )}
+              onClick={goNext}
+            >
+              {s.highlightCount > 0 ? `Next (${s.highlightCount} picked)` : "Skip & continue"}
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </div>
+        )}
+
+        {activeStep === "team" && (
+          <div className="flex items-center justify-between gap-2">
+            <Button type="button" variant="glass" size="lg" className="min-h-12 rounded-2xl" onClick={goBack}>
+              <ArrowLeft className="size-4" aria-hidden /> Back
+            </Button>
+            <Button
+              type="button"
+              variant="hero"
+              size="lg"
+              className={cn(
+                "min-h-12 flex-1 rounded-2xl font-semibold shadow-glow sm:flex-none sm:min-w-[10.5rem]",
+                s.selectedStaff.length > 0 && "btn-shimmer",
+              )}
+              onClick={goNext}
+            >
+              {s.selectedStaff.length > 0 ? "Next — almost done!" : "Skip & finish"}
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </div>
+        )}
+
+        {activeStep === "express" && (
+          <>
+            <QuickOptionsStrip s={s} idPrefix="sbs-bar" />
+            <WriteDraftButton s={s} />
+            <div className="flex items-center justify-between gap-2">
+              {stepIndex > 0 ? (
+                <button type="button" onClick={goBack} className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground">
+                  <ArrowLeft className="size-3.5" aria-hidden /> Back
+                </button>
+              ) : <span />}
+              <button
+                type="button"
+                onClick={() => {
+                  s.resetSelections();
+                  goToStep(stepOrder[0] ?? "express");
+                }}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+              >
+                <RotateCcw className="size-3" aria-hidden /> Start over
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
 }

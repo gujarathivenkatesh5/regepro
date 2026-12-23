@@ -234,6 +234,34 @@ export const DEFAULT_OCCASIONS = [
   },
 ] as const;
 
+/** Validates a WGS-84 coordinate pair; rejects null, blank strings, NaN, and out-of-range values. */
+export function hasValidCoords(
+  lat: number | string | null | undefined,
+  lng: number | string | null | undefined,
+): boolean {
+  if (lat === null || lat === undefined || lng === null || lng === undefined) return false;
+  if (typeof lat === "string" && lat.trim() === "") return false;
+  if (typeof lng === "string" && lng.trim() === "") return false;
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  return (
+    Number.isFinite(nLat) &&
+    Number.isFinite(nLng) &&
+    nLat >= -90 &&
+    nLat <= 90 &&
+    nLng >= -180 &&
+    nLng <= 180
+  );
+}
+
+/** Parses a numeric coordinate input string within [min, max]; returns null for blank or invalid input. */
+export function parseCoord(raw: string, min: number, max: number): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
 /** Great-circle distance in metres between two WGS-84 coordinates. */
 export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6_371_000;

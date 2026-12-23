@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Circle, Map as LeafletMap, Marker } from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -10,6 +11,7 @@ import {
   CheckCircle2,
   Filter,
   Loader2,
+  LocateFixed,
   MapPin,
   Megaphone,
   Pause,
@@ -29,7 +31,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
-import { FOOTFALL_TEMPLATES, RADIUS_PRESETS } from "@/lib/footfall-rules";
+import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
+import { findLocation } from "@/lib/location.functions";
 import {
   evaluateGeofenceTest,
   getFootfallWorkspace,
@@ -73,8 +77,8 @@ function GeofenceRadiusMap({
   radiusMeters,
   onPick,
 }: {
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   radiusMeters: number;
   onPick: (lat: number, lng: number) => void;
 }) {
@@ -83,29 +87,35 @@ function GeofenceRadiusMap({
   const markerRef = useRef<Marker | null>(null);
   const circleRef = useRef<Circle | null>(null);
   const pickRef = useRef(onPick);
+  const [tileError, setTileError] = useState(false);
   pickRef.current = onPick;
 
-  const safeLat = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 ? latitude : 17.385;
-  const safeLng =
-    Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 ? longitude : 78.4867;
+  const hasCoords = hasValidCoords(latitude, longitude);
+  const safeLat = hasCoords ? Number(latitude) : 20.5937;
+  const safeLng = hasCoords ? Number(longitude) : 78.9629;
   const safeRadius = Number.isFinite(radiusMeters) && radiusMeters >= 50 ? radiusMeters : 500;
+  const zoomForRadius = (r: number) => (r >= 5000 ? 11 : r >= 2000 ? 12 : r >= 1000 ? 13 : 15);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let sizeTimer: number | null = null;
     void (async () => {
-      await import("leaflet/dist/leaflet.css");
       const L = await import("leaflet");
       if (cancelled || !boxRef.current || mapRef.current) return;
 
       const map = L.map(boxRef.current, { scrollWheelZoom: false }).setView(
         [safeLat, safeLng],
-        safeRadius >= 2000 ? 12 : safeRadius >= 1000 ? 13 : 15,
+        hasCoords ? zoomForRadius(safeRadius) : 5,
       );
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: "© OpenStreetMap contributors",
-      }).addTo(map);
+      });
+      tiles.on("tileerror", () => setTileError(true));
+      tiles.on("tileload", () => setTileError(false));
+      tiles.addTo(map);
 
       const icon = L.divIcon({
         className: "",
@@ -118,6 +128,7 @@ function GeofenceRadiusMap({
         draggable: true,
         icon,
         keyboard: true,
+        opacity: hasCoords ? 1 : 0.75,
         title: "Branch geofence centre — click map or drag pin to move",
       }).addTo(map);
 
@@ -125,13 +136,15 @@ function GeofenceRadiusMap({
         radius: safeRadius,
         color: "var(--primary)",
         fillColor: "var(--primary)",
-        fillOpacity: 0.14,
+        fillOpacity: hasCoords ? 0.14 : 0.06,
         weight: 2,
       }).addTo(map);
 
       const commit = (lat: number, lng: number) => {
         marker.setLatLng([lat, lng]);
+        marker.setOpacity(1);
         circle.setLatLng([lat, lng]);
+        circle.setStyle({ fillOpacity: 0.14 });
         pickRef.current(lat, lng);
       };
 
@@ -144,10 +157,20 @@ function GeofenceRadiusMap({
       mapRef.current = map;
       markerRef.current = marker;
       circleRef.current = circle;
+
+      sizeTimer = window.setTimeout(() => {
+        if (!cancelled) map.invalidateSize();
+      }, 150);
+      if (typeof ResizeObserver !== "undefined" && boxRef.current) {
+        resizeObserver = new ResizeObserver(() => map.invalidateSize());
+        resizeObserver.observe(boxRef.current);
+      }
     })();
 
     return () => {
       cancelled = true;
+      if (sizeTimer !== null) window.clearTimeout(sizeTimer);
+      resizeObserver?.disconnect();
       mapRef.current?.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -162,27 +185,39 @@ function GeofenceRadiusMap({
     const map = mapRef.current;
     if (!marker || !circle || !map) return;
 
+    marker.setOpacity(hasCoords ? 1 : 0.75);
+    circle.setStyle({ fillOpacity: hasCoords ? 0.14 : 0.06 });
+
     const cur = marker.getLatLng();
     const moved = Math.abs(cur.lat - safeLat) > 1e-6 || Math.abs(cur.lng - safeLng) > 1e-6;
     if (moved) {
       marker.setLatLng([safeLat, safeLng]);
       circle.setLatLng([safeLat, safeLng]);
-      map.panTo([safeLat, safeLng]);
+      map.setView([safeLat, safeLng], hasCoords ? Math.max(map.getZoom(), zoomForRadius(safeRadius)) : 5);
     }
     if (Math.abs(circle.getRadius() - safeRadius) > 0.5) {
       circle.setRadius(safeRadius);
-      const bounds = circle.getBounds();
-      if (bounds.isValid()) map.fitBounds(bounds.pad(0.35), { maxZoom: 16 });
+      if (hasCoords) {
+        const bounds = circle.getBounds();
+        if (bounds.isValid()) map.fitBounds(bounds.pad(0.35), { maxZoom: 16 });
+      }
     }
-  }, [safeLat, safeLng, safeRadius]);
+  }, [hasCoords, safeLat, safeLng, safeRadius]);
 
   return (
-    <div
-      ref={boxRef}
-      role="application"
-      aria-label="Interactive geofence map. Click anywhere or drag the pin to set branch coordinates."
-      className="relative z-0 h-64 w-full overflow-hidden rounded-xl border border-border bg-muted/30"
-    />
+    <div className="grid gap-1">
+      <div
+        ref={boxRef}
+        role="application"
+        aria-label="Interactive geofence map. Click anywhere or drag the pin to set branch coordinates."
+        className="relative z-0 h-64 w-full overflow-hidden rounded-xl border border-border bg-muted/30"
+      />
+      {tileError && (
+        <p role="status" className="text-[11px] text-muted-foreground">
+          Map tiles couldn&apos;t load right now — you can still search an address, use GPS, or type latitude &amp; longitude manually.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -219,6 +254,8 @@ export function FootfallGrowthEngine({
   const sendCampFn = useServerFn(sendCampaignNotification);
   const vapidFn = useServerFn(getVapidPublicKey);
   const savePushSubFn = useServerFn(savePushSubscription);
+  const locateFn = useServerFn(findLocation);
+  const [gpsBusy, setGpsBusy] = useState(false);
 
   const q = useQuery({
     queryKey: ["footfall-engine", businessId],
@@ -264,14 +301,14 @@ export function FootfallGrowthEngine({
     welcomeMessage: "Visit us today and enjoy your loyalty benefits.",
     loyaltyScope: "shared" as "shared" | "branch_only",
     maxAlertsPerWeek: 2,
-    latitude: "17.3850",
-    longitude: "78.4867",
+    latitude: "",
+    longitude: "",
   });
   const [geoSim, setGeoSim] = useState({
     branchId: "",
     customerId: "",
-    lat: "17.3850",
-    lng: "78.4867",
+    lat: "",
+    lng: "",
     sendIfEligible: false,
   });
   const [geoResult, setGeoResult] = useState<{
@@ -357,11 +394,59 @@ export function FootfallGrowthEngine({
           zone?.welcome_message || "Visit us today and enjoy your loyalty benefits.",
         loyaltyScope: zone?.loyalty_scope === "branch_only" ? "branch_only" : "shared",
         maxAlertsPerWeek: Number(zone?.max_alerts_per_week ?? 2),
-        latitude: branch.latitude != null ? String(branch.latitude) : "17.3850",
-        longitude: branch.longitude != null ? String(branch.longitude) : "78.4867",
+        latitude: hasValidCoords(branch.latitude, branch.longitude) ? String(branch.latitude) : "",
+        longitude: hasValidCoords(branch.latitude, branch.longitude) ? String(branch.longitude) : "",
       });
     },
     [branches, zones],
+  );
+
+  const hydrateGeoSimForBranch = useCallback(
+    (branchId: string) => {
+      const branch = branches.find((b) => b.id === branchId);
+      setGeoSim((prev) => ({
+        ...prev,
+        branchId,
+        lat:
+          branch && hasValidCoords(branch.latitude, branch.longitude)
+            ? String(branch.latitude)
+            : prev.lat,
+        lng:
+          branch && hasValidCoords(branch.latitude, branch.longitude)
+            ? String(branch.longitude)
+            : prev.lng,
+      }));
+    },
+    [branches],
+  );
+
+  const captureBrowserGps = useCallback(
+    (onCoords: (lat: string, lng: string) => void) => {
+      if (typeof window === "undefined" || !("geolocation" in navigator)) {
+        toast.error("GPS location isn't available in this browser.");
+        return;
+      }
+      setGpsBusy(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setGpsBusy(false);
+          onCoords(pos.coords.latitude.toFixed(6), pos.coords.longitude.toFixed(6));
+          toast.success("Current GPS location captured.");
+        },
+        (err) => {
+          setGpsBusy(false);
+          const msg =
+            err.code === err.PERMISSION_DENIED
+              ? "Location permission denied. Allow location access in browser settings or pick on the map."
+              : err.code === err.TIMEOUT
+                ? "GPS lookup timed out. Try again or pick the spot on the map."
+                : "Could not detect current location. Search an address or click the map instead.";
+          toast.error(msg);
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+      );
+    },
+    [],
   );
 
   const hydrateConsentForCustomer = useCallback(
@@ -389,7 +474,10 @@ export function FootfallGrowthEngine({
     if (!zoneForm.branchId) {
       hydrateZoneForBranch(activeBranchId);
     }
-  }, [branches, zoneForm.branchId, hydrateZoneForBranch]);
+    if (!geoSim.branchId) {
+      hydrateGeoSimForBranch(activeBranchId);
+    }
+  }, [branches, zoneForm.branchId, geoSim.branchId, hydrateZoneForBranch, hydrateGeoSimForBranch]);
 
   useEffect(() => {
     if (!customers.length) return;
@@ -1032,6 +1120,43 @@ export function FootfallGrowthEngine({
               </div>
 
               <div className="grid gap-1.5">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <BusinessLocationSearch
+                      search={(query) => locateFn({ data: { mode: "search", query } })}
+                      reverse={(latitude, longitude) =>
+                        locateFn({ data: { mode: "reverse", latitude, longitude } })
+                      }
+                      onSelect={(loc) => {
+                        setZoneForm((prev) => ({
+                          ...prev,
+                          latitude: loc.latitude.toFixed(6),
+                          longitude: loc.longitude.toFixed(6),
+                        }));
+                        toast.success(`Location set: ${loc.label}`);
+                      }}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={gpsBusy}
+                    onClick={() =>
+                      captureBrowserGps((lat, lng) =>
+                        setZoneForm((prev) => ({ ...prev, latitude: lat, longitude: lng })),
+                      )
+                    }
+                  >
+                    {gpsBusy ? <Loader2 className="animate-spin" /> : <LocateFixed />}
+                    Use current GPS
+                  </Button>
+                </div>
+                {!hasValidCoords(zoneForm.latitude, zoneForm.longitude) && (
+                  <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                    Branch coordinates aren&apos;t saved yet. Search an address, click <strong>Use current GPS</strong>, or click the map below, then press <strong>Save zone</strong>.
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>Click the map or drag the pin to set the branch geofence centre.</span>
                   <span className="tabular-nums">
@@ -1042,8 +1167,8 @@ export function FootfallGrowthEngine({
                   </span>
                 </div>
                 <GeofenceRadiusMap
-                  latitude={Number(zoneForm.latitude)}
-                  longitude={Number(zoneForm.longitude)}
+                  latitude={parseCoord(zoneForm.latitude, -90, 90)}
+                  longitude={parseCoord(zoneForm.longitude, -180, 180)}
                   radiusMeters={zoneForm.radiusMeters}
                   onPick={(lat, lng) =>
                     setZoneForm((prev) => ({
@@ -1068,8 +1193,16 @@ export function FootfallGrowthEngine({
                   className="w-fit"
                   disabled={busy}
                   onClick={() => {
-                    const latNum = Number(zoneForm.latitude);
-                    const lngNum = Number(zoneForm.longitude);
+                    const hasLatInput = zoneForm.latitude.trim() !== "";
+                    const hasLngInput = zoneForm.longitude.trim() !== "";
+                    const latNum = parseCoord(zoneForm.latitude, -90, 90);
+                    const lngNum = parseCoord(zoneForm.longitude, -180, 180);
+                    if (hasLatInput !== hasLngInput || (hasLatInput && (latNum === null || lngNum === null))) {
+                      toast.error(
+                        "Enter a valid latitude (-90 to 90) and longitude (-180 to 180), or pick the location on the map.",
+                      );
+                      return;
+                    }
                     void run(
                       () =>
                         saveZoneFn({
@@ -1088,8 +1221,8 @@ export function FootfallGrowthEngine({
                               7,
                               Math.max(1, Number(zoneForm.maxAlertsPerWeek) || 2),
                             ),
-                            latitude: Number.isFinite(latNum) ? latNum : null,
-                            longitude: Number.isFinite(lngNum) ? lngNum : null,
+                            latitude: latNum,
+                            longitude: lngNum,
                           },
                         }).then(() => undefined),
                       "Branch geofence zone saved!",
@@ -1107,7 +1240,7 @@ export function FootfallGrowthEngine({
               <select
                 className="h-9 rounded-md border border-border bg-background px-2 text-xs"
                 value={geoSim.branchId || branches[0]?.id || ""}
-                onChange={(e) => setGeoSim({ ...geoSim, branchId: e.target.value })}
+                onChange={(e) => hydrateGeoSimForBranch(e.target.value)}
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1128,11 +1261,15 @@ export function FootfallGrowthEngine({
                 ))}
               </select>
               <Input
+                type="number"
+                step="0.000001"
                 placeholder="Latitude"
                 value={geoSim.lat}
                 onChange={(e) => setGeoSim({ ...geoSim, lat: e.target.value })}
               />
               <Input
+                type="number"
+                step="0.000001"
                 placeholder="Longitude"
                 value={geoSim.lng}
                 onChange={(e) => setGeoSim({ ...geoSim, lng: e.target.value })}
@@ -1141,34 +1278,79 @@ export function FootfallGrowthEngine({
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onClick={() =>
+                onClick={() => {
+                  const latNum = parseCoord(geoSim.lat, -90, 90);
+                  const lngNum = parseCoord(geoSim.lng, -180, 180);
+                  if (latNum === null || lngNum === null) {
+                    toast.error(
+                      "Enter valid test coordinates (latitude -90 to 90, longitude -180 to 180), or click Use branch pin / Use my GPS.",
+                    );
+                    return;
+                  }
                   void run(() =>
                     geoTestFn({
                       data: {
                         businessId,
                         branchId: geoSim.branchId || branches[0]?.id || "",
                         customerId: geoSim.customerId || null,
-                        lat: Number(geoSim.lat),
-                        lng: Number(geoSim.lng),
+                        lat: latNum,
+                        lng: lngNum,
                         source: "manual_test",
                         sendIfEligible: geoSim.sendIfEligible,
                       },
                     }).then((r) => {
                       setGeoResult(r);
                     }),
-                  )
-                }
+                  );
+                }}
               >
                 Test geofence gate
               </Button>
-              <label className="md:col-span-5 flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={geoSim.sendIfEligible}
-                  onChange={(e) => setGeoSim({ ...geoSim, sendIfEligible: e.target.checked })}
-                />
-                Send alert on a consented &amp; configured channel if eligible
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-5">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={geoSim.sendIfEligible}
+                    onChange={(e) => setGeoSim({ ...geoSim, sendIfEligible: e.target.checked })}
+                  />
+                  Send alert on a consented &amp; configured channel if eligible
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const targetId = geoSim.branchId || branches[0]?.id || "";
+                      const branch = branches.find((b) => b.id === targetId);
+                      if (!branch || !hasValidCoords(branch.latitude, branch.longitude)) {
+                        toast.error("Save this branch's coordinates above first.");
+                        return;
+                      }
+                      setGeoSim((prev) => ({
+                        ...prev,
+                        lat: String(branch.latitude),
+                        lng: String(branch.longitude),
+                      }));
+                    }}
+                  >
+                    <MapPin className="size-3.5" /> Use branch pin
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={gpsBusy}
+                    onClick={() =>
+                      captureBrowserGps((lat, lng) =>
+                        setGeoSim((prev) => ({ ...prev, lat, lng })),
+                      )
+                    }
+                  >
+                    <LocateFixed className="size-3.5" /> Use my GPS
+                  </Button>
+                </div>
+              </div>
               {geoResult && (
                 <p className="md:col-span-5 text-xs font-medium">
                   Distance: <span className="tabular-nums">{geoResult.distanceMeters}m</span> (zone{" "}

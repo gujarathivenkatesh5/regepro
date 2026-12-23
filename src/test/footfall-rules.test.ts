@@ -4,8 +4,10 @@ import {
   DEFAULT_OCCASIONS,
   evaluateGeofenceEntry,
   FOOTFALL_TEMPLATES,
+  hasValidCoords,
   haversineMeters,
   matchesSegment,
+  parseCoord,
   renderTemplate,
 } from "@/lib/footfall-rules";
 
@@ -13,6 +15,20 @@ describe("Footfall, Proximity & Retention Engine rules", () => {
   it("provides all 18 campaign templates and Indian festival calendar defaults", () => {
     expect(FOOTFALL_TEMPLATES).toHaveLength(18);
     expect(DEFAULT_OCCASIONS.some((o) => o.name === "Diwali")).toBe(true);
+  });
+
+  it("validates coordinates strictly without treating blank input as (0, 0)", () => {
+    expect(hasValidCoords(17.385, 78.4867)).toBe(true);
+    expect(hasValidCoords(0, 0)).toBe(true);
+    expect(hasValidCoords(null, 78.4867)).toBe(false);
+    expect(hasValidCoords("", "")).toBe(false);
+    expect(hasValidCoords("   ", "78.4867")).toBe(false);
+    expect(hasValidCoords(91, 0)).toBe(false);
+    expect(hasValidCoords(0, -181)).toBe(false);
+    expect(parseCoord("", -90, 90)).toBeNull();
+    expect(parseCoord("17.385", -90, 90)).toBe(17.385);
+    expect(parseCoord("95", -90, 90)).toBeNull();
+    expect(parseCoord("abc", -180, 180)).toBeNull();
   });
 
   it("computes haversine distance accurately in metres", () => {

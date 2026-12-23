@@ -165,6 +165,7 @@ import {
   buildFootfallRecommendations,
   DEFAULT_OCCASIONS,
   evaluateGeofenceEntry,
+  hasValidCoords,
   haversineMeters,
   matchesSegment,
   renderTemplate,
@@ -615,15 +616,38 @@ export const saveBranchZone = createServerFn({ method: "POST" })
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     if (data.latitude !== undefined || data.longitude !== undefined) {
-      await db
+      const hasLat = data.latitude !== undefined && data.latitude !== null;
+      const hasLng = data.longitude !== undefined && data.longitude !== null;
+      if (hasLat !== hasLng) {
+        throw new Error("Provide both latitude and longitude together.");
+      }
+      const { data: updatedBranch, error: branchErr } = await db
         .from<FootfallBranchRow>("branches")
         .update({
-          ...(data.latitude !== undefined ? { latitude: data.latitude } : {}),
-          ...(data.longitude !== undefined ? { longitude: data.longitude } : {}),
+          ...(hasLat && hasLng
+            ? { latitude: data.latitude!, longitude: data.longitude! }
+            : {}),
           geofence_m: data.radiusMeters,
         })
         .eq("id", data.branchId)
+        .eq("business_id", data.businessId)
+        .select("id")
+        .maybeSingle();
+      if (branchErr) {
+        throw new Error(`Could not save branch location: ${branchErr.message}`);
+      }
+      if (!updatedBranch) {
+        throw new Error("Branch not found for this business.");
+      }
+    } else {
+      const { error: radiusErr } = await db
+        .from<FootfallBranchRow>("branches")
+        .update({ geofence_m: data.radiusMeters })
+        .eq("id", data.branchId)
         .eq("business_id", data.businessId);
+      if (radiusErr) {
+        throw new Error(`Could not update branch geofence radius: ${radiusErr.message}`);
+      }
     }
     const { error } = await db.from("branch_marketing_zones").upsert({
       branch_id: data.branchId,
@@ -829,11 +853,18 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .maybeSingle(),
     ]);
+    if (branchRes.error) throw new Error(`Could not load branch location: ${branchRes.error.message}`);
+    if (zoneRes.error) throw new Error(`Could not load geofence zone: ${zoneRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
-    const bLat = Number(branch.latitude ?? 0);
-    const bLng = Number(branch.longitude ?? 0);
-    const distance = bLat && bLng ? haversineMeters(bLat, bLng, data.lat, data.lng) : 0;
+    if (!hasValidCoords(branch.latitude, branch.longitude)) {
+      throw new Error(
+        "This branch has no saved location yet. Search an address, use GPS, or click the map and press Save zone first.",
+      );
+    }
+    const bLat = Number(branch.latitude);
+    const bLng = Number(branch.longitude);
+    const distance = haversineMeters(bLat, bLng, data.lat, data.lng);
     const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
     const quiet = isQuietHour(
       new Date().getHours(),
@@ -880,7 +911,7 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
       maxAlertsPerWeek: Number(zoneRes.data?.max_alerts_per_week ?? 2),
     });
 
-    await db.from("geofence_events").insert({
+    const { error: geoInsertErr } = await db.from("geofence_events").insert({
       business_id: data.businessId,
       branch_id: data.branchId,
       customer_id: data.customerId,
@@ -890,6 +921,9 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
       decision,
       dedup_key: `geo:${data.branchId}:${data.customerId ?? "anon"}:${crypto.randomUUID()}`,
     });
+    if (geoInsertErr) {
+      console.error("[footfall] geofence_events insert failed:", geoInsertErr.message);
+    }
 
     let alertDispatched: { channel: string; status: string } | null = null;
     if (
@@ -1209,12 +1243,14 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .maybeSingle(),
     ]);
+    if (branchRes.error) throw new Error(`Could not load branch location: ${branchRes.error.message}`);
     const branch = branchRes.data;
     if (!branch) throw new Error("Branch not found.");
-    const bLat = Number(branch.latitude ?? 0);
-    const bLng = Number(branch.longitude ?? 0);
+    const branchHasCoords = hasValidCoords(branch.latitude, branch.longitude);
     const radius = Number(zoneRes.data?.radius_meters ?? branch.geofence_m ?? 500);
-    const distance = bLat && bLng ? haversineMeters(bLat, bLng, data.lat, data.lng) : radius + 1;
+    const distance = branchHasCoords
+      ? haversineMeters(Number(branch.latitude), Number(branch.longitude), data.lat, data.lng)
+      : radius + 1;
     const quiet = isQuietHour(
       new Date().getHours(),
       Number(autoRes.data?.quiet_start_hour ?? 21),
@@ -1245,9 +1281,10 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
       : [{ count: 0 }, { count: 0 }];
 
     const accuracyOk = data.accuracyMeters <= Math.max(radius * 2, 1000);
-    const decision = !accuracyOk
-      ? ("suppressed_no_location" as const)
-      : evaluateGeofenceEntry({
+    const decision =
+      !branchHasCoords || !accuracyOk
+        ? ("suppressed_no_location" as const)
+        : evaluateGeofenceEntry({
           proximityEnabled: Boolean(zoneRes.data?.proximity_enabled),
           campaignActive: !campRes.data || campRes.data.status === "active",
           distanceMeters: distance,
@@ -1265,7 +1302,7 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
           maxAlertsPerWeek: Number(zoneRes.data?.max_alerts_per_week ?? 2),
         });
 
-    await db.from("geofence_events").insert({
+    const { error: fgInsertErr } = await db.from("geofence_events").insert({
       business_id: data.businessId,
       branch_id: data.branchId,
       customer_id: data.customerId ?? null,
@@ -1275,6 +1312,9 @@ export const evaluateForegroundGeofence = createServerFn({ method: "POST" })
       decision,
       dedup_key: `fg:${data.branchId}:${data.customerId ?? "anon"}:${crypto.randomUUID()}`,
     });
+    if (fgInsertErr) {
+      console.error("[footfall] foreground geofence_events insert failed:", fgInsertErr.message);
+    }
 
     return {
       distanceMeters: distance,

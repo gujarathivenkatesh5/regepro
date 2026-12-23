@@ -878,12 +878,18 @@ export function AdminTeamPanel() {
                 <Label htmlFor="role-desc">Description</Label>
                 <Input id="role-desc" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </div>
+              {draft.is_system && !isMaster && (
+                <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                  Only a Master Admin can modify built-in roles. Use <strong>Duplicate</strong> to create a custom copy.
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-secondary/25 p-2">
                 {(() => {
                   const def = builtinRoleDefault(draft.key);
+                  const locked = Boolean(draft.is_system && !isMaster);
                   return (
                     <>
-                      {def && (
+                      {def && !locked && (
                         <Button
                           type="button"
                           size="sm"
@@ -905,6 +911,7 @@ export function AdminTeamPanel() {
                         type="button"
                         size="sm"
                         variant="ghost"
+                        disabled={locked}
                         onClick={() =>
                           setDraft({
                             ...draft,
@@ -933,6 +940,7 @@ export function AdminTeamPanel() {
                         type="button"
                         size="sm"
                         variant="ghost"
+                        disabled={locked}
                         onClick={() => setDraft({ ...draft, permissions: [] })}
                       >
                         Clear all
@@ -1034,7 +1042,7 @@ export function AdminTeamPanel() {
             </div>
             <DialogFooter>
               <Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-              <Button variant="hero" onClick={saveRole} disabled={run.isPending}>
+              <Button variant="hero" onClick={saveRole} disabled={run.isPending || Boolean(draft.is_system && !isMaster)}>
                 {run.isPending && <Loader2 className="animate-spin" />} Save role
               </Button>
             </DialogFooter>

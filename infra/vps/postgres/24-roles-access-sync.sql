@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 24-roles-access-sync.sql
--- Sync platform_permission_catalog() with all 68 PLATFORM_PERMISSIONS keys
+-- Sync platform_permission_catalog() with all 67 PLATFORM_PERMISSIONS keys
 -- (adds redirects.view & redirects.manage), grant the built-in super_admin role
 -- every catalog permission, and prevent staff-row must_change_password flags
 -- from locking out Master Admin or active Super Admin accounts.

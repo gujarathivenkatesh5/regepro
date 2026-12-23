@@ -753,28 +753,41 @@ export const deleteAuthAccount = createServerFn({ method: "POST" })
     }
 
     // Clear all auth-linked role/membership/staff pointers first so re-registration has zero clashes.
-    await Promise.all([
-      admin.from("platform_admins").delete().eq("user_id", data.userId),
-      admin.from("user_roles").delete().eq("user_id", data.userId),
-      admin.from("owner_accounts").delete().eq("user_id", data.userId),
-      admin.from("business_members").delete().eq("user_id", data.userId),
-      admin.from("account_controls").delete().eq("user_id", data.userId),
-      admin.from("user_preferences").delete().eq("user_id", data.userId),
-      admin
-        .from("staff_members")
-        .update({
-          user_id: null,
-          status: "invited",
-          login_email: "",
-          login_mobile: "",
-          login_created_here: false,
-          must_change_password: false,
-          temp_password_expires_at: null,
-        })
-        .eq("user_id", data.userId),
-    ]);
+    const cleanupJobs: Array<{ table: string; req: PromiseLike<{ error: { message: string } | null }> }> = [
+      { table: "platform_admins", req: admin.from("platform_admins").delete().eq("user_id", data.userId) },
+      { table: "user_roles", req: admin.from("user_roles").delete().eq("user_id", data.userId) },
+      { table: "owner_accounts", req: admin.from("owner_accounts").delete().eq("user_id", data.userId) },
+      { table: "business_members", req: admin.from("business_members").delete().eq("user_id", data.userId) },
+      { table: "account_controls", req: admin.from("account_controls").delete().eq("user_id", data.userId) },
+      { table: "user_preferences", req: admin.from("user_preferences").delete().eq("user_id", data.userId) },
+      {
+        table: "staff_members",
+        req: admin
+          .from("staff_members")
+          .update({
+            user_id: null,
+            status: "invited",
+            login_email: "",
+            login_mobile: "",
+            login_created_here: false,
+            must_change_password: false,
+            temp_password_expires_at: null,
+          })
+          .eq("user_id", data.userId),
+      },
+    ];
+    const cleanupResults = await Promise.all(
+      cleanupJobs.map(async ({ table, req }) => ({ table, error: (await req).error })),
+    );
+    const cleanupErr = cleanupResults.find((r) => r.error);
+    if (cleanupErr?.error) {
+      throw new Error(`Could not clear linked ${cleanupErr.table} records: ${cleanupErr.error.message}`);
+    }
     if (data.removeOwnerLinks && email) {
-      await admin.from("business_owners").delete().ilike("email", email);
+      const { error: ownerLinkErr } = await admin.from("business_owners").delete().ilike("email", email);
+      if (ownerLinkErr) {
+        throw new Error(`Could not detach owner email links: ${ownerLinkErr.message}`);
+      }
     }
 
     const { error: delErr } = await admin.auth.admin.deleteUser(data.userId);

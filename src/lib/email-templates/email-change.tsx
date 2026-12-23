@@ -1,18 +1,14 @@
 import * as React from 'react'
-
+import { Link, Section, Text } from '@react-email/components'
 import {
-  Body,
-  Button,
-  Container,
-  Head,
-  Heading,
-  Html,
-  Link,
-  Preview,
-  Text,
-  Img,
-  Section,
-} from '@react-email/components'
+  EmailActionButton,
+  EmailFallbackLink,
+  EmailLayout,
+  EmailNotice,
+  EmailOtpBox,
+  emailBodyText,
+  emailInlineLink,
+} from './EmailLayout'
 
 interface EmailChangeEmailProps {
   siteName: string
@@ -24,6 +20,7 @@ interface EmailChangeEmailProps {
   email: string
   newEmail: string
   confirmationUrl: string
+  token?: string
 }
 
 export const EmailChangeEmail = ({
@@ -31,74 +28,66 @@ export const EmailChangeEmail = ({
   oldEmail,
   newEmail,
   confirmationUrl,
+  token,
 }: EmailChangeEmailProps) => (
-  <Html lang="en" dir="ltr">
-    <Head>
-      <style>{darkModeCss}</style>
-    </Head>
-    <Preview>Confirm your email change for {siteName}</Preview>
-    <Body style={main}>
-      <Container style={container}>
-        <Section style={{ margin: "0 0 28px" }}><Img src="https://reviewgeniepro.in/android-chrome-192x192.png" width="40" height="40" alt="ReviewGeniePro" style={{ display: "inline-block", verticalAlign: "middle", borderRadius: "10px" }} /><Text style={{ display: "inline-block", verticalAlign: "middle", color: "#101827", fontSize: "20px", fontWeight: "bold", margin: "0 0 0 10px" }}>ReviewGenie<span style={{ color: "#5574FF" }}>Pro</span></Text></Section>
-        <Heading style={h1}>Confirm your email change</Heading>
-        <Text style={text}>
-          You requested to change your email address for {siteName} from{' '}
-          <Link href={`mailto:${oldEmail}`} style={link}>
-            {oldEmail}
-          </Link>{' '}
-          to{' '}
-          <Link href={`mailto:${newEmail}`} style={link}>
-            {newEmail}
-          </Link>
-          .
-        </Text>
-        <Text style={text}>
-          Click the button below to confirm this change:
-        </Text>
-        <Button className="dm-btn" style={button} href={confirmationUrl}>
-          Confirm Email Change
-        </Button>
-        <Text style={footer}>
-          If you didn't request this change, please secure your account
-          immediately.
-        </Text>
-      </Container>
-    </Body>
-  </Html>
+  <EmailLayout
+    previewText={`Confirm your email change for ${siteName}`}
+    badge="Account Security"
+    heading="Confirm your email change"
+    footerSafetyNote="If you did not request this change, please reset your password and contact support immediately."
+  >
+    <Text className="dm-text" style={emailBodyText}>
+      A request was made to change the sign-in email for your{' '}
+      <strong>{siteName}</strong> account:
+    </Text>
+
+    <Section className="dm-inset" style={changeCard}>
+      <Text className="dm-muted" style={changeRow}>
+        Current email:{' '}
+        <Link href={`mailto:${oldEmail}`} className="dm-link" style={emailInlineLink}>
+          {oldEmail}
+        </Link>
+      </Text>
+      <Text className="dm-muted" style={{ ...changeRow, marginBottom: '0' }}>
+        New email:{' '}
+        <Link href={`mailto:${newEmail}`} className="dm-link" style={emailInlineLink}>
+          {newEmail}
+        </Link>
+      </Text>
+    </Section>
+
+    <EmailActionButton href={confirmationUrl}>
+      Confirm Email Change
+    </EmailActionButton>
+
+    {token ? (
+      <EmailOtpBox
+        code={token}
+        label="Or enter this confirmation code"
+      />
+    ) : null}
+
+    <EmailFallbackLink href={confirmationUrl} />
+
+    <EmailNotice tone="warning">
+      Do not confirm this change if you did not initiate it yourself.
+    </EmailNotice>
+  </EmailLayout>
 )
 
-export default EmailChangeEmail
+const changeCard = {
+  backgroundColor: '#f8fafc',
+  border: '1px solid #e2e8f0',
+  borderRadius: '10px',
+  padding: '12px 14px',
+  margin: '6px 0 4px',
+}
 
-const main = { backgroundColor: '#ffffff', fontFamily: "Inter, Arial, sans-serif" }
-const container = { padding: '28px 25px', borderTop: '4px solid #5574FF' }
-const h1 = {
-  fontSize: '22px',
-  fontWeight: 'bold' as const,
-  color: '#101827',
-  margin: '0 0 20px',
-}
-const text = {
+const changeRow = {
   fontSize: '14px',
-  color: '#4b5568',
+  color: '#334155',
   lineHeight: '1.5',
-  margin: '0 0 25px',
+  margin: '0 0 6px',
 }
-const link = { color: 'inherit', textDecoration: 'underline' }
-const button = {
-  backgroundColor: '#5574FF',
-  color: '#ffffff',
-  fontSize: '14px',
-  border: '1px solid #5574FF',
-  borderRadius: '12px',
-  padding: '12px 20px',
-  textDecoration: 'none',
-}
-const footer = { fontSize: '12px', color: '#999999', margin: '30px 0 0' }
-// Rendered as a text child, which React may HTML-escape: keep this CSS free of >, &, and quotes.
-const darkModeCss = `
-  @media (prefers-color-scheme: dark) {
-    .dm-btn { background-color: #5cc8e6 !important; color: #0d1b2a !important; }
-  }
-  [data-ogsc] .dm-btn { background-color: #5cc8e6 !important; color: #0d1b2a !important; }
-  [data-ogsb] .dm-btn { background-color: #5cc8e6 !important; color: #0d1b2a !important; }
-`
+
+export default EmailChangeEmail

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ChevronDown, Gift, Loader2, LogOut, Mail, Phone, Plus, Stamp, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { PublicShell, publicHead } from "@/components/public/PublicShell";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
@@ -14,7 +15,14 @@ import { CounterCode, cardAccent } from "@/components/loyalty/CustomerCardParts"
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-auth";
 import { db } from "@/lib/db";
-import { formatMobileFromLoginEmail, isValidWalletMobile, normalizeMobileWithDialCode, passwordStrongEnough } from "@/lib/account-rules";
+import {
+  cleanOtpCode,
+  formatMobileFromLoginEmail,
+  isValidOtpCode,
+  isValidWalletMobile,
+  normalizeMobileWithDialCode,
+  passwordStrongEnough,
+} from "@/lib/account-rules";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
 import { walletSignInWithMobile, walletSignUpWithMobile } from "@/lib/wallet-auth.functions";
@@ -57,16 +65,35 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const selectedDial = ALL_COUNTRY_OPTIONS.find((c) => c.iso === countryIso)?.dialCode ?? "91";
   const back = () => { const u = new URL("/wallet", window.location.origin); if (add) u.searchParams.set("add", add); return u.toString(); };
-  async function submitEmail(e: FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+  async function sendEmailOtp() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("Please enter a valid email address"); return; }
     setBusy(true);
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: back(), shouldCreateUser: true } });
     setBusy(false);
     if (error) toast.error(/rate|seconds/i.test(error.message) ? "Please wait a minute before asking for another link." : "Couldn't send the sign-in link. Please try again.");
-    else setSent(true);
+    else { setOtp(""); setSent(true); setCooldown(60); }
+  }
+  async function submitEmail(e: FormEvent) {
+    e.preventDefault();
+    await sendEmailOtp();
+  }
+  async function verifyEmailOtp(e: FormEvent) {
+    e.preventDefault();
+    const code = cleanOtpCode(otp);
+    if (!isValidOtpCode(code)) { toast.error("Enter the 6-digit code from your email."); return; }
+    setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
+    setBusy(false);
+    if (error) toast.error("That code is invalid or expired. Check your latest email or resend it.");
   }
   async function submitMobile(e: FormEvent) {
     e.preventDefault();
@@ -162,11 +189,49 @@ function WalletSignIn({ add }: { add?: string | undefined }) {
           <p className="text-xs text-muted-foreground">You don't need an account to collect stamps. Cards are added using your private card code so nobody can view your cards just by typing your number.</p>
         </form>
       ) : sent ? (
-        <div className="glass grid gap-2 rounded-2xl p-5 text-center"><Mail className="mx-auto h-8 w-8 text-primary" /><p className="font-medium">Check your email</p><p className="text-sm text-muted-foreground">We sent a sign-in link to {email}. Open it on this device to see your wallet.</p><Button variant="ghost" onClick={() => setSent(false)}>Use another email</Button></div>
+        <form onSubmit={verifyEmailOtp} className="glass grid gap-3 rounded-2xl p-5 text-center">
+          <Mail className="mx-auto h-8 w-8 text-primary" />
+          <p className="font-medium">Check your email</p>
+          <p className="text-sm text-muted-foreground">
+            We sent a sign-in link and 6-digit code to <span className="font-medium text-foreground">{email}</span>. Open the link or enter the code below.
+          </p>
+          <div className="grid justify-items-center gap-2 py-1">
+            <InputOTP
+              aria-label="6-digit sign-in code"
+              maxLength={6}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={otp}
+              onChange={(v) => setOtp(cleanOtpCode(v))}
+            >
+              <InputOTPGroup>
+                {[0, 1, 2, 3, 4, 5].map((idx) => (
+                  <InputOTPSlot key={idx} index={idx} className="h-11 w-10 text-base font-semibold" />
+                ))}
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
+          <Button type="submit" variant="hero" disabled={busy || !isValidOtpCode(otp)}>
+            {busy && <Loader2 className="animate-spin" />} Verify code & open wallet
+          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <button
+              type="button"
+              className="text-primary hover:underline disabled:opacity-50"
+              disabled={busy || cooldown > 0}
+              onClick={() => void sendEmailOtp()}
+            >
+              {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend email"}
+            </button>
+            <button type="button" className="hover:text-foreground hover:underline" onClick={() => { setSent(false); setOtp(""); }}>
+              Use another email
+            </button>
+          </div>
+        </form>
       ) : (
         <form onSubmit={submitEmail} className="glass grid gap-3 rounded-2xl p-5">
           <div className="grid gap-1.5"><Label htmlFor="w-email">Email</Label><Input id="w-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-          <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Email me a sign-in link</Button>
+          <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Email me a sign-in link & code</Button>
           <p className="text-xs text-muted-foreground">No password needed. You don't need an account to collect stamps; the wallet just keeps your cards together.</p>
         </form>
       )}

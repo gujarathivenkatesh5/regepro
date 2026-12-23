@@ -111,6 +111,7 @@ import { Route as StorageV1SplatRouteImport } from './routes/storage/v1/$'
 import { Route as LangIndiaStateSecondRouteImport } from './routes/$lang.india.$state_.$second'
 import { Route as AuthenticatedAdminBusinessBusinessIdRouteImport } from './routes/_authenticated/admin_.business.$businessId'
 import { Route as AuthenticatedDashboardCollectionRecordIdRouteImport } from './routes/_authenticated/dashboard_.$collection.$recordId'
+import { Route as ApiPublicEmailTemplatesTypeRouteImport } from './routes/api/public/email-templates/$type'
 import { Route as ApiPublicJobsAiModelSyncRouteImport } from './routes/api/public/jobs/ai-model-sync'
 import { Route as ApiPublicJobsAutomationsRouteImport } from './routes/api/public/jobs/automations'
 import { Route as ApiPublicJobsGoogleReviewSyncRouteImport } from './routes/api/public/jobs/google-review-sync'
@@ -653,6 +654,12 @@ const AuthenticatedDashboardCollectionRecordIdRoute =
     path: '/dashboard/$collection/$recordId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicEmailTemplatesTypeRoute =
+  ApiPublicEmailTemplatesTypeRouteImport.update({
+    id: '/api/public/email-templates/$type',
+    path: '/api/public/email-templates/$type',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicJobsAiModelSyncRoute =
   ApiPublicJobsAiModelSyncRouteImport.update({
     id: '/api/public/jobs/ai-model-sync',
@@ -869,6 +876,7 @@ export interface FileRoutesByFullPath {
   '/$lang/india/$state/$second': typeof LangIndiaStateSecondRoute
   '/admin/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
   '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
@@ -992,6 +1000,7 @@ export interface FileRoutesByTo {
   '/$lang/india/$state/$second': typeof LangIndiaStateSecondRoute
   '/admin/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
   '/dashboard/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
@@ -1117,6 +1126,7 @@ export interface FileRoutesById {
   '/$lang/india/$state_/$second': typeof LangIndiaStateSecondRoute
   '/_authenticated/admin_/business/$businessId': typeof AuthenticatedAdminBusinessBusinessIdRoute
   '/_authenticated/dashboard_/$collection/$recordId': typeof AuthenticatedDashboardCollectionRecordIdRoute
+  '/api/public/email-templates/$type': typeof ApiPublicEmailTemplatesTypeRoute
   '/api/public/jobs/ai-model-sync': typeof ApiPublicJobsAiModelSyncRoute
   '/api/public/jobs/automations': typeof ApiPublicJobsAutomationsRoute
   '/api/public/jobs/google-review-sync': typeof ApiPublicJobsGoogleReviewSyncRoute
@@ -1242,6 +1252,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/$second'
     | '/admin/business/$businessId'
     | '/dashboard/$collection/$recordId'
+    | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
@@ -1365,6 +1376,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state/$second'
     | '/admin/business/$businessId'
     | '/dashboard/$collection/$recordId'
+    | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
@@ -1489,6 +1501,7 @@ export interface FileRouteTypes {
     | '/$lang/india/$state_/$second'
     | '/_authenticated/admin_/business/$businessId'
     | '/_authenticated/dashboard_/$collection/$recordId'
+    | '/api/public/email-templates/$type'
     | '/api/public/jobs/ai-model-sync'
     | '/api/public/jobs/automations'
     | '/api/public/jobs/google-review-sync'
@@ -1596,6 +1609,7 @@ export interface RootRouteChildren {
   LangIndiaIndexRoute: typeof LangIndiaIndexRoute
   LangProductsIndexRoute: typeof LangProductsIndexRoute
   LangIndiaStateSecondRoute: typeof LangIndiaStateSecondRoute
+  ApiPublicEmailTemplatesTypeRoute: typeof ApiPublicEmailTemplatesTypeRoute
   ApiPublicJobsAiModelSyncRoute: typeof ApiPublicJobsAiModelSyncRoute
   ApiPublicJobsAutomationsRoute: typeof ApiPublicJobsAutomationsRoute
   ApiPublicJobsGoogleReviewSyncRoute: typeof ApiPublicJobsGoogleReviewSyncRoute
@@ -2333,6 +2347,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardCollectionRecordIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/email-templates/$type': {
+      id: '/api/public/email-templates/$type'
+      path: '/api/public/email-templates/$type'
+      fullPath: '/api/public/email-templates/$type'
+      preLoaderRoute: typeof ApiPublicEmailTemplatesTypeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/jobs/ai-model-sync': {
       id: '/api/public/jobs/ai-model-sync'
       path: '/api/public/jobs/ai-model-sync'
@@ -2611,6 +2632,7 @@ const rootRouteChildren: RootRouteChildren = {
   LangIndiaIndexRoute: LangIndiaIndexRoute,
   LangProductsIndexRoute: LangProductsIndexRoute,
   LangIndiaStateSecondRoute: LangIndiaStateSecondRoute,
+  ApiPublicEmailTemplatesTypeRoute: ApiPublicEmailTemplatesTypeRoute,
   ApiPublicJobsAiModelSyncRoute: ApiPublicJobsAiModelSyncRoute,
   ApiPublicJobsAutomationsRoute: ApiPublicJobsAutomationsRoute,
   ApiPublicJobsGoogleReviewSyncRoute: ApiPublicJobsGoogleReviewSyncRoute,

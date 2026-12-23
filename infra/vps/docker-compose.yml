@@ -93,6 +93,18 @@ services:
       GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
       GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
       GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: "Confirm your email — ReviewGeniePro"
+      GOTRUE_MAILER_SUBJECTS_INVITE: "You've been invited to ReviewGeniePro"
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: "Your ReviewGeniePro sign-in link & code"
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: "Reset your ReviewGeniePro password"
+      GOTRUE_MAILER_SUBJECTS_EMAIL_CHANGE: "Confirm your new email — ReviewGeniePro"
+      GOTRUE_MAILER_SUBJECTS_REAUTHENTICATION: "Your ReviewGeniePro verification code"
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/confirmation
+      GOTRUE_MAILER_TEMPLATES_INVITE: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/invite
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/magic_link
+      GOTRUE_MAILER_TEMPLATES_RECOVERY: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/recovery
+      GOTRUE_MAILER_TEMPLATES_EMAIL_CHANGE: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/email_change
+      GOTRUE_MAILER_TEMPLATES_REAUTHENTICATION: ${APP_ORIGIN:-https://reviewgeniepro.in}/api/public/email-templates/reauthentication
       GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${GOTRUE_EXTERNAL_GOOGLE_ENABLED:-false}
       GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}

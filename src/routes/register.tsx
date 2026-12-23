@@ -9,7 +9,9 @@ import { toast } from "sonner";
 import { BadgeCheck, Loader2, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
+import { cleanOtpCode, isValidOtpCode } from "@/lib/account-rules";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
@@ -83,7 +85,15 @@ function RegisterPage() {
   const [privacy, setPrivacy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [pendingBiz, setPendingBiz] = useState<NewBusiness | null>(null);
+  const [otp, setOtp] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [ref, setRef] = useState<string | null>(null);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
   useEffect(() => { setRef(referralFor(null)); }, []);
   useEffect(() => { if (user?.email && !f.email) setF((p) => ({ ...p, email: user.email ?? "" })); }, [user, f.email]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -113,7 +123,12 @@ function RegisterPage() {
       });
       if (error) throw error;
       if (data.session) await finish(business, ref);
-      else setSentTo(parsed.data.email);
+      else {
+        setPendingBiz(business);
+        setOtp("");
+        setCooldown(60);
+        setSentTo(parsed.data.email);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't register. Please try again.");
     } finally { setBusy(false); }
@@ -127,13 +142,89 @@ function RegisterPage() {
     navigate({ to: "/manage/$businessId", params: { businessId: id }, search: plan !== "free" ? { tab: "plan", plan, months: billingMonths } : { tab: "setup" } });
   }
 
+  async function verifySignupOtp(e: FormEvent) {
+    e.preventDefault();
+    if (!sentTo) return;
+    const code = cleanOtpCode(otp);
+    if (!isValidOtpCode(code)) {
+      toast.error("Enter the 6-digit confirmation code from your email.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.verifyOtp({ email: sentTo, token: code, type: "signup" });
+      if (error) throw new Error("That code is invalid or expired. Check your latest email or resend it.");
+      if (pendingBiz) {
+        await finish(pendingBiz, ref);
+      } else {
+        void navigate({ to: "/dashboard", replace: true });
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't confirm email.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendSignupEmail() {
+    if (!sentTo || cooldown > 0 || busy) return;
+    setBusy(true);
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: sentTo,
+      options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(/rate|seconds/i.test(error.message) ? "Please wait a minute before resending." : "Couldn't resend the email.");
+      return;
+    }
+    setCooldown(60);
+    toast.success("Confirmation email sent again.");
+  }
+
   if (sentTo) return (
-    <main className="grid min-h-screen place-items-center px-4"><div className="glass max-w-md rounded-2xl p-8 text-center">
-      <MailCheck className="mx-auto size-10 text-primary" />
-      <h1 className="mt-4 font-display text-2xl font-bold">Confirm your email</h1>
-      <p className="mt-2 text-muted-foreground">We sent a link to <b>{sentTo}</b>. Open it to finish — your business is created automatically when you sign in{ref ? " and your partner referral stays applied" : ""}.</p>
-      <Button asChild variant="ghost" className="mt-4"><Link to="/auth" search={{ redirect: "/dashboard" }}>Go to sign in</Link></Button>
-    </div></main>
+    <main className="grid min-h-screen place-items-center px-4">
+      <div className="glass w-full max-w-md rounded-2xl p-8 text-center">
+        <MailCheck className="mx-auto size-10 text-primary" />
+        <h1 className="mt-4 font-display text-2xl font-bold">Confirm your email</h1>
+        <p className="mt-2 text-muted-foreground">
+          We sent a confirmation link and 6-digit code to <b>{sentTo}</b>. Open the link or enter the code below to finish{ref ? " — your partner referral stays applied" : ""}.
+        </p>
+        <form onSubmit={verifySignupOtp} className="mt-5 grid justify-items-center gap-4">
+          <InputOTP
+            aria-label="6-digit confirmation code"
+            maxLength={6}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={otp}
+            onChange={(v) => setOtp(cleanOtpCode(v))}
+          >
+            <InputOTPGroup>
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <InputOTPSlot key={idx} index={idx} className="h-11 w-10 text-base font-semibold" />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+          <Button type="submit" variant="hero" className="w-full" disabled={busy || !isValidOtpCode(otp)}>
+            {busy ? "Verifying…" : "Verify code & finish setup"}
+          </Button>
+        </form>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <button
+            type="button"
+            className="text-primary hover:underline disabled:opacity-50"
+            disabled={busy || cooldown > 0}
+            onClick={() => void resendSignupEmail()}
+          >
+            {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend email"}
+          </button>
+          <Link to="/auth" search={{ redirect: "/dashboard" }} className="hover:text-foreground hover:underline">
+            Go to sign in
+          </Link>
+        </div>
+      </div>
+    </main>
   );
 
   const field = (k: keyof typeof f, label: string, props: Record<string, unknown> = {}) => (

@@ -6,6 +6,7 @@ import { renderTemplate } from "./footfall-rules";
 import { isQuietHour, streakEndsTonight, type ChallengeProgress } from "./stamppass-rules";
 import { nextBillingDate, type BillingCadence } from "./worldwide-os-rules";
 import { emailConfigured, enqueueEmail } from "./email.server";
+import { renderBrandedEmailHtml } from "./email-layout";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { readAllPages } from "./complete-read";
 
@@ -180,15 +181,6 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
   );
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function localDateParts(now: Date, timeZone?: string | null): { dateStr: string; mmdd: string; hour: number } {
   const tz = timeZone?.trim() || "UTC";
   try {
@@ -222,13 +214,13 @@ function mmddOfDate(value: string | null | undefined): string | null {
 }
 
 function toEmailHtml(subject: string, body: string, businessName: string): string {
-  return [
-    `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a;">`,
-    `<h2 style="margin:0 0 12px;font-size:18px;">${escapeHtml(subject)}</h2>`,
-    `<p style="margin:0 0 16px;line-height:1.55;white-space:pre-line;">${escapeHtml(body)}</p>`,
-    `<p style="margin:24px 0 0;font-size:12px;color:#64748b;">Sent by ${escapeHtml(businessName)}. You received this message based on your loyalty preferences.</p>`,
-    `</div>`,
-  ].join("");
+  return renderBrandedEmailHtml({
+    heading: subject,
+    body,
+    brandName: businessName,
+    whiteLabel: true,
+    footerNote: `Sent by ${businessName}. You received this message based on your loyalty preferences.`,
+  });
 }
 
 function roundMoney(n: number): number {

@@ -957,12 +957,18 @@ export const evaluateGeofenceTest = createServerFn({ method: "POST" })
 
       if (!alertDispatched && customer && con.promo_email && customer.email) {
         const { enqueueEmail, emailConfigured } = await import("./email.server");
+        const { renderBrandedEmailHtml } = await import("./email-layout");
         if (emailConfigured()) {
           const r = await enqueueEmail({
             to: customer.email,
             subject: title,
             text: body,
-            html: `<p>${body.replace(/</g, "&lt;")}</p>`,
+            html: renderBrandedEmailHtml({
+              heading: title,
+              body,
+              badge: "Nearby Offer",
+              whiteLabel: true,
+            }),
             template: "geofence_alert",
             createdBy: userId,
           });
@@ -1658,11 +1664,16 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
           });
           continue;
         }
+        const { renderBrandedEmailHtml } = await import("./email-layout");
         const res = await enqueueEmail({
           to: c.email,
           subject,
           text: rendered,
-          html: `<p>${rendered.replace(/</g, "&lt;")}</p>`,
+          html: renderBrandedEmailHtml({
+            heading: subject,
+            body: rendered,
+            whiteLabel: true,
+          }),
           template: "footfall_campaign",
           createdBy: userId,
         });

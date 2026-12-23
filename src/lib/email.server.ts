@@ -332,56 +332,63 @@ export async function renderAuthEmail(
   const siteUrl = (
     data.siteUrl ||
     process.env["APP_ORIGIN"] ||
-    "https://reviewgeniepro.app"
+    BRAND.website
   ).replace(/\/+$/, "");
   const siteName = data.siteName || BRAND.name;
+  const tokenProp = data.token ? { token: data.token } : {};
   switch (type) {
     case "signup":
       return {
-        subject: "Confirm your email",
+        subject: `Confirm your email — ${siteName}`,
         html: await render(
           React.createElement(SignupEmail, {
             siteName,
             siteUrl,
             recipient: data.email,
             confirmationUrl: data.url ?? siteUrl,
+            ...tokenProp,
           }),
         ),
       };
     case "invite":
       return {
-        subject: "You've been invited",
+        subject: `You've been invited to ${siteName}`,
         html: await render(
           React.createElement(InviteEmail, {
             siteName,
             siteUrl,
             confirmationUrl: data.url ?? siteUrl,
+            ...tokenProp,
           }),
         ),
       };
     case "magiclink":
       return {
-        subject: "Your login link",
+        subject: data.token
+          ? `Your ${siteName} sign-in code: ${data.token}`
+          : `Your sign-in link — ${siteName}`,
         html: await render(
           React.createElement(MagicLinkEmail, {
             siteName,
             confirmationUrl: data.url ?? siteUrl,
+            ...tokenProp,
           }),
         ),
       };
     case "recovery":
       return {
-        subject: "Reset your password",
+        subject: `Reset your ${siteName} password`,
         html: await render(
           React.createElement(RecoveryEmail, {
             siteName,
             confirmationUrl: data.url ?? siteUrl,
+            ...tokenProp,
           }),
         ),
       };
     case "email_change":
       return {
-        subject: "Confirm your new email",
+        subject: `Confirm your new email — ${siteName}`,
         html: await render(
           React.createElement(EmailChangeEmail, {
             siteName,
@@ -389,12 +396,13 @@ export async function renderAuthEmail(
             email: data.email,
             newEmail: data.new_email ?? "",
             confirmationUrl: data.url ?? siteUrl,
+            ...tokenProp,
           }),
         ),
       };
     case "reauthentication":
       return {
-        subject: "Your verification code",
+        subject: `Your ${siteName} verification code`,
         html: await render(
           React.createElement(ReauthenticationEmail, {
             token: data.token ?? "",
@@ -402,4 +410,48 @@ export async function renderAuthEmail(
         ),
       };
   }
+}
+
+export type GoTrueTemplateSlug =
+  | "confirmation"
+  | "signup"
+  | "invite"
+  | "magic_link"
+  | "magiclink"
+  | "recovery"
+  | "email_change"
+  | "reauthentication";
+
+const GOTRUE_SLUG_TO_AUTH_TYPE: Record<GoTrueTemplateSlug, AuthEmailType> = {
+  confirmation: "signup",
+  signup: "signup",
+  invite: "invite",
+  magic_link: "magiclink",
+  magiclink: "magiclink",
+  recovery: "recovery",
+  email_change: "email_change",
+  reauthentication: "reauthentication",
+};
+
+/**
+ * Renders an auth email template containing GoTrue Go-template placeholders
+ * ({{ .ConfirmationURL }}, {{ .Token }}, {{ .Email }}, {{ .NewEmail }}, {{ .SiteURL }})
+ * so self-hosted GoTrue (GOTRUE_MAILER_TEMPLATES_*) serves the exact same branded UI.
+ */
+export async function renderGoTrueTemplate(
+  slug: string,
+): Promise<{ subject: string; html: string } | null> {
+  const normalized = slug.trim().toLowerCase().replace(/\.html$/, "") as GoTrueTemplateSlug;
+  const authType = GOTRUE_SLUG_TO_AUTH_TYPE[normalized];
+  if (!authType) return null;
+  const rendered = await renderAuthEmail(authType, {
+    email: "{{ .Email }}",
+    old_email: "{{ .Email }}",
+    new_email: "{{ .NewEmail }}",
+    url: "{{ .ConfirmationURL }}",
+    token: "{{ .Token }}",
+    siteName: BRAND.name,
+    siteUrl: "{{ .SiteURL }}",
+  });
+  return rendered;
 }

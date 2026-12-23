@@ -98,6 +98,17 @@ export function signInServiceDown(error: { status?: number | undefined; name?: s
   return error.status === undefined || error.status === 0 || error.status >= 500;
 }
 
+/** Strips spaces/dashes from an emailed verification code (OTP) and caps length at 8 digits. */
+export function cleanOtpCode(input: string): string {
+  return input.replace(/\D/g, "").slice(0, 8);
+}
+
+/** True when an entered OTP code contains 6 to 8 digits (GoTrue defaults to 6). */
+export function isValidOtpCode(input: string): boolean {
+  const digits = input.replace(/\D/g, "");
+  return digits.length >= 6 && digits.length <= 8;
+}
+
 /** True when the session's sign-in methods include anything other than a typed password (reset link, one-time code). */
 export function signedInByEmailLink(claims: unknown): boolean {
   const amr = (claims as { amr?: unknown } | null)?.amr;

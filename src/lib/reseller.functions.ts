@@ -523,7 +523,13 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
     });
 
     const { enqueueEmail } = await import("./email.server");
-    const html = `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#0f172a;white-space:pre-line">${pitch.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>`;
+    const { renderBrandedEmailHtml } = await import("./email-layout");
+    const html = renderBrandedEmailHtml({
+      heading: pitch.subject,
+      body: pitch.body,
+      brandName: agencyName,
+      whiteLabel: true,
+    });
     const replyTo =
       String(setRes.data?.support_email || orgRes.data?.contact_email || "").trim() || undefined;
     const fromName = String(setRes.data?.smtp_from_name || agencyName).trim();

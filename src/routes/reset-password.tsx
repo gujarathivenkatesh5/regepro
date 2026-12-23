@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Brand } from "@/components/Brand";
 import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
-import { passwordStrongEnough } from "@/lib/account-rules";
+import { cleanOtpCode, isValidOtpCode, passwordStrongEnough } from "@/lib/account-rules";
 import { clearMyTemporaryPassword } from "@/lib/account.functions";
 
 export const Route = createFileRoute("/reset-password")({
@@ -31,9 +33,18 @@ function ResetPasswordPage() {
   const navigate = useNavigate();
   const clearFlag = useServerFn(clearMyTemporaryPassword);
   const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setReady(!!data.session));
@@ -43,40 +54,168 @@ function ResetPasswordPage() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  async function verifyCode(e: FormEvent) {
+    e.preventDefault();
+    const em = email.trim();
+    const code = cleanOtpCode(otp);
+    if (!z.string().email().safeParse(em).success) {
+      toast.error("Enter the email address that received the reset code.");
+      return;
+    }
+    if (!isValidOtpCode(code)) {
+      toast.error("Enter the 6-digit code from your email.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ email: em, token: code, type: "recovery" });
+    setBusy(false);
+    if (error) {
+      toast.error("That code is invalid or expired. Check your latest email or request a new one.");
+      return;
+    }
+    setReady(true);
+    toast.success("Code verified — choose your new password.");
+  }
+
+  async function resendReset() {
+    const em = email.trim();
+    if (!z.string().email().safeParse(em).success) {
+      toast.error("Enter your email address first so we can send a new reset link and code.");
+      return;
+    }
+    if (cooldown > 0 || busy) return;
+    setBusy(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(em, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(
+        /rate|seconds/i.test(error.message)
+          ? "Please wait a minute before requesting another email."
+          : "Couldn't send the reset email. Please try again.",
+      );
+      return;
+    }
+    setCooldown(60);
+    toast.success("If this email has an account, a new reset link and code are on their way.");
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!passwordStrongEnough(pw)) { toast.error("Use at least 8 characters with a letter and a number."); return; }
-    if (pw !== pw2) { toast.error("The two passwords don't match."); return; }
+    if (!passwordStrongEnough(pw)) {
+      toast.error("Use at least 8 characters with a letter and a number.");
+      return;
+    }
+    if (pw !== pw2) {
+      toast.error("The two passwords don't match.");
+      return;
+    }
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
     if (error) {
       setBusy(false);
-      { toast.error("Couldn't save the new password. Open the link from your email again."); return; }
+      toast.error("Couldn't save the new password. Open the link or verify a fresh code from your email.");
+      return;
     }
     await clearFlag().catch(() => undefined);
     toast.success("Password changed");
-    navigate({ to: "/dashboard", replace: true });
+    void navigate({ to: "/dashboard", replace: true });
   }
 
   return (
     <div className="grid min-h-screen place-items-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center"><Brand /></div>
+        <div className="mb-8 flex justify-center">
+          <Brand />
+        </div>
         <div className="glass rounded-2xl p-6">
           <h1 className="text-2xl font-bold">Set a new password</h1>
           {!ready ? (
-            <p className="mt-2 text-sm text-muted-foreground">Open this page from the reset link in your email.</p>
+            <>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                Open the reset link from your email, or enter your email and 6-digit reset code below.
+              </p>
+              <form onSubmit={verifyCode} className="mt-5 grid gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="rp-email">Email</Label>
+                  <Input
+                    id="rp-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="grid justify-items-center gap-2">
+                  <Label htmlFor="rp-otp" className="self-start">
+                    6-digit reset code
+                  </Label>
+                  <InputOTP
+                    id="rp-otp"
+                    maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={otp}
+                    onChange={(v) => setOtp(cleanOtpCode(v))}
+                  >
+                    <InputOTPGroup>
+                      {[0, 1, 2, 3, 4, 5].map((idx) => (
+                        <InputOTPSlot
+                          key={idx}
+                          index={idx}
+                          className="h-11 w-10 text-base font-semibold"
+                        />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                </div>
+                <Button type="submit" variant="hero" disabled={busy || !isValidOtpCode(otp)}>
+                  {busy ? "Verifying…" : "Verify code & continue"}
+                </Button>
+              </form>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  className="text-primary hover:underline disabled:opacity-50"
+                  disabled={busy || cooldown > 0}
+                  onClick={() => void resendReset()}
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend reset email"}
+                </button>
+                <Link to="/auth" className="hover:text-foreground hover:underline">
+                  Back to sign in
+                </Link>
+              </div>
+            </>
           ) : (
             <form onSubmit={submit} className="mt-5 grid gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="np">New password</Label>
-                <Input id="np" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+                <Input
+                  id="np"
+                  type="password"
+                  autoComplete="new-password"
+                  value={pw}
+                  onChange={(e) => setPw(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  At least 8 characters with a letter and a number.
+                </p>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="np2">Repeat new password</Label>
-                <Input id="np2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+                <Input
+                  id="np2"
+                  type="password"
+                  autoComplete="new-password"
+                  value={pw2}
+                  onChange={(e) => setPw2(e.target.value)}
+                />
               </div>
-              <Button type="submit" variant="hero" disabled={busy}>{busy ? "Saving…" : "Save password"}</Button>
+              <Button type="submit" variant="hero" disabled={busy}>
+                {busy ? "Saving…" : "Save password"}
+              </Button>
             </form>
           )}
         </div>

@@ -82,17 +82,20 @@ export const sendAdminTestEmail = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireAdminPerm(context.supabase);
     const { enqueueEmail, sendEmail } = await import("./email.server");
+    const { renderBrandedEmailHtml } = await import("./email-layout");
+    const { BRAND } = await import("./brand");
+    const sentAt = new Date().toISOString();
     const payload = {
       to: data.to,
-      subject: "ReviewGeniePro — Email Delivery Test",
-      text: "This is a live test email from your self-hosted ReviewGeniePro Email & Domain Center.",
-      html: `<div style="font-family:Inter,Arial,sans-serif;padding:24px;background:#f8fafc;color:#0f172a">
-        <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">
-          <h2 style="margin:0 0 8px">ReviewGeniePro Email Test</h2>
-          <p style="margin:0 0 12px;color:#475569">Your self-hosted email transport is working properly.</p>
-          <p style="margin:0;font-size:12px;color:#64748b">Sent at ${new Date().toISOString()}</p>
-        </div>
-      </div>`,
+      subject: `${BRAND.name} — Email Delivery Test`,
+      text: `This is a live test email from your ${BRAND.name} Email & Domain Center. Sent at ${sentAt}.`,
+      html: renderBrandedEmailHtml({
+        badge: "System Test",
+        heading: "Email delivery is working",
+        previewText: `Live test email from ${BRAND.name}`,
+        body: `This is a live test email sent from your ${BRAND.name} Email & Domain Center.\n\nIf you can read this message, your SMTP or Resend transport is properly configured and delivering emails.`,
+        meta: `Sent at ${sentAt} · Mode: ${data.useQueue ? "BullMQ worker queue" : "Direct send"}`,
+      }),
       template: "admin_test",
       createdBy: context.userId,
     };
@@ -111,4 +114,37 @@ export const sendAdminTestEmail = createServerFn({ method: "POST" })
       provider: r.provider,
       ...(r.messageId ? { messageId: r.messageId } : {}),
     };
+  });
+
+export const previewAuthEmailTemplate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        type: z.enum([
+          "recovery",
+          "signup",
+          "magiclink",
+          "invite",
+          "email_change",
+          "reauthentication",
+        ]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAdminPerm(context.supabase);
+    const { renderAuthEmail } = await import("./email.server");
+    const { BRAND } = await import("./brand");
+    const origin = (process.env["APP_ORIGIN"] || BRAND.website).replace(/\/+$/, "");
+    const rendered = await renderAuthEmail(data.type, {
+      email: "customer@example.com",
+      old_email: "old@example.com",
+      new_email: "new@example.com",
+      url: `${origin}/reset-password`,
+      token: "482916",
+      siteName: BRAND.name,
+      siteUrl: origin,
+    });
+    return { type: data.type, subject: rendered.subject, html: rendered.html };
   });

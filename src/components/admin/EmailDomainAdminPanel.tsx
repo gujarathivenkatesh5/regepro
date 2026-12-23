@@ -2,27 +2,48 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, Globe, Loader2, Mail, RefreshCw, Send, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, Globe, Loader2, Mail, RefreshCw, Send, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
-import { emailCenterStatus, sendAdminTestEmail } from "@/lib/email-admin.functions";
+import {
+  emailCenterStatus,
+  previewAuthEmailTemplate,
+  sendAdminTestEmail,
+} from "@/lib/email-admin.functions";
+
+const AUTH_TEMPLATE_OPTIONS = [
+  { id: "recovery", label: "Password reset" },
+  { id: "signup", label: "Confirm signup" },
+  { id: "magiclink", label: "Sign-in link & code" },
+  { id: "invite", label: "Team invite" },
+  { id: "email_change", label: "Email change" },
+  { id: "reauthentication", label: "Verification code" },
+] as const;
 
 export function EmailDomainAdminPanel() {
   const statusFn = useServerFn(emailCenterStatus);
   const testFn = useServerFn(sendAdminTestEmail);
-  const [domainInput, setDomainInput] = useState("reviewgeniepro.app");
+  const previewFn = useServerFn(previewAuthEmailTemplate);
+  const [domainInput, setDomainInput] = useState("reviewgeniepro.in");
   const [checkDns, setCheckDns] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [useQueue, setUseQueue] = useState(false);
   const [sending, setSending] = useState(false);
+  const [previewType, setPreviewType] =
+    useState<(typeof AUTH_TEMPLATE_OPTIONS)[number]["id"]>("recovery");
 
   const q = useQuery({
     queryKey: ["email-center", domainInput, checkDns],
     queryFn: () => statusFn({ data: { checkDns, domain: domainInput } }),
+  });
+
+  const previewQ = useQuery({
+    queryKey: ["auth-email-preview", previewType],
+    queryFn: () => previewFn({ data: { type: previewType } }),
   });
 
   const s = q.data;
@@ -85,7 +106,7 @@ export function EmailDomainAdminPanel() {
                 aria-label="Domain to verify"
                 value={domainInput}
                 onChange={(e) => setDomainInput(e.target.value)}
-                placeholder="reviewgeniepro.app"
+                placeholder="reviewgeniepro.in"
                 className="flex-1 min-w-[180px]"
               />
               <Button
@@ -180,6 +201,51 @@ export function EmailDomainAdminPanel() {
               </p>
             )}
           </div>
+        </div>
+
+        {/* Auth Email Template Preview */}
+        <div className="mt-4 grid gap-3 rounded-xl border border-border bg-secondary/20 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Eye className="size-4 text-primary" aria-hidden />
+              <h3 className="text-sm font-semibold">Auth Email Templates Preview</h3>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              Live preview of all 6 emails (includes both action link and 6-digit OTP code)
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {AUTH_TEMPLATE_OPTIONS.map((tpl) => (
+              <Button
+                key={tpl.id}
+                type="button"
+                size="sm"
+                variant={previewType === tpl.id ? "default" : "outline"}
+                onClick={() => setPreviewType(tpl.id)}
+              >
+                {tpl.label}
+              </Button>
+            ))}
+          </div>
+          {previewQ.data && (
+            <div className="grid gap-2">
+              <p className="text-xs text-muted-foreground">
+                Subject:{" "}
+                <span className="font-medium text-foreground">{previewQ.data.subject}</span>
+              </p>
+              <iframe
+                title={`Preview ${previewType} email`}
+                srcDoc={previewQ.data.html}
+                sandbox=""
+                className="h-[520px] w-full rounded-xl border border-border bg-background"
+              />
+            </div>
+          )}
+          {previewQ.isFetching && !previewQ.data && (
+            <div className="grid h-40 place-items-center rounded-xl border border-border bg-background text-xs text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+            </div>
+          )}
         </div>
 
         {/* Delivery Logs */}

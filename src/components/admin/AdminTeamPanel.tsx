@@ -18,6 +18,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import {
+  changeAdminRole,
   deleteAuthAccount,
   invitePlatformAdmin,
   listAuthAccountsForDeletion,
@@ -94,6 +95,7 @@ export function AdminTeamPanel() {
   const inviteAdminFn = useServerFn(invitePlatformAdmin);
   const listMastersFn = useServerFn(listMasterAdmins);
   const removeMasterFn = useServerFn(removeMasterAdmin);
+  const changeRoleFn = useServerFn(changeAdminRole);
   const listAccountsFn = useServerFn(listAuthAccountsForDeletion);
   const deleteAccountFn = useServerFn(deleteAuthAccount);
 
@@ -114,7 +116,7 @@ export function AdminTeamPanel() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("platform_admins")
-        .select("id, email, role_id, active, note, created_at")
+        .select("id, user_id, email, role_id, active, note, created_at")
         .order("created_at");
       if (error) throw error;
       return data;
@@ -202,6 +204,22 @@ export function AdminTeamPanel() {
       refresh();
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not remove Master Admin"),
+  });
+
+  const changeRoleMut = useMutation({
+    mutationFn: (args: { userId: string; targetRoleId: string }) => changeRoleFn({ data: args }),
+    onSuccess: (res) => {
+      if (res.direction === "unchanged") return;
+      const verb =
+        res.direction === "upgrade"
+          ? "Upgraded"
+          : res.direction === "downgrade"
+            ? "Downgraded"
+            : "Changed role";
+      toast.success(`${verb}: ${res.fromRole} → ${res.toRole}`);
+      refresh();
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not change admin role"),
   });
 
   const deleteAcctMut = useMutation({
@@ -472,7 +490,43 @@ export function AdminTeamPanel() {
                     {m.isSelf && <Badge variant="outline" className="ml-2 text-[10px]">You</Badge>}
                     {m.isRoot && <Badge variant="secondary" className="ml-2 text-[10px]">Root</Badge>}
                   </td>
-                  <td className="p-3"><Badge variant="destructive" className="text-[11px]">Master Admin</Badge></td>
+                  <td className="p-3">
+                    {m.isRoot || m.isSelf ? (
+                      <Badge variant="destructive" className="text-[11px]">Master Admin</Badge>
+                    ) : (
+                      <Select
+                        value={MASTER_OPTION}
+                        disabled={changeRoleMut.isPending}
+                        onValueChange={(targetRoleId) => {
+                          if (targetRoleId === MASTER_OPTION) return;
+                          const nextName = roleName(targetRoleId);
+                          if (
+                            window.confirm(
+                              `Downgrade ${m.email} from Master Admin to ${nextName}? They will lose Master-only controls straight away.`,
+                            )
+                          ) {
+                            changeRoleMut.mutate({ userId: m.userId, targetRoleId });
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="w-56" aria-label={`Role for ${m.email}`}>
+                          <SelectValue>Master Admin</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={MASTER_OPTION}>
+                            Master Admin (Full control)
+                          </SelectItem>
+                          {(roles.data ?? [])
+                            .filter((r) => r.active)
+                            .map((r) => (
+                              <SelectItem key={r.id} value={r.id}>
+                                {r.name}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </td>
                   <td className="p-3 text-xs text-muted-foreground">
                     {m.confirmed ? "Confirmed" : "Unconfirmed"}
                     {m.lastSignInAt ? ` · Last sign-in ${new Date(m.lastSignInAt).toLocaleDateString()}` : ""}
@@ -551,18 +605,47 @@ export function AdminTeamPanel() {
                   <td className="p-3">
                     <Select
                       value={a.role_id}
-                      onValueChange={(v) =>
+                      disabled={changeRoleMut.isPending || run.isPending || (isMaster && a.user_id === user?.id)}
+                      onValueChange={(v) => {
+                        if (v === a.role_id) return;
+                        if (v === MASTER_OPTION) {
+                          if (!isMaster) return;
+                          if (
+                            window.confirm(
+                              `Upgrade ${a.email} from ${roleName(a.role_id)} to Master Admin (FULL platform control)?`,
+                            )
+                          ) {
+                            changeRoleMut.mutate({ userId: a.user_id, targetRoleId: MASTER_OPTION });
+                          }
+                          return;
+                        }
+                        if (isMaster) {
+                          const nextName = roleName(v);
+                          if (
+                            window.confirm(
+                              `Change ${a.email} from ${roleName(a.role_id)} to ${nextName}? Changes apply straight away.`,
+                            )
+                          ) {
+                            changeRoleMut.mutate({ userId: a.user_id, targetRoleId: v });
+                          }
+                          return;
+                        }
                         run.mutate(() =>
                           supabase.rpc("platform_admin_update", { _id: a.id, _role_id: v, _active: a.active }),
-                        )
-                      }
+                        );
+                      }}
                     >
                       <SelectTrigger className="w-56" aria-label={`Role for ${a.email}`}>
                         <SelectValue>{roleName(a.role_id)}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
+                        {isMaster && (
+                          <SelectItem value={MASTER_OPTION}>
+                            Master Admin (Full control)
+                          </SelectItem>
+                        )}
                         {(roles.data ?? []).map((r) => (
-                          <SelectItem key={r.id} value={r.id}>
+                          <SelectItem key={r.id} value={r.id} disabled={Boolean(isMaster && !r.active && r.id !== a.role_id)}>
                             {r.name}{r.active ? "" : " (off)"}
                           </SelectItem>
                         ))}

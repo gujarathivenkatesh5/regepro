@@ -669,6 +669,132 @@ export const removeMasterAdmin = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/**
+ * Master Admin only: swap, upgrade, or downgrade ANY admin between Master Admin ("__master__")
+ * and any delegated role (Super Admin, Finance Admin, Support Admin, Auditor, custom roles).
+ * Protects the caller (self) and PRIMARY_ROOT_ADMIN_EMAIL from being downgraded or changed.
+ */
+export const changeAdminRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        userId: z.string().uuid(),
+        targetRoleId: z.string().min(1).max(64),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const admin = await adminClient(context);
+    if (data.userId === context.userId) {
+      throw new Error("You cannot change your own admin role.");
+    }
+    const { data: userRes, error: userErr } = await admin.auth.admin.getUserById(data.userId);
+    if (userErr || !userRes?.user) {
+      throw new Error(userErr?.message || "Target account not found.");
+    }
+    const email = (userRes.user.email ?? "").trim().toLowerCase();
+    if (!email) {
+      throw new Error("Target account has no email address.");
+    }
+    if (email === PRIMARY_ROOT_ADMIN_EMAIL) {
+      throw new Error("The primary root Master Admin account always keeps full control and cannot be changed.");
+    }
+
+    const [{ data: masterRow, error: masterErr }, { data: delegatedRow, error: delErr }] = await Promise.all([
+      admin.from("user_roles").select("id").eq("user_id", data.userId).eq("role", "admin").maybeSingle(),
+      admin.from("platform_admins").select("id, email, role_id, active, note").eq("user_id", data.userId).maybeSingle(),
+    ]);
+    if (masterErr) throw new Error(masterErr.message);
+    if (delErr) throw new Error(delErr.message);
+
+    const toMaster = data.targetRoleId === "__master__";
+    const fromMaster = Boolean(masterRow);
+
+    let fromLabel = "None";
+    if (fromMaster) {
+      fromLabel = "Master Admin";
+    } else if (delegatedRow?.role_id) {
+      const { data: prevRole } = await admin
+        .from("platform_admin_roles")
+        .select("name")
+        .eq("id", delegatedRow.role_id)
+        .maybeSingle();
+      fromLabel = prevRole?.name ?? "Delegated Admin";
+    }
+
+    let toLabel = "Master Admin";
+    if (toMaster) {
+      if (fromMaster && !delegatedRow) {
+        return { ok: true, fromRole: fromLabel, toRole: toLabel, direction: "unchanged" as const };
+      }
+      const { error: upErr } = await admin
+        .from("user_roles")
+        .upsert({ user_id: data.userId, role: "admin" }, { onConflict: "user_id,role" });
+      if (upErr) throw new Error(upErr.message);
+      if (delegatedRow) {
+        const { error: rmDelErr } = await admin.from("platform_admins").delete().eq("user_id", data.userId);
+        if (rmDelErr) {
+          throw new Error(`Promoted to Master Admin, but failed to remove old delegated row: ${rmDelErr.message}`);
+        }
+      }
+    } else {
+      const { data: nextRole, error: roleErr } = await admin
+        .from("platform_admin_roles")
+        .select("id, name, active")
+        .eq("id", data.targetRoleId)
+        .maybeSingle();
+      if (roleErr) throw new Error(roleErr.message);
+      if (!nextRole) throw new Error("Selected role was not found.");
+      if (!nextRole.active) throw new Error("That role is switched off. Switch it on before assigning it.");
+      toLabel = nextRole.name;
+
+      if (!fromMaster && delegatedRow?.role_id === nextRole.id) {
+        return { ok: true, fromRole: fromLabel, toRole: toLabel, direction: "unchanged" as const };
+      }
+
+      // Write the delegated role first so a failure can never leave the user with zero access.
+      const { error: upDelErr } = await admin.from("platform_admins").upsert(
+        {
+          user_id: data.userId,
+          email: delegatedRow?.email || email,
+          role_id: nextRole.id,
+          note: delegatedRow?.note ?? "",
+          active: fromMaster ? true : (delegatedRow?.active ?? true),
+          granted_by: context.userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+      if (upDelErr) throw new Error(upDelErr.message);
+
+      if (fromMaster) {
+        const { error: rmMasterErr } = await admin
+          .from("user_roles")
+          .delete()
+          .eq("user_id", data.userId)
+          .eq("role", "admin");
+        if (rmMasterErr) {
+          throw new Error(`Assigned ${toLabel}, but failed to remove Master Admin flag: ${rmMasterErr.message}`);
+        }
+      }
+    }
+
+    const direction = toMaster && !fromMaster ? "upgrade" : fromMaster && !toMaster ? "downgrade" : "swap";
+    await admin.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "platform_admin.role_changed",
+      details: {
+        user_id: data.userId,
+        email,
+        from_role: fromLabel,
+        to_role: toLabel,
+        direction,
+      },
+    });
+    return { ok: true, fromRole: fromLabel, toRole: toLabel, direction };
+  });
+
 /** Lists auth accounts so Master Admin can safely find and delete stuck logins for clean re-registration. */
 export const listAuthAccountsForDeletion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

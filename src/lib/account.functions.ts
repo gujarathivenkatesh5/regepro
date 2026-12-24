@@ -23,10 +23,11 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const ip = getRequestHeader("cf-connecting-ip") ?? getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-    const { data: allowed } = await supabaseAdmin.rpc("allow_login_attempt", {
+    const { data: allowed, error: rateErr } = await supabaseAdmin.rpc("allow_login_attempt", {
       _key_hash: await sha256(`${ip}|${data.identifier.toLowerCase()}`),
     });
-    if (allowed === false) throw new Error("Too many sign-in attempts. Please wait 15 minutes and try again.");
+    if (rateErr != null) throw new Error(SIGN_IN_UNAVAILABLE);
+    if (allowed !== true) throw new Error("Too many sign-in attempts. Please wait 15 minutes and try again.");
 
     let email = data.identifier.toLowerCase();
     if (!isEmailIdentifier(data.identifier)) {

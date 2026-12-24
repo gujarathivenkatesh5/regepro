@@ -2,7 +2,7 @@
 // Pure, framework-agnostic rules shared by:
 //   - Owner dashboard ("Public Review Page Design" tab + live preview)
 //   - Public review route (/r/$businessId, QR codes, NFC links, location overrides)
-//   - All 8 customer-facing style components (one shared AI review engine, zero duplication)
+//   - All 9 customer-facing style components (one shared AI review engine, zero duplication)
 import { z } from "zod";
 import { SAFE_FONTS } from "./theme-catalog";
 import { customColorVars, hexToOklch, readableTextOn } from "./theme";
@@ -420,7 +420,7 @@ export type AdaptiveFlowPlan = {
 };
 
 /**
- * Pure universal planner for Style #8 ("Adaptive AI Journey").
+ * Pure universal planner for Style #9 ("Adaptive AI Journey").
  * Picks the optimal interaction mix dynamically from business context and current customer input,
  * avoiding redundant or irrelevant questions.
  */

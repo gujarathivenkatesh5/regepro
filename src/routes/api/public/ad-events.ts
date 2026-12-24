@@ -4,20 +4,66 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import {
-  SERVER_ONLY_REVENUE_EVENTS,
   isCanonicalEvent,
   isTrackedDomain,
   mergeTouches,
-  normalizeHostname,
   parseAttributionFromUrl,
+  SERVER_ONLY_REVENUE_EVENTS,
+  sha256Hex,
   type AttributionTouch,
   type ConsentStatus,
 } from "@/lib/ad-tracking-rules";
 import {
   loadAdSettings,
   recordAndDispatchAdEvent,
+  resolveTrackedRequestHost,
   upsertAdAttribution,
 } from "@/lib/ad-conversions.server";
+import { allowRateLimit, redisConfigured } from "@/lib/redis.server";
+
+const IP_LIMIT = 120;
+const VISITOR_LIMIT = 60;
+const WINDOW_SECONDS = 60;
+const WINDOW_MS = WINDOW_SECONDS * 1000;
+const MAX_MEM_BUCKETS = 5_000;
+const memWindows = new Map<string, number[]>();
+
+function allowInMemory(key: string, max: number): { allowed: boolean; resetSeconds: number } {
+  const now = Date.now();
+  const cutoff = now - WINDOW_MS;
+  const prev = memWindows.get(key);
+  const hits = prev ? prev.filter((ts) => ts > cutoff) : [];
+  if (hits.length >= max) {
+    memWindows.set(key, hits);
+    const oldest = hits[0] ?? now;
+    return { allowed: false, resetSeconds: Math.max(1, Math.ceil((oldest + WINDOW_MS - now) / 1000)) };
+  }
+  hits.push(now);
+  if (!prev && memWindows.size >= MAX_MEM_BUCKETS) {
+    for (const [k, list] of memWindows) {
+      const fresh = list.filter((ts) => ts > cutoff);
+      if (fresh.length === 0) memWindows.delete(k);
+      else memWindows.set(k, fresh);
+      if (memWindows.size < MAX_MEM_BUCKETS) break;
+    }
+    if (memWindows.size >= MAX_MEM_BUCKETS) {
+      const firstKey = memWindows.keys().next().value;
+      if (firstKey !== undefined) memWindows.delete(firstKey);
+    }
+  }
+  memWindows.set(key, hits);
+  return { allowed: true, resetSeconds: WINDOW_SECONDS };
+}
+
+async function checkAdEventLimit(kind: "ip" | "visitor", rawId: string, max: number) {
+  const hash = (await sha256Hex(`${kind}|${rawId}`)).slice(0, 32);
+  const bucket = `ad-events:${kind}:${hash}`;
+  if (redisConfigured()) {
+    const r = await allowRateLimit(bucket, max, WINDOW_SECONDS);
+    if (!r.allowed) return r;
+  }
+  return allowInMemory(bucket, max);
+}
 
 const bodySchema = z.object({
   eventId: z.string().trim().min(4).max(128),
@@ -38,11 +84,22 @@ export const Route = createFileRoute("/api/public/ad-events")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const rawHost =
-          request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
-          request.headers.get("host") ||
-          new URL(request.url).hostname;
-        const host = normalizeHostname(rawHost);
+        const rawIp =
+          request.headers.get("cf-connecting-ip")?.trim() ||
+          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          request.headers.get("x-real-ip")?.trim() ||
+          "";
+        if (rawIp) {
+          const ipLimit = await checkAdEventLimit("ip", rawIp, IP_LIMIT);
+          if (!ipLimit.allowed) {
+            return Response.json(
+              { error: "Too many events. Please slow down." },
+              { status: 429, headers: { "retry-after": String(ipLimit.resetSeconds) } },
+            );
+          }
+        }
+
+        const host = resolveTrackedRequestHost(request);
         const settings = await loadAdSettings();
         if (!isTrackedDomain(host, settings.allowed_domains)) {
           return Response.json({ ok: false, reason: "domain_not_allowed" }, { status: 403 });
@@ -61,6 +118,14 @@ export const Route = createFileRoute("/api/public/ad-events")({
           return Response.json({ error: "Invalid event payload" }, { status: 400 });
         }
         const d = parsed.data;
+
+        const visitorLimit = await checkAdEventLimit("visitor", d.visitorId, VISITOR_LIMIT);
+        if (!visitorLimit.allowed) {
+          return Response.json(
+            { error: "Too many events. Please slow down." },
+            { status: 429, headers: { "retry-after": String(visitorLimit.resetSeconds) } },
+          );
+        }
 
         const incoming = parseAttributionFromUrl(
           d.search,
@@ -98,10 +163,6 @@ export const Route = createFileRoute("/api/public/ad-events")({
           );
         }
 
-        const ip =
-          request.headers.get("cf-connecting-ip") ||
-          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-          null;
         const ua = request.headers.get("user-agent")?.slice(0, 300) || null;
         const consentGranted =
           d.consentStatus === "granted" ||
@@ -118,7 +179,7 @@ export const Route = createFileRoute("/api/public/ad-events")({
           consentGranted,
           isRevenueVerified: false,
           touch: merged.last,
-          clientIp: ip,
+          clientIp: rawIp || null,
           userAgent: ua,
           ...(d.meta ? { meta: d.meta } : {}),
         });

@@ -99,31 +99,32 @@ const ROMAN_SMS_FIXES: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 // Textbook/newsreader words (Indic Romanized + worldwide Latin) that sound robotic in everyday speech.
+const unicodeWordRe = (body: string) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${body})(?![\\p{L}\\p{M}])`, "iu");
 const TEXTBOOK_INDIC_PATTERNS: Readonly<Record<string, RegExp>> = {
-  Telugu: /\b(?:vivaham|prarambham|pramukhamaina|sambandhinchina|mariyu)\b/i,
-  Hindi: /\b(?:evam|tatha|kintu|parantu|atyant|prasann)\b/i,
-  Tamil: /\b(?:matrum|enave|aagave|migavum)\b/i,
-  Kannada: /\b(?:mattu|aadagiyoo|athyanta)\b/i,
-  Malayalam: /\b(?:enniva|athaayathu)\b/i,
-  Bengali: /\b(?:ebong|atyanta)\b/i,
-  Marathi: /\b(?:parantu|tathapi|atyanta|tasech)\b/i,
-  Gujarati: /\b(?:tatha|evam|parantu|atyanta)\b/i,
-  Punjabi: /\b(?:parantu|kintu|atyant)\b/i,
-  Odia: /\b(?:ebam|tatha|parantu)\b/i,
-  Assamese: /\b(?:ebong|atyanta)\b/i,
-  Nepali: /\b(?:tatha|evam|parantu|atyanta)\b/i,
-  Spanish: /\b(?:sin\s+embargo|por\s+consiguiente|en\s+conclusión)\b/i,
-  French: /\b(?:cependant|néanmoins|par\s+ailleurs|en\s+somme)\b/i,
-  German: /\b(?:darüber\s+hinaus|nichtsdestotrotz|äußerst\s+empfehlenswert)\b/i,
-  Portuguese: /\b(?:outrossim|contudo|além\s+disso|em\s+suma)\b/i,
-  Italian: /\b(?:tuttavia|pertanto|altamente\s+consigliato)\b/i,
-  Dutch: /\b(?:bovendien|desondanks|zeer\s+aan\s+te\s+bevelen)\b/i,
-  Turkish: /\b(?:bununla\s+birlikte|netice\s+itibarıyla)\b/i,
-  Indonesian: /\b(?:akan\s+tetapi|oleh\s+karena\s+itu|sangat\s+direkomendasikan)\b/i,
-  Malay: /\b(?:namun\s+demikian|di\s+samping\s+itu)\b/i,
-  Vietnamese: /\b(?:tuy\s+nhiên|hơn\s+nữa|rất\s+khuyến\s+khích)\b/i,
-  Filipino: /\b(?:gayunpaman|bukod\s+dito|lubos\s+kong\s+inirerekomenda)\b/i,
-  Swahili: /\b(?:hata\s+hivyo|zaidi\s+ya\s+hayo)\b/i,
+  Telugu: unicodeWordRe("vivaham|prarambham|pramukhamaina|sambandhinchina|mariyu"),
+  Hindi: unicodeWordRe("evam|tatha|kintu|parantu|atyant|prasann"),
+  Tamil: unicodeWordRe("matrum|enave|aagave|migavum"),
+  Kannada: unicodeWordRe("mattu|aadagiyoo|athyanta"),
+  Malayalam: unicodeWordRe("enniva|athaayathu"),
+  Bengali: unicodeWordRe("ebong|atyanta"),
+  Marathi: unicodeWordRe("parantu|tathapi|atyanta|tasech"),
+  Gujarati: unicodeWordRe("tatha|evam|parantu|atyanta"),
+  Punjabi: unicodeWordRe("parantu|kintu|atyant"),
+  Odia: unicodeWordRe("ebam|tatha|parantu"),
+  Assamese: unicodeWordRe("ebong|atyanta"),
+  Nepali: unicodeWordRe("tatha|evam|parantu|atyanta"),
+  Spanish: unicodeWordRe("sin\\s+embargo|por\\s+consiguiente|en\\s+conclusión"),
+  French: unicodeWordRe("cependant|néanmoins|par\\s+ailleurs|en\\s+somme"),
+  German: unicodeWordRe("darüber\\s+hinaus|nichtsdestotrotz|äußerst\\s+empfehlenswert"),
+  Portuguese: unicodeWordRe("outrossim|contudo|além\\s+disso|em\\s+suma"),
+  Italian: unicodeWordRe("tuttavia|pertanto|altamente\\s+consigliato"),
+  Dutch: unicodeWordRe("bovendien|desondanks|zeer\\s+aan\\s+te\\s+bevelen"),
+  Turkish: unicodeWordRe("bununla\\s+birlikte|netice\\s+itibarıyla"),
+  Indonesian: unicodeWordRe("akan\\s+tetapi|oleh\\s+karena\\s+itu|sangat\\s+direkomendasikan"),
+  Malay: unicodeWordRe("namun\\s+demikian|di\\s+samping\\s+itu"),
+  Vietnamese: unicodeWordRe("tuy\\s+nhiên|hơn\\s+nữa|rất\\s+khuyến\\s+khích"),
+  Filipino: unicodeWordRe("gayunpaman|bukod\\s+dito|lubos\\s+kong\\s+inirerekomenda"),
+  Swahili: unicodeWordRe("hata\\s+hivyo|zaidi\\s+ya\\s+hayo"),
 };
 
 // Positive-draft contrastive "but" misuse patterns (flagged when no negative cue appears).
@@ -159,7 +160,7 @@ const GLOBAL_LATIN_NATIVE_SET = new Set([
   "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
   "Turkish", "Indonesian", "Malay", "Vietnamese", "Filipino", "Swahili",
 ]);
-const NEGATIVE_CUE_RE = /\b(?:late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|costly|expensive|crowd|noise|less|small|improve|better|however|though|not\s+good|bad|average|disappoint|unhappy|takkuva|lekapoy|kashtam|kharab|kam|nahi|illai|illa|kharap|malo|lento|tarde|sucio|caro|mauvais|lent|retard|sale|cher|schlecht|langsam|verspätet|teuer|ruim|demorado|lambat|mahal|kotor|kurang|tidak|kötü|yavaş|geç|pahalı|chậm|đắt|mbaya|ghali|kulang|mabagal)\b/i;
+const NEGATIVE_CUE_RE = unicodeWordRe("late|delay|slow|wait|issue|problem|cold|dirty|rude|missing|broken|wrong|costly|expensive|crowd|noise|less|small|improve|better|however|though|not\\s+good|bad|average|disappoint|unhappy|takkuva|lekapoy|kashtam|kharab|kam|nahi|illai|illa|kharap|malo|lento|tarde|sucio|caro|mauvais|lent|retard|sale|cher|schlecht|langsam|verspätet|teuer|ruim|demorado|lambat|mahal|kotor|kurang|tidak|kötü|yavaş|geç|pahalı|chậm|đắt|mbaya|ghali|kulang|mabagal");
 
 // Common English function words where immediate repetition is always a stutter (never Indic reduplication like "chala chala").
 const ENGLISH_STUTTER_WORDS = new Set([
@@ -515,9 +516,12 @@ function detectClusiveClash(text: string, base: string, mode: string): string | 
   return null;
 }
 
-const AI_FINGERPRINT_PATTERNS: ReadonlyArray<RegExp> = OVERUSED_PHRASES.filter((p) => p.length >= 6).map(
-  (p) => new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"),
-);
+const AI_FINGERPRINT_PATTERNS: ReadonlyArray<RegExp> = OVERUSED_PHRASES.filter((p) => p.length >= 3).map((p) => {
+  const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = /^\w/.test(p) ? "\\b" : "(?:^|\\s)";
+  const end = /\w$/.test(p) ? "\\b" : "(?=$|[\\s.,!?;:])";
+  return new RegExp(`${start}${escaped}${end}`, "i");
+});
 
 function analyzeHumanNaturalness(text: string): { humanScore: number; burstiness: number; warnings: string[] } {
   const warnings: string[] = [];

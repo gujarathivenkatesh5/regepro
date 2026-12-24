@@ -166,14 +166,17 @@ export const saveGlobalSettings = createServerFn({ method: "POST" })
     );
     if (error) throw new Error(error.message);
     // Keep CRM currency and POS default tax rate aligned when those tables exist.
-    await db.from("crm_settings").upsert(
+    const { error: crmErr } = await db.from("crm_settings").upsert(
       {
         business_id: businessId,
         currency: rest.currency.toUpperCase(),
       },
       { onConflict: "business_id" },
     );
-    await db.from("tax_configurations").upsert(
+    if (crmErr) {
+      throw new Error(`Global settings saved, but syncing CRM currency failed: ${crmErr.message}`);
+    }
+    const { error: taxErr } = await db.from("tax_configurations").upsert(
       {
         business_id: businessId,
         default_tax_rate: rest.tax_rate,
@@ -181,6 +184,9 @@ export const saveGlobalSettings = createServerFn({ method: "POST" })
       },
       { onConflict: "business_id" },
     );
+    if (taxErr) {
+      throw new Error(`Global settings saved, but syncing default tax rate failed: ${taxErr.message}`);
+    }
     return { ok: true };
   });
 
@@ -251,11 +257,12 @@ export const getInboxMessages = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<MessageRow[]> => {
     const db = await assertManage(context.supabase, data.businessId);
-    await db
+    const { error: readErr } = await db
       .from("omnichannel_conversations")
       .update({ unread_count: 0 })
       .eq("id", data.conversationId)
       .eq("business_id", data.businessId);
+    if (readErr) throw new Error(readErr.message);
     const { data: rows, error } = await db
       .from("omnichannel_messages")
       .select("id, conversation_id, direction, sender_name, body, created_at")
@@ -289,7 +296,7 @@ export const sendInboxMessage = createServerFn({ method: "POST" })
       body: data.body,
     });
     if (error) throw new Error(error.message);
-    await db
+    const { error: convErr } = await db
       .from("omnichannel_conversations")
       .update({
         last_message_preview: data.body.slice(0, 140),
@@ -297,6 +304,9 @@ export const sendInboxMessage = createServerFn({ method: "POST" })
       })
       .eq("id", data.conversationId)
       .eq("business_id", data.businessId);
+    if (convErr) {
+      throw new Error(`Message saved, but failed to update conversation preview: ${convErr.message}`);
+    }
     return { ok: true };
   });
 
@@ -399,14 +409,17 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
     const d = doc as { id: string; title: string; customer_name: string; amount: number };
     if (Number(d.amount) > 0) {
       const ref = `PORTAL-${d.id.slice(0, 8).toUpperCase()}`;
-      const { data: existing } = await db
+      const { data: existing, error: existingErr } = await db
         .from("invoices")
         .select("id")
         .eq("business_id", data.businessId)
         .eq("number", ref)
         .maybeSingle();
+      if (existingErr) {
+        throw new Error(`Portal document marked paid, but checking invoice failed: ${existingErr.message}`);
+      }
       if (!existing) {
-        const { data: inv } = await db
+        const { data: inv, error: invErr } = await db
           .from("invoices")
           .insert({
             business_id: data.businessId,
@@ -421,18 +434,25 @@ export const markPortalDocPaid = createServerFn({ method: "POST" })
           })
           .select("id")
           .single();
+        if (invErr) {
+          throw new Error(`Portal document marked paid, but creating invoice failed: ${invErr.message}`);
+        }
         const invId = (inv as { id?: string } | null)?.id;
-        if (invId) {
-          await db.from("invoice_payments").insert({
-            business_id: data.businessId,
-            invoice_id: invId,
-            amount: Number(d.amount),
-            method: "other",
-            reference: ref,
-            note: `Paid from client portal: ${d.title}`,
-            paid_on: paidAt.slice(0, 10),
-            created_by: context.userId,
-          });
+        if (!invId) {
+          throw new Error("Portal document marked paid, but invoice ID was not returned.");
+        }
+        const { error: payErr } = await db.from("invoice_payments").insert({
+          business_id: data.businessId,
+          invoice_id: invId,
+          amount: Number(d.amount),
+          method: "other",
+          reference: ref,
+          note: `Paid from client portal: ${d.title}`,
+          paid_on: paidAt.slice(0, 10),
+          created_by: context.userId,
+        });
+        if (payErr) {
+          throw new Error(`Invoice created, but recording payment failed: ${payErr.message}`);
         }
       }
     }
@@ -572,15 +592,16 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
     const nextDate = nextBillingDate(p.next_bill_date, p.cadence);
     const nowIso = new Date().toISOString();
     const invNumber = `REC-${p.id.slice(0, 6).toUpperCase()}-C${cycleNumber}`;
-    const { data: existingInv } = await db
+    const { data: existingInv, error: existingErr } = await db
       .from("invoices")
       .select("id")
       .eq("business_id", data.businessId)
       .eq("number", invNumber)
       .maybeSingle();
+    if (existingErr) throw new Error(existingErr.message);
     let invoiceId = (existingInv as { id?: string } | null)?.id ?? null;
     if (!invoiceId) {
-      const { data: createdInv } = await db
+      const { data: createdInv, error: invErr } = await db
         .from("invoices")
         .insert({
           business_id: data.businessId,
@@ -603,7 +624,9 @@ export const runRecurringCycle = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
+      if (invErr) throw new Error(`Could not create cycle invoice: ${invErr.message}`);
       invoiceId = (createdInv as { id?: string } | null)?.id ?? null;
+      if (!invoiceId) throw new Error("Cycle invoice was not created; billing cycle was not advanced.");
     }
     const upd = await db
       .from("recurring_billing_plans")
@@ -653,18 +676,20 @@ export const listAutomationPlaybooks = createServerFn({ method: "POST" })
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     if ((existing ?? []).length === 0) {
-      await db.from("business_automation_playbooks").insert(
+      const { error: seedErr } = await db.from("business_automation_playbooks").insert(
         DEFAULT_AUTOMATION_PLAYBOOKS.map((p) => ({
           business_id: data.businessId,
           ...p,
           enabled: false,
         })),
       );
+      if (seedErr) throw new Error(seedErr.message);
       const seeded = await db
         .from("business_automation_playbooks")
         .select("*")
         .eq("business_id", data.businessId)
         .order("created_at", { ascending: true });
+      if (seeded.error) throw new Error(seeded.error.message);
       return (seeded.data ?? []) as PlaybookRow[];
     }
     return (existing ?? []) as PlaybookRow[];
@@ -725,6 +750,9 @@ export const loadAccountingExportData = createServerFn({ method: "POST" })
           .order("created_at", { ascending: false })
           .limit(500),
       ]);
+      if (biz.error) throw new Error(`Could not load business profile: ${biz.error.message}`);
+      if (inv.error) throw new Error(`Could not load invoices for export: ${inv.error.message}`);
+      if (exp.error) throw new Error(`Could not load expenses for export: ${exp.error.message}`);
       return {
         businessName: String((biz.data as { name?: string } | null)?.name ?? "Business"),
         invoices: ((inv.data ?? []) as JournalInvoice[]).map((i) => ({

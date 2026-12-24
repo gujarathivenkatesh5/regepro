@@ -1,12 +1,12 @@
 // Style 6: Emoji & Reaction — expressive mood/reaction icon picker + contextual follow-ups.
 // Uses lucide-react icons only (no raw emoji codepoints) so emoji-icon-audit.test.ts remains green.
-import { useState } from "react";
 import { Award, Check, Flame, Frown, Heart, Laugh, Meh, Smile, Sparkles, ThumbsUp, Zap } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
+import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
@@ -32,13 +32,11 @@ const MOOD_META = [
 export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
   const { services, staff, options, rating = 0 } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
-  const [pickedReactions, setPickedReactions] = useState<string[]>([]);
+  const lowerExperience = s.experience.toLowerCase();
   const mood = MOOD_META.find((m) => m.score === (rating > 0 ? rating : 5)) ?? MOOD_META[4]!;
   const MoodIcon = mood.icon;
 
   function toggleReaction(r: (typeof REACTIONS)[number]) {
-    const active = pickedReactions.includes(r.id);
-    setPickedReactions((cur) => (active ? cur.filter((x) => x !== r.id) : [...cur, r.id]));
     s.insertStarterPhrase(r.phrase);
   }
 
@@ -69,7 +67,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {REACTIONS.map((r, idx) => {
             const Icon = r.icon;
-            const on = pickedReactions.includes(r.id);
+            const on = lowerExperience.includes(r.phrase.toLowerCase());
             return (
               <button
                 key={r.id}
@@ -124,8 +122,9 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
           <div className="flex flex-wrap gap-1.5">
             {s.visibleStaff.slice(0, 8).map((m) => {
               const on = s.selectedStaff.includes(m.name);
+              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
               return (
-                <button key={m.name} type="button" aria-pressed={on} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}>
+                <button key={m.name} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}>
                   <Heart className={cn("size-3", on ? "fill-primary text-primary" : "opacity-60")} aria-hidden />
                   <span>{m.name}</span>
                 </button>

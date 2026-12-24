@@ -10,7 +10,7 @@ import { forcePurgeBusiness } from "@/lib/data-management.functions";
 import { purgeBusiness } from "@/lib/admin.functions";
 type Result = { verified: boolean; hrAndReceiptCleanupVerified: boolean; designAssetsCleanupVerified: boolean; designAssetsRemoved: number; designAssetsLeft: number; filesRemoved: number; filesLeft: number };
 type Handler = (args: { data: { businessId: string; confirm: string; reason: string }; context: { userId: string; supabase: { rpc: typeof mocks.rpc } } }) => Promise<Result>;
-const args = () => ({ data: { businessId: "TEST", confirm: "TEST", reason: "Requested closure" }, context: { userId: "admin", supabase: { rpc: mocks.rpc } } });
+const args = () => ({ data: { businessId: "TEST01", confirm: "TEST01", reason: "Requested closure" }, context: { userId: "admin", supabase: { rpc: mocks.rpc } } });
 function response(value: unknown) {
   const chain: Record<string, unknown> = {};
   for (const key of ["select", "eq"]) chain[key] = () => chain;
@@ -19,7 +19,7 @@ function response(value: unknown) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.from.mockImplementation((table: string) => response(table === "staff_documents" ? { data: [{ file_path: "TEST/staff/file" }], error: null, count: 1 } : { data: [], error: null, count: 0 }));
+  mocks.from.mockImplementation((table: string) => response(table === "staff_documents" ? { data: [{ file_path: "TEST01/staff/file" }], error: null, count: 1 } : { data: [], error: null, count: 0 }));
   mocks.rpc.mockImplementation((name: string) => Promise.resolve({ data: name === "has_role" ? true : { reference: "REF" }, error: null }));
   mocks.remove.mockResolvedValue({ data: [], error: null });
   mocks.list.mockResolvedValue({ data: [], error: null });
@@ -28,7 +28,7 @@ beforeEach(() => {
 describe.each([["force", forcePurgeBusiness], ["recovery", purgeBusiness]])("%s deletion reporting", (_name, fn) => {
   const run = fn as unknown as Handler;
   it("refuses deletion when the file inventory is incomplete", async () => {
-    mocks.from.mockReturnValue(response({ data: [{ file_path: "TEST/one" }], count: 2, error: null }));
+    mocks.from.mockReturnValue(response({ data: [{ file_path: "TEST01/one" }], count: 2, error: null }));
     await expect(run(args())).rejects.toThrow("Nothing was removed");
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.remove).not.toHaveBeenCalled();
@@ -57,7 +57,7 @@ describe.each([["force", forcePurgeBusiness], ["recovery", purgeBusiness]])("%s 
         : { list: mocks.list, remove: mocks.remove },
     );
     const ok = await run(args());
-    expect(designRemove).toHaveBeenCalledWith(["TEST/poster.webp"]);
+    expect(designRemove).toHaveBeenCalledWith(["TEST01/poster.webp"]);
     expect(ok.designAssetsRemoved).toBe(1);
     expect(ok.designAssetsLeft).toBe(0);
     expect(ok.designAssetsCleanupVerified).toBe(true);

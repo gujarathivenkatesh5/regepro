@@ -29,15 +29,45 @@ async function adminClient(context: Ctx) {
 
 type AdminDb = Awaited<ReturnType<typeof adminClient>>;
 
+async function writeAuditLog(
+  admin: AdminDb,
+  row: {
+    actor_id: string;
+    action: string;
+    business_id?: string;
+    details?: Record<string, unknown>;
+  },
+) {
+  const { error } = await admin.from("audit_logs").insert(row as never);
+  if (error) {
+    console.error("[admin] audit_logs insert failed:", row.action, error.message);
+  }
+}
+
 /** Another business's owner login that already uses this email or mobile (excluding one user). */
 async function findClash(admin: AdminDb, email: string, mobile: string, exceptUserId?: string) {
-  const { data: byEmail } = await admin.from("owner_accounts").select("user_id, business_id, login_email");
-  const hit = (byEmail ?? []).find(
-    (r) => r.user_id !== exceptUserId && r.login_email.toLowerCase() === email.toLowerCase(),
-  );
-  if (hit) return hit.business_id;
+  const targetEmail = email.toLowerCase();
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data: byEmail, error: emailErr } = await admin
+      .from("owner_accounts")
+      .select("user_id, business_id, login_email")
+      .order("user_id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (emailErr) throw new Error(`Couldn't check existing owner emails: ${emailErr.message}`);
+    const rows = byEmail ?? [];
+    const hit = rows.find(
+      (r) => r.user_id !== exceptUserId && r.login_email.toLowerCase() === targetEmail,
+    );
+    if (hit) return hit.business_id;
+    if (rows.length < pageSize) break;
+  }
   if (mobile) {
-    const { data: byMobile } = await admin.from("owner_accounts").select("user_id, business_id").eq("mobile", mobile);
+    const { data: byMobile, error: mobileErr } = await admin
+      .from("owner_accounts")
+      .select("user_id, business_id")
+      .eq("mobile", mobile);
+    if (mobileErr) throw new Error(`Couldn't check existing owner mobile numbers: ${mobileErr.message}`);
     const m = (byMobile ?? []).find((r) => r.user_id !== exceptUserId);
     if (m) return m.business_id;
   }
@@ -101,10 +131,13 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     if (created.error || !created.data.user) {
       const msg = created.error?.message?.toLowerCase() ?? "";
       if (msg.includes("already") || msg.includes("exists") || msg.includes("registered")) {
+        if (isMobileLoginEmail(email)) {
+          throw new Error("A login for this mobile number already exists. Use a different mobile number or manage the existing owner login.");
+        }
         // The person already has their own account: link the business, never overwrite their password.
         const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
         if (link.error) throw new Error("Couldn't link this owner to the business. Please try again.");
-        await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "owner.linked_existing_account", details: { email } });
+        await writeAuditLog(admin, { actor_id: context.userId, business_id: data.businessId, action: "owner.linked_existing_account", details: { email } });
         return {
           linkedExisting: true,
           loginEmail: email,
@@ -156,7 +189,7 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
     if (mail.emailSent) {
       await admin.from("owner_accounts").update({ credentials_delivered: true }).eq("user_id", userId);
     }
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       business_id: data.businessId,
       action: "owner.created",
@@ -206,7 +239,7 @@ export const resetOwnerPassword = createServerFn({ method: "POST" })
       })
       .eq("user_id", acc.user_id);
     if (upd.error) throw new Error("The password was reset, but saving the temporary-password status failed. Please try again.");
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       business_id: data.businessId,
       action: "owner.password_reset",
@@ -240,7 +273,7 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
     if (upd.error) throw new Error("Couldn't save the updated owner details. Please try again.");
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
     if (link.error) throw new Error("Owner details were saved, but updating business access failed. Please try again.");
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       business_id: data.businessId,
       action: "owner.updated",
@@ -256,7 +289,7 @@ export const setCredentialsDelivered = createServerFn({ method: "POST" })
     const admin = await adminClient(context);
     const upd = await admin.from("owner_accounts").update({ credentials_delivered: data.delivered }).eq("business_id", data.businessId);
     if (upd.error) throw new Error("Couldn't update the delivery status. Please try again.");
-    await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "owner.credentials_delivered", details: { delivered: data.delivered } });
+    await writeAuditLog(admin, { actor_id: context.userId, business_id: data.businessId, action: "owner.credentials_delivered", details: { delivered: data.delivered } });
     return { ok: true };
   });
 
@@ -271,7 +304,7 @@ export const removeOwnerAccess = createServerFn({ method: "POST" })
     if (owners.error) throw new Error("Couldn't remove the owner's access. Nothing was changed — please try again.");
     const accounts = await admin.from("owner_accounts").delete().eq("business_id", data.businessId);
     if (accounts.error) throw new Error("The owner can no longer manage this business, but their login details couldn't be cleared. Please try again.");
-    await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: data.businessId, action: "owner.access_removed" });
+    await writeAuditLog(admin, { actor_id: context.userId, business_id: data.businessId, action: "owner.access_removed" });
     return { ok: true };
   });
 
@@ -314,6 +347,8 @@ export const purgeBusiness = createServerFn({ method: "POST" })
 
 const PRIMARY_ROOT_ADMIN_EMAIL = "gujarathivenkatesh5@gmail.com";
 
+const MAX_AUTH_USER_PAGES = 200;
+
 async function listAllAuthUsers(admin: AdminDb) {
   const users: Array<{
     id: string;
@@ -323,12 +358,16 @@ async function listAllAuthUsers(admin: AdminDb) {
     created_at?: string | null;
     user_metadata?: Record<string, unknown>;
   }> = [];
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= MAX_AUTH_USER_PAGES; page++) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error(error.message);
     const batch = data?.users ?? [];
+    if (batch.length === 0) break;
     users.push(...batch);
     if (batch.length < 1000) break;
+    if (page === MAX_AUTH_USER_PAGES) {
+      throw new Error(`Auth user list exceeded safety cap (${MAX_AUTH_USER_PAGES * 1000} users).`);
+    }
   }
   return users;
 }
@@ -457,7 +496,6 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
     if (existing) {
       const { error } = await admin.auth.admin.updateUserById(existing.id, {
         password,
-        email_confirm: true,
       });
       if (error) throw new Error(error.message);
     } else {
@@ -477,7 +515,7 @@ export const setPlatformAdminPassword = createServerFn({ method: "POST" })
           actorId: context.userId,
         })
       : { emailSent: false, emailError: null, emailProvider: null, fallbackUsed: false };
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       action: "platform_admin.password_set",
       details: { email: data.email, created, email_sent: mail.emailSent },
@@ -549,11 +587,10 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
       if (existing.id === context.userId) {
         throw new Error("You cannot change your own admin access.");
       }
-      if (!existing.email_confirmed_at || data.resetPassword) {
-        if (data.resetPassword) password = generateTempPassword();
+      if (data.resetPassword) {
+        password = generateTempPassword();
         const { error: updErr } = await admin.auth.admin.updateUserById(existing.id, {
-          email_confirm: true,
-          ...(password ? { password } : {}),
+          password,
         });
         if (updErr) throw new Error(updErr.message);
       }
@@ -575,7 +612,10 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
         .upsert({ user_id: targetUserId, role: "admin" }, { onConflict: "user_id,role" });
       if (urErr) throw new Error(urErr.message);
       // Clean up any lower delegated admin row if promoted to Master Admin.
-      await admin.from("platform_admins").delete().eq("user_id", targetUserId);
+      const { error: rmDelErr } = await admin.from("platform_admins").delete().eq("user_id", targetUserId);
+      if (rmDelErr) {
+        throw new Error(`Promoted to Master Admin, but failed to remove old delegated row: ${rmDelErr.message}`);
+      }
     } else {
       // Ensure we don't accidentally downgrade a Master Admin via delegated invite.
       const { data: alreadyMaster } = await admin
@@ -612,7 +652,7 @@ export const invitePlatformAdmin = createServerFn({ method: "POST" })
         })
       : { emailSent: false, emailError: null, emailProvider: null, fallbackUsed: false };
 
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       action: isMasterGrant ? "platform_admin.master_invited" : "platform_admin.invited",
       details: { email: data.email, role: roleLabel, created, email_sent: mail.emailSent },
@@ -668,7 +708,7 @@ export const removeMasterAdmin = createServerFn({ method: "POST" })
     }
     const { error } = await admin.from("user_roles").delete().eq("user_id", data.userId).eq("role", "admin");
     if (error) throw new Error(error.message);
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       action: "platform_admin.master_removed",
       details: { user_id: data.userId, email },
@@ -788,7 +828,7 @@ export const changeAdminRole = createServerFn({ method: "POST" })
     }
 
     const direction = toMaster && !fromMaster ? "upgrade" : fromMaster && !toMaster ? "downgrade" : "swap";
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       action: "platform_admin.role_changed",
       details: {
@@ -926,7 +966,7 @@ export const deleteAuthAccount = createServerFn({ method: "POST" })
     const { error: delErr } = await admin.auth.admin.deleteUser(data.userId);
     if (delErr) throw new Error(`Could not delete login: ${delErr.message}`);
 
-    await admin.from("audit_logs").insert({
+    await writeAuditLog(admin, {
       actor_id: context.userId,
       action: "account.deleted_for_reregister",
       details: { deleted_user_id: data.userId, email, removed_owner_links: data.removeOwnerLinks },

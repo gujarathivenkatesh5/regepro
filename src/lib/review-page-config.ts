@@ -273,7 +273,7 @@ const CATEGORY_ASPECTS: Record<BusinessTypeId, readonly DynamicAspectOption[]> =
     aspect("Service", "Secure & respectful handling"),
   ],
   technology_communication: [
-    aspect("Delivery & Quality", "Clean, reliable solution"),
+    aspect("Delivery & Quality", "Clean, lasting solution"),
     aspect("Delivery & Quality", "Clear technical explanation"),
     aspect("Delivery & Quality", "Fixed / delivered on time"),
     aspect("Support", "Quick troubleshooting & response"),
@@ -839,14 +839,14 @@ const SERVICE_TRIGGERED_ASPECTS: readonly ServiceTriggeredAspectRule[] = [
       aspect("Tax & Legal", "Accurate paperwork & filing"),
       aspect("Tax & Legal", "Simple explanation of steps"),
       aspect("Tax & Legal", "Completed on time"),
-      aspect("Tax & Legal", "Confidential & reliable"),
+      aspect("Tax & Legal", "Confidential & thorough"),
     ],
   },
   {
     allowTypes: ["finance_banking", "business_professional_services", "custom"],
     match: /\b(loan|mortgage|home\s*loan|gold\s*loan|insurance|claim|mutual\s*fund|investment|sip|banking|credit)\b/i,
     options: [
-      aspect("Finance", "Smooth, hassle-free approval"),
+      aspect("Finance", "Smooth, easy approval"),
       aspect("Finance", "Clear terms & zero surprises"),
       aspect("Finance", "Fast updates & follow-up"),
       aspect("Finance", "Helpful guidance throughout"),
@@ -856,7 +856,7 @@ const SERVICE_TRIGGERED_ASPECTS: readonly ServiceTriggeredAspectRule[] = [
     allowTypes: ["technology_communication", "retail_ecommerce", "custom"],
     match: /\b(website|web\s*dev|app\s*dev|software|saas|cloud|server|laptop\s*repair|mobile\s*repair|it\s*support|network|erp|crm|ui\/ux)\b/i,
     options: [
-      aspect("Tech & Repair", "Fast, reliable solution"),
+      aspect("Tech & Repair", "Fast, lasting solution"),
       aspect("Tech & Repair", "Clean build & smooth use"),
       aspect("Tech & Repair", "Issue fixed cleanly"),
       aspect("Tech & Repair", "Clear handover & support"),
@@ -889,7 +889,7 @@ const SERVICE_TRIGGERED_ASPECTS: readonly ServiceTriggeredAspectRule[] = [
     options: [
       aspect("Travel & Tours", "Well-paced itinerary"),
       aspect("Travel & Tours", "Punctual pickups & rides"),
-      aspect("Travel & Tours", "Smooth, stress-free trip"),
+      aspect("Travel & Tours", "Smooth, well-planned trip"),
       aspect("Travel & Tours", "Helpful coordination"),
     ],
   },
@@ -910,7 +910,7 @@ const SERVICE_TRIGGERED_ASPECTS: readonly ServiceTriggeredAspectRule[] = [
       aspect("Events & Decor", "Stunning decor & ambience"),
       aspect("Events & Decor", "Smooth schedule & flow"),
       aspect("Events & Decor", "Guests truly enjoyed it"),
-      aspect("Events & Decor", "Stress-free coordination"),
+      aspect("Events & Decor", "Calm, organized coordination"),
     ],
   },
   {

@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
+import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
@@ -77,7 +78,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
         </div>
         <Input
           id="qr-words"
-          maxLength={300}
+          maxLength={1000}
           placeholder={s.quickPrompts.placeholder}
           value={s.experience}
           onChange={(e) => s.setExperience(e.target.value)}
@@ -142,13 +143,15 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
               <div className="flex flex-wrap gap-1.5">
               {s.visibleStaff.map((m) => {
                 const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
                 return (
                   <button
                     key={m.name}
                     type="button"
                     aria-pressed={on}
+                    disabled={disabled}
                     onClick={() => s.toggleStaffMember(m.name)}
-                    className={cn(chipBase, "min-h-8 px-2.5 text-xs", on ? chipOn : chipOff)}
+                    className={cn(chipBase, "min-h-8 px-2.5 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
                   >
                     {m.name}
                   </button>

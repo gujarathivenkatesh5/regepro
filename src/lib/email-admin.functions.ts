@@ -47,7 +47,10 @@ export const emailCenterStatus = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false })
       .limit(50);
 
-    const logs = ((logsRes.error ? [] : logsRes.data) ?? []) as Array<{
+    if (logsRes.error) {
+      throw new Error(`Could not load email logs: ${logsRes.error.message}`);
+    }
+    const logs = (logsRes.data ?? []) as Array<{
       id: string;
       recipient: string;
       subject: string;

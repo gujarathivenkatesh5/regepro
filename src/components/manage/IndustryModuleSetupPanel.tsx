@@ -118,5 +118,10 @@ export function IndustryModuleSetupPanel({
 }
 
 export function IndustrySetupScreen(props: ModuleScreenProps) {
-  return <IndustryModuleSetupPanel businessId={props.businessId} />;
+  return (
+    <IndustryModuleSetupPanel
+      businessId={props.businessId}
+      {...(props.onNavigate ? { onOpenTab: props.onNavigate } : {})}
+    />
+  );
 }

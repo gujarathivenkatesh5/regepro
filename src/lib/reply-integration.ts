@@ -17,6 +17,7 @@ const SCRIPT_TO_LANGUAGE: Readonly<Record<Script, CanonicalLanguage>> = {
   gujarati: "Gujarati",
   gurmukhi: "Punjabi",
   odia: "Odia",
+  sinhala: "Sinhala",
   arabic: "Urdu",
   cyrillic: "Russian",
   thai: "Thai",

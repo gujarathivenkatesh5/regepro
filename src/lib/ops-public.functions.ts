@@ -5,6 +5,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { countryLocale } from "./world-locale";
 
 const bid = z.string().regex(BUSINESS_ID_RE, "Invalid business");
 type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }> };
@@ -16,7 +17,7 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 
 export type BookingPage = {
-  name: string; timezone: string; slot_minutes: number; days_ahead: number; open_hours: Record<string, [string, string]>;
+  name: string; timezone: string; currency: string; slot_minutes: number; days_ahead: number; open_hours: Record<string, [string, string]>;
   services: { name: string; minutes: number; price: number }[]; note: string; deposit_note: string; require_confirmation: boolean;
   resources: { id: string; name: string; kind: string }[];
   capacity_mode: "resource" | "guests"; venue_capacity: number | null; slot_capacity: Record<string, number>; max_guests: number; buffer_minutes: number;
@@ -24,7 +25,27 @@ export type BookingPage = {
   blocks: { starts_at: string; ends_at: string }[];
 };
 export const getBookingPage = createServerFn({ method: "GET" }).inputValidator((d: { businessId: string }) => ({ businessId: bid.parse(d.businessId) }))
-  .handler(({ data }) => call<BookingPage | null>("booking_page", { _business_id: data.businessId }));
+  .handler(async ({ data }): Promise<BookingPage | null> => {
+    const page = await call<BookingPage | null>("booking_page", { _business_id: data.businessId });
+    if (!page) return null;
+    if (typeof page.currency === "string" && page.currency.trim()) {
+      return { ...page, currency: page.currency.trim().toUpperCase() };
+    }
+    let currency = "INR";
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const [crm, biz] = await Promise.all([
+        supabaseAdmin.from("crm_settings").select("currency").eq("business_id", data.businessId).maybeSingle(),
+        supabaseAdmin.from("businesses").select("country").eq("id", data.businessId).maybeSingle(),
+      ]);
+      const savedCurrency = typeof crm.data?.currency === "string" ? crm.data.currency.trim() : "";
+      const countryCurrency = biz.data?.country ? countryLocale(biz.data.country).currency : "";
+      currency = (savedCurrency || countryCurrency || "INR").toUpperCase();
+    } catch {
+      currency = "INR";
+    }
+    return { ...page, currency };
+  });
 
 export const getBookingBusy = createServerFn({ method: "POST" })
   .inputValidator((d: { businessId: string; from: string; to: string }) => z.object({ businessId: bid, from: z.string().datetime(), to: z.string().datetime() }).parse(d))

@@ -13,6 +13,7 @@ export type Script =
   | "telugu"
   | "kannada"
   | "malayalam"
+  | "sinhala"
   | "arabic"
   | "cyrillic"
   | "thai"
@@ -21,7 +22,7 @@ export type Script =
   | "cjk";
 
 /** Start of each Indic Unicode block; every block shares Devanagari's layout. */
-const BLOCK: Record<Exclude<Script, "latin" | "arabic" | "cyrillic" | "thai" | "japanese" | "korean" | "cjk">, number> = {
+const BLOCK: Record<Exclude<Script, "latin" | "sinhala" | "arabic" | "cyrillic" | "thai" | "japanese" | "korean" | "cjk">, number> = {
   devanagari: 0x900, bengali: 0x980, gurmukhi: 0xa00, gujarati: 0xa80, odia: 0xb00,
   tamil: 0xb80, telugu: 0xc00, kannada: 0xc80, malayalam: 0xd00,
 };
@@ -29,7 +30,7 @@ const BLOCK: Record<Exclude<Script, "latin" | "arabic" | "cyrillic" | "thai" | "
 const SCRIPT_NAME: Record<Script, string> = {
   latin: "English (Latin)", devanagari: "Devanagari", bengali: "Bengali", gurmukhi: "Gurmukhi",
   gujarati: "Gujarati", odia: "Odia", tamil: "Tamil", telugu: "Telugu", kannada: "Kannada",
-  malayalam: "Malayalam", arabic: "Arabic/Nastaliq",
+  malayalam: "Malayalam", sinhala: "Sinhala", arabic: "Arabic/Nastaliq",
   cyrillic: "Cyrillic", thai: "Thai", japanese: "Japanese", korean: "Hangul (Korean)", cjk: "Chinese (Han)",
 };
 
@@ -78,7 +79,7 @@ export const LANGUAGE_REGISTRY: Record<string, LanguageSpec> = {
     honorifics: "ji",
     avoidTextbookWords: "'evam'/'tatha' (use 'aur'/'and'), 'kintu'/'parantu' (use 'lekin' ONLY for a real contrast), 'atyant' (use 'bahut'), 'prasann' (use 'khush'), 'kripaya', 'bhavya'",
     contrastWord: "'lekin'/'par'/'magar'",
-    romanExample: "Service kaafi smooth rahi aur staff ne har baat clearly samjhayi. Time par sab kaam complete hua, bilkul tension nahi hui. Jo log reliable kaam dhoondh rahe hain, unke liye yeh achha option hai.",
+    romanExample: "Service kaafi smooth rahi aur staff ne har baat clearly samjhayi. Time par sab kaam complete hua, bilkul tension nahi hui. Jo log bharosemand kaam dhoondh rahe hain, unke liye yeh achha option hai.",
     grammarTip: "Use everyday spoken Hindi (NOT stiff textbook/newsreader Hindi): avoid 'evam', 'tatha', 'kintu', 'parantu', 'atyant', and 'prasann'. Match respectful 'ji' with 'unhone'/'unki'/'unka'/'unke' and plural verbs (never 'woh ne' or broken gender agreement), and NEVER write 'Mr. X ji' (use 'X ji' alone). Keep ONE consistent first-person voice: singular ('main'/'mera'/'mujhe' + 'kiya/lagta hai') OR plural ('hum'/'humara'/'humein' + 'kiye/lagta hai/karenge') — never switch mid-sentence. Match verb to business type ('book kiya', 'order kiya', 'khareeda', 'kaam karwaya'; 'gaye' only for physical visits). NEVER put 'lekin'/'par' between two positive points. Check exact matras/nukta in Devanagari and proper everyday spellings in Hinglish.",
   },
   Tamil: {
@@ -381,6 +382,16 @@ export const LANGUAGE_REGISTRY: Record<string, LanguageSpec> = {
     contrastWord: "'lakini'/'hata hivyo'",
     grammarTip: "Write natural everyday Kiswahili with accurate noun-class and tense agreement (not stiff literal English). Keep ONE consistent first-person voice ('mimi'/'sisi') and avoid opening with 'Uzoefu wangu'. Match verb to delivery mode ('niliweka nafasi', 'niliagiza', 'nilinunua'; 'nilitembelea' only for physical visits).",
   },
+  Sinhala: {
+    id: "Sinhala",
+    script: "sinhala",
+    regionStyle: "global",
+    exclusiveWe: "'api'/'ape' (personal experience)",
+    honorifics: "mahatha/mahathmiya",
+    avoidTextbookWords: "'namuth'/'ese namuth'/'ithamath' and stiff formal written Sinhala (prefer warm everyday spoken Sinhala)",
+    contrastWord: "'namuth'/'හැබැයි'",
+    grammarTip: "Write natural everyday spoken Sinhala in Sinhala script only with accurate vowel signs and conjunct letters (NOT stiff literary written Sinhala or literal English translation). Keep respectful phrasing natural without stacking Mr./Ms. honorifics, keep ONE consistent first-person voice ('mama'/'mage' or 'api'/'ape'), avoid opening with 'මගේ අත්දැකීම', and match the action verb to the business delivery mode.",
+  },
 };
 
 const LABELS: Record<string, string> = {};
@@ -556,7 +567,7 @@ const MATRA: Record<number, string> = {
 const CHILLU: Record<number, string> = { 0xd7a: "n", 0xd7b: "n", 0xd7c: "r", 0xd7d: "l", 0xd7e: "l", 0xd7f: "k", 0xd54: "m", 0xd55: "y", 0xd56: "zh" };
 const NORTH = new Set<Script>(["devanagari", "bengali", "gurmukhi", "gujarati", "odia"]);
 
-type IndicScript = Exclude<Script, "latin" | "arabic" | "cyrillic" | "thai" | "japanese" | "korean" | "cjk">;
+type IndicScript = Exclude<Script, "latin" | "sinhala" | "arabic" | "cyrillic" | "thai" | "japanese" | "korean" | "cjk">;
 
 function scriptOf(cp: number): IndicScript | null {
   if (cp < 0x900 || cp > 0xd7f) return null;
@@ -622,12 +633,13 @@ function convertIndic(text: string, target: IndicScript): string {
 }
 
 function counts(text: string) {
-  let latin = 0; let indic = 0; let arabic = 0;
+  let latin = 0; let indic = 0; let sinhala = 0; let arabic = 0;
   let cyrillic = 0; let thai = 0; let kana = 0; let hangul = 0; let han = 0;
   const byScript: Partial<Record<Script, number>> = {};
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0;
     if (/[A-Za-z]/.test(ch)) latin++;
+    else if (cp >= 0xd80 && cp <= 0xdff) { if (/\p{L}/u.test(ch)) sinhala++; }
     else if (cp >= 0x600 && cp <= 0x6ff) arabic++;
     else if (cp >= 0x400 && cp <= 0x4ff) cyrillic++;
     else if (cp >= 0xe00 && cp <= 0xe7f) thai++;
@@ -639,7 +651,7 @@ function counts(text: string) {
       if (s && /\p{L}/u.test(ch)) { indic++; byScript[s] = (byScript[s] ?? 0) + 1; }
     }
   }
-  return { latin, indic, arabic, cyrillic, thai, kana, hangul, han, byScript };
+  return { latin, indic, sinhala, arabic, cyrillic, thai, kana, hangul, han, byScript };
 }
 
 export type ScriptCheck = { text: string; changed: boolean; problem: string | null };
@@ -659,9 +671,17 @@ export function enforceScript(text: string, language: string): ScriptCheck {
   const target = targetScript(language);
   if (target === "latin") {
     const before = counts(text);
-    if (!before.indic) return { text, changed: false, problem: before.arabic ? "contains Arabic/Urdu script in an English-letters language" : null };
+    if (!before.indic) {
+      if (before.arabic) return { text, changed: false, problem: "contains Arabic/Urdu script in an English-letters language" };
+      if (before.sinhala) return { text, changed: false, problem: "contains Sinhala script in an English-letters language" };
+      return { text, changed: false, problem: null };
+    }
     const fixed = transliterateToLatin(text);
     return { text: fixed, changed: fixed !== text, problem: null };
+  }
+  if (target === "sinhala") {
+    const c = counts(text);
+    return { text, changed: false, problem: c.sinhala === 0 || c.sinhala < c.latin ? `not written in ${SCRIPT_NAME.sinhala} script` : null };
   }
   if (target === "arabic") {
     const c = counts(text);
@@ -719,6 +739,7 @@ const SCRIPT_LABEL: Record<Script, string> = {
   telugu: "Telugu script",
   kannada: "Kannada script",
   malayalam: "Malayalam script",
+  sinhala: "Sinhala script",
   arabic: "Arabic/Nastaliq script (e.g. Arabic/Urdu)",
   cyrillic: "Cyrillic script (e.g. Russian)",
   thai: "Thai script",
@@ -735,6 +756,7 @@ export function detectInputLanguage(text: string): DetectedLanguage {
   const c = counts(text ?? "");
   const candidates: [Script, number][] = [
     ...(Object.entries(c.byScript) as [Script, number][]),
+    ["sinhala", c.sinhala],
     ["arabic", c.arabic],
     ["cyrillic", c.cyrillic],
     ["thai", c.thai],

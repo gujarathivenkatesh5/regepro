@@ -20,6 +20,7 @@ import {
   aiGatePassed,
   classifyServiceGender,
   classifyTextGender,
+  serviceIncludesKids,
   resolveEffectiveServiceCategory,
   resolveEffectiveServiceType,
   normalizeServiceCategory,
@@ -119,12 +120,12 @@ describe("admin setup status", () => {
 
 describe("gender-specific services", () => {
   const services = [{ name: "Men's Haircut" }, { name: "Women's Haircut" }, { name: "Facial" }];
-  it("shows only matching gender services once services are gender-tagged (hides untagged and opposite gender)", () => {
-    expect(filterServicesForGender(services, "Male", true).map((s) => s.name)).toEqual(["Men's Haircut"]);
-    expect(filterServicesForGender(services, "Female", true).map((s) => s.name)).toEqual(["Women's Haircut"]);
+  it("hides only the opposite gender while keeping shared/general services for both", () => {
+    expect(filterServicesForGender(services, "Male", true).map((s) => s.name)).toEqual(["Men's Haircut", "Facial"]);
+    expect(filterServicesForGender(services, "Female", true).map((s) => s.name)).toEqual(["Women's Haircut", "Facial"]);
     expect(filterServicesForGender(services, "", true).map((s) => s.name)).toEqual(["Men's Haircut", "Women's Haircut", "Facial"]);
   });
-  it("falls back safely when no service or sub-service has been tagged yet", () => {
+  it("keeps all services when none are tagged yet", () => {
     const untagged = [{ name: "Consultation" }, { name: "Checkup" }];
     expect(filterServicesForGender(untagged, "Male", true).map((s) => s.name)).toEqual(["Consultation", "Checkup"]);
   });
@@ -512,38 +513,43 @@ describe("gender-specific service classification, kids & sub-service filtering",
   it("classifies male, female, kids, explicit unisex, and untagged general services accurately", () => {
     expect(classifyServiceGender({ name: "Men's Haircut" })).toBe("male");
     expect(classifyServiceGender({ name: "Beard Trim" })).toBe("male");
-    expect(classifyServiceGender({ name: "Boys Haircut" })).toBe("male");
+    expect(classifyServiceGender({ name: "Boys Haircut" })).toBe("kids");
     expect(classifyServiceGender({ name: "Men & Kids Cut" })).toBe("male");
     expect(classifyServiceGender({ name: "Women's Haircut" })).toBe("female");
     expect(classifyServiceGender({ name: "Bridal Makeup" })).toBe("female");
-    expect(classifyServiceGender({ name: "Girls Haircut" })).toBe("female");
+    expect(classifyServiceGender({ name: "Girls Haircut" })).toBe("kids");
     expect(classifyServiceGender({ name: "Women & Kids Styling" })).toBe("female");
     expect(classifyServiceGender({ name: "Kids Haircut" })).toBe("kids");
     expect(classifyServiceGender({ name: "Kids (Boys & Girls) Cut" })).toBe("kids");
-    expect(classifyServiceGender({ name: "Child Dental Care" })).toBe("kids");
+    expect(classifyServiceGender({ name: "Childrens Dental Care" })).toBe("kids");
+    expect(classifyServiceGender({ name: "Newborn Shoot" })).toBe("kids");
     expect(classifyServiceGender({ name: "Hair Spa" })).toBe("general");
     expect(classifyServiceGender({ name: "Unisex Facial" })).toBe("unisex");
     expect(classifyServiceGender({ name: "Men & Women Facial" })).toBe("unisex");
     expect(classifyServiceGender({ name: "Bridal & Groom Package" })).toBe("unisex");
-    expect(classifyTextGender("Boys Fade")).toBe("male");
-    expect(classifyTextGender("Girls Trim")).toBe("female");
+    expect(classifyTextGender("Boys Fade")).toBe("kids");
+    expect(classifyTextGender("Girls Trim")).toBe("kids");
     expect(classifyTextGender("Toddler Cut")).toBe("kids");
+    expect(serviceIncludesKids({ name: "Hair Services", sub_services: ["Kids Trim"] })).toBe(true);
+    expect(serviceIncludesKids({ name: "Men's Haircut", sub_services: ["Fade"] })).toBe(false);
   });
 
-  it("filters strictly for Male/Female including kids where they fit and pruning opposite-gender sub-services", () => {
+  it("keeps shared, unisex, and ALL kids/boys/girls services for both genders while hiding opposite-gender items", () => {
     const male = filterServicesForGender(catalog, "Male", true);
     expect(male.map((s) => s.name)).toEqual([
       "Men's Haircut",
       "Beard Trim",
       "Kids Haircut",
       "Boys Haircut",
+      "Girls Haircut",
+      "Hair Spa",
       "Unisex Facial",
       "Men & Women Facial",
       "Bridal & Groom Package",
       "Hair Services",
     ]);
-    expect(male.find((s) => s.name === "Kids Haircut")?.sub_services).toEqual(["Boys Fade", "Toddler Cut"]);
-    expect(male.find((s) => s.name === "Hair Services")?.sub_services).toEqual(["Men's Styling", "Kids Trim"]);
+    expect(male.find((s) => s.name === "Kids Haircut")?.sub_services).toEqual(["Boys Fade", "Girls Trim", "Toddler Cut"]);
+    expect(male.find((s) => s.name === "Hair Services")?.sub_services).toEqual(["Men's Styling", "Kids Trim", "Head Massage"]);
     expect(male.find((s) => s.name === "Men's Haircut")?.sub_services).toEqual(["Fade", "Classic"]);
 
     const female = filterServicesForGender(catalog, "Female", true);
@@ -551,14 +557,25 @@ describe("gender-specific service classification, kids & sub-service filtering",
       "Women's Haircut",
       "Bridal Makeup",
       "Kids Haircut",
+      "Boys Haircut",
       "Girls Haircut",
+      "Hair Spa",
       "Unisex Facial",
       "Men & Women Facial",
       "Bridal & Groom Package",
       "Hair Services",
     ]);
-    expect(female.find((s) => s.name === "Kids Haircut")?.sub_services).toEqual(["Girls Trim", "Toddler Cut"]);
-    expect(female.find((s) => s.name === "Hair Services")?.sub_services).toEqual(["Women's Blowdry", "Kids Trim"]);
+    expect(female.find((s) => s.name === "Kids Haircut")?.sub_services).toEqual(["Boys Fade", "Girls Trim", "Toddler Cut"]);
+    expect(female.find((s) => s.name === "Hair Services")?.sub_services).toEqual(["Women's Blowdry", "Kids Trim", "Head Massage"]);
+
+    // Parent whose sub-services are ALL strictly opposite-gender is hidden.
+    expect(
+      filterServicesForGender(
+        [{ name: "Special Package", sub_services: ["Bridal Makeup", "Saree Draping"] }],
+        "Male",
+        true,
+      ),
+    ).toEqual([]);
   });
 
   it("normalizes and resolves service_type (repeat/one-time/mixed) and service_category (Veg/Non-Veg) deterministically", () => {

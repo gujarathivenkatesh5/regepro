@@ -1,6 +1,7 @@
 // Shared storage cleanup helpers for permanent business deletion (force delete & recovery purge).
 // Recursively lists and removes all objects under `<businessId>/` for a bucket so nested folders
 // and >1,000-file businesses are handled completely without leaving orphaned files behind.
+import { BUSINESS_ID_RE } from "./business-id";
 import { storageRemovalCounts } from "./deletion-rules";
 
 export type CleanupStorageBucket = {
@@ -40,6 +41,9 @@ export async function removeBusinessBucketFiles(
   bucket: string,
   businessId: string,
 ): Promise<BucketCleanupResult> {
+  if (!BUSINESS_ID_RE.test(businessId)) {
+    throw new Error("Invalid business ID for storage cleanup.");
+  }
   const storage = db.storage.from(bucket);
   const paths: string[] = [];
   const queue: string[] = [businessId];
@@ -58,7 +62,15 @@ export async function removeBusinessBucketFiles(
 
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
       const offset = page * LIST_PAGE_SIZE;
-      const { data, error } = await storage.list(prefix, { limit: LIST_PAGE_SIZE, offset });
+      let res: { data: Array<{ name: string; id?: string | null }> | null; error: { message: string } | null };
+      try {
+        res = await storage.list(prefix, { limit: LIST_PAGE_SIZE, offset });
+      } catch (err) {
+        console.error(`[storage-cleanup] list failed for ${bucket}/${prefix}:`, err instanceof Error ? err.message : err);
+        listError = true;
+        break;
+      }
+      const { data, error } = res;
       if (error || data == null) {
         listError = true;
         break;
@@ -83,7 +95,15 @@ export async function removeBusinessBucketFiles(
   let left = 0;
   for (let i = 0; i < paths.length; i += REMOVE_BATCH_SIZE) {
     const chunk = paths.slice(i, i + REMOVE_BATCH_SIZE);
-    const { error } = await storage.remove(chunk);
+    let error: { message: string } | null = null;
+    try {
+      const res = await storage.remove(chunk);
+      error = res.error;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[storage-cleanup] remove failed for ${bucket}:`, message);
+      error = { message };
+    }
     const outcome = storageRemovalCounts(chunk.length, error);
     removed += outcome.removed;
     left += outcome.left;

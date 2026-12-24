@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
+import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
@@ -154,14 +155,16 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
           <div className="flex flex-wrap gap-2">
             {s.visibleStaff.map((m) => {
               const on = s.selectedStaff.includes(m.name);
+              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
               return (
                 <button
                   key={m.name}
                   type="button"
                   aria-pressed={on}
+                  disabled={disabled}
                   onClick={() => s.toggleStaffMember(m.name)}
                   className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm font-medium transition-all",
+                    "flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm font-medium transition-all disabled:opacity-50",
                     on ? "border-primary bg-primary/14 text-foreground shadow-xs" : "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45",
                   )}
                 >

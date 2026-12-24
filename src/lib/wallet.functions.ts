@@ -23,6 +23,10 @@ export const googleWalletLink = createServerFn({ method: "POST" })
     const w = await import("./wallet.server");
     const card = await w.loadWalletCard(supabaseAdmin as never, { code: data.code });
     if (!card) return { error: "This card wasn't found." };
+    // Public pages hide cards of businesses that aren't publicly listed; the wallet link follows the same rule.
+    const { data: owner } = await supabaseAdmin.from("loyalty_cards").select("business_id").eq("id", card.id).single();
+    const { data: listed } = owner ? await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+    if (listed !== true) return { error: "This card wasn't found." };
     const obj = w.googleLoyaltyObject(card, { issuerId: g.issuerId, cardUrl: w.cardUrl(card.code) });
     let isNew = false;
     try {
@@ -87,7 +91,11 @@ export const pushWalletPack = createServerFn({ method: "POST" })
     const { syncGooglePack } = await import("./wallet.server");
     try {
       await syncGooglePack(supabaseAdmin as never, g, pack.id);
-      await supabaseAdmin.from("visit_pack_wallet_queue").delete().eq("pack_id", pack.id).eq("queued_at", q.queued_at);
+      const { error: delErr } = await supabaseAdmin.from("visit_pack_wallet_queue").delete().eq("pack_id", pack.id).eq("queued_at", q.queued_at);
+      if (delErr) {
+        console.error("wallet pack queue delete", delErr.message);
+        return { ok: false };
+      }
       return { ok: true };
     } catch (e) {
       console.error("wallet pack push", e instanceof Error ? e.message : e);
@@ -101,7 +109,7 @@ export const pushWalletCard = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data, context }) => {
     // RLS: the caller must be able to see the card (business manager/staff).
-    const { data: card } = await context.supabase.from("loyalty_cards").select("id, business_id").eq("code", data.code).maybeSingle();
+    const { data: card } = await context.supabase.from("loyalty_cards").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!card) return { ok: false };
     // Looking is not enough: only staff who may change loyalty records can trigger a sync.
     const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: card.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
@@ -115,7 +123,11 @@ export const pushWalletCard = createServerFn({ method: "POST" })
     const { syncGoogleCard } = await import("./wallet.server");
     try {
       await syncGoogleCard(supabaseAdmin as never, g, card.id);
-      await supabaseAdmin.from("wallet_sync_queue").delete().eq("card_id", card.id).eq("queued_at", q.queued_at);
+      const { error: delErr } = await supabaseAdmin.from("wallet_sync_queue").delete().eq("card_id", card.id).eq("queued_at", q.queued_at);
+      if (delErr) {
+        console.error("wallet queue delete", delErr.message);
+        return { ok: false };
+      }
       return { ok: true };
     } catch (e) {
       console.error("wallet push", e instanceof Error ? e.message : e);
@@ -170,7 +182,11 @@ export const pushWalletVoucher = createServerFn({ method: "POST" })
     const { syncGoogleVoucher } = await import("./wallet.server");
     try {
       await syncGoogleVoucher(supabaseAdmin as never, g, v.id);
-      await supabaseAdmin.from("customer_voucher_wallet_queue").delete().eq("voucher_id", v.id).eq("queued_at", q.queued_at);
+      const { error: delErr } = await supabaseAdmin.from("customer_voucher_wallet_queue").delete().eq("voucher_id", v.id).eq("queued_at", q.queued_at);
+      if (delErr) {
+        console.error("wallet voucher queue delete", delErr.message);
+        return { ok: false };
+      }
       return { ok: true };
     } catch (e) {
       console.error("wallet voucher push", e instanceof Error ? e.message : e);

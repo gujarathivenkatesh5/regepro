@@ -13,6 +13,16 @@ export const Route = createFileRoute("/booking/$token")({
   component: BookingPage,
 });
 
+function formatBookingTime(iso: string, timeZone: string | null) {
+  const dt = new Date(iso);
+  const tz = timeZone?.trim() || "Asia/Kolkata";
+  try {
+    return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(dt);
+  } catch {
+    return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(dt);
+  }
+}
+
 function BookingPage() {
   const b = Route.useLoaderData();
   const { token } = Route.useParams();
@@ -21,7 +31,7 @@ function BookingPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   if (!b) return <PublicShell title="Booking not found"><p className="glass rounded-2xl p-6 text-center text-sm text-muted-foreground">This link doesn't match a booking.</p></PublicShell>;
-  const when = new Date(b.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: b.timezone || "Asia/Kolkata" });
+  const when = formatBookingTime(b.starts_at, b.timezone);
   const active = ["requested", "confirmed"].includes(status) && Date.parse(b.starts_at) > Date.now();
   async function doCancel() {
     if (!confirm("Cancel this booking?")) return;

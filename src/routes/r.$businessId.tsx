@@ -59,7 +59,7 @@ import {
   type StarStep,
 } from "@/lib/review-journey";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
-import { classifyServiceGender, resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
+import { resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, serviceIncludesKids, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
 
 export const Route = createFileRoute("/r/$businessId")({
   staticData: { sitemap: false },
@@ -138,6 +138,21 @@ function ReviewEntry() {
   return <ReviewPage />;
 }
 
+function safeSessionGet(key: string): string | null {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+function safeSessionSet(key: string, value: string): void {
+  try { sessionStorage.setItem(key, value); } catch { /* storage unavailable */ }
+}
+function safeSessionRemove(key: string): void {
+  try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
+}
+function safeSessionJson<T>(key: string, fallback: T): T {
+  const raw = safeSessionGet(key);
+  if (raw === null) return fallback;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+}
+
 function ReviewPage() {
   const { business: b, team, services, checklist, settings, journey, qrStaff, destinations, defaultPlatform, locations, qrContext, businessTheme } = Route.useLoaderData();
   const qrLocked = qrPlace(qrContext, locations).locked;
@@ -191,10 +206,9 @@ function ReviewPage() {
 
   useEffect(() => {
     const key = `review-return:${business.id}`;
-    try {
-      const stored = z.object({ draftId: z.string().uuid(), token: z.string().uuid(), destinationId: z.string().min(1).max(40) }).safeParse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
-      if (stored.success) void saveReviewEvent({ data: { businessId: business.id, ...stored.data, event: "review_returned", finalText: null } }).then(() => sessionStorage.removeItem(key)).catch(() => toast.error("Your return update couldn't be saved. Your review is unchanged."));
-    } catch { sessionStorage.removeItem(key); }
+    const stored = z.object({ draftId: z.string().uuid(), token: z.string().uuid(), destinationId: z.string().min(1).max(40) }).safeParse(safeSessionJson<unknown>(key, null));
+    if (stored.success) void saveReviewEvent({ data: { businessId: business.id, ...stored.data, event: "review_returned", finalText: null } }).then(() => safeSessionRemove(key)).catch(() => toast.error("Your return update couldn't be saved. Your review is unchanged."));
+    else if (safeSessionGet(key) !== null) safeSessionRemove(key);
   }, [business.id, saveReviewEvent]);
 
   const availability = businessAvailability(
@@ -237,22 +251,48 @@ function ReviewPage() {
   const placeKey = `review-location:${business.id}`;
   const [place, setPlaceState] = useState<LocationChoice>(() => qrLocked ?? initialChoice(locations));
   const [placeError, setPlaceError] = useState(false);
+  const prevBusinessIdRef = useRef(business.id);
+  useEffect(() => {
+    if (prevBusinessIdRef.current === business.id) return;
+    prevBusinessIdRef.current = business.id;
+    setGender("");
+    setGenderAnswered(false);
+    setRating(0);
+    setDialogOpen(false);
+    setLoading(false);
+    setError(null);
+    setReview(null);
+    setStreamRequest(null);
+    setAnswers({});
+    setChosenAction(null);
+    setPlaceState(qrLocked ?? initialChoice(locations));
+    setPlaceError(false);
+    setDraftPlaces({});
+    setDraftRatings({});
+    setHistory([]);
+    lastInput.current = null;
+    recovering.current = false;
+    streamingRequest.current = null;
+    inFlight.current = false;
+    activeStreamId.current = null;
+    writePlace.current = null;
+    writeRating.current = 5;
+  }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // The scanned QR already answered "where?"; an earlier choice in this browser must not replace it.
     if (qrLocked) { setPlaceState(qrLocked); return; }
-    try {
-      const saved = z.union([
-        z.object({ kind: z.literal("location"), id: z.string().uuid() }),
-        z.object({ kind: z.literal("other"), note: z.string().max(120) }),
-      ]).safeParse(JSON.parse(sessionStorage.getItem(placeKey) ?? "null"));
-      if (saved.success) setPlaceState(initialChoice(locations, saved.data));
-    } catch { /* A broken saved choice just means the customer picks again. */ }
+    const saved = z.union([
+      z.object({ kind: z.literal("location"), id: z.string().uuid() }),
+      z.object({ kind: z.literal("other"), note: z.string().max(120) }),
+    ]).safeParse(safeSessionJson<unknown>(placeKey, null));
+    if (saved.success) setPlaceState(initialChoice(locations, saved.data));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placeKey, locations, qrLocked?.kind === "location" ? qrLocked.id : ""]);
   const setPlace = (c: LocationChoice) => {
     setPlaceState(c);
     if (c.kind !== "none") setPlaceError(false);
-    try { if (c.kind === "none") sessionStorage.removeItem(placeKey); else sessionStorage.setItem(placeKey, JSON.stringify(c)); } catch { /* choice still held in memory */ }
+    if (c.kind === "none") safeSessionRemove(placeKey);
+    else safeSessionSet(placeKey, JSON.stringify(c));
   };
   // Each finished review keeps the location and rating it was written for.
   const draftPlacesKey = `review-draft-places:${business.id}`;
@@ -262,14 +302,10 @@ function ReviewPage() {
   const [draftPlaces, setDraftPlaces] = useState<Record<string, string | null>>({});
   const [draftRatings, setDraftRatings] = useState<Record<string, number>>({});
   useEffect(() => {
-    try {
-      const saved = z.record(z.string().uuid(), z.string().uuid().nullable()).safeParse(JSON.parse(sessionStorage.getItem(draftPlacesKey) ?? "{}"));
-      if (saved.success) setDraftPlaces(saved.data);
-    } catch { /* unknown drafts fall back to the business's own links */ }
-    try {
-      const savedRatings = z.record(z.string().uuid(), z.number().int().min(1).max(5)).safeParse(JSON.parse(sessionStorage.getItem(draftRatingsKey) ?? "{}"));
-      if (savedRatings.success) setDraftRatings(savedRatings.data);
-    } catch { /* unknown draft ratings fall back to 5 */ }
+    const saved = z.record(z.string().uuid(), z.string().uuid().nullable()).safeParse(safeSessionJson<unknown>(draftPlacesKey, {}));
+    if (saved.success) setDraftPlaces(saved.data);
+    const savedRatings = z.record(z.string().uuid(), z.number().int().min(1).max(5)).safeParse(safeSessionJson<unknown>(draftRatingsKey, {}));
+    if (savedRatings.success) setDraftRatings(savedRatings.data);
   }, [draftPlacesKey, draftRatingsKey]);
   const lastInput = useRef<WriterInput | null>(null);
   const recovering = useRef(false);
@@ -298,7 +334,7 @@ function ReviewPage() {
         finishStream(requestId, { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }, null);
       } else if (mayStartNewReview(job.status) || job.status === "not_found") {
         inFlight.current = false; activeStreamId.current = null;
-        sessionStorage.removeItem(pendingKey);
+        safeSessionRemove(pendingKey);
         setReview(previous => previous ? { ...previous, canRetry: true } : null);
         setError("The review could not be generated. You can safely try again.");
       } else {
@@ -310,35 +346,41 @@ function ReviewPage() {
     finally { recovering.current = false; inFlight.current = false; setLoading(false); }
   }
   // Opening or reloading the page stays quiet: one status read, no window, no spinner, no waiting loop.
-  async function settlePending(requestId: string) {
+  async function settlePending(requestId: string, isLive: () => boolean) {
     try {
       const job = await checkJob({ data: { businessId: business.id, requestId } });
+      if (!isLive()) return;
       if (job.result) {
         const saved: GeneratedReview = { review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true };
-        sessionStorage.removeItem(pendingKey);
+        safeSessionRemove(pendingKey);
         setHistory(previous => [saved, ...previous.filter(row => row.draftId !== saved.draftId)]);
-        const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+        const stored: unknown = safeSessionJson<unknown>(historyKey, []);
         const ids = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
-        sessionStorage.setItem(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
+        safeSessionSet(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
       } else if (mayStartNewReview(job.status) || job.status === "not_found") {
-        sessionStorage.removeItem(pendingKey);
+        safeSessionRemove(pendingKey);
       } else if (!streamingRequest.current && !activeStreamId.current) {
         // Still being written: nothing is shown now; the customer's next tap on Write checks it first.
         activeStreamId.current = requestId;
       }
     } catch {
-      if (!streamingRequest.current && !activeStreamId.current) activeStreamId.current = requestId;
+      if (isLive() && !streamingRequest.current && !activeStreamId.current) activeStreamId.current = requestId;
     }
   }
   useEffect(() => {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+    let live = true;
+    const stored: unknown = safeSessionJson<unknown>(historyKey, []);
     if (Array.isArray(stored)) {
       void Promise.all(stored.filter((id): id is string => typeof id === "string").slice(0, 20).map(requestId => checkJob({ data: { businessId: business.id, requestId } }))).then(jobs => {
+        if (!live) return;
         setHistory(jobs.flatMap(job => job.result ? [{ review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }] : []));
-      }).catch(() => setError("Couldn't load your review history. Please check your connection."));
+      }).catch(() => {
+        if (live) setError("Couldn't load your review history. Please check your connection.");
+      });
     }
-    const pending = sessionStorage.getItem(pendingKey);
-    if (pending) void settlePending(pending);
+    const pending = safeSessionGet(pendingKey);
+    if (pending) void settlePending(pending, () => live);
+    return () => { live = false; };
   }, [business.id]); // Read-only and silent: opening or reloading the page never opens the writer or starts generation.
 
 
@@ -347,7 +389,7 @@ function ReviewPage() {
     [services, scanned?.departmentId],
   );
   const hasKidsServices = useMemo(
-    () => departmentServices.some((s) => classifyServiceGender(s) === "kids"),
+    () => departmentServices.some((s) => serviceIncludesKids(s)),
     [departmentServices],
   );
   const visibleServices = useMemo(
@@ -355,7 +397,7 @@ function ReviewPage() {
     [departmentServices, gender, business.is_gender_specific],
   );
   const showingKids = useMemo(
-    () => Boolean(gender) && visibleServices.some((s) => classifyServiceGender(s) === "kids"),
+    () => Boolean(gender) && visibleServices.some((s) => serviceIncludesKids(s)),
     [gender, visibleServices],
   );
   const staffList = useMemo(
@@ -402,7 +444,7 @@ function ReviewPage() {
     const requestKey = crypto.randomUUID();
     writePlace.current = place.kind === "location" ? place.id : null;
     writeRating.current = rating > 0 ? rating : 5;
-    sessionStorage.setItem(pendingKey, requestKey);
+    safeSessionSet(pendingKey, requestKey);
     activeStreamId.current = requestKey;
     streamingRequest.current = requestKey;
     setDialogOpen(true);
@@ -445,22 +487,22 @@ function ReviewPage() {
     const resolved = !!result?.draftId || result?.canRetry === true;
     activeStreamId.current = resolved ? null : requestId;
     inFlight.current = false;
-    if (resolved) sessionStorage.removeItem(pendingKey);
+    if (resolved) safeSessionRemove(pendingKey);
     setLoading(false);
     setStreamRequest(null);
     if (result?.review.trim()) {
       if (result.draftId) {
         const written = { ...draftPlaces, [result.draftId]: writePlace.current };
         setDraftPlaces(written);
-        try { sessionStorage.setItem(draftPlacesKey, JSON.stringify(written)); } catch { /* held in memory */ }
+        safeSessionSet(draftPlacesKey, JSON.stringify(written));
         const savedRatings = { ...draftRatings, [result.draftId]: writeRating.current };
         setDraftRatings(savedRatings);
-        try { sessionStorage.setItem(draftRatingsKey, JSON.stringify(savedRatings)); } catch { /* held in memory */ }
+        safeSessionSet(draftRatingsKey, JSON.stringify(savedRatings));
         setReview(result);
         setHistory(previous => [result, ...previous.filter(row => row.draftId !== result.draftId)]);
-        const stored: unknown = JSON.parse(sessionStorage.getItem(historyKey) ?? "[]");
+        const stored: unknown = safeSessionJson<unknown>(historyKey, []);
         const ids = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
-        sessionStorage.setItem(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
+        safeSessionSet(historyKey, JSON.stringify([requestId, ...ids.filter(id => id !== requestId)].slice(0, 20)));
         void queryClient.invalidateQueries({ queryKey: ["drafts", business.id] });
         void queryClient.invalidateQueries({ queryKey: ["overview", business.id] });
       } else if (!review) setReview(result);
@@ -478,10 +520,10 @@ function ReviewPage() {
   async function recordProgress(event: ReviewTrackingEvent, platform?: SharePlatform, finalText?: string) {
     if (!review?.draftId || !review.token) return;
     if (event === "review_platform_open" && platform) {
-      sessionStorage.setItem(`review-return:${business.id}`, JSON.stringify({ draftId: review.draftId, token: review.token, destinationId: platform.id }));
+      safeSessionSet(`review-return:${business.id}`, JSON.stringify({ draftId: review.draftId, token: review.token, destinationId: platform.id }));
     }
     await saveReviewEvent({ data: { businessId: business.id, draftId: review.draftId, token: review.token, destinationId: platform?.id ?? "", event, finalText: finalText ?? null } });
-    if (event === "review_returned") sessionStorage.removeItem(`review-return:${business.id}`);
+    if (event === "review_returned") safeSessionRemove(`review-return:${business.id}`);
   }
 
   const pageDesign = journey.pageDesign ?? DEFAULT_PAGE_DESIGN;
@@ -540,7 +582,7 @@ function ReviewPage() {
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              Optional — pick one to show only matching services and continue to rating.{hasKidsServices ? " Kids services are included where they fit." : ""}
+              Optional — pick one to hide the other gender&apos;s services and continue to rating.{hasKidsServices ? " Shared & kids services stay visible for both." : " Shared services stay visible for both."}
             </p>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
@@ -678,7 +720,7 @@ function ReviewPage() {
             const loc = chosenLocation(locations, place);
             const locationLabel = loc ? locationLine(loc) : place.kind === "other" ? place.note.trim() : "";
             const r = await sendFeedback({ data: { businessId: business.id, rating, gender, ...v, source, answers, staffCode: scanned?.code || null, ...(locationLabel ? { locationLabel } : {}) } });
-            sessionStorage.setItem(
+            safeSessionSet(
               "rgp_feedback",
               JSON.stringify({
                 rating,

@@ -60,6 +60,9 @@ async function handle(method: "GET" | "POST" | "DELETE", { request, params }: Ct
     const w = await import("@/lib/wallet.server");
     const card = await w.loadWalletCard(sa as never, { id: p.card_id });
     if (!card) return new Response(null, { status: 410 });
+    const { data: owner } = await sa.from("loyalty_cards").select("business_id").eq("id", card.id).single();
+    const { data: listed } = owner ? await sa.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+    if (listed !== true) return new Response(null, { status: 410 });
     const { buildPkpass, loadSigner } = await import("@/lib/apple-wallet.server");
     const bytes = await buildPkpass(w.buildApplePassJson(card, { passTypeId: a.passTypeId, teamId: a.teamId, serial: parts[3], authToken: p.auth_token ?? "", webServiceURL: `${w.siteOrigin()}/api/public/passkit`, cardUrl: w.cardUrl(card.code) }), loadSigner(a));
     return new Response(bytes, { headers: { "content-type": "application/vnd.apple.pkpass", "last-modified": new Date(p.updated_at).toUTCString(), "cache-control": "no-store" } });

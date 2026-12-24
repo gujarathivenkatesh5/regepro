@@ -82,7 +82,7 @@ export const MODULE_CATALOG: CatalogModule[] = [
   m("google_profile", "Google Business Profile", "Reviews & Reputation", "marketing", {
     status: "partial",
     missing:
-      "Works once Master Admin adds an approved Google developer application; posts, offers and scheduling are not built yet.",
+      "Review sync and owner-approved reply publishing work once Master Admin configures an approved Google OAuth app and each business connects its own location; posts, offers and scheduling are not built yet.",
   }),
   // QR management
   m("qr", "QR poster & card", "QR Management", "reviews"),

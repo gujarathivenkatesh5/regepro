@@ -21,6 +21,7 @@ describe("wallet mobile number helpers", () => {
     expect(normalizeMobileWithDialCode("+44 7911 123456", "91")).toBe("447911123456");
     expect(normalizeMobileWithDialCode("006581234567", "91")).toBe("6581234567");
     expect(normalizeMobileWithDialCode("6581234567", "65")).toBe("6581234567");
+    expect(normalizeMobileWithDialCode("13800138000", "86")).toBe("8613800138000");
   });
 
   it("validates Indian and international normalized wallet numbers", () => {

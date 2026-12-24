@@ -8,6 +8,7 @@ import { closeAllQueues, getQueue, QUEUE_NAMES } from "./queues";
 import { runBackgroundJob } from "../lib/background-job-runner.server";
 import type { RunnableJob } from "../lib/background-jobs";
 import { emailConfigured, sendEmail, type SendEmailInput } from "../lib/email.server";
+import { BUSINESS_ID_RE } from "../lib/business-id";
 
 const SCHEDULED_APP_JOBS: Array<{ name: RunnableJob; pattern: string }> = [
   { name: "wallet-sync", pattern: "33 2 * * *" },
@@ -256,10 +257,13 @@ async function handleAiJob(job: Job) {
     if (!businessId || !reviewId) {
       throw new Error("AI job 'review-reply' requires businessId and reviewId.");
     }
+    if (!BUSINESS_ID_RE.test(businessId)) {
+      throw new Error(`Invalid businessId for review-reply job: ${businessId}`);
+    }
     const { supabaseAdmin } = await import("../integrations/supabase/client.server");
     const { data: review, error: revErr } = await supabaseAdmin
       .from("review_inbox")
-      .select("id, rating, review_text, reviewer_name, reply_status")
+      .select("id, rating, review_text, reviewer_name, staff_mentioned, reply_status")
       .eq("id", reviewId)
       .eq("business_id", businessId)
       .maybeSingle();
@@ -268,23 +272,64 @@ async function handleAiJob(job: Job) {
     if (review.reply_status !== "unanswered") {
       return { ok: true, skipped: true, reason: `reply_status is ${review.reply_status}` };
     }
-    const { data: biz } = await supabaseAdmin
-      .from("businesses")
-      .select("name")
-      .eq("id", businessId)
-      .maybeSingle();
     const { generateText } = await import("../lib/ai.server");
-    const safeReview = (review.review_text ?? "").replace(/"""/g, "'''").slice(0, 2000);
-    const prompt = `Write a short, warm reply from ${biz?.name ?? "the business"} to this ${review.rating ?? ""}-star customer review. Only use what the review says; never offer discounts or invent facts; no staff names. Same language as the review.\nReview by ${review.reviewer_name ?? "a customer"}: """${safeReview}"""\nReturn only the reply.`;
-    const output = (
-      await generateText(prompt, "low", "default", {
-        businessId,
-        feature: "review_reply",
-        requestKey: reviewId.replace(/-/g, ""),
-      })
-    ).trim();
+    const { buildReplyPromptFromDb, cleanReply } = await import("../lib/review-reply.server");
+    const { assessReplyQuality, repairReviewText } = await import("../lib/review-quality");
+    const { assertSafeContent } = await import("../lib/review-safety");
+    const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("../lib/reply-integration");
+    const { classifyReviewReply } = await import("../lib/business-context");
+    const prep = await buildReplyPromptFromDb(
+      supabaseAdmin as unknown as Parameters<typeof buildReplyPromptFromDb>[0],
+      businessId,
+      {
+        id: review.id,
+        reviewer_name: review.reviewer_name ?? "",
+        rating: Number(review.rating ?? 5),
+        review_text: review.review_text ?? "",
+        staff_mentioned: review.staff_mentioned ?? "",
+      },
+      { tone: "warm", length: "short", language: "match", action: "generate", currentText: "", count: 1 },
+    );
+    const requestKey = reviewId.replace(/-/g, "");
+    const startedAt = Date.now();
+    const rawOutput = await generateText(prep.prompt, "low", "default", {
+      businessId,
+      feature: "review_reply",
+      requestKey,
+      taskSettings: prep.taskSettings,
+    });
+    const reviewBody = review.review_text ?? "";
+    const reviewRating = Number(review.rating ?? 5);
+    const resolvedLanguage = resolveEffectiveReplyLanguage("match", reviewBody);
+    const repaired = repairReviewText(cleanReply(rawOutput), resolvedLanguage);
+    const output = assertSafeContent(repaired.text, "review_reply_worker");
     if (!output || Array.from(output).length > 4000) {
       throw new Error("Generated reply was empty or exceeded 4,000 characters; nothing was saved.");
+    }
+    const classification = classifyReviewReply(reviewRating, reviewBody, prep.staffList);
+    const qCheck = assessReplyQuality({
+      reply: output,
+      rating: reviewRating,
+      hasCriticism: classification.hasCriticism,
+      mentionedStaff: prep.staffList,
+      scriptProblem: repaired.scriptProblem,
+      language: resolvedLanguage,
+    });
+    if (qCheck.warnings.length > 0) {
+      console.warn(
+        "reply_quality_check",
+        JSON.stringify(
+          buildSafeReplyTelemetry({
+            channel: "reply_auto",
+            primaryType: classification.primaryType,
+            requestedLanguage: "match",
+            resolvedLanguage,
+            score: qCheck.score,
+            warnings: qCheck.warnings,
+            latencyMs: Date.now() - startedAt,
+          }),
+        ),
+      );
     }
     const { data: updated, error: updErr } = await supabaseAdmin
       .from("review_inbox")
@@ -296,7 +341,7 @@ async function handleAiJob(job: Job) {
       .maybeSingle();
     if (updErr) throw new Error(`Failed saving reply draft: ${updErr.message}`);
     if (updated) {
-      await supabaseAdmin.from("review_response_history").insert({
+      const { error: historyErr } = await supabaseAdmin.from("review_response_history").insert({
         review_id: reviewId,
         business_id: businessId,
         kind: "generated",
@@ -305,6 +350,43 @@ async function handleAiJob(job: Job) {
         length: "short",
         language: "match",
       });
+      if (historyErr) {
+        throw new Error(`Reply draft was saved, but recording history failed: ${historyErr.message}`);
+      }
+    } else {
+      const { data: existing, error: existingErr } = await supabaseAdmin
+        .from("review_inbox")
+        .select("reply_text, reply_status")
+        .eq("id", reviewId)
+        .eq("business_id", businessId)
+        .maybeSingle();
+      if (existingErr) throw new Error(`Could not confirm saved reply status: ${existingErr.message}`);
+      if (existing?.reply_status === "draft" && existing.reply_text === output) {
+        const { data: history, error: historyReadErr } = await supabaseAdmin
+          .from("review_response_history")
+          .select("id")
+          .eq("review_id", reviewId)
+          .eq("business_id", businessId)
+          .eq("kind", "generated")
+          .eq("response_text", output)
+          .limit(1)
+          .maybeSingle();
+        if (historyReadErr) throw new Error(`Could not check reply history: ${historyReadErr.message}`);
+        if (!history) {
+          const { error: historyErr } = await supabaseAdmin.from("review_response_history").insert({
+            review_id: reviewId,
+            business_id: businessId,
+            kind: "generated",
+            response_text: output,
+            tone: "warm",
+            length: "short",
+            language: "match",
+          });
+          if (historyErr) {
+            throw new Error(`Reply draft was saved, but recording history failed: ${historyErr.message}`);
+          }
+        }
+      }
     }
     return { ok: true, saved: Boolean(updated) };
   }
@@ -313,7 +395,7 @@ async function handleAiJob(job: Job) {
 
 async function handleReportJob(job: Job) {
   const { businessId, reportType } = job.data as { businessId?: string; reportType?: string };
-  if (!businessId || typeof businessId !== "string") {
+  if (!businessId || typeof businessId !== "string" || !BUSINESS_ID_RE.test(businessId)) {
     throw new Error("Report job requires a valid businessId.");
   }
   if (job.name === "business-summary" || reportType === "business-summary") {

@@ -85,6 +85,9 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
   const [f, setF, markSaved] = useSavedDraft<Form>(businessId, DEFAULTS, data);
   const [allowLangChoice, setAllowLangChoice] = useState(true);
   useEffect(() => {
+    setAllowLangChoice(true);
+  }, [businessId]);
+  useEffect(() => {
     if (designQuery.data?.pageDesign) {
       setAllowLangChoice(designQuery.data.pageDesign.custom.allowCustomerLanguageChoice);
     }
@@ -135,29 +138,34 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
       .select("config")
       .eq("business_id", businessId)
       .maybeSingle();
-    if (!jReadErr) {
-      const baseJourney = parseJourney(latestJourney?.config);
-      const currentDesign = parsePageDesign(baseJourney.pageDesign);
-      if (currentDesign.custom.allowCustomerLanguageChoice !== nextAllowLang) {
-        const merged = {
-          ...baseJourney,
-          pageDesign: {
-            ...currentDesign,
-            custom: { ...currentDesign.custom, allowCustomerLanguageChoice: nextAllowLang },
-          },
-        };
-        const { error: jSaveErr } = await supabase.from("review_journeys").upsert({
-          business_id: businessId,
-          config: merged as unknown as NonNullable<Json>,
-          updated_at: new Date().toISOString(),
-        });
-        if (jSaveErr) {
-          setBusy(false);
-          toast.error("AI settings saved, but couldn't sync the language picker toggle.");
-          markSaved(next);
-          void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
-          return;
-        }
+    if (jReadErr) {
+      setBusy(false);
+      toast.error("AI settings saved, but couldn't read journey settings to sync the language picker toggle.");
+      markSaved(next);
+      void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
+      return;
+    }
+    const baseJourney = parseJourney(latestJourney?.config);
+    const currentDesign = parsePageDesign(baseJourney.pageDesign);
+    if (currentDesign.custom.allowCustomerLanguageChoice !== nextAllowLang) {
+      const merged = {
+        ...baseJourney,
+        pageDesign: {
+          ...currentDesign,
+          custom: { ...currentDesign.custom, allowCustomerLanguageChoice: nextAllowLang },
+        },
+      };
+      const { error: jSaveErr } = await supabase.from("review_journeys").upsert({
+        business_id: businessId,
+        config: merged as unknown as NonNullable<Json>,
+        updated_at: new Date().toISOString(),
+      });
+      if (jSaveErr) {
+        setBusy(false);
+        toast.error("AI settings saved, but couldn't sync the language picker toggle.");
+        markSaved(next);
+        void invalidateBusinessConfig(qc, businessId, ["ai_settings"]);
+        return;
       }
     }
     setBusy(false);

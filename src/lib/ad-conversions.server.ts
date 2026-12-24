@@ -4,6 +4,7 @@
 // LinkedIn Conversions API, Snapchat CAPI, and optional safe public HTTPS custom webhooks.
 import { createHmac } from "node:crypto";
 import { decryptSecret } from "./ai-crypto";
+import { ipIsPrivate } from "./ai-hub-rules";
 import { getPg, pgConfigured } from "./pg.server";
 import {
   AD_PLATFORM_SPECS,
@@ -183,6 +184,30 @@ export async function getPublicAdConfig(requestHost: string) {
   };
 }
 
+function isLoopbackHost(h: string): boolean {
+  return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" || h === "0.0.0.0";
+}
+
+/**
+ * Resolves the effective request hostname without blindly trusting arbitrary X-Forwarded-Host headers.
+ * Non-loopback request URL hosts are authoritative; behind a local reverse proxy, Host is used and
+ * any conflicting X-Forwarded-Host is rejected.
+ */
+export function resolveTrackedRequestHost(request: Request): string {
+  const urlHost = normalizeHostname(new URL(request.url).hostname);
+  const hostHeader = normalizeHostname(request.headers.get("host")?.split(",")[0] ?? "");
+  const xfhHost = normalizeHostname(request.headers.get("x-forwarded-host")?.split(",")[0] ?? "");
+
+  if (urlHost && !isLoopbackHost(urlHost)) {
+    return urlHost;
+  }
+  if (hostHeader && !isLoopbackHost(hostHeader)) {
+    if (xfhHost && xfhHost !== hostHeader) return "";
+    return hostHeader;
+  }
+  return urlHost || hostHeader;
+}
+
 /** Persists first-party visitor attribution (first-touch / last-touch / consent / user-business links). */
 export async function upsertAdAttribution(input: {
   visitorId: string;
@@ -214,18 +239,53 @@ export async function upsertAdAttribution(input: {
       )
       ON CONFLICT (visitor_id) DO UPDATE SET
         first_touch = CASE
+          WHEN (public.ad_attributions.user_id IS NOT NULL OR public.ad_attributions.business_id IS NOT NULL)
+               AND ${input.userId ?? null}::uuid IS NULL
+               AND ${input.businessId ?? null}::text IS NULL
+            THEN public.ad_attributions.first_touch
           WHEN public.ad_attributions.first_touch = '{}'::jsonb THEN EXCLUDED.first_touch
           ELSE public.ad_attributions.first_touch
         END,
         last_touch = CASE
+          WHEN (public.ad_attributions.user_id IS NOT NULL OR public.ad_attributions.business_id IS NOT NULL)
+               AND ${input.userId ?? null}::uuid IS NULL
+               AND ${input.businessId ?? null}::text IS NULL
+            THEN public.ad_attributions.last_touch
           WHEN EXCLUDED.last_touch <> '{}'::jsonb THEN EXCLUDED.last_touch
           ELSE public.ad_attributions.last_touch
         END,
-        consent_status = COALESCE(${consent}, public.ad_attributions.consent_status),
-        consent_updated_at = CASE WHEN ${consent}::text IS NOT NULL THEN now() ELSE public.ad_attributions.consent_updated_at END,
-        user_id = COALESCE(${input.userId ?? null}::uuid, public.ad_attributions.user_id),
-        business_id = COALESCE(${input.businessId ?? null}::text, public.ad_attributions.business_id),
-        last_seen_at = now()
+        consent_status = CASE
+          WHEN (public.ad_attributions.user_id IS NOT NULL OR public.ad_attributions.business_id IS NOT NULL)
+               AND ${input.userId ?? null}::uuid IS NULL
+               AND ${input.businessId ?? null}::text IS NULL
+            THEN public.ad_attributions.consent_status
+          ELSE COALESCE(${consent}, public.ad_attributions.consent_status)
+        END,
+        consent_updated_at = CASE
+          WHEN (public.ad_attributions.user_id IS NOT NULL OR public.ad_attributions.business_id IS NOT NULL)
+               AND ${input.userId ?? null}::uuid IS NULL
+               AND ${input.businessId ?? null}::text IS NULL
+            THEN public.ad_attributions.consent_updated_at
+          WHEN ${consent}::text IS NOT NULL THEN now()
+          ELSE public.ad_attributions.consent_updated_at
+        END,
+        user_id = CASE
+          WHEN public.ad_attributions.user_id IS NULL THEN ${input.userId ?? null}::uuid
+          ELSE public.ad_attributions.user_id
+        END,
+        business_id = CASE
+          WHEN public.ad_attributions.business_id IS NULL
+               AND (public.ad_attributions.user_id IS NULL OR public.ad_attributions.user_id = ${input.userId ?? null}::uuid)
+            THEN ${input.businessId ?? null}::text
+          ELSE public.ad_attributions.business_id
+        END,
+        last_seen_at = CASE
+          WHEN (public.ad_attributions.user_id IS NOT NULL OR public.ad_attributions.business_id IS NOT NULL)
+               AND ${input.userId ?? null}::uuid IS NULL
+               AND ${input.businessId ?? null}::text IS NULL
+            THEN public.ad_attributions.last_seen_at
+          ELSE now()
+        END
     `;
   } catch (err) {
     console.warn("[ad-tracking] attribution upsert skipped:", err instanceof Error ? err.message : err);
@@ -283,24 +343,46 @@ export async function lookupAttributionForEntity(args: {
   }
 }
 
-function safePublicHttpsUrl(raw: string): boolean {
+export function safePublicHttpsUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const rawHostMatch = trimmed.match(/^https:\/\/([^/?#@\s:]+)(?::\d+)?(?:[/?#]|$)/i);
+  if (rawHostMatch) {
+    const rh = rawHostMatch[1]!.toLowerCase();
+    // Reject decimal/hex/octal integer hosts and non-canonical dotted IPv4 literals.
+    if (/^(?:\d+|0x[0-9a-f]+)$/i.test(rh)) return false;
+    if (/^(?:(?:0x[0-9a-f]+|\d+)\.){1,3}(?:0x[0-9a-f]+|\d+)$/i.test(rh)) {
+      const parts = rh.split(".");
+      if (parts.length !== 4 || parts.some((p) => /^0x/i.test(p) || (p.length > 1 && p.startsWith("0")))) {
+        return false;
+      }
+    }
+  }
   try {
-    const u = new URL(raw);
+    const u = new URL(trimmed);
     if (u.protocol !== "https:") return false;
-    const h = u.hostname.toLowerCase();
+    if (u.username || u.password) return false;
+    if (u.port && u.port !== "443") return false;
+    const h = u.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
+    if (!h || h.includes("%")) return false;
     if (
       h === "localhost" ||
-      h === "127.0.0.1" ||
-      h === "::1" ||
+      h.endsWith(".localhost") ||
       h.endsWith(".local") ||
       h.endsWith(".internal") ||
-      /^10\./.test(h) ||
-      /^192\.168\./.test(h) ||
-      /^169\.254\./.test(h) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+      h.endsWith(".lan") ||
+      h === "metadata" ||
+      h === "metadata.google.internal"
     ) {
       return false;
     }
+    if (ipIsPrivate(h)) return false;
+    if (h.includes(":")) {
+      if (/^(?:0+:){2,}0*1?$/.test(h) || /^::/.test(h) || /^ff[0-9a-f]{2}:/.test(h)) return false;
+    } else if (!h.includes(".")) {
+      return false;
+    }
+    if (/^\d+$/.test(h) || /^0\./.test(h)) return false;
     return true;
   } catch {
     return false;
@@ -570,6 +652,19 @@ async function sendToProvider(
     sanitizedPayload = JSON.parse(rawBody) as Record<string, unknown>;
     targetUrl = endpointCustom;
     body = sanitizedPayload;
+  }
+
+  if (row.platform === "custom") {
+    try {
+      const { assertPublicHost } = await import("./ai-providers.server");
+      await assertPublicHost(new URL(targetUrl).hostname.replace(/^\[|\]$/g, ""));
+    } catch (err) {
+      return {
+        status: "failed",
+        errorMessage: err instanceof Error ? err.message.slice(0, 300) : "Blocked custom endpoint host.",
+        sanitizedPayload,
+      };
+    }
   }
 
   try {

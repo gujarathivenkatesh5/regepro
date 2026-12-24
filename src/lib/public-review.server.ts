@@ -9,7 +9,7 @@ import { assessReviewQuality, repairReviewText } from "./review-quality";
 import { classificationLabel } from "./industry-directory";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
-import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
+import { canUseAiWriter, checkAnswers } from "./review-journey";
 import { cleanStaffCode, teamQrStaff, verifyQrStaff, withQrStaff, type StaffLookup } from "./staff-review-link";
 import { evaluateDraftUniqueness, extractClosingPhrases, extractOpeningPhrases, extractOverusedWords, extractRecurringPhrases, pickDiversity } from "./review-diversity";
 import {
@@ -329,6 +329,8 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     if (!availability.available) throw new Error("This review page is not active right now.");
 
     const sb = createPublicClient();
+    const open = await sb.rpc("business_service_open", { _business_id: business.id });
+    if (open.error || open.data !== true) throw new Error("This review page is not active right now.");
     const visitor = await visitorHash(business.id);
     // The chosen location is re-read from the business's own visible list; a client-sent ID alone is never trusted.
     // A failed lookup only blocks a customer who actually chose a location; everyone else continues as before locations existed.
@@ -603,7 +605,8 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     if (unsafe) {
       // Never show or save it; close the job so recovery cannot bring it back.
       console.warn("ai_output_blocked", JSON.stringify({ where: "review", reason: unsafe }));
-      await claim.db.from("review_generation_jobs").update({ status: "failed", error: UNSAFE_CONTENT_MESSAGE, updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+      const { error: failErr } = await claim.db.from("review_generation_jobs").update({ status: "failed", error: UNSAFE_CONTENT_MESSAGE, updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+      if (failErr) console.error("Failed to mark unsafe review job failed", failErr.message);
       throw new Error(UNSAFE_CONTENT_MESSAGE);
     }
     const similarityStarted = Date.now();
@@ -622,7 +625,12 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
   } catch (error) {
     const uncertain = inferenceStarted && !(error instanceof AiRequestRejected);
     outcome = uncertain ? "unknown" : "failed";
-    await claim.db.from("review_generation_jobs").update({ status: uncertain ? "unknown" : "failed", error: uncertain ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+    try {
+      const { error: updateErr } = await claim.db.from("review_generation_jobs").update({ status: uncertain ? "unknown" : "failed", error: uncertain ? "The original request needs recovery. No new generation has been started." : (error instanceof Error ? error.message : "Could not start writing."), updated_at: new Date().toISOString() }).eq("request_id", claim.requestId).eq("status", "running");
+      if (updateErr) console.error("Failed to update review job status", updateErr.message);
+    } catch (updateErr) {
+      console.error("Failed to update review job status", updateErr instanceof Error ? updateErr.message : updateErr);
+    }
     throw error;
   } finally {
     console.info("review_generation_performance", JSON.stringify({
@@ -642,57 +650,6 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ...(qualityTelemetry ? { quality: qualityTelemetry } : {}),
     }));
   }
-}
-
-type PrivateFeedbackInput = {
-  businessId: string;
-  rating: number;
-  gender: Gender;
-  email: string;
-  phone: string;
-  consent: boolean;
-  service: string;
-  source?: string;
-  comments: string;
-  answers: Record<string, string>;
-  staffCode?: string | null;
-};
-
-export async function submitPrivateFeedbackDraft(data: PrivateFeedbackInput) {
-  const { business, journey } = await loadReviewContext(data.businessId);
-  if (!business) throw new Error("Business not found");
-  const availability = businessAvailability(
-    business.subscription_status as SubscriptionStatus,
-    business.demo_end_date,
-    new Date(),
-    business.account_status as AccountStatus,
-  );
-  if (!availability.available) throw new Error("This review page is not active right now.");
-  const step = stepFor(journey, data.rating);
-  if (!step || !canSendPrivateFeedback(journey, data.rating)) throw new Error("Private feedback isn't available for this rating.");
-  const problem = checkPrivateFeedback(step, data);
-  if (problem) throw new Error(problem);
-  const checked = checkAnswers(journey, data.rating, data.answers);
-  if (!checked.ok) throw new Error(checked.error);
-  if (!data.comments && !checked.answers.length) throw new Error("Please write a few words or answer a question.");
-  const hideContact = step.contact === "hidden";
-  const qr = await resolveScannedStaff(data.businessId, data.staffCode, data.source);
-  const { error } = await createPublicClient().from("feedback").insert({
-    business_id: data.businessId,
-    kind: "private",
-    ...(qr.state === "ok" ? { staff_name: qr.staff.name } : {}),
-    rating: data.rating,
-    email: hideContact ? "" : data.email,
-    phone: hideContact ? "" : data.phone,
-    consent_contact: hideContact ? false : data.consent || step.contact === "required",
-    comments: data.comments,
-    gender: data.gender,
-    service: data.service || "General",
-    source: cleanSource(data.source),
-    answers: checked.answers,
-  });
-  if (error) throw new Error("Couldn't send your feedback. Please try again.");
-  return { ok: true, submittedAt: new Date().toISOString() };
 }
 
 async function loadBusinessSkillMeta(businessId: string): Promise<{ operatingStructures: string[]; industryCategory: string }> {
@@ -727,9 +684,14 @@ async function loadRecentDraftDiversity(
       .eq("business_id", businessId)
       .eq("language", language)
       .neq("draft", "")
+      .gte("created_at", new Date(Date.now() - 90 * 86_400_000).toISOString())
       .order("created_at", { ascending: false })
       .limit(30);
-    if (error || !data?.length) return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
+    if (error) {
+      console.warn("Recent draft diversity read failed", error.message);
+      return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
+    }
+    if (!data?.length) return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
     const texts = data.map((r) => r.draft ?? "");
     return {
       openings: extractOpeningPhrases(texts, 15),
@@ -738,7 +700,8 @@ async function loadRecentDraftDiversity(
       words: extractOverusedWords(texts, 12, ignoreWords),
       recentTexts: texts,
     };
-  } catch {
+  } catch (err) {
+    console.warn("Recent draft diversity load error", err instanceof Error ? err.message : err);
     return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
   }
 }

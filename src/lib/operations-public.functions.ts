@@ -2,6 +2,8 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
+import { allowRateLimit, redisConfigured } from "./redis.server";
+import { visitorHash } from "./visitor.server";
 
 // Public (visitor) side of the industry tools. Everything goes through security-definer functions that
 // re-check prices, capacity and availability; visitors can never read other customers' records.
@@ -10,6 +12,67 @@ const businessId = z.string().regex(BUSINESS_ID_RE);
 const phone = z.string().trim().min(8).max(20);
 const name = z.string().trim().min(2).max(80);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const MAX_RATE_LIMIT_KEYS = 5000;
+const memoryRateBuckets = new Map<string, number[]>();
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function checkMemoryWindow(key: string, maxRequests: number, windowSeconds: number): boolean {
+  const now = Date.now();
+  const cutoff = now - windowSeconds * 1000;
+  const prev = memoryRateBuckets.get(key);
+  const active = prev ? prev.filter((ts) => ts > cutoff) : [];
+  if (active.length >= maxRequests) {
+    memoryRateBuckets.set(key, active);
+    return false;
+  }
+  active.push(now);
+  memoryRateBuckets.delete(key);
+  memoryRateBuckets.set(key, active);
+  if (memoryRateBuckets.size > MAX_RATE_LIMIT_KEYS) {
+    for (const [k, stamps] of memoryRateBuckets) {
+      const kept = stamps.filter((ts) => ts > cutoff);
+      if (kept.length === 0) memoryRateBuckets.delete(k);
+      if (memoryRateBuckets.size <= MAX_RATE_LIMIT_KEYS) break;
+    }
+    while (memoryRateBuckets.size > MAX_RATE_LIMIT_KEYS) {
+      const oldest = memoryRateBuckets.keys().next().value;
+      if (!oldest) break;
+      memoryRateBuckets.delete(oldest);
+    }
+  }
+  return true;
+}
+
+async function enforcePublicActionRateLimit(
+  action: string,
+  bizId: string,
+  tableToken: string,
+  visitorMax: number,
+  tableMax: number,
+  windowSeconds: number,
+): Promise<void> {
+  const vKey = `pub:${action}:v:${await visitorHash(bizId)}`;
+  const keys: Array<{ key: string; max: number }> = [{ key: vKey, max: visitorMax }];
+  if (tableToken) {
+    keys.push({
+      key: `pub:${action}:t:${await sha256Hex(`${bizId}|${tableToken}`)}`,
+      max: tableMax,
+    });
+  }
+  for (const item of keys) {
+    const allowed = redisConfigured()
+      ? (await allowRateLimit(item.key, item.max, windowSeconds)).allowed
+      : checkMemoryWindow(item.key, item.max, windowSeconds);
+    if (!allowed) {
+      throw new Error("Too many requests. Please wait a moment.");
+    }
+  }
+}
 
 function fail(error: { message: string } | null): never {
   throw new Error(error?.message?.replace(/^.*?ERROR:\s*/, "") || "Something went wrong");
@@ -100,6 +163,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       .parse(i),
   )
   .handler(async ({ data }) => {
+    await enforcePublicActionRateLimit("place-order", data.businessId, data.table, 15, 20, 300);
     const sb = createPublicClient();
     const { data: rows, error } = await sb.rpc("place_customer_order", {
       _business_id: data.businessId,
@@ -140,6 +204,9 @@ export const placeOrder = createServerFn({ method: "POST" })
           .select("id, name, station_kind, target_prep_min")
           .eq("business_id", data.businessId),
       ]);
+      if (ordRes.error) console.error("[placeOrder] order lookup failed:", ordRes.error.message);
+      if (catRes.error) console.error("[placeOrder] catalog lookup failed:", catRes.error.message);
+      if (stRes.error) console.error("[placeOrder] kitchen_stations lookup failed:", stRes.error.message);
       const catMap = new Map((catRes.data ?? []).map((c) => [c.id, c]));
       const stMap = new Map((stRes.data ?? []).map((s) => [s.id, s]));
       const groups = splitItemsIntoStationTickets(
@@ -163,7 +230,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       let idx = 1;
       for (const grp of groups) {
         const prefix = grp.ticketKind === "bot" ? "BOT" : "KOT";
-        const { data: ticket } = await db
+        const { data: ticket, error: ticketErr } = await db
           .from<{ id: string }>("kot_tickets")
           .insert({
             business_id: data.businessId,
@@ -180,8 +247,12 @@ export const placeOrder = createServerFn({ method: "POST" })
           })
           .select("id")
           .single();
+        if (ticketErr) {
+          console.error("[placeOrder] kot_tickets insert failed:", ticketErr.message);
+          continue;
+        }
         if (ticket) {
-          await db.from("kot_ticket_items").insert(
+          const { error: itemsErr } = await db.from("kot_ticket_items").insert(
             grp.items.map((it) => ({
               ticket_id: ticket.id,
               business_id: data.businessId,
@@ -191,17 +262,24 @@ export const placeOrder = createServerFn({ method: "POST" })
               status: "new",
             })),
           );
+          if (itemsErr) {
+            console.error("[placeOrder] kot_ticket_items insert failed:", itemsErr.message);
+          }
         }
       }
       if (ordRes.data?.table_id) {
-        await db
+        const { error: tblErr } = await db
           .from("dining_tables")
           .update({ status: "order_placed", updated_at: new Date().toISOString() })
           .eq("id", ordRes.data.table_id)
           .eq("business_id", data.businessId);
+        if (tblErr) {
+          console.error("[placeOrder] dining_tables update failed:", tblErr.message);
+        }
       }
-    } catch {
+    } catch (err) {
       // Ticket routing failure never drops a valid accepted customer order
+      console.error("[placeOrder] KOT/BOT routing failed:", err instanceof Error ? err.message : err);
     }
     const { orderToken } = await import("./order-token.server");
     return {
@@ -223,6 +301,14 @@ export const requestTableAction = createServerFn({ method: "POST" })
       .parse(i),
   )
   .handler(async ({ data }) => {
+    await enforcePublicActionRateLimit(
+      "table-action",
+      data.businessId,
+      data.tableToken,
+      10,
+      12,
+      120,
+    );
     const sb = createPublicClient();
     const { data: tRows } = await sb.rpc("public_table", {
       _business_id: data.businessId,
@@ -266,6 +352,8 @@ export const requestTableAction = createServerFn({ method: "POST" })
           .limit(1)
           .maybeSingle(),
       ]);
+      if (ordRes.error) console.error("[requestTableAction] order lookup failed:", ordRes.error.message);
+      if (sessRes.error) console.error("[requestTableAction] session lookup failed:", sessRes.error.message);
       if (ordRes.data?.id) {
         const { error: evErr } = await db.from("order_status_events").insert({
           business_id: data.businessId,
@@ -303,11 +391,14 @@ export const requestTableAction = createServerFn({ method: "POST" })
           throw new Error("Could not process table request. Please alert staff directly.");
         }
       }
-      await db
+      const { error: tblUpdErr } = await db
         .from("dining_tables")
         .update({ updated_at: nowIso })
         .eq("id", tbl.id)
         .eq("business_id", data.businessId);
+      if (tblUpdErr) {
+        console.error("[requestTableAction] dining_tables timestamp update failed:", tblUpdErr.message);
+      }
     }
     return { ok: true, tableLabel: tbl.label, action: data.action };
   });

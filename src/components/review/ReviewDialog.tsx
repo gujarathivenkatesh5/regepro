@@ -241,7 +241,7 @@ export function ReviewDialog({
   }, [open, data?.draftId, platform?.id]); // Tracking is deduplicated in the database.
 
   useEffect(() => {
-    setConfirmed({}); setReturned({}); setHandoff(null); returnTarget.current = null;
+    setConfirmed({}); setReturned({}); setHandoff(null); setTrackingError(false); returnTarget.current = null;
   }, [data?.draftId]);
 
   useEffect(() => {
@@ -503,7 +503,11 @@ export function ReviewDialog({
                     href={platform.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => { record("review_platform_open", platform); returnTarget.current = { platform, away: false }; }}
+                    onClick={() => {
+                      record("review_platform_open", platform);
+                      returnTarget.current = { platform, away: false };
+                      setHandoff({ id: platform.id, copied, opened: true });
+                    }}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-card px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10"
                   >
                     Open link <ExternalLink className="size-3" />

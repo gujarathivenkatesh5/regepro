@@ -2,7 +2,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { businessThemeHeadScripts } from "@/lib/theme";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -31,6 +31,7 @@ import {
   type OrderStatus,
 } from "@/lib/operations";
 import { foodOrderNoteTarget, usesFoodDietaryCategory } from "@/lib/feature-registry";
+import { PHONE_RE } from "@/lib/review-rules";
 import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/PublicShell";
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
 
@@ -85,11 +86,24 @@ function OrderPage() {
   const tableAction = useServerFn(requestTableAction);
   const [cart, setCart] = useState<CartLine[]>([]);
   const isFood = usesFoodDietaryCategory({ businessType: data?.business.business_type });
-  const [mode, setMode] = useState<OrderMode>(
-    isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup",
-  );
+  const defaultMode: OrderMode = isFood && data?.table ? "dine_in" : isFood ? "takeaway" : "pickup";
+  const [mode, setMode] = useState<OrderMode>(defaultMode);
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
   const [busy, setBusy] = useState(false);
+  const contextKey = `${businessId}:${table ?? ""}`;
+  const prevContextRef = useRef(contextKey);
+  useEffect(() => {
+    if (prevContextRef.current !== contextKey) {
+      prevContextRef.current = contextKey;
+      setCart([]);
+      setForm({ name: "", phone: "", address: "", note: "" });
+      setMode(defaultMode);
+      return;
+    }
+    if (mode === "dine_in" && (!isFood || !data?.table)) {
+      setMode(defaultMode);
+    }
+  }, [contextKey, defaultMode, mode, isFood, data?.table]);
 
   const menu = useMemo(() => data?.items ?? [], [data?.items]);
   const groups = useMemo(() => {
@@ -137,7 +151,7 @@ function OrderPage() {
         document.getElementById("o-name")?.focus();
         return;
       }
-      if (!trimmedPhone || trimmedPhone.replace(/\D/g, "").length < 6) {
+      if (!PHONE_RE.test(trimmedPhone)) {
         toast.error("Please enter a valid phone number.");
         document.getElementById("o-phone")?.focus();
         return;
@@ -387,7 +401,7 @@ function OrderStatusView({
 }) {
   const money = (n: number) => formatMoney(n, business.currency || "INR");
   const fetchStatus = useServerFn(getOrderStatus);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["order-status", orderId, token],
     queryFn: () => fetchStatus({ data: { orderId, token } }),
     refetchInterval: 15000,
@@ -396,6 +410,15 @@ function OrderStatusView({
     <PublicShell business={business} title="Your order">
       {isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
+      ) : isError ? (
+        <div role="alert" className="glass space-y-3 rounded-2xl p-5">
+          <p className="text-sm text-destructive">
+            Couldn't load your order status right now. Please try again.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </div>
       ) : !data ? (
         <p className="text-muted-foreground">Order not found.</p>
       ) : (

@@ -14,6 +14,9 @@ export const Route = createFileRoute("/api/public/wallet/apple/$code")({
         const w = await import("@/lib/wallet.server");
         const card = await w.loadWalletCard(supabaseAdmin as never, { code: params.code });
         if (!card) return new Response("Not found", { status: 404 });
+        const { data: owner } = await supabaseAdmin.from("loyalty_cards").select("business_id").eq("id", card.id).single();
+        const { data: listed } = owner ? await supabaseAdmin.rpc("business_publicly_listed", { _business_id: owner.business_id }) : { data: false };
+        if (listed !== true) return new Response("Not found", { status: 404 });
         let pass: Awaited<ReturnType<typeof w.ensurePass>>;
         try { pass = await w.ensurePass(supabaseAdmin as never, card, "apple"); } catch { return new Response("This wallet pass has been turned off.", { status: 410 }); }
         const { buildPkpass, loadSigner } = await import("@/lib/apple-wallet.server");

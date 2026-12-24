@@ -213,7 +213,9 @@ function InboxPanel({ businessId }: { businessId: string }) {
         qc.invalidateQueries({ queryKey: ["omni-msgs", businessId, active.id] }),
         qc.invalidateQueries({ queryKey: ["omni-convs", businessId] }),
       ]);
-      toast.success(direction === "note" ? "Internal note saved" : "Reply recorded");
+      toast.success(
+        "Internal note saved — external WhatsApp/SMS/Email sending isn't connected yet",
+      );
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -222,7 +224,7 @@ function InboxPanel({ businessId }: { businessId: string }) {
   return (
     <SectionCard
       title="Unified omnichannel inbox"
-      description="Track WhatsApp, SMS, Email, Instagram, Facebook, Web Chat, and Review threads in one workspace."
+      description="Log internal WhatsApp, SMS, Email, Instagram, Facebook, Web Chat, and Review threads and notes. External WhatsApp/SMS/Email sending isn't connected yet."
       actions={
         <Button size="sm" variant="hero" onClick={() => setNewOpen((v) => !v)}>
           <MessageSquarePlus /> New thread
@@ -413,19 +415,22 @@ function InboxPanel({ businessId }: { businessId: string }) {
                     value={direction}
                     onChange={(e) => setDirection(e.target.value as "outbound" | "note")}
                   >
-                    <option value="outbound">Reply</option>
+                    <option value="outbound">Reply (internal log)</option>
                     <option value="note">Internal note</option>
                   </select>
                   <Input
-                    placeholder="Type a message or internal note…"
+                    placeholder="Type an internal note or logged reply…"
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && void sendReply()}
                   />
                   <Button size="sm" variant="hero" disabled={!reply.trim()} onClick={sendReply}>
-                    <Send /> Send
+                    <Send /> Save
                   </Button>
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Internal note saved — external WhatsApp/SMS/Email sending isn't connected yet.
+                </p>
               </div>
             </>
           )}
@@ -844,7 +849,7 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
     <div className="grid gap-4">
       <SectionCard
         title="Worldwide automation playbooks"
-        description="Toggle automated follow-ups for missed calls, reviews, no-shows, win-backs, overdue invoices, and birthdays."
+        description="Save your playbook toggle preferences for missed calls, reviews, no-shows, win-backs, overdue invoices, and birthdays. Automated execution isn't connected yet."
       >
         {q.isLoading ? (
           <Loader2 className="size-5 animate-spin text-primary" />
@@ -868,7 +873,9 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
                     onCheckedChange={(v) =>
                       void toggleFn({ data: { businessId, id: pb.id, enabled: v } })
                         .then(() => {
-                          toast.success(`${pb.title} ${v ? "enabled" : "paused"}`);
+                          toast.success(
+                            `${pb.title}: Saved preference — automated execution isn't connected yet`,
+                          );
                           return qc.invalidateQueries({ queryKey: ["auto-playbooks", businessId] });
                         })
                         .catch((e) => toast.error(errorMessage(e)))
@@ -877,6 +884,9 @@ function AutomationsAndWidgetsPanel({ businessId }: { businessId: string }) {
                 </div>
                 <p className="rounded-lg border border-border/60 bg-card p-2 text-xs text-muted-foreground">
                   {pb.template_body}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Saved preference — automated execution isn't connected yet.
                 </p>
               </div>
             ))}

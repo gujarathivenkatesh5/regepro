@@ -52,7 +52,7 @@ export function normalizeMobileWithDialCode(input: string, dialCode = "91"): str
   if (trimmed.startsWith("00") && rawDigits.length > 2) return rawDigits.slice(2);
   const cc = dialCode.replace(/\D/g, "") || "91";
   const national = rawDigits.startsWith("0") && rawDigits.length >= 10 ? rawDigits.slice(1) : rawDigits;
-  if (national.length >= 11 && national.length <= 15) return national;
+  if (national.length > 10 && cc && national.startsWith(cc) && national.length <= 15) return national;
   if (cc === "91" && national.length === 10) return `91${national}`;
   if (national.startsWith(cc) && national.length >= cc.length + 7 && national.length <= 15) return national;
   return `${cc}${national}`;

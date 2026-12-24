@@ -98,7 +98,10 @@
   --neutral-h: 255;
   --tint: 1;
   --radius: 0.875rem;
+}
 
+:root,
+.light {
   --background: oklch(0.985 calc(0.006 * var(--tint)) var(--neutral-h));
   --foreground: oklch(0.22 calc(0.035 * var(--tint)) var(--neutral-h));
   --card: oklch(1 0 0);

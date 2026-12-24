@@ -25,13 +25,29 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
         const paymentId = body.payload?.payment?.entity?.id ?? body.payload?.refund?.entity?.payment_id ?? "";
         const eventId = (request.headers.get("x-razorpay-event-id") ?? "").slice(0, 100);
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (/^[A-Za-z0-9_-]{4,100}$/.test(eventId)) {
-          const { data: seen } = await supabaseAdmin.from("razorpay_webhook_events").select("processed_at").eq("id", eventId).maybeSingle();
-          if (seen?.processed_at) return new Response("ok");
-          if (!seen) await supabaseAdmin.from("razorpay_webhook_events").insert({ id: eventId, event, order_id: orderId || null, payment_id: paymentId || null });
+        const hasEventId = /^[A-Za-z0-9_-]{4,100}$/.test(eventId);
+        if (hasEventId) {
+          const { error: insertErr } = await supabaseAdmin
+            .from("razorpay_webhook_events")
+            .insert({ id: eventId, event, order_id: orderId || null, payment_id: paymentId || null });
+          if (insertErr) {
+            if (String(insertErr.code) === "23505") {
+              return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              });
+            }
+            console.error("Razorpay webhook event insert failed", eventId, insertErr.message);
+            return new Response("event log error", { status: 500 });
+          }
         }
         const done = async (result: string) => {
-          if (/^[A-Za-z0-9_-]{4,100}$/.test(eventId)) await supabaseAdmin.from("razorpay_webhook_events").update({ processed_at: new Date().toISOString(), result }).eq("id", eventId);
+          if (!hasEventId) return;
+          const { error: doneErr } = await supabaseAdmin
+            .from("razorpay_webhook_events")
+            .update({ processed_at: new Date().toISOString(), result })
+            .eq("id", eventId);
+          if (doneErr) console.error("Razorpay webhook event update failed", eventId, doneErr.message);
         };
         try {
           if (event.startsWith("refund.") && /^rfnd_[A-Za-z0-9]{6,40}$/.test(refundId)) {
@@ -47,6 +63,14 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
           return new Response("ok");
         } catch (e) {
           console.error("Razorpay webhook failed", e);
+          if (hasEventId) {
+            const { error: cleanupErr } = await supabaseAdmin
+              .from("razorpay_webhook_events")
+              .delete()
+              .eq("id", eventId)
+              .is("processed_at", null);
+            if (cleanupErr) console.error("Razorpay webhook retry cleanup failed", eventId, cleanupErr.message);
+          }
           return new Response("retry", { status: 503 });
         }
       },

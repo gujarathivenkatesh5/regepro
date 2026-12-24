@@ -239,5 +239,10 @@ export function IndustryToolsHub({
 }
 
 export function IndustryToolsScreen(props: ModuleScreenProps) {
-  return <IndustryToolsHub businessId={props.businessId} />;
+  return (
+    <IndustryToolsHub
+      businessId={props.businessId}
+      {...(props.onNavigate ? { onNavigate: props.onNavigate } : {})}
+    />
+  );
 }

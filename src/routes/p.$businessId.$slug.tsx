@@ -16,7 +16,11 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
   staticData: { sitemap: true },
   validateSearch: z.object({ src: z.string().max(60).optional() }),
   loader: async ({ params }) => {
-    if (!BUSINESS_ID_RE.test(params.businessId) || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(params.slug)) throw notFound();
+    if (
+      !BUSINESS_ID_RE.test(params.businessId) ||
+      params.slug.length > 60 ||
+      !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(params.slug)
+    ) throw notFound();
     const [data, businessTheme] = await Promise.all([
       getLandingPage({ data: { businessId: params.businessId, slug: params.slug } }),
       getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),

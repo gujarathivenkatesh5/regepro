@@ -21,12 +21,15 @@ import { invitationOrigin } from "@/lib/public-origin";
 
 export function MarketplaceScreen({ businessId }: ModuleProps) {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["marketplace", businessId], queryFn: async () => {
+  const { data, error } = useQuery({ queryKey: ["marketplace", businessId], queryFn: async () => {
     const [p, o] = await Promise.all([db.from("service_packages").select("*").eq("active", true).order("position"), db.from("service_orders").select("*").eq("business_id", businessId).order("created_at", { ascending: false })]);
+    if (p.error) throw p.error;
+    if (o.error) throw o.error;
     return { packages: (p.data ?? []) as Row[], orders: (o.data ?? []) as Row[] };
   } });
   const [ordering, setOrdering] = useState<Row | null>(null); const [open, setOpen] = useState<Row | null>(null);
   const cats = [...new Set((data?.packages ?? []).map((p) => String(p["category"])))];
+  if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
   return (
     <div className="grid gap-4">
       <SectionCard title="Professional services" description="Order done-for-you work from our team: websites, Google profile set-up, content, ads and more. You'll get a quote first; nothing is charged until you accept it.">
@@ -70,7 +73,11 @@ function OrderDialog({ businessId, pkg, onClose, onDone }: { businessId: string;
 
 export function OrderDetail({ order, side, onClose, onChange }: { order: Row; side: "business" | "admin"; onClose: () => void; onChange: () => void }) {
   const qc = useQueryClient();
-  const msgs = useQuery({ queryKey: ["order-msgs", order.id], queryFn: async () => ((await db.from("service_order_messages").select("*").eq("order_id", order.id).order("created_at")).data ?? []) as Row[] });
+  const msgs = useQuery({ queryKey: ["order-msgs", order.id], queryFn: async () => {
+    const { data, error } = await db.from("service_order_messages").select("*").eq("order_id", order.id).order("created_at");
+    if (error) throw error;
+    return (data ?? []) as Row[];
+  } });
   const [msg, setMsg] = useState(""); const [note, setNote] = useState(""); const [rating, setRating] = useState(5);
   const [admin, setAdmin] = useState({ status: String(order["status"]), quoted_price: order["quoted_price"] == null ? "" : String(order["quoted_price"]), delivery_note: String(order["delivery_note"] ?? "") });
   async function post() { const { data: u } = await supabase.auth.getUser(); const { error } = await db.from("service_order_messages").insert({ order_id: order.id, author_kind: side, body: msg.trim(), created_by: u.user?.id }); if (error) toast.error(errorMessage(error)); else { setMsg(""); qc.invalidateQueries({ queryKey: ["order-msgs", order.id] }); } }
@@ -106,6 +113,7 @@ export function OrderDetail({ order, side, onClose, onChange }: { order: Row; si
           </div>
         )}
         <div><p className="mb-1 font-medium">Messages</p>
+          {msgs.error && <p className="mb-2 text-sm text-destructive">{errorMessage(msgs.error)}</p>}
           <ul className="grid gap-1">{(msgs.data ?? []).map((m) => <li key={m.id} className={`rounded-lg p-2 ${m["author_kind"] === side ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground">{m["author_kind"] === "admin" ? "Our team" : "Business"} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap">{String(m["body"])}</p></li>)}</ul>
           <div className="mt-2 flex gap-2"><Input aria-label="Message" maxLength={4000} value={msg} onChange={(e) => setMsg(e.target.value)} /><Button size="icon" variant="hero" aria-label="Send message" disabled={!msg.trim()} onClick={post}><Send /></Button></div></div>
       </div>
@@ -128,10 +136,14 @@ export function ClientApprovalsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function BillingScreen({ businessId }: ModuleProps) {
-  const { data } = useQuery({ queryKey: ["billing", businessId], queryFn: async () => {
+  const { data, error } = useQuery({ queryKey: ["billing", businessId], queryFn: async () => {
     const [u, a, r] = await Promise.all([db.rpc("business_usage", { _business_id: businessId }), db.from("business_addons").select("quantity, active, plan_addons(name, price, unit)").eq("business_id", businessId), db.from("billing_records").select("*").eq("business_id", businessId).order("created_at", { ascending: false })]);
+    if (u.error) throw u.error;
+    if (a.error) throw a.error;
+    if (r.error) throw r.error;
     return { usage: ((u.data as Record<string, number | string | null>[] | null) ?? [])[0] ?? null, addons: (a.data ?? []) as unknown as { quantity: number; active: boolean; plan_addons: { name: string; price: number; unit: string } | null }[], records: (r.data ?? []) as Row[] };
   } });
+  if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
   const u = data?.usage;
   const meters = u ? [
     { label: "Branches", s: limitState(Number(u["branches"]), u["max_branches"] as number | null) },
@@ -156,9 +168,13 @@ export function BillingScreen({ businessId }: ModuleProps) {
 
 export function AgencyScreen({ businessId }: ModuleProps) {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["agency", businessId], queryFn: async () => {
-    const { data: u } = await supabase.auth.getUser();
+  const { data, error } = useQuery({ queryKey: ["agency", businessId], queryFn: async () => {
+    const { data: u, error: uErr } = await supabase.auth.getUser();
+    if (uErr) throw uErr;
     const [g, m, w] = await Promise.all([db.from("business_groups").select("*").is("deleted_at", null).is("archived_at", null).neq("status", "archived").order("name"), db.from("business_group_members").select("group_id, business_id, region"), db.rpc("portfolio_stats")]);
+    if (g.error) throw g.error;
+    if (m.error) throw m.error;
+    if (w.error) throw w.error;
     return { me: u.user?.id ?? "", groups: (g.data ?? []) as Row[], members: (m.data ?? []) as { group_id: string; business_id: string; region: string }[], places: ((w.data ?? []) as { id: string; name: string }[]) };
   } });
   const reload = () => qc.invalidateQueries({ queryKey: ["agency", businessId] });
@@ -177,6 +193,7 @@ export function AgencyScreen({ businessId }: ModuleProps) {
     if (res.error) toast.error(errorMessage(res.error)); else reload();
   }
   const name = (id: string) => data?.places.find((p) => p.id === id)?.name ?? id;
+  if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
   return (
     <div className="grid gap-4">
       <SectionCard title={form.id ? "Edit group" : "Agency, franchise & group settings"} description="Group the businesses you manage. A white-label name and colour replace ours on client approval links; brand rules are shown to every member business.">
@@ -192,7 +209,7 @@ export function AgencyScreen({ businessId }: ModuleProps) {
       {mine.map((g) => (
         <SectionCard key={g.id} title={`Members of ${String(g["name"])}`} description="Tick the businesses that belong to this group. You must manage a business to add it."
           actions={<><Button size="sm" variant="glass" onClick={() => setForm({ id: g.id, name: String(g["name"]), kind: String(g["kind"]), white_label_name: String(g["white_label_name"]), brand_color: String(g["brand_color"]), brand_rules: String(g["brand_rules"]) })}>Edit</Button>
-            <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("Delete this group?")) return; await db.from("business_groups").delete().eq("id", g.id); reload(); }}>Delete</Button></>}>
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (!confirm("Delete this group?")) return; const { error: delErr } = await db.from("business_groups").delete().eq("id", g.id); if (delErr) toast.error(errorMessage(delErr)); else { toast.success("Deleted"); reload(); } }}>Delete</Button></>}>
           <ul className="grid gap-1 text-sm">{(data?.places ?? []).map((p) => { const on = data!.members.some((m) => m.group_id === g.id && m.business_id === p.id); return <li key={p.id}><label className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={(e) => join(g.id, p.id, e.target.checked)} /> {p.name} <span className="text-xs text-muted-foreground">{p.id}</span></label></li>; })}</ul>
         </SectionCard>
       ))}

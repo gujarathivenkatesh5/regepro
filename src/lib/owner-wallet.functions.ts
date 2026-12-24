@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BUSINESS_ID_RE } from "./business-id";
 import { readAllPages } from "./complete-read";
 import type { UntypedDbClient } from "./untyped-db";
 const schema = z.object({ code:z.string().regex(/^[A-Za-z0-9]{6,12}$/),kind:z.enum(["card","pack","voucher","account"]) });
@@ -67,7 +68,7 @@ export type BusinessWalletPassRow = {
 /** Business-scoped Wallet Passes overview for owners & loyalty managers (never exposes platform keys). */
 export const listBusinessWalletPasses = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ businessId: z.string().min(1).max(40) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(
     async ({
       data,

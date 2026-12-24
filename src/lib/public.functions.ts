@@ -4,36 +4,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createPublicClient } from "./public-client.server";
 import { readDefaultReviewPlatform } from "./review-default-platform.server";
-import { visitorHash } from "./visitor.server";
 import { cleanSource } from "./growth-rules";
 import { cleanQrPublicId, parseQrContext, parseQrResolved, type QrResolved } from "./review-qr";
 import { isValidBid, normaliseBid } from "./bid";
-import { generateText } from "./ai.server";
-import { buildReviewPrompt, cleanReviewText, type PromptInput } from "./review-prompt";
 import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
-import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
+import { canSendPrivateFeedback, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
 import { cleanStaffCode, teamQrStaff, verifyQrStaff, type StaffLookup } from "./staff-review-link";
-import { isTooSimilar, pickDiversity, shingleSimilarity } from "./review-diversity";
 import {
-  aiGatePassed,
   businessAvailability,
-  confirmedStaff,
-  describeSelection,
-  filterServicesForDepartment,
-  filterServicesForGender,
-  hasEnoughToWrite,
-  pickedChecklistLabels,
-  resolveWriterChoice,
   reviewDraftTextFits,
-  REVIEW_LANGUAGES,
   type AccountStatus,
   type ChecklistItem,
-  REVIEW_LENGTHS_OPTIONS,
-  REVIEW_TONES,
-  type Gender,
-  type ReviewLength,
-  type ReviewTone,
   type ServiceItem,
   type StaffMember,
   type SubscriptionStatus,
@@ -42,7 +24,7 @@ import {
 const businessIdSchema = z.string().regex(BUSINESS_ID_RE, "Invalid business ID");
 
 const PUBLIC_BUSINESS_COLUMNS =
-  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code";
+  "id, name, location, business_type, custom_business_type_name, industry_category, industry_subcategory, industry_item, custom_subcategory, google_place_id, owner_name, owner_gender, is_gender_specific, logo_url, phone, phone2, phone3, facebook, instagram, youtube, twitter, whatsapp, linkedin, maps_direction_link, manual_review_url, qr_message, setup_completed, subscription_status, demo_end_date, account_status, description, website, business_email, address, city, state, postal_code, suggest_edit_enabled";
 
 async function loadBusiness(id: string) {
   const sb = createPublicClient();
@@ -213,22 +195,12 @@ export const getPublicReviewQrDestination = createServerFn({ method: "GET" })
 
 const answersSchema = z.record(z.string().max(40), z.string().max(500)).default({});
 
-const toneIds = REVIEW_TONES.map((t) => t.id) as [ReviewTone, ...ReviewTone[]];
-const lengthIds = REVIEW_LENGTHS_OPTIONS.map((l) => l.id) as [ReviewLength, ...ReviewLength[]];
-
 export const generateReview = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => reviewGenerationInputSchema.parse(input))
   .handler(async ({ data }) => {
     const { generateReviewDraft } = await import("./public-review.server");
     return generateReviewDraft(data);
   });
-
-async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessId: string, text: string) {
-  const { data, error } = await sb.rpc("draft_similarity", { _business_id: businessId, _text: text });
-  if (error) console.error("Similarity check failed", error.message);
-  const row = Array.isArray(data) ? data[0] : data;
-  return { textSim: Number(row?.text_sim ?? 0), openingSim: Number(row?.opening_sim ?? 0) };
-}
 
 export const approveReviewDraft = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>

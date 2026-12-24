@@ -105,7 +105,7 @@ export function calculateStampsEarned(opts: {
   if (opts.earnBy === "item") base = qty;
   if (opts.earnBy === "amount") {
     const per = Math.max(0.01, opts.amountPerStamp || 100);
-    base = Math.min(50, Math.floor(Math.max(0, opts.amountPaid) / per));
+    base = Math.min(50, Math.floor(Math.max(0, opts.amountPaid) / per + 1e-9));
     if (base < 1) throw new Error(`Spend at least ${per} to earn 1 stamp.`);
   }
   const doubled = opts.doubleDays.includes(opts.weekday);

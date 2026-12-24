@@ -226,7 +226,12 @@ export function RepairCentreScreen({ businessId, perms }: ModuleProps) {
       toast.error(errorMessage(error));
       return;
     }
-    await db.from("repair_items").update({ status: "task" }).eq("id", r.id);
+    const { error: updError } = await db.from("repair_items").update({ status: "task" }).eq("id", r.id);
+    if (updError) {
+      toast.error(`Task created, but couldn't update repair item: ${errorMessage(updError)}`);
+      reload();
+      return;
+    }
     toast.success("Task created");
     reload();
   }

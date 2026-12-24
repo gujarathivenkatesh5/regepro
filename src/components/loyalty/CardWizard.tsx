@@ -349,8 +349,13 @@ function CardWizardDialog({
     } else toast.error("Couldn't save the draft. Please try again.");
   }
   async function cancel() {
-    if (startedHere.current && idRef.current)
-      await db.from("loyalty_program_drafts").delete().eq("id", idRef.current);
+    if (startedHere.current && idRef.current) {
+      const { error } = await db.from("loyalty_program_drafts").delete().eq("id", idRef.current);
+      if (error) {
+        toast.error(`Couldn't delete draft: ${errorMessage(error)}`);
+        return;
+      }
+    }
     onClose();
   }
   async function publish() {

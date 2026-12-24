@@ -28,7 +28,14 @@ export async function confirmPlanPaymentById(paymentId: string): Promise<Confirm
   if (!paid) return { status: "pending" };
   // Store how it was paid and Razorpay's fee before marking paid, so the ledger entry carries them.
   const pay = payments.items.find((x) => x.id === paymentRef);
-  if (pay) await supabaseAdmin.from("subscription_payments").update({ method: pay.method ?? null, fee_paise: pay.fee ?? null, tax_paise: pay.tax ?? null }).eq("id", p.id).eq("status", "pending");
+  if (pay) {
+    const { error: metaErr } = await supabaseAdmin
+      .from("subscription_payments")
+      .update({ method: pay.method ?? null, fee_paise: pay.fee ?? null, tax_paise: pay.tax ?? null })
+      .eq("id", p.id)
+      .eq("status", "pending");
+    if (metaErr) throw new Error(`Couldn't save payment fee details: ${metaErr.message}`);
+  }
   const { error: applyError } = await supabaseAdmin.rpc("apply_subscription_payment", { _payment_id: p.id, _rzp_payment_id: paymentRef });
   if (applyError) throw applyError;
   // Verified backend conversion dispatch (non-blocking — payment settlement always wins).
@@ -48,7 +55,12 @@ export async function confirmPlanPaymentByOrder(rzpOrderId: string): Promise<Con
 /** Records a failed attempt; the order stays payable (a later success still confirms it). Never downgrades a paid payment. */
 export async function markPaymentFailed(rzpOrderId: string, reason: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  await supabaseAdmin.from("subscription_payments").update({ failure_reason: reason.slice(0, 200), updated_at: new Date().toISOString() }).eq("rzp_order_id", rzpOrderId).eq("status", "pending");
+  const { error } = await supabaseAdmin
+    .from("subscription_payments")
+    .update({ failure_reason: reason.slice(0, 200), updated_at: new Date().toISOString() })
+    .eq("rzp_order_id", rzpOrderId)
+    .eq("status", "pending");
+  if (error) throw new Error(`Couldn't record failed payment status: ${error.message}`);
 }
 
 /** Re-reads a refund from Razorpay and updates our record (and the refunded total on the payment). */

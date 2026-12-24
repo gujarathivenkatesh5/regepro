@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { businessThemeHeadScripts } from "@/lib/theme";
@@ -34,7 +34,22 @@ export const Route = createFileRoute("/book/$businessId")({
   component: BookPage,
 });
 
-function todayIn(tz: string) { return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date()); }
+function safeTimeZone(raw: string | null | undefined): string {
+  const candidate = raw?.trim() || "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return "UTC";
+  }
+}
+function todayIn(tz: string) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());
+  }
+}
 function addDays(d: string, n: number) { return new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10); }
 
 function BookPage() {
@@ -45,7 +60,7 @@ function BookPage() {
   const bookFn = useServerFn(bookAppointment);
   const loadFn = useServerFn(getBookingLoad);
   const [guests, setGuests] = useState(2);
-  const tz = page?.timezone || "Asia/Kolkata";
+  const tz = safeTimeZone(page?.timezone);
   const [service, setService] = useState(page?.services[0]?.name ?? "");
   const [resource, setResource] = useState<string>("");
   const [date, setDate] = useState(() => todayIn(tz));
@@ -54,16 +69,30 @@ function BookPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ number: string; cancel_token: string } | null>(null);
+  const prevBusinessIdRef = useRef(businessId);
+  useEffect(() => {
+    if (prevBusinessIdRef.current === businessId) return;
+    prevBusinessIdRef.current = businessId;
+    setService(page?.services[0]?.name ?? "");
+    setResource("");
+    setDate(todayIn(tz));
+    setSlot("");
+    setGuests(2);
+    setF({ name: "", phone: "", email: "", notes: "" });
+    setDone(null);
+    setErr("");
+  }, [businessId, page, tz]);
   const minutes = page?.services.find((s) => s.name === service)?.minutes || page?.slot_minutes || 30;
   const dayStartIso = page ? zonedToUtcIso(date, "00:00", tz) : "";
+  const dayEndIso = dayStartIso ? new Date(Date.parse(dayStartIso) + 36 * 3_600_000).toISOString() : "";
   const busyQ = useQuery({
-    queryKey: ["busy", businessId, date], enabled: !!page,
-    queryFn: () => busyFn({ data: { businessId, from: dayStartIso, to: new Date(Date.parse(dayStartIso) + 86_400_000).toISOString() } }),
+    queryKey: ["busy", businessId, date], enabled: !!page && !!dayStartIso,
+    queryFn: () => busyFn({ data: { businessId, from: dayStartIso, to: dayEndIso } }),
   });
   const guestMode = !!page && usesGuestCapacity(page);
   const loadQ = useQuery({
-    queryKey: ["load", businessId, date], enabled: guestMode,
-    queryFn: () => loadFn({ data: { businessId, from: dayStartIso, to: new Date(Date.parse(dayStartIso) + 86_400_000).toISOString() } }),
+    queryKey: ["load", businessId, date], enabled: guestMode && !!dayStartIso,
+    queryFn: () => loadFn({ data: { businessId, from: dayStartIso, to: dayEndIso } }),
   });
   const left = (t: string) => {
     if (!page || !guestMode) return null;
@@ -91,11 +120,15 @@ function BookPage() {
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr("");
     if (!slot) { setErr("Pick a time"); return; }
+    const trimmedName = f.name.trim();
+    const trimmedPhone = f.phone.trim();
+    if (!trimmedName) { setErr("Enter your name."); return; }
+    if (trimmedPhone.length < 8) { setErr("Enter a valid mobile number (at least 8 characters)."); return; }
     setBusy(true);
     try {
       const s = Date.parse(zonedToUtcIso(date, slot, tz)); const en = s + minutes * 60000;
       const free = resource || p.resources.find((r) => !(busyQ.data ?? []).some((b) => b.resource_id === r.id && overlaps(s, en, Date.parse(b.starts_at), Date.parse(b.ends_at))))?.id || null;
-      const r = await bookFn({ data: { businessId, resource: guestMode ? null : free, starts: new Date(s).toISOString(), service, name: f.name, phone: f.phone, email: f.email, notes: f.notes, guests: guestMode ? guests : 1 } });
+      const r = await bookFn({ data: { businessId, resource: guestMode ? null : free, starts: new Date(s).toISOString(), service, name: trimmedName, phone: trimmedPhone, email: f.email.trim(), notes: f.notes, guests: guestMode ? guests : 1 } });
       setDone(r);
     } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't book"); void busyQ.refetch(); void loadQ.refetch(); }
     setBusy(false);
@@ -114,7 +147,7 @@ function BookPage() {
         {p.note && <p className="text-sm text-muted-foreground">{p.note}</p>}
         {p.services.length > 0 && (
           <div className="grid gap-2"><p className="text-sm font-medium">Service</p>
-            <div className="grid gap-2 sm:grid-cols-2">{p.services.map((s) => <button type="button" key={s.name} onClick={() => { setService(s.name); setSlot(""); }} className={`rounded-xl border px-3 py-2 text-left text-sm ${service === s.name ? "border-primary bg-primary/10" : "border-border"}`}><span className="font-medium">{s.name}</span><span className="block text-xs text-muted-foreground">{s.minutes} min{s.price ? ` · ${formatMoney(s.price, "INR")}` : ""}</span></button>)}</div></div>
+            <div className="grid gap-2 sm:grid-cols-2">{p.services.map((s) => <button type="button" key={s.name} onClick={() => { setService(s.name); setSlot(""); }} className={`rounded-xl border px-3 py-2 text-left text-sm ${service === s.name ? "border-primary bg-primary/10" : "border-border"}`}><span className="font-medium">{s.name}</span><span className="block text-xs text-muted-foreground">{s.minutes} min{s.price ? ` · ${formatMoney(s.price, p.currency || "INR")}` : ""}</span></button>)}</div></div>
         )}
         {p.resources.length > 1 && (
           <div className="grid gap-1.5"><Label htmlFor="bk-res">With</Label>
@@ -137,7 +170,7 @@ function BookPage() {
           )}</div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5"><Label htmlFor="bk-name">Your name</Label><Input id="bk-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="bk-phone">Mobile</Label><Input id="bk-phone" required inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="bk-phone">Mobile</Label><Input id="bk-phone" required minLength={8} inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="bk-email">Email (optional)</Label><Input id="bk-email" type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="bk-notes">Anything we should know?</Label><Textarea id="bk-notes" rows={2} maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
         </div>

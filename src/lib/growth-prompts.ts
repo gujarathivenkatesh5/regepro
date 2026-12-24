@@ -75,6 +75,7 @@ const UNAMBIGUOUS_MATCH_LANGUAGE: Partial<Record<ReturnType<typeof detectInputLa
   gujarati: "Gujarati",
   gurmukhi: "Punjabi",
   odia: "Odia",
+  sinhala: "Sinhala",
   cyrillic: "Russian",
   thai: "Thai",
   japanese: "Japanese",

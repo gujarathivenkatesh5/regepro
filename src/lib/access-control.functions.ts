@@ -30,7 +30,8 @@ export const accessSearch = createServerFn({ method: "POST" })
     if (kind === "bid") bq = bq.ilike("bid", q.toUpperCase());
     else if (kind === "business_number") bq = bq.eq("id", q);
     else if (kind === "email") {
-      const { data: owners } = await sa.from("business_owners").select("business_id").ilike("email", q).limit(20);
+      const { data: owners, error: ownersErr } = await sa.from("business_owners").select("business_id").ilike("email", q).limit(20);
+      if (ownersErr) throw new Error(`Couldn't search owner emails: ${ownersErr.message}`);
       const ids = (owners ?? []).map((o) => o.business_id);
       bq = ids.length ? bq.or(`business_email.ilike.${t},id.in.(${ids.join(",")})`) : bq.ilike("business_email", t);
     } else if (kind === "phone") { const digits = q.replace(/\D/g, "").slice(-10); bq = bq.or(`phone.ilike.%${digits}%,phone2.ilike.%${digits}%`); }
@@ -41,8 +42,10 @@ export const accessSearch = createServerFn({ method: "POST" })
     else if (kind === "email") oq = oq.ilike("contact_email", t);
     else if (kind === "text") oq = oq.ilike("name", `%${t}%`);
     else oq = oq.eq("public_id", "______");
-    const [{ data: businesses }, { data: organizations }] = await Promise.all([bq, oq]);
-    return { businesses: businesses ?? [], organizations: organizations ?? [] };
+    const [bizRes, orgRes] = await Promise.all([bq, oq]);
+    if (bizRes.error) throw new Error(`Couldn't search businesses: ${bizRes.error.message}`);
+    if (orgRes.error) throw new Error(`Couldn't search organizations: ${orgRes.error.message}`);
+    return { businesses: bizRes.data ?? [], organizations: orgRes.data ?? [] };
   });
 
 /** Everything needed to show one business's or organization's permissions with the reason for each. */
@@ -52,14 +55,16 @@ export const accessProfile = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await need(context, "access.manage");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    const { data: catalogue } = await sa.from("access_permissions").select("key, category, label, description, parent_feature, plan_gated, enforcement, position").order("category").order("position");
-    const { data: flags } = await sa.from("feature_flags").select("key, enabled").like("key", "module.%");
+    const { data: catalogue, error: catErr } = await sa.from("access_permissions").select("key, category, label, description, parent_feature, plan_gated, enforcement, position").order("category").order("position");
+    if (catErr) throw new Error(`Couldn't load permission catalog: ${catErr.message}`);
+    const { data: flags, error: flagsErr } = await sa.from("feature_flags").select("key, enabled").like("key", "module.%");
+    if (flagsErr) throw new Error(`Couldn't load module switches: ${flagsErr.message}`);
     const platformSwitches: Record<string, boolean> = {};
     for (const f of flags ?? []) platformSwitches[f.key.slice(7)] = f.enabled;
 
     if (data.type === "business") {
       const id = bizId.parse(data.id);
-      const [{ data: biz }, { data: overrides }, { data: links }, { data: userRules }, { data: members }, { data: staff }, { data: planId }, { data: effective }, { data: history }] = await Promise.all([
+      const [bizRes, overridesRes, linksRes, userRulesRes, membersRes, staffRes, planIdRes, effectiveRes, historyRes] = await Promise.all([
         sa.from("businesses").select("id, bid, name, account_status, city").eq("id", id).maybeSingle(),
         sa.from("business_overrides").select("key, mode, enabled, expires_at, reason, kind, value_int, unlimited").eq("business_id", id),
         sa.from("business_group_members").select("group_id, status, access_level, business_groups!inner(public_id, name, kind, status)").eq("business_id", id).eq("status", "active").is("business_groups.deleted_at", null).is("business_groups.archived_at", null).neq("business_groups.status", "archived"),
@@ -70,11 +75,39 @@ export const accessProfile = createServerFn({ method: "POST" })
         context.supabase.rpc("business_permissions", { _business_id: id }),
         sa.from("permission_audit_logs").select("id, actor_id, target_type, target_id, key, before, after, created_at").or(`target_id.eq.${id},target_id.like.${id}:*`).order("created_at", { ascending: false }).limit(50),
       ]);
+      for (const [label, err] of [
+        ["business", bizRes.error],
+        ["business overrides", overridesRes.error],
+        ["organization links", linksRes.error],
+        ["user permission overrides", userRulesRes.error],
+        ["business members", membersRes.error],
+        ["staff members", staffRes.error],
+        ["business plan", planIdRes.error],
+        ["effective permissions", effectiveRes.error],
+        ["permission history", historyRes.error],
+      ] as const) {
+        if (err) throw new Error(`Couldn't load ${label}: ${err.message}`);
+      }
+      const biz = bizRes.data;
+      const overrides = overridesRes.data;
+      const links = linksRes.data;
+      const userRules = userRulesRes.data;
+      const members = membersRes.data;
+      const staff = staffRes.data;
+      const planId = planIdRes.data;
+      const effective = effectiveRes.data;
+      const history = historyRes.data;
       if (!biz) throw new Error("Business not found");
-      const { data: plan } = await sa.from("plans").select("id, name, features").eq("id", String(planId ?? "trial")).maybeSingle();
+      const { data: plan, error: planErr } = await sa.from("plans").select("id, name, features").eq("id", String(planId ?? "trial")).maybeSingle();
+      if (planErr) throw new Error(`Couldn't load plan details: ${planErr.message}`);
       const groupIds = (links ?? []).map((l) => l.group_id);
-      const { data: orgPolicies } = groupIds.length ? await sa.from("organization_permissions").select("group_id, key, mode, expires_at, set_by_org").in("group_id", groupIds) : { data: [] };
-      const { data: owners } = await sa.from("owner_accounts").select("user_id, full_name, login_email").eq("business_id", id);
+      const orgPoliciesRes = groupIds.length
+        ? await sa.from("organization_permissions").select("group_id, key, mode, expires_at, set_by_org").in("group_id", groupIds)
+        : { data: [], error: null };
+      if (orgPoliciesRes.error) throw new Error(`Couldn't load organization policies: ${orgPoliciesRes.error.message}`);
+      const orgPolicies = orgPoliciesRes.data;
+      const { data: owners, error: ownersErr } = await sa.from("owner_accounts").select("user_id, full_name, login_email").eq("business_id", id);
+      if (ownersErr) throw new Error(`Couldn't load owner accounts: ${ownersErr.message}`);
       const people = new Map<string, { user_id: string; name: string; role: string }>();
       for (const o of owners ?? []) people.set(o.user_id, { user_id: o.user_id, name: o.full_name || o.login_email, role: "owner" });
       for (const m of members ?? []) if (m.user_id && !people.has(m.user_id)) people.set(m.user_id, { user_id: m.user_id, name: m.user_id.slice(0, 8), role: m.role });
@@ -89,13 +122,27 @@ export const accessProfile = createServerFn({ method: "POST" })
       };
     }
     const gid = z.string().uuid().parse(data.id);
-    const [{ data: org }, { data: policies }, { data: members }, { data: clients }, { data: history }] = await Promise.all([
+    const [orgRes, policiesRes, membersRes, clientsRes, historyRes] = await Promise.all([
       sa.from("business_groups").select("id, public_id, name, kind, status, plan_id, contact_email, phone, created_at, owner_user_id").eq("id", gid).maybeSingle(),
       sa.from("organization_permissions").select("id, key, mode, expires_at, reason, set_by_org").eq("group_id", gid),
       sa.from("organization_members").select("id, email, role, status, department_id").eq("group_id", gid).neq("status", "removed"),
       sa.from("business_group_members").select("business_id, status, access_level, businesses!inner(bid, name, account_status)").eq("group_id", gid).is("businesses.deleted_at", null).is("businesses.archived_at", null).neq("businesses.account_status", "archived"),
       sa.from("permission_audit_logs").select("id, actor_id, target_type, target_id, key, before, after, created_at").eq("target_id", gid).order("created_at", { ascending: false }).limit(50),
     ]);
+    for (const [label, err] of [
+      ["organization", orgRes.error],
+      ["organization policies", policiesRes.error],
+      ["organization members", membersRes.error],
+      ["organization clients", clientsRes.error],
+      ["permission history", historyRes.error],
+    ] as const) {
+      if (err) throw new Error(`Couldn't load ${label}: ${err.message}`);
+    }
+    const org = orgRes.data;
+    const policies = policiesRes.data;
+    const members = membersRes.data;
+    const clients = clientsRes.data;
+    const history = historyRes.data;
     if (!org) throw new Error("Organization not found");
     return {
       type: "organization" as const, organization: org, catalogue: catalogue ?? [], platformSwitches, policies: policies ?? [], members: members ?? [],
@@ -175,7 +222,8 @@ export const setOrganizationStatus = createServerFn({ method: "POST" })
     // Status/plan changes are allowed for access admins by trigger; the write uses the admin's identity check above.
     const { error } = await sa.from("business_groups").update(patch).eq("id", data.id).in("kind", ["agency", "enterprise"]);
     if (error) throw new Error(error.message);
-    await sa.from("audit_logs").insert({ actor_id: context.userId, action: "org.admin_updated", details: { group: data.id, ...patch } });
+    const { error: auditErr } = await sa.from("audit_logs").insert({ actor_id: context.userId, action: "org.admin_updated", details: { group: data.id, ...patch } });
+    if (auditErr) console.error("[access-control] audit_logs insert failed:", auditErr.message);
     return { ok: true };
   });
 
@@ -187,13 +235,18 @@ export const listOrganizations = createServerFn({ method: "POST" })
     await need(context, "businesses.view");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const q = sa.from("business_groups").select("id, public_id, name, kind, status, plan_id, contact_email, created_at").in("kind", data.kind ? [data.kind] : ["agency", "enterprise"]).is("deleted_at", null).is("archived_at", null).neq("status", "archived").order("created_at", { ascending: false }).limit(500);
-    const { data: orgs } = await q;
+    const { data: orgs, error: orgsErr } = await q;
+    if (orgsErr) throw new Error(`Couldn't load organizations: ${orgsErr.message}`);
     const ids = (orgs ?? []).map((o) => o.id);
     if (!ids.length) return [];
-    const [{ data: links }, { data: mems }] = await Promise.all([
+    const [linksRes, memsRes] = await Promise.all([
       sa.from("business_group_members").select("group_id, status").in("group_id", ids),
       sa.from("organization_members").select("group_id, status").in("group_id", ids).neq("status", "removed"),
     ]);
+    if (linksRes.error) throw new Error(`Couldn't load organization client links: ${linksRes.error.message}`);
+    if (memsRes.error) throw new Error(`Couldn't load organization members: ${memsRes.error.message}`);
+    const links = linksRes.data;
+    const mems = memsRes.data;
     return (orgs ?? []).map((o) => ({
       ...o,
       clients: (links ?? []).filter((l) => l.group_id === o.id && l.status === "active").length,

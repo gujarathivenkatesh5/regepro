@@ -260,10 +260,13 @@ export const getOrganizationImpact = createServerFn({ method: "POST" })
     await assertAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [clients, members, depts] = await Promise.all([
-      supabaseAdmin.from("business_group_members").select("id, approval_status", { count: "exact" }).eq("group_id", data.orgId),
+      supabaseAdmin.from("business_group_members").select("business_id, status", { count: "exact" }).eq("group_id", data.orgId),
       supabaseAdmin.from("organization_members").select("id", { count: "exact" }).eq("group_id", data.orgId),
       supabaseAdmin.from("organization_departments").select("id", { count: "exact" }).eq("group_id", data.orgId).is("deleted_at", null),
     ]);
+    if (clients.error) throw new Error(clients.error.message);
+    if (members.error) throw new Error(members.error.message);
+    if (depts.error) throw new Error(depts.error.message);
     return {
       linkedBusinesses: clients.count ?? 0,
       members: members.count ?? 0,

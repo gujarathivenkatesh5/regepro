@@ -88,15 +88,15 @@ export function classifySetup(b: { name: string; setup_completed: boolean }): Se
   return "Partially Setup";
 }
 
-const KIDS_WORDS = /\b(kids?|child(?:ren)?|baby|babies|infants?|toddlers?|juniors?|teens?|little\s+ones?|pediatr\w*|paediatr\w*|pedodont\w*|boys?|girls?)\b/i;
-const FEMALE_WORDS = /\b(women|woman|womens|female|ladies|lady|bridal|bride|saree|lehenga|mehendi|henna|maternity|gynec\w*|gynae\w*|obstet\w*|girls?|womenswear|ladieswear|bikini|brazilian\s+wax|threading)\b/i;
-const MALE_WORDS = /\b(men|man|mens|male|gents|gent|groom|beard|shav(?:e|ing)|moustache|mustache|boys?|menswear|barber\w*)\b/i;
+const KIDS_WORDS = /\b(kids?|kiddie|kiddos?|child(?:ren)?'?s?|childrens|baby|babies|newborns?|infants?|toddlers?|preteens?|juniors?|teens?|tots?|little\s+ones?|pediatr\w*|paediatr\w*|pedodont\w*|boys?|girls?)\b/i;
+const FEMALE_WORDS = /\b(women|woman|womens|female|ladies|lady|bridal|bride|saree|lehenga|mehendi|maternity|gynec\w*|gynae\w*|obstet\w*|womenswear|ladieswear|bikini|brazilian\s+wax|threading)\b/i;
+const MALE_WORDS = /\b(men|man|mens|male|gents|gent|groom|beard|shav(?:e|ing)|moustache|mustache|menswear|barber\w*)\b/i;
 const UNISEX_OVERRIDE = /\b(unisex|all\s+genders?|both\s+men\s+(?:and|&)\s+women|men\s+(?:and|&)\s+women|women\s+(?:and|&)\s+men|men\s*(?:and|&)\s*ladies|ladies\s*(?:and|&)\s*men|gents\s*(?:and|&)\s*ladies|ladies\s*(?:and|&)\s*gents|couples?|family|bridal\s*(?:and|&)\s*groom|groom\s*(?:and|&)\s*bridal)\b/i;
 const NEUTRAL_SERVICE_CATEGORIES = new Set(["general", "veg", "non-veg"]);
 
 export type ServiceGenderTag = "male" | "female" | "kids" | "unisex" | "general";
 
-/** Classifies any service or sub-service text into male, female, kids, explicit unisex, or untagged general. */
+/** Classifies any service or sub-service text into male, female, kids, explicit unisex, or shared general. */
 export function classifyTextGender(text: string): ServiceGenderTag {
   const clean = text.trim();
   if (!clean) return "general";
@@ -104,12 +104,20 @@ export function classifyTextGender(text: string): ServiceGenderTag {
   const hasFemale = FEMALE_WORDS.test(clean);
   const hasMale = MALE_WORDS.test(clean);
   const hasKids = KIDS_WORDS.test(clean);
-  // Boys -> male kids, Girls -> female kids; general Kids (or Boys & Girls) -> kids (shown for both).
+  // Men & Women together -> unisex (or kids if kids-focused).
   if (hasFemale && hasMale) return hasKids ? "kids" : "unisex";
-  if (hasFemale && !hasMale) return "female";
-  if (hasMale && !hasFemale) return "male";
+  // Adult-specific words take precedence (e.g. "Men & Kids Cut" -> male, "Women & Kids" -> female).
+  if (hasFemale) return "female";
+  if (hasMale) return "male";
+  // All kids services — including Kids, Children's, Baby, Newborn, Toddler, Boys, and Girls — show for both genders.
   if (hasKids) return "kids";
   return "general";
+}
+
+/** True when a service name or any of its sub-services belongs to kids/boys/girls/baby/pediatric. */
+export function serviceIncludesKids(service: { name: string; service_category?: string | null; sub_services?: string[] | null }): boolean {
+  if (classifyServiceGender(service) === "kids") return true;
+  return (service.sub_services ?? []).some((sub) => classifyTextGender(sub) === "kids");
 }
 
 /** Returns "male", "female", "kids", "unisex" (explicitly shared), or "general" (untagged) without guessing. */
@@ -166,11 +174,10 @@ export function resolveEffectiveServiceCategory(services: ReadonlyArray<{ servic
 }
 
 /**
- * For gender-specific businesses, shows ONLY services matching the selected gender plus
- * general kids services (boys only under Men's, girls only under Women's) and explicitly
- * shared/unisex items. Also filters `sub_services` inside each kept service so opposite-gender
- * items never leak into the UI or backend prompt. If the business hasn't tagged any service
- * or sub-service yet, returns all services as a safe fallback.
+ * For gender-specific businesses, hides ONLY services and sub-services exclusively meant for
+ * the opposite adult gender. Shared/general services (e.g. Hair Spa, Facial, Lab Tests), explicit
+ * Unisex services, and ALL kids services (Kids, Children's, Baby, Newborn, Boys, Girls, Pediatric)
+ * stay visible for BOTH Men's and Women's. Never re-introduces excluded services.
  */
 export function filterServicesForGender<
   T extends { name: string; service_category?: string | null; sub_services?: string[] | null },
@@ -180,37 +187,19 @@ export function filterServicesForGender<
   isGenderSpecific: boolean,
 ): T[] {
   if (!isGenderSpecific || !gender) return services;
-  const target: "male" | "female" = gender === "Male" ? "male" : "female";
-  const exclude: "male" | "female" = target === "male" ? "female" : "male";
-  const matchesTarget = (tag: ServiceGenderTag) => tag === target || tag === "kids" || tag === "unisex";
-
-  const hasAnyTagged = services.some((s) => {
-    if (classifyServiceGender(s) !== "general") return true;
-    return (s.sub_services ?? []).some((sub) => classifyTextGender(sub) !== "general");
-  });
-  // Safe fallback when an owner enabled gender filtering before tagging any service or sub-service.
-  if (!hasAnyTagged) return services;
+  const exclude: "male" | "female" = gender === "Male" ? "female" : "male";
 
   const out: T[] = [];
   for (const s of services) {
-    const parentTag = classifyServiceGender(s);
-    if (parentTag === exclude) continue;
+    if (classifyServiceGender(s) === exclude) continue;
     const rawSubs = Array.isArray(s.sub_services) ? s.sub_services : null;
-
-    if (parentTag === "general") {
-      if (!rawSubs || rawSubs.length === 0) continue;
-      const keptSubs = rawSubs.filter((sub) => matchesTarget(classifyTextGender(sub)));
-      if (keptSubs.length === 0) continue;
-      out.push({ ...s, sub_services: keptSubs });
-      continue;
-    }
-
     if (!rawSubs || rawSubs.length === 0) {
       out.push(s);
       continue;
     }
-    // Under a matching parent (male/female/kids/unisex), keep all sub-items except opposite-gender ones.
     const keptSubs = rawSubs.filter((sub) => classifyTextGender(sub) !== exclude);
+    // If every sub-service belonged strictly to the opposite gender, hide the parent row too.
+    if (keptSubs.length === 0) continue;
     out.push(keptSubs.length === rawSubs.length ? s : { ...s, sub_services: keptSubs });
   }
   return out;
@@ -649,8 +638,9 @@ export function languagesFor(
 export function resolveWriterChoice(
   s: ReviewSettings,
   requested: { language: string; tone: string; length: string },
+  opts?: { includeInternational?: boolean },
 ): { language: string; tone: ReviewTone; length: ReviewLength } {
-  const langs = languagesFor(s);
+  const langs = languagesFor(s, opts);
   const toneIds = REVIEW_TONES.map((t) => t.id as string);
   const lengthIds = REVIEW_LENGTHS_OPTIONS.map((l) => l.id as string);
   const defTone = (toneIds.includes(s.defaultTone) ? s.defaultTone : "natural") as ReviewTone;

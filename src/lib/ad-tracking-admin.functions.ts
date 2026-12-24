@@ -9,6 +9,7 @@ import {
   AD_PLATFORMS,
   AD_PLATFORM_SPECS,
   CONSENT_MODES,
+  EXCLUDED_LEGACY_DOMAIN,
   PRIMARY_TRACKED_DOMAIN,
   buildFunnelSummary,
   cleanAllowedDomains,
@@ -23,6 +24,7 @@ import {
   loadAdSettings,
   processAdDeliveryRow,
   recordAndDispatchAdEvent,
+  safePublicHttpsUrl,
   syncMetaInsights,
 } from "./ad-conversions.server";
 
@@ -381,6 +383,9 @@ export const saveAdTrackingSettings = createServerFn({ method: "POST" })
     await requireMasterAdmin(context as AdminCtx);
     const cleaned = cleanAllowedDomains(data.allowedDomains);
     if (cleaned.length === 0) throw new Error("Provide at least one valid domain (e.g. reviewgeniepro.in).");
+    if (cleaned.some((d) => d === EXCLUDED_LEGACY_DOMAIN || d.endsWith(`.${EXCLUDED_LEGACY_DOMAIN}`))) {
+      throw new Error(`${EXCLUDED_LEGACY_DOMAIN} cannot be enabled for ad tracking. Use ${PRIMARY_TRACKED_DOMAIN} instead.`);
+    }
     const sql = getPg();
     await sql`
       UPDATE public.ad_tracking_settings
@@ -427,6 +432,13 @@ export const saveAdPlatformConfig = createServerFn({ method: "POST" })
     const spec = AD_PLATFORM_SPECS[data.platform];
     if (data.pixelId && !spec.pixelPattern.test(data.pixelId)) {
       throw new Error(`Invalid ${spec.pixelLabel} format (${spec.pixelPlaceholder}).`);
+    }
+    if (data.endpointUrl) {
+      if (!safePublicHttpsUrl(data.endpointUrl)) {
+        throw new Error("Custom endpoint URL must be a valid public https:// URL.");
+      }
+      const { assertPublicHost } = await import("./ai-providers.server");
+      await assertPublicHost(new URL(data.endpointUrl).hostname.replace(/^\[|\]$/g, ""));
     }
     const sql = getPg();
     const existing = (await sql`

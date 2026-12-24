@@ -1,4 +1,4 @@
-// Single shared state & rules hook consumed by ALL 8 public review page styles.
+// Single shared state & rules hook consumed by ALL 9 public review page styles.
 // Guarantees zero duplicate logic, strict adherence to review-rules / review-page-config,
 // and explicit click-only AI generation (src/components/review/AGENTS.md).
 import { useMemo, useState } from "react";
@@ -429,13 +429,18 @@ export function useReviewWriterState(props: ReviewWriterProps) {
         .join(" "),
     [selectedStaff, staffNotes],
   );
+  const combinedExperience = [experience.trim(), otherHighlight.trim()].filter(Boolean).join(". ").slice(0, 1000);
   const hasWords =
-    experience.trim().length >= MIN_EXPERIENCE_LENGTH ||
-    staffNotesText.length >= MIN_EXPERIENCE_LENGTH ||
-    otherHighlight.trim().length >= 3;
+    combinedExperience.length >= MIN_EXPERIENCE_LENGTH ||
+    staffNotesText.length >= MIN_EXPERIENCE_LENGTH;
   const highlightCount =
-    tickedVisible.length + activeAspects.length + (otherHighlight.trim().length > 0 ? 1 : 0);
-  const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount, staffNotesText);
+    tickedVisible.length + activeAspects.length + (otherHighlight.trim().length >= 3 ? 1 : 0);
+  const ready = hasEnoughToWrite(
+    chosen.length,
+    combinedExperience,
+    tickedVisible.length + activeAspects.length,
+    staffNotesText,
+  );
 
   const staffMatch = useMemo(
     () => filterStaffForServices(staff, chosen, subs),

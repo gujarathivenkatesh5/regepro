@@ -61,12 +61,12 @@ async function loadBusinessLocations(
 }
 
 export async function loadWalletCard(sa: Admin, by: { code: string } | { id: string }): Promise<WalletCard | null> {
-  const q = sa.from("loyalty_cards").select("id, business_id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at, latitude, longitude)");
+  const q = sa.from("loyalty_cards").select("id, business_id, code, name, stamps, rewards_available, rewards_redeemed, frozen_at, program_id, loyalty_programs(name, reward, stamps_required, color, active), businesses(name, deleted_at, account_status, latitude, longitude)");
   const { data, error } = await ("code" in by ? q.eq("code", by.code) : q.eq("id", by.id)).maybeSingle();
   if (error || !data) return null;
   const p = data.loyalty_programs as { name: string; reward: string; stamps_required: number; color: string; active: boolean } | null;
-  const b = data.businesses as { name: string; deleted_at: string | null; latitude: number | null; longitude: number | null } | null;
-  if (!p || !b || b.deleted_at) return null;
+  const b = data.businesses as { name: string; deleted_at: string | null; account_status: string | null; latitude: number | null; longitude: number | null } | null;
+  if (!p || !b || b.deleted_at || b.account_status !== "active") return null;
   const locations = await loadBusinessLocations(sa, data.business_id as string | null, b);
   return {
     id: data.id, code: data.code, first_name: String(data.name ?? "").trim().split(/\s+/)[0] ?? "", stamps: data.stamps, stamps_required: p.stamps_required,

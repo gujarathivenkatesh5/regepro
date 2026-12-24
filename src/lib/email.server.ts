@@ -181,7 +181,7 @@ async function logEmailRow(row: {
     `) as unknown as Array<{ id: string }>;
     return inserted[0]?.id ?? null;
   } catch (err) {
-    console.warn("[email] log write skipped:", err instanceof Error ? err.message : err);
+    console.error("[email] log write failed:", err instanceof Error ? err.message : err);
     return null;
   }
 }
@@ -211,10 +211,21 @@ async function sendViaSmtp(
 async function sendViaResend(
   input: SendEmailInput,
   fromName: string,
-  defaultFromEmail: string,
+  defaultServerFromEmail: string,
 ): Promise<{ messageId?: string }> {
   const resendKey = (process.env["RESEND_API_KEY"] ?? "").trim();
-  const resendFromEmail = (process.env["RESEND_FROM"]?.trim() || defaultFromEmail).slice(0, 255);
+  const explicitResendFrom = (process.env["RESEND_FROM"] ?? "").trim();
+  const resendFromEmail = (explicitResendFrom || defaultServerFromEmail).slice(0, 255);
+  const requestedFrom = input.fromEmail?.trim();
+  if (requestedFrom) {
+    const requestedDomain = requestedFrom.split("@")[1]?.toLowerCase() ?? "";
+    const activeDomain = resendFromEmail.split("@")[1]?.toLowerCase() ?? "";
+    if (!requestedDomain || requestedDomain !== activeDomain) {
+      console.warn(
+        `[email] Resend sending from configured sender ${resendFromEmail} instead of unverified input.fromEmail (${requestedFrom}).`,
+      );
+    }
+  }
   const from = `${fromName} <${resendFromEmail}>`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -274,7 +285,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       const sent =
         provider === "smtp"
           ? await sendViaSmtp(input, smtpFrom)
-          : await sendViaResend(input, fromName, fromEmail);
+          : await sendViaResend(input, fromName, defaults.email);
       await logEmailRow({
         recipient: input.to,
         subject: input.subject,

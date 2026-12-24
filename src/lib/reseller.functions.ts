@@ -98,9 +98,10 @@ export const getResellerWorkspace = createServerFn({ method: "POST" })
     const db = asUntypedDb(supabaseAdmin);
 
     // Ensure a 1:1 reseller_settings row exists for this org.
-    await db
+    const { error: seedErr } = await db
       .from("reseller_settings")
       .upsert({ group_id: data.groupId }, { onConflict: "group_id", ignoreDuplicates: true });
+    if (seedErr) throw new Error(seedErr.message);
 
     const [orgRes, settingsRes, plansRes, leadsRes, membersRes] = await Promise.all([
       db
@@ -125,12 +126,16 @@ export const getResellerWorkspace = createServerFn({ method: "POST" })
         .limit(200),
       db
         .from("business_group_members")
-        .select("id", { count: "exact", head: true })
+        .select("business_id", { count: "exact", head: true })
         .eq("group_id", data.groupId)
         .eq("status", "active"),
     ]);
 
     if (orgRes.error || !orgRes.data) throw new Error("Organization not found.");
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (plansRes.error) throw new Error(plansRes.error.message);
+    if (leadsRes.error) throw new Error(leadsRes.error.message);
+    if (membersRes.error) throw new Error(membersRes.error.message);
     return {
       org: orgRes.data as {
         id: string;
@@ -168,8 +173,11 @@ export const saveResellerBranding = createServerFn({ method: "POST" })
           .trim()
           .max(400000)
           .refine(
-            (v) => !v || v.startsWith("https://") || v.startsWith("data:image/"),
-            "Use https:// or uploaded image data URL",
+            (v) =>
+              !v ||
+              v.startsWith("https://") ||
+              /^data:image\/(png|jpe?g|webp|gif|avif|bmp);/i.test(v),
+            "Use https:// or a PNG, JPG, WebP, or GIF image data URL (SVG data URLs are not allowed)",
           )
           .default(""),
         brandRules: z.string().trim().max(4000).default(""),
@@ -230,6 +238,7 @@ export const saveResellerBranding = createServerFn({ method: "POST" })
       .select("custom_domain, domain_status")
       .eq("group_id", data.groupId)
       .maybeSingle();
+    if (existing.error) throw new Error(existing.error.message);
     const domainChanged = (existing.data?.custom_domain ?? "") !== domainCheck.domain;
     const nextDomainStatus = !domainCheck.domain
       ? "none"
@@ -297,7 +306,7 @@ export const verifyResellerDomain = createServerFn({ method: "POST" })
     }
 
     const status = matched ? "verified" : "failed";
-    await db
+    const { error: updErr } = await db
       .from("reseller_settings")
       .update({
         domain_status: status,
@@ -305,6 +314,7 @@ export const verifyResellerDomain = createServerFn({ method: "POST" })
         domain_last_error: matched ? "" : lastError,
       })
       .eq("group_id", data.groupId);
+    if (updErr) throw new Error(updErr.message);
     return { ok: matched, status, error: lastError };
   });
 
@@ -504,6 +514,9 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
         .eq("group_id", data.groupId)
         .maybeSingle(),
     ]);
+    if (orgRes.error) throw new Error(orgRes.error.message);
+    if (setRes.error) throw new Error(setRes.error.message);
+    if (leadRes.error) throw new Error(leadRes.error.message);
     const lead = leadRes.data as ResellerLeadRow | null;
     if (!lead) throw new Error("Lead not found.");
     if (!lead.contact_email)
@@ -546,7 +559,7 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
       createdBy: context.userId,
     });
 
-    await db
+    const { error: pitchUpdErr } = await db
       .from("reseller_leads")
       .update({
         last_pitched_at: new Date().toISOString(),
@@ -554,12 +567,17 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
       })
       .eq("id", lead.id)
       .eq("group_id", data.groupId);
+    if (pitchUpdErr) {
+      console.error("[reseller] failed updating last_pitched_at:", pitchUpdErr.message);
+    }
 
     return {
       ok: true,
       queued: r.queued,
       ...(r.provider ? { provider: r.provider } : {}),
       fallbackUsed: Boolean(r.fallbackUsed),
+      leadUpdated: !pitchUpdErr,
+      ...(pitchUpdErr ? { leadUpdateError: pitchUpdErr.message } : {}),
     };
   });
 

@@ -30,14 +30,18 @@ export const modulesOverview = createServerFn({ method: "POST" })
     const have = new Map((existing ?? []).map((r) => [r.key, r]));
     const rows = registeredModules().map((e, i) => catalogueRow(e, 1000 + i));
     const missing = rows.filter((r) => !have.has(r.key));
-    if (missing.length) await sa.from("access_permissions").upsert(missing, { onConflict: "key", ignoreDuplicates: true });
+    if (missing.length) {
+      const { error: missErr } = await sa.from("access_permissions").upsert(missing, { onConflict: "key", ignoreDuplicates: true });
+      if (missErr) throw new Error(`Couldn't register new modules: ${missErr.message}`);
+    }
     for (const r of rows) {
       const h = have.get(r.key);
       if (h && (h.area !== r.area || h.status !== r.status || h.label !== r.label)) {
-        await sa.from("access_permissions").update({ area: r.area, status: r.status, label: r.label, updated_at: new Date().toISOString() }).eq("key", r.key);
+        const { error: updErr } = await sa.from("access_permissions").update({ area: r.area, status: r.status, label: r.label, updated_at: new Date().toISOString() }).eq("key", r.key);
+        if (updErr) throw new Error(`Couldn't refresh module metadata for ${r.key}: ${updErr.message}`);
       }
     }
-    const [{ data: cat }, { data: flags }, { data: plans }, { data: overrides }, { count: businesses }, { data: history }] = await Promise.all([
+    const [catRes, flagsRes, plansRes, overridesRes, businessesRes, historyRes] = await Promise.all([
       sa.from("access_permissions").select("key, plan_gated, area, status, updated_at").not("area", "is", null),
       sa.from("feature_flags").select("key, enabled").like("key", "module.%"),
       sa.from("plans").select("id, name, status, features").neq("status", "archived").order("position", { ascending: true }),
@@ -45,6 +49,18 @@ export const modulesOverview = createServerFn({ method: "POST" })
       sa.from("businesses").select("id", { count: "exact", head: true }).is("deleted_at", null),
       sa.from("admin_action_audit").select("id, created_at, action, target_id, target_label, prev_status, new_status, reason").eq("module", "modules").order("created_at", { ascending: false }).limit(30),
     ]);
+    if (catRes.error) throw new Error(`Couldn't load module catalog: ${catRes.error.message}`);
+    if (flagsRes.error) throw new Error(`Couldn't load module switches: ${flagsRes.error.message}`);
+    if (plansRes.error) throw new Error(`Couldn't load plans: ${plansRes.error.message}`);
+    if (overridesRes.error) throw new Error(`Couldn't load business overrides: ${overridesRes.error.message}`);
+    if (businessesRes.error) throw new Error(`Couldn't count businesses: ${businessesRes.error.message}`);
+    if (historyRes.error) throw new Error(`Couldn't load module history: ${historyRes.error.message}`);
+    const cat = catRes.data;
+    const flags = flagsRes.data;
+    const plans = plansRes.data;
+    const overrides = overridesRes.data;
+    const businesses = businessesRes.count;
+    const history = historyRes.data;
     const switches: Record<string, boolean> = {};
     for (const f of flags ?? []) switches[f.key.slice(7)] = f.enabled;
     const now = Date.now();
@@ -77,11 +93,13 @@ export const setModuleSwitch = createServerFn({ method: "POST" })
     if (!known.has(data.key)) throw new Error("This module can't be switched off.");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const flagKey = `module.${data.key}`;
-    const { data: before } = await sa.from("feature_flags").select("enabled").eq("key", flagKey).maybeSingle();
+    const { data: before, error: beforeErr } = await sa.from("feature_flags").select("enabled").eq("key", flagKey).maybeSingle();
+    if (beforeErr) throw new Error(`Couldn't read current switch state: ${beforeErr.message}`);
     const label = MODULE_CATALOG.find((e) => e.key === data.key)?.label ?? FEATURE_KEYS.find((f) => f.key === data.key)?.label ?? data.key;
     const { error } = await sa.from("feature_flags").upsert({ key: flagKey, label: label.slice(0, 120), description: data.reason.slice(0, 500), enabled: data.enabled, updated_at: new Date().toISOString() }, { onConflict: "key" });
     if (error) throw new Error("Couldn't save the switch. Please try again.");
-    await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.switch", target_type: "module", target_id: data.key, target_label: label, prev_status: before ? (before.enabled ? "on" : "off") : "on", new_status: data.enabled ? "on" : "off", reason: data.reason, result: "ok" });
+    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.switch", target_type: "module", target_id: data.key, target_label: label, prev_status: before ? (before.enabled ? "on" : "off") : "on", new_status: data.enabled ? "on" : "off", reason: data.reason, result: "ok" });
+    if (auditErr) console.error("[modules-admin] audit insert failed:", auditErr.message);
     return { ok: true };
   });
 
@@ -97,10 +115,12 @@ export const setModulePlanControl = createServerFn({ method: "POST" })
     if (isPlanFeatureKey(e.key)) throw new Error("This section is itself a plan feature; choose it in Subscription Plans.");
     if (!e.parent) throw new Error("This module isn't tied to a plan feature yet, so plans can't include or exclude it.");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
-    const { data: before } = await sa.from("access_permissions").select("plan_gated").eq("key", data.key).maybeSingle();
+    const { data: before, error: beforeErr } = await sa.from("access_permissions").select("plan_gated").eq("key", data.key).maybeSingle();
+    if (beforeErr) throw new Error(`Couldn't read current plan control setting: ${beforeErr.message}`);
     if (!before) throw new Error("Open Modules & Features again so the module is registered first.");
     const { error } = await sa.from("access_permissions").update({ plan_gated: data.planGated, updated_at: new Date().toISOString() }).eq("key", data.key);
     if (error) throw new Error("Couldn't save. Please try again.");
-    await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.plan_control", target_type: "module", target_id: data.key, target_label: e.label, prev_status: before.plan_gated ? "plan" : "all_plans", new_status: data.planGated ? "plan" : "all_plans", reason: data.reason, result: "ok" });
+    const { error: auditErr } = await sa.from("admin_action_audit").insert({ actor_id: ctx.userId, actor_role: "master_admin", module: "modules", action: "module.plan_control", target_type: "module", target_id: data.key, target_label: e.label, prev_status: before.plan_gated ? "plan" : "all_plans", new_status: data.planGated ? "plan" : "all_plans", reason: data.reason, result: "ok" });
+    if (auditErr) console.error("[modules-admin] audit insert failed:", auditErr.message);
     return { ok: true };
   });

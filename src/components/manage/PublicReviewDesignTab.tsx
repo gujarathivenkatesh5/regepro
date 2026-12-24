@@ -1,8 +1,8 @@
 // Dedicated Business Dashboard section: Public Review Page Design.
-// Lets business owners preview, select, customize and activate any of the 8 public review page styles
+// Lets business owners preview, select, customize and activate any of the 9 public review page styles
 // (with optional location-specific style inheritance/overrides). Persisted safely in review_journeys.config.pageDesign
 // with zero DB migrations and full RLS/tenant isolation.
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -61,9 +61,9 @@ import {
 } from "@/lib/review-page-styles";
 import { contrastRatio } from "@/lib/theme";
 import {
-  classifyServiceGender,
   DEFAULT_REVIEW_SETTINGS,
   filterServicesForGender,
+  serviceIncludesKids,
   type ChecklistItem,
   type Gender,
   type ReviewSettings,
@@ -74,7 +74,7 @@ import type { Json } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 
 function StyleThumbnail({ id }: { id: ReviewPageStyleId }) {
-  // Token-safe miniature wireframe preview for each of the 8 review page styles.
+  // Token-safe miniature wireframe preview for each of the 9 review page styles.
   switch (id) {
     case "studio":
       return (
@@ -302,25 +302,39 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     },
   });
 
+  const savedBusinessRef = useRef<string | null>(null);
   const isDirty = savedSnapshot !== "" && JSON.stringify(design) !== savedSnapshot;
 
   useEffect(() => {
-    if (!q.data) return;
-    if (q.data.journey.pageDesign) {
-      const nextSnap = JSON.stringify(q.data.journey.pageDesign);
-      // Avoid overwriting in-progress unsaved edits on background React Query refetches.
-      if (!isDirty) {
-        setDesign(q.data.journey.pageDesign);
-        setSavedSnapshot(nextSnap);
-      }
-    }
+    savedBusinessRef.current = null;
+    setDesign(DEFAULT_PAGE_DESIGN);
+    setSavedSnapshot("");
+    setPreviewGender("");
+    setPreviewGenderAnswered(false);
+    setPreviewStyle(null);
+  }, [businessId]);
+
+  useEffect(() => {
+    if (!q.data || (q.data.business?.id && q.data.business.id !== businessId)) return;
     if (typeof q.data.business?.is_gender_specific === "boolean") {
       setIsGenderSpecific(q.data.business.is_gender_specific);
     }
     if (q.data.reviewSettings) {
       setPreviewOpts(writerDefaults(q.data.reviewSettings));
     }
-  }, [q.data, isDirty]);
+  }, [businessId, q.data]);
+
+  useEffect(() => {
+    if (!q.data || (q.data.business?.id && q.data.business.id !== businessId)) return;
+    if (!q.data.journey.pageDesign) return;
+    const nextSnap = JSON.stringify(q.data.journey.pageDesign);
+    // Avoid overwriting in-progress unsaved edits on background React Query refetches.
+    if (savedBusinessRef.current !== businessId || !isDirty) {
+      savedBusinessRef.current = businessId;
+      setDesign(q.data.journey.pageDesign);
+      setSavedSnapshot(nextSnap);
+    }
+  }, [businessId, q.data, isDirty]);
 
   const activeMeta = useMemo(() => getStyleMeta(design.style), [design.style]);
   const recommendedId = useMemo(
@@ -340,7 +354,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     [q.data?.services, previewGender, isGenderSpecific],
   );
   const previewShowsKids = useMemo(
-    () => Boolean(previewGender) && previewServices.some((s) => classifyServiceGender(s) === "kids"),
+    () => Boolean(previewGender) && previewServices.some((s) => serviceIncludesKids(s)),
     [previewGender, previewServices],
   );
 

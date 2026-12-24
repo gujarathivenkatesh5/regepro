@@ -90,7 +90,13 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
   }, [s.matchingServices, showAllServices, s.serviceQuery, s.serviceIds]);
 
   const hiddenServicesCount = Math.max(0, s.matchingServices.length - visibleServiceCards.length);
-  const shownChecklistItems = showAllChecklist ? s.visibleChecklist : s.visibleChecklist.slice(0, 8);
+  const shownChecklistItems = useMemo(() => {
+    if (showAllChecklist || s.visibleChecklist.length <= 8) return s.visibleChecklist;
+    const base = s.visibleChecklist.slice(0, 8);
+    const seen = new Set(base.map((c) => c.id));
+    const pinned = s.visibleChecklist.filter((c) => s.ticked.includes(c.id) && !seen.has(c.id));
+    return pinned.length ? [...base, ...pinned] : base;
+  }, [s.visibleChecklist, showAllChecklist, s.ticked]);
   const hiddenChecklistCount = Math.max(0, s.visibleChecklist.length - shownChecklistItems.length);
 
   const stepMeta: Record<StepId, { label: string; done: boolean }> = {

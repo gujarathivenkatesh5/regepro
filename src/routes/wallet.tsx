@@ -187,7 +187,11 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            {mobileMode === "signup" && <p className="text-xs text-muted-foreground">At least 8 characters with a letter and a number.</p>}
+            {mobileMode === "signup" ? (
+              <p className="text-xs text-muted-foreground">At least 8 characters with a letter and a number.</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Forgot your password? Contact the business or platform support to reset it.</p>
+            )}
           </div>
           <Button type="submit" variant="hero" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to my wallet"}
@@ -285,21 +289,24 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const tried = useRef<string | null>(null);
-  async function link(raw: string, quiet = false) {
+  async function link(raw: string, quiet = false): Promise<boolean> {
     const c = cardCodeFrom(raw);
-    if (!c) { toast.error("Enter the code shown under your card's QR"); return; }
+    if (!c) { toast.error("Enter the code shown under your card's QR"); return false; }
     setBusy(true);
     const { error } = await db.rpc("wallet_link_card", { _code: c });
     setBusy(false);
-    if (error) { toast.error(loyaltyErrorMessage(error)); return; }
+    if (error) { toast.error(loyaltyErrorMessage(error)); return false; }
     if (!quiet) toast.success("Card added to your wallet");
     setCode("");
     await qc.invalidateQueries({ queryKey: key });
+    return true;
   }
   useEffect(() => {
     if (!add || tried.current === add) return;
     tried.current = add;
-    void link(add).then(() => navigate({ to: "/wallet", search: {}, replace: true }));
+    void link(add).then((ok) => {
+      if (ok) void navigate({ to: "/wallet", search: {}, replace: true });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [add]);
   const cards = data ?? [];
@@ -331,7 +338,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!open || qr) return;
-    void QRCode.toDataURL(`${publicOrigin()}/stamp-card/${card.code}`, { width: 420, margin: 1, errorCorrectionLevel: "M" }).then(setQr);
+    void QRCode.toDataURL(`${publicOrigin()}/stamp-card/${card.code}`, { width: 420, margin: 1, errorCorrectionLevel: "M" }).then(setQr).catch(() => setQr(""));
   }, [open, qr, card.code]);
   async function remove() {
     if (!window.confirm("Remove this card from your wallet? The card and its stamps are kept.")) return;
@@ -347,7 +354,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
           <div className="min-w-0"><p className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground">{card.business_name}</p><p className="truncate text-base font-semibold">{card.program_name}</p><p className="truncate text-[13px] text-muted-foreground tabular-nums">{card.stamps} of {card.stamps_required} · {card.stamps_required - card.stamps} to go for {card.reward}</p></div>
           <ChevronDown className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
         </div>
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-alt"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round((card.stamps / card.stamps_required) * 100)}%`, ...accent?.bar }} /></div>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-alt"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100))}%`, ...accent?.bar }} /></div>
         {card.rewards_available > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-success"><Gift className="size-4" /> {card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready</p>}
         {!card.active && <p className="mt-2 text-xs text-muted-foreground">Paused by the business. Your stamps are kept.</p>}
         {card.frozen && <p className="mt-2 text-xs text-muted-foreground">On hold — stamps and rewards are paused for now. Your stamps are kept.</p>}

@@ -110,12 +110,16 @@ export function AttendanceInsightsScreen({ businessId, timezone }: ModuleProps) 
   const staffName = useStaffNames(businessId);
   const today = localDateIn(timezone ?? "Asia/Kolkata");
   const from = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
-  const { data, isLoading } = useQuery({ queryKey: ["att-insights", businessId, today], queryFn: async () => ((await db.from("attendance_records").select("id, staff_id, work_date, check_in_at, check_out_at, in_lat, in_lng, out_lat, out_lng, flags").eq("business_id", businessId).gte("work_date", from).limit(5000)).data ?? []) as AttRow[] });
+  const { data, isLoading, error } = useQuery({ queryKey: ["att-insights", businessId, today], queryFn: async () => {
+    const { data: rows, error: e } = await db.from("attendance_records").select("id, staff_id, work_date, check_in_at, check_out_at, in_lat, in_lng, out_lat, out_lng, flags").eq("business_id", businessId).gte("work_date", from).limit(5000);
+    if (e) throw e;
+    return (rows ?? []) as AttRow[];
+  } });
   const insights = useMemo(() => attendanceInsights(data ?? [], today), [data, today]);
   const name = (id: string) => staffName(id) ?? "Staff member";
   return (
     <SectionCard title="Attendance insights (last 30 days)" description="Patterns for a person to look at. Nothing here changes attendance or pay, and no one is penalised automatically — talk to the person first.">
-      {isLoading ? <Loader2 className="animate-spin" /> : insights.length === 0 ? <p className="text-sm text-muted-foreground">Nothing unusual found.</p> : (
+      {error ? <p className="text-sm text-destructive">{errorMessage(error)}</p> : isLoading ? <Loader2 className="animate-spin" /> : insights.length === 0 ? <p className="text-sm text-muted-foreground">Nothing unusual found.</p> : (
         <ul className="grid gap-2">{insights.map((x, i) => <li key={i} className="rounded-xl border border-border p-3 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{name(x.staff_id)}</span><StatusBadge value="pending" label={KIND_LABEL[x.kind]} /></div><p className="text-muted-foreground">{x.detail}</p><p className="text-xs text-muted-foreground">{x.dates.slice(0, 10).join(", ")}{x.dates.length > 10 ? "…" : ""}</p></li>)}</ul>
       )}
     </SectionCard>
@@ -132,19 +136,23 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
   const write = has(perms, "automation.manage");
   const staff = useStaffOptions(businessId);
-  const { data } = useQuery({ queryKey: ["automations", businessId], queryFn: async () => {
+  const { data, error } = useQuery({ queryKey: ["automations", businessId], queryFn: async () => {
     const [a, r, w] = await Promise.all([
       db.from("automations").select("*").eq("business_id", businessId).order("created_at"),
       db.from("automation_runs").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50),
       db.from("webhook_endpoints").select("id, url").eq("business_id", businessId),
     ]);
+    if (a.error) throw a.error;
+    if (r.error) throw r.error;
+    if (w.error) throw w.error;
     return { autos: (a.data ?? []) as Row[], runs: (r.data ?? []) as Row[], hooks: (w.data ?? []) as { id: string; url: string }[] };
   } });
   const [edit, setEdit] = useState<Row | "new" | null>(null);
   const [hideRuns, setHideRuns] = useState(false);
   const reload = () => qc.invalidateQueries({ queryKey: ["automations", businessId] });
-  async function toggle(r: Row, active: boolean) { const { error } = await db.from("automations").update({ active }).eq("id", r.id); if (error) toast.error(errorMessage(error)); else reload(); }
+  async function toggle(r: Row, active: boolean) { const { error: e } = await db.from("automations").update({ active }).eq("id", r.id); if (e) toast.error(errorMessage(e)); else reload(); }
   const names = new Map((data?.autos ?? []).map((a) => [a.id, String(a["name"])]));
+  if (error) return <p className="glass rounded-2xl p-6 text-sm text-destructive">{errorMessage(error)}</p>;
   return (
     <div className="grid gap-4">
       <SectionCard title="Automations" description="When something happens, check conditions, then run actions — now or after a delay. Each event runs an automation only once. Delayed steps and webhooks run every 15 minutes."
@@ -227,7 +235,11 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
     if (e) throw e; return (data ?? []) as Record<string, unknown>[];
   } });
   const result = useMemo(() => runReport(rows ?? [], cfg), [rows, cfg]);
-  const saved = useQuery({ queryKey: ["saved-reports", businessId], queryFn: async () => ((await db.from("saved_reports").select("*").eq("business_id", businessId).order("name")).data ?? []) as Row[] });
+  const saved = useQuery({ queryKey: ["saved-reports", businessId], queryFn: async () => {
+    const { data: rows, error: e } = await db.from("saved_reports").select("*").eq("business_id", businessId).order("name");
+    if (e) throw e;
+    return (rows ?? []) as Row[];
+  } });
   const [name, setName] = useState("");
   async function save() { const { error: e } = await db.from("saved_reports").insert({ business_id: businessId, name: name.trim() || `${ds.label} by ${cfg.groupBy}`, config: cfg }); if (e) toast.error(errorMessage(e)); else { setName(""); qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); toast.success("Saved"); } }
   const money = ds.metrics.find((m) => m.id === cfg.metric)?.money;
@@ -256,7 +268,7 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
       {has(perms, "reports.view") && (
         <SectionCard title="Saved reports">
           <div className="mb-3 flex gap-2"><Input aria-label="Report name" placeholder="Name this report" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /><Button variant="glass" onClick={save}><Save /> Save current</Button></div>
-          {(saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{saved.data!.map((s) => <li key={s.id} className="flex items-center justify-between"><button type="button" className="underline" onClick={() => setCfg(s["config"] as ReportConfig)}>{String(s["name"])}</button><Button size="icon" variant="ghost" aria-label={`Delete ${String(s["name"])}`} onClick={async () => { await db.from("saved_reports").delete().eq("id", s.id); qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); }}><Trash2 /></Button></li>)}</ul>}
+          {saved.error ? <p className="text-sm text-destructive">{errorMessage(saved.error)}</p> : (saved.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{saved.data!.map((s) => <li key={s.id} className="flex items-center justify-between"><button type="button" className="underline" onClick={() => setCfg(s["config"] as ReportConfig)}>{String(s["name"])}</button><Button size="icon" variant="ghost" aria-label={`Delete ${String(s["name"])}`} onClick={async () => { const { error: delErr } = await db.from("saved_reports").delete().eq("id", s.id); if (delErr) toast.error(errorMessage(delErr)); else qc.invalidateQueries({ queryKey: ["saved-reports", businessId] }); }}><Trash2 /></Button></li>)}</ul>}
         </SectionCard>
       )}
     </div>
@@ -270,8 +282,16 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
   const googleStatus = useServerFn(getGoogleStatus);
   const hooks = useQuery({ queryKey: ["secure-webhooks", businessId], queryFn: () => listHooks({ data: { businessId } }), enabled: write });
   const google = useQuery({ queryKey: ["google-status", businessId], queryFn: () => googleStatus({ data: { businessId } }), enabled: write });
-  const keys = useQuery({ queryKey: ["api-keys", businessId], queryFn: async () => ((await db.from("business_api_keys").select("id, label, prefix, scopes, last_used_at, revoked_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false })).data ?? []) as Row[], enabled: write });
-  const deliveries = useQuery({ queryKey: ["webhook-deliveries", businessId], queryFn: async () => ((await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30)).data ?? []) as Row[], enabled: write });
+  const keys = useQuery({ queryKey: ["api-keys", businessId], queryFn: async () => {
+    const { data, error } = await db.from("business_api_keys").select("id, label, prefix, scopes, last_used_at, revoked_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as Row[];
+  }, enabled: write });
+  const deliveries = useQuery({ queryKey: ["webhook-deliveries", businessId], queryFn: async () => {
+    const { data, error } = await db.from("webhook_deliveries").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(30);
+    if (error) throw error;
+    return (data ?? []) as Row[];
+  }, enabled: write });
   const [label, setLabel] = useState(""); const [leadsWrite, setLeadsWrite] = useState(false); const [shown, setShown] = useState<string | null>(null);
   const [search, setSearch] = useState(""); const [category, setCategory] = useState<string>("All categories");
   async function make() { try { const r = await create({ data: { businessId, label: label || "API key", scopes: leadsWrite ? ["read", "leads.write"] : ["read"] } }); setShown(r.key); setLabel(""); qc.invalidateQueries({ queryKey: ["api-keys", businessId] }); } catch (e) { toast.error(errorMessage(e)); } }
@@ -312,11 +332,12 @@ export function IntegrationsScreen({ businessId, perms }: ModuleProps) {
           <div className="mb-3 flex flex-wrap items-center gap-2"><Input aria-label="Key name" className="max-w-xs" placeholder="Key name, e.g. Website form" maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
             <label className="flex items-center gap-2 text-sm"><Switch checked={leadsWrite} onCheckedChange={setLeadsWrite} /> Can add leads</label><Button variant="hero" onClick={make}><KeyRound /> Create key</Button></div>
           {shown && <div className="mb-3 rounded-xl border border-primary p-3 text-sm"><p className="font-medium">Copy this key now — it won't be shown again.</p><code className="break-all">{shown}</code><div><Button size="sm" variant="glass" className="mt-2" onClick={async () => { if (await copyText(shown)) toast.success("Copied"); else toast.error("Could not copy"); }}><Copy /> Copy</Button></div></div>}
+          {keys.error && <p className="mb-2 text-sm text-destructive">{errorMessage(keys.error)}</p>}
           <ul className="grid gap-1 text-sm">{(keys.data ?? []).map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1"><span>{String(k["label"])} · <code>{String(k["prefix"])}…</code> · {(k["scopes"] as string[]).join(", ")}</span><span className="text-xs text-muted-foreground">{k["revoked_at"] ? "revoked" : k["last_used_at"] ? `used ${new Date(String(k["last_used_at"])).toLocaleString()}` : "never used"}</span>{!k["revoked_at"] && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => revoke(k.id)}>Revoke</Button>}</li>)}</ul>
         </SectionCard>
         <WebhookManager businessId={businessId} endpoints={hooks.data ?? []} loading={hooks.isLoading} onChanged={() => { void hooks.refetch(); void qc.invalidateQueries({ queryKey: ["webhook-deliveries", businessId] }); }} />
         <SectionCard title="Webhook log" description="Last 30 deliveries.">
-          {(deliveries.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{deliveries.data!.map((d) => <li key={d.id} className="flex justify-between gap-2"><span>{new Date(String(d["created_at"])).toLocaleString()} · {String(d["event"])}</span><StatusBadge value={d["ok"] ? "success" : "failed"} label={String(d["status_code"] ?? "error")} /></li>)}</ul>}
+          {deliveries.error ? <p className="text-sm text-destructive">{errorMessage(deliveries.error)}</p> : (deliveries.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None yet.</p> : <ul className="grid gap-1 text-sm">{deliveries.data!.map((d) => <li key={d.id} className="flex justify-between gap-2"><span>{new Date(String(d["created_at"])).toLocaleString()} · {String(d["event"])}</span><StatusBadge value={d["ok"] ? "success" : "failed"} label={String(d["status_code"] ?? "error")} /></li>)}</ul>}
         </SectionCard>
       </> : <p className="text-sm text-muted-foreground">API keys and webhooks need the “Manage API keys and webhooks” permission.</p>}
     </div>

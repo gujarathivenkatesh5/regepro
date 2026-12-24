@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { VoiceInput } from "@/components/manage/VoiceInput";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
-import { joinList } from "@/lib/review-rules";
+import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
@@ -139,13 +139,15 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
               </button>
               {s.visibleStaff.slice(0, 8).map((m) => {
                 const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
                 return (
                   <button
                     key={m.name}
                     type="button"
                     aria-pressed={on}
+                    disabled={disabled}
                     onClick={() => s.toggleStaffMember(m.name)}
-                    className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
+                    className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
                   >
                     {on && <Check className="size-3 text-primary" aria-hidden />}
                     <span>{m.name}</span>

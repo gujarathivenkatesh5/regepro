@@ -21,7 +21,7 @@ import {
 } from "./account-rules";
 
 const WRONG = "Wrong mobile number or password.";
-const EXISTS = "This mobile number already has an account. Switch to Sign in.";
+const SIGNUP_CONFLICT = "Unable to complete sign-up with this mobile number. Try signing in or contact support.";
 
 async function sha256(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -43,10 +43,11 @@ const mobileSignUpSchema = z.object({
 
 async function checkRateLimit(supabaseAdmin: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"], key: string) {
   const ip = getRequestHeader("cf-connecting-ip") ?? getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const { data: allowed } = await supabaseAdmin.rpc("allow_login_attempt", {
+  const { data: allowed, error } = await supabaseAdmin.rpc("allow_login_attempt", {
     _key_hash: await sha256(`wallet|${ip}|${key}`),
   });
-  if (allowed === false) throw new Error("Too many attempts. Please wait 15 minutes and try again.");
+  if (error != null) throw new Error(SIGN_IN_UNAVAILABLE);
+  if (allowed !== true) throw new Error("Too many attempts. Please wait 15 minutes and try again.");
 }
 
 export const walletSignInWithMobile = createServerFn({ method: "POST" })
@@ -113,10 +114,10 @@ export const walletSignUpWithMobile = createServerFn({ method: "POST" })
 
     const [{ data: ownerMatch, error: ownerErr }, { data: staffMatch, error: staffErr }] = await Promise.all([
       supabaseAdmin.from("owner_accounts").select("user_id").eq("mobile", normalized).limit(1).maybeSingle(),
-      supabaseAdmin.from("staff_members").select("id").eq("login_mobile", normalized).limit(1).maybeSingle(),
+      supabaseAdmin.from("staff_members").select("id").eq("login_mobile", normalized).is("deleted_at", null).limit(1).maybeSingle(),
     ]);
     if (ownerErr || staffErr) throw new Error(SIGN_IN_UNAVAILABLE);
-    if (ownerMatch || staffMatch) throw new Error(EXISTS);
+    if (ownerMatch || staffMatch) throw new Error(SIGNUP_CONFLICT);
 
     const loginEmail = mobileLoginEmail(normalized);
     const created = await supabaseAdmin.auth.admin.createUser({
@@ -129,7 +130,7 @@ export const walletSignUpWithMobile = createServerFn({ method: "POST" })
       },
     });
     if (created.error) {
-      if (/already|exists|registered/i.test(created.error.message)) throw new Error(EXISTS);
+      if (/already|exists|registered/i.test(created.error.message)) throw new Error(SIGNUP_CONFLICT);
       throw new Error("Couldn't create your wallet right now. Please try again.");
     }
 

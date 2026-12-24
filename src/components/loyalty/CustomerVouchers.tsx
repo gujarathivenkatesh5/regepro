@@ -12,15 +12,16 @@ import { SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
 import { ShareLink } from "@/components/operations/ShareLink";
 import { ScanDialog } from "@/components/loyalty/StampCards";
 import { pushWalletVoucher } from "@/lib/wallet.functions";
+import { deleteWalletItem, setWalletItemHold } from "@/lib/wallet-management.functions";
 import { db, errorMessage } from "@/lib/db";
 import { formatMoney } from "@/lib/crm-rules";
 import { canRedeem, offerText, usesLeft, VOUCHER_EVENT_LABEL, VOUCHER_STATE_LABEL, voucherCodeFrom, voucherErrorMessage, voucherState } from "@/lib/customer-vouchers";
 
 type Template = { id: string; code: string; description: string; discount_type: string; value: number; active: boolean };
 type CV = { id: string; name: string; phone: string; code: string; title: string; kind: string; discount_type: string | null; value: number | null; reward: string;
-  min_order: number; terms: string; valid_from: string | null; expires_at: string | null; max_uses: number; used_count: number; status: string; revoke_reason: string | null; issued_at: string };
+  min_order: number; terms: string; valid_from: string | null; expires_at: string | null; max_uses: number; used_count: number; status: string; revoke_reason: string | null; issued_at: string; frozen_at?: string | null; frozen_scope?: string | null };
 type CVEvent = { id: string; kind: string; amount: number; note: string; reverses_event_id: string | null; created_at: string };
-const COLS = "id, name, phone, code, title, kind, discount_type, value, reward, min_order, terms, valid_from, expires_at, max_uses, used_count, status, revoke_reason, issued_at";
+const COLS = "id, name, phone, code, title, kind, discount_type, value, reward, min_order, terms, valid_from, expires_at, max_uses, used_count, status, revoke_reason, issued_at, frozen_at, frozen_scope";
 
 /** Personal vouchers: issue to one customer, use at the counter, undo a use, cancel; each has its own private link and Wallet pass. */
 export function CustomerVouchers({ businessId, canWrite, canRedeemAtCounter, canCorrect, currency }: { businessId: string; canWrite: boolean; canRedeemAtCounter: boolean; canCorrect: boolean; currency: string }) {
@@ -166,8 +167,10 @@ function VoucherDialog({ code, canWrite, canCorrect, canUse, money, onClose, onC
   });
   const [bill, setBill] = useState("");
   const [busy, setBusy] = useState(false);
-  const [reasonFor, setReasonFor] = useState<{ kind: "undo"; eventId: string } | { kind: "revoke" } | null>(null);
+  const [reasonFor, setReasonFor] = useState<{ kind: "undo"; eventId: string } | { kind: "revoke" | "hold" | "activate" | "delete" } | null>(null);
   const pushWallet = useServerFn(pushWalletVoucher);
+  const holdVoucher = useServerFn(setWalletItemHold);
+  const deleteVoucher = useServerFn(deleteWalletItem);
   // Refresh the screen, then send the change to the customer's Google Wallet pass (the scheduled job retries anything missed).
   const reload = () => { void qc.invalidateQueries({ queryKey: key }); onChanged(); void pushWallet({ data: { code } }).catch(() => undefined); };
   const v = data?.v;
@@ -200,7 +203,13 @@ function VoucherDialog({ code, canWrite, canCorrect, canUse, money, onClose, onC
                 <Button variant="hero" disabled={busy || !canRedeem(v, amount)} onClick={() => void use()}><Ticket /> Use voucher</Button>
               </div>
             )}
-            {canCorrect && v.status === "active" && <Button variant="ghost" className="justify-self-start" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
+            <div className="flex flex-wrap gap-2">
+              {canCorrect && v.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "revoke" })}><Ban /> Cancel this voucher</Button>}
+              {canWrite && (v.frozen_at
+                ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                : <Button variant="outline" onClick={() => setReasonFor({ kind: "hold" })}>Put on hold</Button>)}
+              {canWrite && <Button variant="destructive" onClick={() => setReasonFor({ kind: "delete" })}>Delete voucher</Button>}
+            </div>
             {canWrite && <WalletSyncControl kind="voucher" code={code} />}
             <ShareLink path={`/my-voucher/${v.code}`} label="Customer's voucher link" fileName={`voucher-${v.code}`} />
             <div className="grid gap-1">
@@ -214,13 +223,27 @@ function VoucherDialog({ code, canWrite, canCorrect, canUse, money, onClose, onC
             </div>
           </div>
         )}
-        {reasonFor && v && <ReasonDialog title={reasonFor.kind === "revoke" ? "Cancel this voucher" : "Undo this use"}
-          hint={reasonFor.kind === "revoke" ? "The customer can't use it anymore and their Wallet pass turns off. This is recorded in the history." : "The use goes back on the voucher. This is recorded in the history."}
+        {reasonFor && v && <ReasonDialog title={reasonFor.kind === "revoke" ? "Cancel this voucher" : reasonFor.kind === "hold" ? "Put this voucher on hold" : reasonFor.kind === "activate" ? "Activate this voucher" : reasonFor.kind === "delete" ? "Permanently delete this voucher" : "Undo this use"}
+          hint={reasonFor.kind === "revoke" ? "The customer can't use it anymore and their Wallet pass turns off. This is recorded in the history." : reasonFor.kind === "hold" ? "Pauses redemption until activated again." : reasonFor.kind === "activate" ? "Releases the hold so this voucher can be used again." : reasonFor.kind === "delete" ? "Deletes this voucher and its history permanently (snapshot kept in Audit Logs)." : "The use goes back on the voucher. This is recorded in the history."}
           onClose={() => setReasonFor(null)}
           onSubmit={async (reason) => {
-            const res = reasonFor.kind === "revoke"
-              ? await db.rpc("customer_voucher_revoke", { _code: v.code, _reason: reason })
-              : await db.rpc("customer_voucher_reverse", { _event_id: reasonFor.eventId, _reason: reason });
+            if (reasonFor.kind === "hold" || reasonFor.kind === "activate") {
+              try {
+                await holdVoucher({ data: { kind: "voucher", id: v.id, hold: reasonFor.kind === "hold", reason } });
+                toast.success(reasonFor.kind === "hold" ? "Voucher put on hold" : "Voucher activated");
+                setReasonFor(null); reload(); return;
+              } catch (e) { toast.error(voucherErrorMessage(e)); return; }
+            }
+            if (reasonFor.kind === "delete") {
+              try {
+                await deleteVoucher({ data: { kind: "voucher", id: v.id, reason } });
+                toast.success("Voucher deleted");
+                setReasonFor(null); onChanged(); onClose(); return;
+              } catch (e) { toast.error(voucherErrorMessage(e)); return; }
+            }
+            const res = reasonFor.kind === "undo"
+              ? await db.rpc("customer_voucher_reverse", { _event_id: reasonFor.eventId, _reason: reason })
+              : await db.rpc("customer_voucher_revoke", { _code: v.code, _reason: reason });
             if (res.error) { toast.error(voucherErrorMessage(res.error)); return; }
             toast.success(reasonFor.kind === "revoke" ? "Voucher cancelled" : "Use undone");
             setReasonFor(null); reload();

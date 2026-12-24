@@ -49,6 +49,7 @@ const MESSAGES: Record<string, string> = {
   voucher_not_started: "This voucher isn't valid yet.",
   voucher_expired: "This voucher has expired.",
   voucher_used_up: "This voucher has already been used.",
+  loyalty_card_frozen: "This voucher is on hold. Release the hold first.",
   voucher_min_order: "The bill is below this voucher's minimum order.",
   already_reversed: "That use was already undone.",
   not_reversible: "Only a use can be undone.",

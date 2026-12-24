@@ -67,8 +67,8 @@ export const PLATFORM_PERMISSIONS = [
   { group: "Revoked & retired records", key: "revoked.delete", label: "Delete eligible revoked records", hint: "Move eligible revoked QR codes to Deleted (IDs are never reused)", read: false },
   { group: "Revoked & retired records", key: "revoked.export", label: "Export revoked records", hint: "Download revoked record lists", read: false },
   { group: "Revoked & retired records", key: "revoked.policy.manage", label: "Manage revocation policies", hint: "Reserved for retention and revocation rules", read: false },
-  { group: "Businesses & customers", key: "wallets.view", label: "View customer wallets", hint: "Search stamp cards across businesses and open a card's history (each opened card is logged)", read: true },
-  { group: "Businesses & customers", key: "wallets.manage", label: "Manage customer wallets", hint: "Freeze or unfreeze cards, correct stamps and rewards, remove a card from a wallet (reason required, logged)", read: false },
+  { group: "Businesses & customers", key: "wallets.view", label: "View customer wallets", hint: "Search stamp cards, visit packs, vouchers and balance cards across businesses and open history (each open is logged)", read: true },
+  { group: "Businesses & customers", key: "wallets.manage", label: "Manage customer wallets", hint: "Add, edit, hold or activate, unlink and delete stamp cards, visit packs, vouchers and balance cards (reason required, logged)", read: false },
   { group: "Admin team", key: "admins.manage", label: "Manage the admin team", hint: "Super Admin only: add, change and remove non-Super delegated admins", read: false },
 ] as const;
 

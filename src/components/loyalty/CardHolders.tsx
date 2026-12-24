@@ -11,6 +11,7 @@ import { SectionCard } from "@/components/manage/shared";
 import { db, errorMessage } from "@/lib/db";
 import { csvDownload } from "@/lib/bulk-qr/downloads";
 import { pushWalletCard } from "@/lib/wallet.functions";
+import { deleteWalletItem } from "@/lib/wallet-management.functions";
 import { loyaltyErrorMessage } from "@/lib/loyalty-stamps";
 import { CARD_EVENT_LABEL, HOLD_LABEL, cardHolderMessage, holdState, holderProblem, holdersCsvRows, reasonProblem, searchTerm, type HolderRow } from "@/lib/card-holders";
 import { OwnerCorrectionDialog } from "./OwnerCorrectionDialog";
@@ -164,11 +165,12 @@ function AddHolderDialog({ businessId, programs, onClose }: { businessId: string
   );
 }
 
-type Action = "hold" | "release" | "edit" | "unlink" | "correct";
+type Action = "hold" | "release" | "edit" | "unlink" | "correct" | "delete";
 
 function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onClose }: { businessId: string; cardId: string; canWrite: boolean; canCorrect: boolean; programs: ProgramLite[]; onClose: () => void }) {
   const refresh = useRefresh(businessId);
   const push = useServerFn(pushWalletCard);
+  const removeCard = useServerFn(deleteWalletItem);
   const [action, setAction] = useState<Action | null>(null);
   const [name, setName] = useState(""), [phone, setPhone] = useState("");
   const { data, error } = useQuery({
@@ -219,6 +221,7 @@ function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onCl
                   {canWrite && st === "active" && <Button size="sm" variant="outline" onClick={() => setAction("hold")}>Put on hold</Button>}
                   {canWrite && st === "owner_hold" && <Button size="sm" variant="outline" onClick={() => setAction("release")}>Release hold</Button>}
                   {canWrite && card.wallet_linked_at && <Button size="sm" variant="outline" onClick={() => setAction("unlink")}>Remove from wallet account</Button>}
+                  {canWrite && <Button size="sm" variant="destructive" onClick={() => setAction("delete")}>Delete card</Button>}
                 </div>
               )}
               <div>
@@ -244,6 +247,7 @@ function HolderDialog({ businessId, cardId, canWrite, canCorrect, programs, onCl
           </ReasonPrompt>
         )}
         {card && program && action === "correct" && <OwnerCorrectionDialog businessId={businessId} code={card.code} name={card.name} stamps={card.stamps} rewards={card.rewards_available} required={program.stamps_required} onClose={() => setAction(null)} onSaved={refresh} />}
+        {card && action === "delete" && <ReasonPrompt title="Permanently delete this card" hint="Deletes this stamp card and its history permanently (a JSON snapshot is kept in Audit Logs)." confirm="Delete card" onClose={() => setAction(null)} onConfirm={async (r) => { try { await removeCard({ data: { kind: "card", id: card.id, reason: r } }); toast.success("Card deleted"); refresh(); onClose(); return true; } catch (e) { toast.error(cardHolderMessage(e)); return false; } }} />}
       </DialogContent>
     </Dialog>
   );

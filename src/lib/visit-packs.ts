@@ -34,6 +34,7 @@ const MESSAGES: Record<string, string> = {
   pack_expired: "This pack has expired.",
   pack_refunded: "This pack was refunded and can't be used.",
   pack_not_enough_visits: "Not enough visits left in this pack.",
+  loyalty_card_frozen: "This pack is on hold. Release the hold first.",
   invalid_visits: "Use between 1 and 20 visits at a time.",
   already_reversed: "That visit was already undone.",
   not_reversible: "Only a used visit can be undone.",

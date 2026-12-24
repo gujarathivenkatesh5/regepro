@@ -17,6 +17,15 @@ describe("wallet corrections", () => {
     expect(applyAdjustment(card, 51, 0).ok).toBe(false);
     expect(applyAdjustment(card, 0, 11).ok).toBe(false);
   });
+  it("allows Master Admin larger corrections", () => {
+    expect(applyAdjustment(card, 500, 50, true)).toEqual({
+      ok: true,
+      stamps: 7,
+      rewardsAvailable: 101,
+      rewardsFromStamps: 50,
+    });
+    expect(applyAdjustment(card, 10001, 0, true).ok).toBe(false);
+  });
   it("needs a real reason", () => {
     expect(reasonProblem("  ok ")).not.toBeNull();
     expect(reasonProblem("Customer complaint")).toBeNull();
@@ -24,5 +33,6 @@ describe("wallet corrections", () => {
   it("masks phone numbers and explains database refusals", () => {
     expect(maskPhone("+91 98765 43210")).toBe("••••••3210");
     expect(walletAdminMessage({ message: "wallet_adjust_negative" })).toBe("That would take the card below zero.");
+    expect(walletAdminMessage({ message: "loyalty_platform_hold" })).toContain("Master Admin");
   });
 });

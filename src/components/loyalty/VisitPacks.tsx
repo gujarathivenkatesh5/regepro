@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { pushWalletPack } from "@/lib/wallet.functions";
+import { deleteWalletItem, setWalletItemHold } from "@/lib/wallet-management.functions";
 import { toast } from "sonner";
 import { Camera, Loader2, Package, RotateCcw, ShoppingBag, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,9 @@ import { ProgramLifecycle } from "./ProgramLifecycle";
 import { canUseVisits, PACK_EVENT_LABEL, PACK_STATE_LABEL, packCodeFrom, packErrorMessage, packState, remainingVisits } from "@/lib/visit-packs";
 
 type Program = { id: string; name: string; status?: string; reward: string; color: string; active: boolean; pack_visits: number; pack_price: number; pack_valid_days: number | null; visits_per_redeem: number };
-type Pack = { id: string; program_id: string; name: string; phone: string; code: string; visits_total: number; visits_used: number; price_paid: number; status: string; expires_at: string | null; refunded_amount: number | null; sold_at: string };
+type Pack = { id: string; program_id: string; name: string; phone: string; code: string; visits_total: number; visits_used: number; price_paid: number; status: string; expires_at: string | null; refunded_amount: number | null; sold_at: string; frozen_at?: string | null; frozen_scope?: string | null };
 type PackEvent = { id: string; kind: string; visits: number; amount: number; note: string; reverses_event_id: string | null; created_at: string };
-const PACK_COLS = "id, program_id, name, phone, code, visits_total, visits_used, price_paid, status, expires_at, refunded_amount, sold_at";
+const PACK_COLS = "id, program_id, name, phone, code, visits_total, visits_used, price_paid, status, expires_at, refunded_amount, sold_at, frozen_at, frozen_scope";
 
 /** Visit packs: sell at the counter, use visits, undo a visit, refund, renew; programme pause/resume; sold packs list. */
 export function VisitPacks({ businessId, canWrite, access, currency }: { businessId: string; canWrite: boolean; access: LoyaltyAccess; currency: string }) {
@@ -166,8 +167,10 @@ function PackDialog({ code, programs, canWrite, access, money, onClose, onChange
   const prog = data?.pack ? programs.get(data.pack.program_id) : undefined;
   const [count, setCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reasonFor, setReasonFor] = useState<{ kind: "undo"; eventId: string } | { kind: "refund" } | null>(null);
+  const [reasonFor, setReasonFor] = useState<{ kind: "undo"; eventId: string } | { kind: "refund" | "hold" | "activate" | "delete" } | null>(null);
   const pushWallet = useServerFn(pushWalletPack);
+  const holdPack = useServerFn(setWalletItemHold);
+  const deletePack = useServerFn(deleteWalletItem);
   // Refresh the screen, then send the change to the customer's Google Wallet pass (the scheduled job retries anything missed).
   const reload = () => { void qc.invalidateQueries({ queryKey: key }); onChanged(); if (data?.pack) void pushWallet({ data: { code: data.pack.code } }).catch(() => undefined); };
   async function use(n: number) {
@@ -200,6 +203,10 @@ function PackDialog({ code, programs, canWrite, access, money, onClose, onChange
                 <Button variant="hero" disabled={busy || !canUseVisits(pack, n)} onClick={() => void use(n)}><Package /> Use {n} visit{n > 1 ? "s" : ""}</Button></>}
                 {access.sell && <Button variant="glass" onClick={() => onRenew(pack)}><RotateCcw /> Sell another pack</Button>}
                 {access.correct && pack.status === "active" && <Button variant="ghost" onClick={() => setReasonFor({ kind: "refund" })}>Refund</Button>}
+                {canWrite && (pack.frozen_at
+                  ? <Button variant="outline" onClick={() => setReasonFor({ kind: "activate" })}>Activate (release hold)</Button>
+                  : <Button variant="outline" onClick={() => setReasonFor({ kind: "hold" })}>Put on hold</Button>)}
+                {canWrite && <Button variant="destructive" onClick={() => setReasonFor({ kind: "delete" })}>Delete pack</Button>}
               </div>
             )}
             {canWrite && <WalletSyncControl kind="pack" code={code} />}
@@ -215,12 +222,26 @@ function PackDialog({ code, programs, canWrite, access, money, onClose, onChange
             </div>
           </div>
         )}
-        {reasonFor && pack && <ReasonDialog title={reasonFor.kind === "refund" ? "Refund this pack" : "Undo this visit"} withAmount={reasonFor.kind === "refund" ? Number(pack.price_paid) : null} money={money}
+        {reasonFor && pack && <ReasonDialog title={reasonFor.kind === "refund" ? "Refund this pack" : reasonFor.kind === "hold" ? "Put this pack on hold" : reasonFor.kind === "activate" ? "Activate this pack" : reasonFor.kind === "delete" ? "Permanently delete this pack" : "Undo this visit"} withAmount={reasonFor.kind === "refund" ? Number(pack.price_paid) : null} money={money}
           onClose={() => setReasonFor(null)}
           onSubmit={async (reason, amount) => {
-            const res = reasonFor.kind === "refund"
-              ? await db.rpc("visit_pack_refund", { _code: pack.code, _amount: amount ?? 0, _reason: reason })
-              : await db.rpc("visit_pack_reverse", { _event_id: reasonFor.eventId, _reason: reason });
+            if (reasonFor.kind === "hold" || reasonFor.kind === "activate") {
+              try {
+                await holdPack({ data: { kind: "pack", id: pack.id, hold: reasonFor.kind === "hold", reason } });
+                toast.success(reasonFor.kind === "hold" ? "Pack put on hold" : "Pack activated");
+                setReasonFor(null); reload(); return true;
+              } catch (e) { toast.error(packErrorMessage(e)); return false; }
+            }
+            if (reasonFor.kind === "delete") {
+              try {
+                await deletePack({ data: { kind: "pack", id: pack.id, reason } });
+                toast.success("Pack deleted");
+                setReasonFor(null); onChanged(); onClose(); return true;
+              } catch (e) { toast.error(packErrorMessage(e)); return false; }
+            }
+            const res = reasonFor.kind === "undo"
+              ? await db.rpc("visit_pack_reverse", { _event_id: reasonFor.eventId, _reason: reason })
+              : await db.rpc("visit_pack_refund", { _code: pack.code, _amount: amount ?? 0, _reason: reason });
             if (res.error) { toast.error(packErrorMessage(res.error)); return false; }
             toast.success(reasonFor.kind === "refund" ? "Pack refunded — it can no longer be used" : "Visit undone");
             setReasonFor(null); reload(); return true;

@@ -786,6 +786,7 @@ function AdminPage() {
             <TabsContent value="wallets">
               <WalletManagementPanel
                 canManage={access.permissions.includes("wallets.manage") || access.master}
+                isMaster={access.master}
               />
             </TabsContent>
             <TabsContent value="digital_wallets">

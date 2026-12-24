@@ -24,6 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { SectionCard } from "@/components/manage/shared";
+import { WalletManagementPanel } from "@/components/admin/WalletManagementPanel";
 import {
   listBusinessWalletPasses,
   retryOwnerWallet,
@@ -97,7 +98,9 @@ export function BusinessWalletPassesPanel({
   });
 
   return (
-    <SectionCard
+    <div className="grid gap-4">
+      <WalletManagementPanel businessId={businessId} canManage={canManage} />
+      <SectionCard
       title="Customer Wallet Passes (Apple & Google Wallet)"
       description="Monitor every Wallet pass issued by your business, inspect sync status, and re-sync customer passes. Web cards keep working even when native wallets are not enabled."
       actions={
@@ -266,5 +269,6 @@ export function BusinessWalletPassesPanel({
         )}
       </div>
     </SectionCard>
+    </div>
   );
 }

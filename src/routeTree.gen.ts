@@ -21,6 +21,7 @@ import { Route as FeaturesRouteImport } from './routes/features'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as LoyaltyCheckinRouteImport } from './routes/loyalty-checkin'
+import { Route as MarketingGuideRouteImport } from './routes/marketing-guide'
 import { Route as PartnersRouteImport } from './routes/partners'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -192,6 +193,11 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
 const LoyaltyCheckinRoute = LoyaltyCheckinRouteImport.update({
   id: '/loyalty-checkin',
   path: '/loyalty-checkin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketingGuideRoute = MarketingGuideRouteImport.update({
+  id: '/marketing-guide',
+  path: '/marketing-guide',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PartnersRoute = PartnersRouteImport.update({
@@ -798,6 +804,7 @@ export interface FileRoutesByFullPath {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/marketing-guide': typeof MarketingGuideRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
@@ -924,6 +931,7 @@ export interface FileRoutesByTo {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/marketing-guide': typeof MarketingGuideRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
@@ -1052,6 +1060,7 @@ export interface FileRoutesById {
   '/help': typeof HelpRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/loyalty-checkin': typeof LoyaltyCheckinRoute
+  '/marketing-guide': typeof MarketingGuideRoute
   '/partners': typeof PartnersRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
@@ -1180,6 +1189,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/marketing-guide'
     | '/partners'
     | '/pricing'
     | '/privacy'
@@ -1306,6 +1316,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/marketing-guide'
     | '/partners'
     | '/pricing'
     | '/privacy'
@@ -1433,6 +1444,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/llms.txt'
     | '/loyalty-checkin'
+    | '/marketing-guide'
     | '/partners'
     | '/pricing'
     | '/privacy'
@@ -1561,6 +1573,7 @@ export interface RootRouteChildren {
   HelpRoute: typeof HelpRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   LoyaltyCheckinRoute: typeof LoyaltyCheckinRoute
+  MarketingGuideRoute: typeof MarketingGuideRoute
   PartnersRoute: typeof PartnersRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -1741,6 +1754,13 @@ declare module '@tanstack/react-router' {
       path: '/loyalty-checkin'
       fullPath: '/loyalty-checkin'
       preLoaderRoute: typeof LoyaltyCheckinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketing-guide': {
+      id: '/marketing-guide'
+      path: '/marketing-guide'
+      fullPath: '/marketing-guide'
+      preLoaderRoute: typeof MarketingGuideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/partners': {
@@ -2600,6 +2620,7 @@ const rootRouteChildren: RootRouteChildren = {
   HelpRoute: HelpRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   LoyaltyCheckinRoute: LoyaltyCheckinRoute,
+  MarketingGuideRoute: MarketingGuideRoute,
   PartnersRoute: PartnersRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,

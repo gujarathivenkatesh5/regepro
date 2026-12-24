@@ -18,6 +18,8 @@ export function llmsText(): string {
     `- [Industries](${SITE_URL}/industries): how it fits different business types`,
     `- [Products](${SITE_URL}/products): every product and service`,
     `- [FAQ](${SITE_URL}/faq): common questions`,
+    `- [Email, SMS & WhatsApp Marketing Guide](${SITE_URL}/marketing-guide): complete public handbook for businesses, agencies, affiliates, student ambassadors, and marketing teams`,
+    `- [Partners](${SITE_URL}/partners) · [Affiliate Programme](${SITE_URL}/affiliate-program)`,
     `- [About](${SITE_URL}/about) · [Contact](${SITE_URL}/contact)`,
     `- [Privacy](${SITE_URL}/privacy) · [Terms](${SITE_URL}/terms) · [Refund policy](${SITE_URL}/refund-policy)`, "",
     "## Plans",

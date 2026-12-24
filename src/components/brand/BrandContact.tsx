@@ -51,6 +51,7 @@ export function SiteHeader() {
     { to: "/products", label: "Products" }, { to: "/features", label: "Features" },
     { to: "/industries", label: "Industries" }, { to: "/pricing", label: "Pricing" },
     { to: "/audit", label: "Free Audit" }, { to: "/partners", label: "Partners" },
+    { to: "/marketing-guide", label: "Marketing Guide" },
     { to: "/blog", label: "Blog" }, { to: "/about", label: "About" }, { to: "/contact", label: "Contact" },
   ] as const;
   return (
@@ -126,6 +127,7 @@ export function SiteFooter() {
           <Link to="/audit" className="block text-muted-foreground hover:text-foreground">Free Review &amp; Presence Audit</Link>
           <Link to="/partners" className="block text-muted-foreground hover:text-foreground">Agency &amp; White-Label Partners</Link>
           <Link to="/affiliate-program" className="block text-muted-foreground hover:text-foreground">Affiliate Programme</Link>
+          <Link to="/marketing-guide" className="block text-muted-foreground hover:text-foreground">Email, SMS &amp; WhatsApp Guide</Link>
           <Link to="/faq" className="block text-muted-foreground hover:text-foreground">FAQ</Link>
           <Link to="/about" className="block text-muted-foreground hover:text-foreground">About us</Link>
           <Link to="/contact" className="block text-muted-foreground hover:text-foreground">Request a Free Consultation</Link>

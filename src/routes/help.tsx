@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BookOpen, HelpCircle, MessageCircle, QrCode, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, HelpCircle, Megaphone, MessageCircle, QrCode, ShieldCheck, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
@@ -29,6 +29,7 @@ const GUIDES = [
   { icon: QrCode, title: "2. Share review & staff QR cards", text: "Download printable business and staff QR cards so customers can leave authentic Google reviews or private feedback." },
   { icon: BookOpen, title: "3. Run daily operations", text: "Track leads, quotations, bookings, attendance, promotions and AI Chat from one dashboard." },
   { icon: ShieldCheck, title: "4. Manage access & safety", text: "Assign custom staff roles, branch permissions and recovery controls without sharing owner credentials." },
+  { icon: Megaphone, title: "5. Email, SMS & WhatsApp guide", text: "Complete basics-to-depth handbook with templates for businesses, agencies, affiliates, student ambassadors, and marketers." },
 ];
 
 function HelpPage() {
@@ -42,6 +43,7 @@ function HelpPage() {
           <p className="mt-3 max-w-2xl text-muted-foreground">Quick-start guides for setting up ReviewGeniePro, plus direct ways to reach our support team.</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild variant="hero"><Link to="/faq"><HelpCircle /> Browse FAQ</Link></Button>
+            <Button asChild variant="glass"><Link to="/marketing-guide"><Megaphone /> Marketing Guide</Link></Button>
             <Button asChild variant="glass"><Link to="/contact"><MessageCircle /> Contact support</Link></Button>
             <Button asChild variant="ghost"><Link to="/auth">Sign in to dashboard</Link></Button>
           </div>

@@ -74,6 +74,42 @@ export const BLOG_POSTS: BlogPost[] = [
       { heading: "Approve, then lock", paragraphs: ["Once a month's payroll is approved, lock it. Changes should need a deliberate reopen, so payslips stay trustworthy."] },
     ],
   },
+  {
+    slug: "email-sms-whatsapp-marketing-guide-for-local-businesses",
+    title: "Email, SMS & WhatsApp marketing: which channel to use and when",
+    description: "A practical comparison of Email, SMS, and WhatsApp for local shops, clinics, salons, hotels, and growing brands — basics to execution.",
+    category: "Marketing", published: "2026-12-24", readMinutes: 6,
+    related: ["email-sms-whatsapp-marketing", "qr-review-marketing", "digital-business-card"],
+    sections: [
+      { heading: "Pick the channel that fits the moment", paragraphs: ["Use WhatsApp for warm two-way conversations, review invites, digital shop enquiries, and voucher share cards. Use SMS for short, urgent alerts and appointment reminders that must reach phones even without data. Use Email for detailed quotes, gift cards, invoices, onboarding packets, and B2B proposals."] },
+      { heading: "Start simple before connecting APIs", paragraphs: ["Begin with permanent QR codes and consented one-tap WhatsApp/SMS links — zero API approval delay. Add SMTP/Resend for direct email delivery, DLT-registered SMS gateways for automated reminders, and Meta WhatsApp Cloud API only when volume justifies approved templates."] },
+      { heading: "Keep every message respectful and measurable", paragraphs: ["Always match the customer's language, keep one clear link per message, tag campaigns with ?src= codes, and never tie discounts to positive ratings or hide low ratings from Google."] },
+    ],
+  },
+  {
+    slug: "whatsapp-sms-dlt-consent-rules-india",
+    title: "Consent, TRAI DLT, SPF/DKIM & WhatsApp template rules explained simply",
+    description: "Plain-language compliance checklist for sending Email, SMS, and WhatsApp campaigns safely in India and abroad.",
+    category: "Marketing", published: "2026-12-24", readMinutes: 5,
+    related: ["email-sms-whatsapp-marketing"],
+    sections: [
+      { heading: "Email deliverability relies on DNS trust", paragraphs: ["Configure SPF, DKIM, and DMARC on your sending domain so Gmail and Outlook trust your messages. Honor unsubscribe requests immediately and never email scraped or purchased lists."] },
+      { heading: "India SMS automation requires TRAI DLT", paragraphs: ["Register your Principal Entity ID, 6-character Header (Sender ID), and exact message Templates on a DLT portal before automated sends. Watch character encoding: English GSM-7 fits 160 characters per credit, while Indian scripts use Unicode at 70 characters per credit."] },
+      { heading: "WhatsApp rewards opt-ins and penalizes spam", paragraphs: ["Free-form replies are allowed inside a 24-hour customer service window. Starting new conversations via WhatsApp Cloud API requires Meta-approved templates (Utility, Marketing, or Authentication) and strong user quality ratings. Avoid unofficial blast tools."] },
+    ],
+  },
+  {
+    slug: "agency-affiliate-student-ambassador-growth-guide",
+    title: "Marketing playbooks for agencies, affiliates & student ambassadors",
+    description: "How agencies, referral partners, and college students introduce ReviewGeniePro ethically using live QR demos, audits, and follow-ups.",
+    category: "Marketing", published: "2026-12-24", readMinutes: 5,
+    related: ["email-sms-whatsapp-marketing", "student-ambassadors", "qr-review-marketing"],
+    sections: [
+      { heading: "Agencies & white-label partners", paragraphs: ["Lead with a free Presence Audit or 30-second mobile QR demo instead of cold software pitches. Keep every client's contact list, DLT header, Meta account, and email domain isolated inside their own workspace, and report real scans, replies, leads, and redemptions monthly."] },
+      { heading: "Affiliates & referral partners", paragraphs: ["Pick one or two niches you know well, record short screen walkthroughs of real features, disclose your referral link openly, and earn commission on real completed payments within the attribution window."] },
+      { heading: "Student ambassadors & campus field sales", paragraphs: ["Our dedicated in-app Student Ambassador management module is planned and not built yet, so students start today via the live Affiliate Programme. Visit nearby shops safely during off-peak hours, let owners test the demo QR on their own phone, follow up politely with permission, and never collect cash fees personally."] },
+    ],
+  },
 ];
 
 export function postBySlug(slug: string) { return BLOG_POSTS.find((p) => p.slug === slug); }

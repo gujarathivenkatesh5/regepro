@@ -178,6 +178,29 @@ export const CATALOG: CatalogItem[] = [
     industries: [], related: ["business-growth-os"],
     faqs: [{ q: "Does it work alongside billing and orders?", a: "Yes. Inventory and finance records live in the same workspace as your orders, bookings and CRM." }],
   },
+  {
+    slug: "email-sms-whatsapp-marketing", name: "Email, SMS & WhatsApp Marketing", kind: "product", category: "Marketing", status: "live",
+    tagline: "Consented invitations, reminders, QR shares, and voucher outreach across three channels",
+    description: "Reach customers with direct email invitations and offer cards (SMTP/Resend), one-tap consented SMS and WhatsApp handoffs in five languages, Universal QR codes, digital shop enquiries, and optional SMS gateway / Meta WhatsApp Cloud API integration.",
+    features: ["Direct review invitation & gift card emails with SPF/DMARC checks (requires SMTP or Resend)", "Consented one-tap WhatsApp & SMS handoffs with opt-out and CRM consent checks", "WhatsApp & SMS QR codes, digital card CTAs, and referral/voucher PNG share cards", "Optional HTTPS SMS gateway (DLT-ready) and Meta WhatsApp Cloud API hooks"],
+    benefits: ["Connect offline QR visits to friendly follow-ups", "Respect customer consent and regional language preferences", "Keep honest separation between instant share flows and API-based automation"],
+    howItWorks: ["Add your WhatsApp, phone, and email details in Business Setup", "Prepare consented invitations or share vouchers/cards in one tap", "Optionally connect SMTP/Resend, SMS/DLT gateway, or Meta Cloud API for automated alerts"],
+    industries: [], related: ["qr-review-marketing", "ai-content-studio", "digital-business-card"],
+    faqs: [
+      { q: "Do I need API keys to use WhatsApp and SMS invitations?", a: "No. One-tap consented wa.me and sms: handoffs plus QR codes work right away. Automated server-sent alerts require your own SMS/DLT gateway or Meta WhatsApp Cloud API credentials." },
+      { q: "Is a drag-and-drop bulk newsletter builder included?", a: "Not yet. Email today powers review invitations, gift cards/vouchers, account/onboarding mail, white-label agency senders, and domain testing." },
+    ],
+  },
+  {
+    slug: "student-ambassadors", name: "Student Ambassadors & Field Sales", kind: "service", category: "Partners", status: "coming_soon",
+    tagline: "Dedicated campus applications, field territories and leaderboards (planned)",
+    description: "Planned: a dedicated in-app Student Ambassador management module for campus applications, assigned local leads, and field-sales milestones. Not built yet — today students and field reps join the live Affiliate Programme.",
+    features: ["Campus applications & territories (planned)", "Field-sales milestones & leaderboards (planned)", "Live alternative today: personal link, QR code & commission via Affiliate Programme"],
+    benefits: ["Learn practical digital marketing with local businesses", "Transparent tracking on real paid plans via the live Affiliate Programme"],
+    howItWorks: ["Read the Marketing Guide to prepare your local demo", "Apply via /affiliate-program to start today", "Dedicated ambassador workflows launch in a future update"],
+    industries: [], related: ["email-sms-whatsapp-marketing", "qr-review-marketing"],
+    faqs: [{ q: "Can students participate right now?", a: "Yes — through the live Affiliate Programme (/affiliate-program). Only the dedicated campus management module is planned." }],
+  },
 ];
 
 export function catalogBySlug(slug: string): CatalogItem | undefined {

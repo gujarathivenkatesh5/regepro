@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BarChart3, Building2, CalendarCheck, FileText, Globe, MessageSquareLock, QrCode, Reply, Sparkles, Star, Users, Workflow } from "lucide-react";
+import { BarChart3, Building2, CalendarCheck, FileText, Globe, Handshake, Mail, MessageCircle, MessageSquare, MessageSquareLock, QrCode, Reply, Sparkles, Star, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
@@ -41,6 +41,10 @@ const GROUPS = [
       { icon: Globe, name: "Landing page builder", text: "Templates, an AI writer and enquiry forms on fast public pages with search-friendly titles." },
       { icon: Sparkles, name: "AI content studio & AI Chat", text: "Saved AI Chat workspaces, social posts, offers and messages written from your real business details — with support for your own AI provider keys." },
       { icon: FileText, name: "Promotions, offers & digital card", text: "Claimable promotional offers with redemption tracking, plus a shareable digital business card with one-tap call and directions." },
+      { icon: Mail, name: "Email marketing & invitations", text: "Direct consented review invitations, gift card and voucher emails, branded white-label senders, background delivery queue, and DNS SPF/DMARC/MX checks (requires SMTP or Resend)." },
+      { icon: MessageSquare, name: "SMS marketing & DLT readiness", text: "One-tap consented SMS review handoffs in 5 languages, SMS QR codes, bulk campaign contact import, and optional SMS gateway webhook support for DLT-approved automated alerts." },
+      { icon: MessageCircle, name: "WhatsApp marketing & share flows", text: "Consented WhatsApp invitations, WhatsApp QR codes, digital shop enquiries, voucher/referral PNG share cards, booking reminders, and optional Meta Cloud API integration." },
+      { icon: Handshake, name: "Agencies, affiliates & ambassadors", text: "Live white-label partner storefronts and affiliate commission programme with QR tracking; dedicated Student Ambassador portal is planned (students start via Affiliates today)." },
     ],
   },
   {
@@ -90,6 +94,7 @@ function FeaturesPage() {
           <div><h2 className="text-2xl font-bold">Get Started Today</h2><p className="mt-1 text-muted-foreground">7-day free trial. Set up in minutes.</p></div>
           <div className="flex flex-wrap gap-3">
             <Button asChild variant="hero"><Link to="/register">Start free trial</Link></Button>
+            <Button asChild variant="glass"><Link to="/marketing-guide">Email, SMS &amp; WhatsApp Guide</Link></Button>
             <Button asChild variant="outline"><Link to="/contact">Request a Free Consultation</Link></Button>
           </div>
         </section>

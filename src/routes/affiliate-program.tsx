@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BadgeIndianRupee, Calculator, Link2, QrCode, ShieldCheck, Wallet } from "lucide-react";
+import { BadgeIndianRupee, Calculator, GraduationCap, Link2, QrCode, ShieldCheck, Wallet } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +98,11 @@ function AffiliateProgramPage() {
         </section>
         <section className="grid gap-4 sm:grid-cols-2">
           {STEPS.map((s) => <div key={s.title} className="rounded-xl border border-border bg-card p-5"><s.icon className="mb-3 size-6 text-primary" aria-hidden /><h2 className="font-semibold">{s.title}</h2><p className="mt-1 text-sm text-muted-foreground">{s.body}</p></div>)}
+        </section>
+        <section className="grid gap-3 rounded-xl border border-primary/30 bg-primary/5 p-5 text-sm">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-foreground"><GraduationCap className="size-5 text-primary" aria-hidden />Student Ambassadors &amp; Field Sales</h2>
+          <p className="text-muted-foreground">Our dedicated in-app Student Ambassador module (campus applications, territories, and leaderboards) is planned and not built yet. Today, college students and field reps can join the live Affiliate Programme above to get a personal referral link, downloadable QR code, and commission tracking on real paid plans.</p>
+          <div><Button asChild size="sm" variant="outline"><Link to="/marketing-guide">Read the Student Ambassador &amp; Marketing Guide</Link></Button></div>
         </section>
         <section className="grid gap-2 rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
           <h2 className="flex items-center gap-2 text-base font-semibold text-foreground"><QrCode className="size-5" aria-hidden />Fair rules</h2>

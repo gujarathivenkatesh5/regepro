@@ -6,7 +6,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
-import { BadgeCheck, Loader2, MailCheck } from "lucide-react";
+import { BadgeCheck, Loader2, MailCheck, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -20,14 +20,16 @@ import { BUSINESS_TYPES } from "@/lib/business-types";
 import { PUBLIC_PLANS } from "@/lib/pricing";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { isValidMobile } from "@/lib/account-rules";
-import { attachReferral } from "@/lib/growth-owner.functions";
+import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
+import { previewPromoCode, type PublicPromoPreview } from "@/lib/promo-public.functions";
+import { clearPromoCode, parsePromoCode } from "@/lib/promo-capture";
 import { cleanCampaignCode } from "@/lib/brand-contact";
-import { createBusiness, referralFor, type NewBusiness } from "@/lib/register-business";
+import { createBusiness, promoFor, referralFor, type NewBusiness } from "@/lib/register-business";
 
 export const Route = createFileRoute("/register")({
   staticData: { sitemap: true },
-  validateSearch: (s: Record<string, unknown>): { plan?: string; months?: 1 | 12; src?: string } => {
-    const out: { plan?: string; months?: 1 | 12; src?: string } = {};
+  validateSearch: (s: Record<string, unknown>): { plan?: string; months?: 1 | 12; src?: string; code?: string } => {
+    const out: { plan?: string; months?: 1 | 12; src?: string; code?: string } = {};
     if (typeof s["plan"] === "string" && s["plan"]) out.plan = String(s["plan"]).slice(0, 30);
     const m = Number(s["months"]);
     if (m === 12 || s["months"] === "12") out.months = 12;
@@ -35,6 +37,13 @@ export const Route = createFileRoute("/register")({
     if (typeof s["src"] === "string" && s["src"]) {
       const cleaned = cleanCampaignCode(s["src"]);
       if (cleaned) out.src = cleaned;
+    }
+    for (const k of ["code", "promo", "voucher", "offer"] as const) {
+      const pc = typeof s[k] === "string" ? parsePromoCode(s[k] as string) : null;
+      if (pc) {
+        out.code = pc;
+        break;
+      }
     }
     return out;
   },
@@ -66,11 +75,13 @@ const schema = z.object({
 });
 
 function RegisterPage() {
-  const { plan: planParam, months: monthsParam } = Route.useSearch();
+  const { plan: planParam, months: monthsParam, code: codeParam } = Route.useSearch();
   const billingMonths: 1 | 12 = monthsParam === 12 ? 12 : 1;
   const navigate = useNavigate();
   const { user, loading } = useSession();
   const attach = useServerFn(attachReferral);
+  const applyPromoFn = useServerFn(applySignupPromoCode);
+  const checkPromoFn = useServerFn(previewPromoCode);
   const lookup = useServerFn(findLocationPublic);
   const [geo, setGeo] = useState<Pick<BusinessLocation, "latitude" | "longitude" | "postalCode" | "timezone"> | null>(null);
   const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
@@ -89,14 +100,41 @@ function RegisterPage() {
   const [otp, setOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const [ref, setRef] = useState<string | null>(null);
+  const [promoInput, setPromoInput] = useState("");
+  const [promoPreview, setPromoPreview] = useState<PublicPromoPreview | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
   useEffect(() => {
     if (cooldown <= 0) return;
     const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearTimeout(t);
   }, [cooldown]);
   useEffect(() => { setRef(referralFor(null)); }, []);
+  useEffect(() => {
+    const initial = promoFor(codeParam, null);
+    if (!initial) return;
+    setPromoInput(initial);
+    void checkPromoFn({ data: { code: initial } }).then(setPromoPreview).catch(() => undefined);
+  }, [codeParam, checkPromoFn]);
   useEffect(() => { if (user?.email && !f.email) setF((p) => ({ ...p, email: user.email ?? "" })); }, [user, f.email]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  async function verifyPromoCode() {
+    const clean = parsePromoCode(promoInput);
+    if (!clean) {
+      setPromoPreview({ valid: false, code: promoInput.trim().toUpperCase(), reason: "Enter a valid 4–40 character code." });
+      return;
+    }
+    setCheckingPromo(true);
+    try {
+      const res = await checkPromoFn({ data: { code: clean } });
+      setPromoPreview(res);
+      if (res.valid) toast.success(`Offer ready: ${res.label}`);
+    } catch (e) {
+      setPromoPreview({ valid: false, code: clean, reason: e instanceof Error ? e.message : "Couldn't check code." });
+    } finally {
+      setCheckingPromo(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -109,7 +147,8 @@ function RegisterPage() {
       if (f.password !== f.confirm) { toast.error("Passwords don't match"); return; }
     }
     if (!terms || !privacy) { toast.error("Please accept the Terms and Conditions and the Privacy Policy"); return; }
-    const business: NewBusiness = { ...parsed.data, whatsapp, plan, months: billingMonths, ...(geo ? { latitude: geo.latitude, longitude: geo.longitude, postalCode: geo.postalCode, timezone: geo.timezone } : {}) };
+    const cleanPromo = parsePromoCode(promoPreview?.valid ? promoPreview.code : promoInput) ?? undefined;
+    const business: NewBusiness = { ...parsed.data, whatsapp, plan, months: billingMonths, ...(cleanPromo ? { promoCode: cleanPromo } : {}), ...(geo ? { latitude: geo.latitude, longitude: geo.longitude, postalCode: geo.postalCode, timezone: geo.timezone } : {}) };
     setBusy(true);
     try {
       if (user) { await finish(business); return; }
@@ -117,12 +156,12 @@ function RegisterPage() {
         email: parsed.data.email, password: f.password,
         options: {
           emailRedirectTo: `${window.location.origin}/dashboard`,
-          // Saved on the account so the business and partner credit are created after email confirmation, even on another device.
-          data: { full_name: parsed.data.ownerName, phone: parsed.data.phone, ref_code: ref, pending_business: business, terms_accepted_at: new Date().toISOString() },
+          // Saved on the account so the business, partner credit and promo code survive email confirmation on another device.
+          data: { full_name: parsed.data.ownerName, phone: parsed.data.phone, ref_code: ref, pending_promo_code: cleanPromo ?? null, pending_business: business, terms_accepted_at: new Date().toISOString() },
         },
       });
       if (error) throw error;
-      if (data.session) await finish(business, ref);
+      if (data.session) await finish(business, ref, cleanPromo);
       else {
         setPendingBiz(business);
         setOtp("");
@@ -134,12 +173,21 @@ function RegisterPage() {
     } finally { setBusy(false); }
   }
 
-  async function finish(business: NewBusiness, metaRef?: string | null) {
-    const { id, referral } = await createBusiness(business, attach, metaRef ?? user?.user_metadata?.["ref_code"]);
-    await supabase.auth.updateUser({ data: { pending_business: null } }).catch(() => undefined);
+  async function finish(business: NewBusiness, metaRef?: string | null, metaPromo?: string | null) {
+    const { id, referral, promo } = await createBusiness(business, attach, metaRef ?? user?.user_metadata?.["ref_code"], applyPromoFn, metaPromo ?? user?.user_metadata?.["pending_promo_code"]);
+    await supabase.auth.updateUser({ data: { pending_business: null, pending_promo_code: null } }).catch(() => undefined);
     if (referral === "attached") toast.success("Partner referral applied");
+    if (promo?.mode === "redeemed") toast.success(`Offer code ${promo.code} applied to your trial account`);
+    else if (promo?.mode === "checkout") toast.success(`Offer code ${promo.code} saved for checkout (${promo.label ?? "discount"})`);
     toast.success("Business registered — waiting for admin approval before going live");
-    navigate({ to: "/manage/$businessId", params: { businessId: id }, search: plan !== "free" ? { tab: "plan", plan, months: billingMonths } : { tab: "setup" } });
+    const checkoutCode = promo?.mode === "checkout" ? promo.code : undefined;
+    navigate({
+      to: "/manage/$businessId",
+      params: { businessId: id },
+      search: plan !== "free"
+        ? { tab: "plan", plan, months: billingMonths, ...(checkoutCode ? { code: checkoutCode } : {}) }
+        : { tab: "setup" },
+    });
   }
 
   async function verifySignupOtp(e: FormEvent) {
@@ -280,6 +328,38 @@ function RegisterPage() {
               <SelectTrigger id="rg-plan" aria-label="Subscription plan"><SelectValue /></SelectTrigger>
               <SelectContent>{SIGNUP_PLANS.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}{p.price ? ` — ₹${p.price}/month` : " — free trial"}</SelectItem>)}</SelectContent>
             </Select></div>
+          <div className="grid gap-1.5 sm:max-w-md">
+            <Label htmlFor="rg-promo" className="flex items-center gap-1.5"><Tag className="size-3.5 text-primary" /> Offer, coupon or voucher code (optional)</Label>
+            <div className="flex gap-2">
+              <Input
+                id="rg-promo"
+                placeholder="e.g. WELCOME20 or GIFT-XXXX"
+                maxLength={40}
+                value={promoInput}
+                onChange={(e) => {
+                  const next = e.target.value.toUpperCase();
+                  setPromoInput(next);
+                  if (promoPreview) setPromoPreview(null);
+                }}
+              />
+              <Button type="button" variant="glass" disabled={checkingPromo || promoInput.trim().length < 4} onClick={() => void verifyPromoCode()}>
+                {checkingPromo ? <Loader2 className="animate-spin" /> : "Apply"}
+              </Button>
+              {(promoInput || promoPreview) && (
+                <Button type="button" variant="ghost" onClick={() => { setPromoInput(""); setPromoPreview(null); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>
+                  Clear
+                </Button>
+              )}
+            </div>
+            {promoPreview && (
+              <p className={`text-xs ${promoPreview.valid ? "text-primary font-medium" : "text-destructive"}`}>
+                {promoPreview.valid
+                  ? `${promoPreview.code}: ${promoPreview.label} · works alongside your free trial${promoPreview.appliesAt === "checkout" ? " (deducted before Razorpay checkout)" : " (applied immediately on signup)"}.`
+                  : promoPreview.reason}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">Trial codes extend your free trial right away. Discount vouchers &amp; offers are deducted before Razorpay payment.</p>
+          </div>
           <label className="flex items-start gap-2 text-sm"><Checkbox checked={terms} onCheckedChange={(v) => setTerms(v === true)} aria-label="Accept Terms and Conditions" /> <span>I accept the <Link to="/terms" className="text-primary underline" target="_blank">Terms and Conditions</Link> *</span></label>
           <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} aria-label="Accept Privacy Policy" /> <span>I accept the <Link to="/privacy" className="text-primary underline" target="_blank">Privacy Policy</Link> *</span></label>
         </section>

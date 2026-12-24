@@ -3,13 +3,16 @@ import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
 import { getDefaultServices } from "@/lib/business-types";
 import { clearReferral, REF_CODE_RE, storedReferral } from "@/lib/referral-capture";
+import { clearPromoCode, parsePromoCode, storedPromoCode } from "@/lib/promo-capture";
 
 export type NewBusiness = {
   name: string; type: string; subcategory?: string; ownerName?: string; email?: string; phone: string; whatsapp?: string;
   country?: string; state?: string; district?: string; city: string; address?: string; website?: string; plan?: string; months?: 1 | 12; postalCode?: string; latitude?: number; longitude?: number; timezone?: string;
+  promoCode?: string;
 };
 
 type Attach = (args: { data: { businessId: string; code: string } }) => Promise<{ result: string }>;
+type ApplyPromo = (args: { data: { businessId: string; code: string } }) => Promise<{ mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string }>;
 const clip = (v: string | undefined, n: number) => (v ?? "").trim().slice(0, n) || undefined;
 
 /** Picks the referral to apply: the browser's saved link first, then the one saved on the account at sign-up (survives a different device). */
@@ -20,7 +23,23 @@ export function referralFor(metaRef: unknown): string | null {
   return ref;
 }
 
-export async function createBusiness(b: NewBusiness, attach: Attach, metaRef?: unknown): Promise<{ id: string; referral: string | null }> {
+/** Picks the offer/coupon/voucher code to apply: explicit signup input first, then stored link param, then auth metadata. */
+export function promoFor(explicit?: string | null, metaPromo?: unknown): string | null {
+  const fromExplicit = parsePromoCode(explicit);
+  if (fromExplicit) return fromExplicit;
+  let code: string | null = null;
+  try { code = storedPromoCode(window.localStorage); } catch { /* storage blocked */ }
+  if (!code && typeof metaPromo === "string") code = parsePromoCode(metaPromo);
+  return code;
+}
+
+export async function createBusiness(
+  b: NewBusiness,
+  attach: Attach,
+  metaRef?: unknown,
+  applyPromo?: ApplyPromo,
+  metaPromo?: unknown,
+): Promise<{ id: string; referral: string | null; promo: { mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string } | null }> {
   const { data: id, error } = await supabase.rpc("register_business", { _name: b.name.trim(), _city: (b.city ?? "").trim().slice(0, 100), _phone: (b.phone ?? "").trim().slice(0, 30), _business_type: b.type });
   if (error || !id) throw new Error(error?.message ?? "Couldn't register the business");
   const fields = {
@@ -39,6 +58,16 @@ export async function createBusiness(b: NewBusiness, attach: Attach, metaRef?: u
     try { referral = (await attach({ data: { businessId: id, code: ref } })).result; } catch { /* referral is optional */ }
     try { clearReferral(window.localStorage); } catch { /* ignore */ }
   }
+  const promoCode = promoFor(b.promoCode, metaPromo);
+  let promo: { mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string } | null = null;
+  if (promoCode && applyPromo) {
+    try {
+      promo = await applyPromo({ data: { businessId: id, code: promoCode } });
+      if (promo.mode === "redeemed" || promo.mode === "ignored") {
+        try { clearPromoCode(window.localStorage); } catch { /* ignore */ }
+      }
+    } catch { /* promo application is optional and never blocks signup */ }
+  }
   // Link first-party ad attribution & fire verified registration event (non-blocking).
   try {
     const vid = window.localStorage.getItem("rgp_ad_vid");
@@ -48,5 +77,5 @@ export async function createBusiness(b: NewBusiness, attach: Attach, metaRef?: u
         .catch(() => undefined);
     }
   } catch { /* storage blocked */ }
-  return { id, referral };
+  return { id, referral, promo };
 }

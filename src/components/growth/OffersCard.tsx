@@ -13,7 +13,7 @@ import { myGrowth, redeemBenefitCode } from "@/lib/growth-owner.functions";
 import { invitationOrigin, publicOrigin } from "@/lib/public-origin";
 
 /** Owner view: wallet credit, loyalty tier, refer & earn link and benefit codes. */
-export function OffersCard({ businessId }: { businessId: string }) {
+export function OffersCard({ businessId, onCheckoutCode }: { businessId: string; onCheckoutCode?: (code: string) => void }) {
   const qc = useQueryClient();
   const load = useServerFn(myGrowth); const redeem = useServerFn(redeemBenefitCode);
   const { data } = useQuery({ queryKey: ["my-growth", businessId], queryFn: () => load({ data: { businessId } }) });
@@ -33,6 +33,12 @@ export function OffersCard({ businessId }: { businessId: string }) {
     setBusy(true);
     try {
       const r = await redeem({ data: { businessId, code } });
+      if (r.benefit === "checkout_discount" && r.checkoutCode) {
+        onCheckoutCode?.(r.checkoutCode);
+        toast.success(`Voucher ${r.checkoutCode} applied to checkout below (${r.label ?? "discount deducted before payment"}).`);
+        setCode("");
+        return;
+      }
       const what: Record<string, string> = { trial_days: `${r.value} extra trial days`, free_months: `${r.value} free month(s)`, wallet_credit: `₹${r.value} wallet credit`, ai_credits: `${r.value} extra AI requests this month` };
       toast.success(`Code applied: ${what[r.benefit] ?? "benefit added"}`); setCode("");
       await qc.invalidateQueries({ queryKey: ["my-growth", businessId] }); await qc.invalidateQueries({ queryKey: ["billing", businessId] });
@@ -74,7 +80,7 @@ export function OffersCard({ businessId }: { businessId: string }) {
       </div>
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Gift className="size-5 text-primary" /> Have a gift or voucher code?</h2>
-        <p className="mt-1 text-xs text-muted-foreground">For trial days, free months, wallet credit or AI requests. Discount coupons go in the box above the plan prices.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Trial days, free months, wallet credit and AI requests redeem right away. Discount vouchers apply straight to your checkout total below.</p>
         <div className="mt-2 flex gap-2"><Input aria-label="Gift or voucher code" placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /><Button variant="glass" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>Redeem</Button></div>
       </div>
     </section>

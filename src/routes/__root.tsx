@@ -12,6 +12,7 @@ import {
 import { langFromPath } from "@/lib/site-i18n";
 import { useEffect, type ReactNode } from "react";
 import { captureReferral } from "@/lib/referral-capture";
+import { capturePromoCode } from "@/lib/promo-capture";
 import { trackAffiliateVisit } from "@/lib/affiliate-public.functions";
 import { Toaster } from "@/components/ui/sonner";
 import { BrandFloatingContact } from "@/components/brand/BrandContact";
@@ -213,6 +214,7 @@ function RootComponent() {
     let code: string | null = null;
     try {
       code = captureReferral(window.location.search, window.localStorage);
+      capturePromoCode(window.location.search, window.localStorage);
     } catch {
       /* storage blocked */
     }

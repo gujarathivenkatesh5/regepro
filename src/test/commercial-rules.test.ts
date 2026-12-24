@@ -65,6 +65,17 @@ describe("commercial-rules", () => {
     expect(res.finalPayablePaise).toBe(75000);
   });
 
+  it("restricts new_user and early_bird discounts to unpaid accounts only", () => {
+    const newOffer: DiscountRule[] = [{
+      id: "nu1", name: "New User 20%", discount_category: "new_user", discount_type: "percent", discount_value: 20,
+      max_discount_paise: null, min_order_paise: 0, stackable: false, priority: 1,
+      eligible_account_types: ["business"], eligible_plan_ids: [], status: "active",
+      valid_from: "2026-01-01T00:00:00Z", valid_until: null,
+    }];
+    expect(applyDiscounts(99900, newOffer, { accountType: "business", paidPayments: 0, now: new Date("2026-06-01T00:00:00Z") }).totalDiscountPaise).toBe(19980);
+    expect(applyDiscounts(99900, newOffer, { accountType: "business", paidPayments: 1, now: new Date("2026-06-01T00:00:00Z") }).totalDiscountPaise).toBe(0);
+  });
+
   it("blocks silent restore when parent business is deleted or archived", () => {
     expect(checkParentBeforeRestore("branch", { deleted_at: "2026-05-01T00:00:00Z", account_status: "active" }).allowed).toBe(false);
     expect(checkParentBeforeRestore("employee", { deleted_at: null, account_status: "archived" }).allowed).toBe(false);

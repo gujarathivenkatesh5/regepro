@@ -129,6 +129,81 @@ export function checkoutQuote(input: { grossPaise: number; couponPaise: number; 
   return { grossPaise: gross, couponPaise: coupon, referralPaise: referral, walletPaise: wallet, netPaise: gross - coupon - referral - wallet };
 }
 
+export type UnifiedQuote = Quote & {
+  voucherPaise: number;
+  autoDiscountPaise: number;
+  minChargeApplied: boolean;
+};
+
+/**
+ * Full server-side checkout pricing combining Master Admin auto-discounts, a coupon OR platform voucher,
+ * referral welcome discount, and wallet credit. Razorpay never receives less than MIN_CHARGE_PAISE (₹1).
+ */
+export function unifiedCheckoutQuote(input: {
+  grossPaise: number;
+  autoDiscountPaise: number;
+  autoDiscountStackable: boolean;
+  couponPaise: number;
+  voucherPaise: number;
+  referralPaise: number;
+  walletBalancePaise: number;
+  useWallet: boolean;
+  codeStackable: boolean;
+}): UnifiedQuote {
+  const gross = Math.max(0, Math.round(input.grossPaise));
+  const room = Math.max(0, gross - MIN_CHARGE_PAISE);
+  let auto = Math.min(Math.max(0, Math.round(input.autoDiscountPaise)), room);
+  // Enter either a coupon or a platform voucher (never both at once).
+  let coupon = Math.max(0, Math.round(input.couponPaise));
+  let voucher = coupon > 0 ? 0 : Math.max(0, Math.round(input.voucherPaise));
+  let code = coupon + voucher;
+
+  if (auto > 0 && code > 0 && !input.autoDiscountStackable && !input.codeStackable) {
+    if (code >= auto) {
+      auto = 0;
+    } else {
+      coupon = 0;
+      voucher = 0;
+      code = 0;
+    }
+  }
+  const codeRoom = Math.max(0, room - auto);
+  if (coupon > 0) coupon = Math.min(coupon, codeRoom);
+  if (voucher > 0) voucher = Math.min(voucher, codeRoom);
+  code = coupon + voucher;
+
+  let referral = Math.max(0, Math.round(input.referralPaise));
+  if (code > 0 && referral > 0 && !input.codeStackable) {
+    if (referral > code) {
+      coupon = 0;
+      voucher = 0;
+      code = 0;
+    } else {
+      referral = 0;
+    }
+  }
+  referral = Math.min(referral, Math.max(0, room - auto - code));
+  const rawWallet = Math.max(0, Math.round(input.walletBalancePaise));
+  const wallet = input.useWallet ? Math.min(rawWallet, Math.max(0, room - auto - code - referral)) : 0;
+  const totalDeducted = auto + code + referral + wallet;
+  const rawAttempted =
+    Math.max(0, Math.round(input.autoDiscountPaise)) +
+    Math.max(0, Math.round(input.couponPaise)) +
+    Math.max(0, Math.round(input.voucherPaise)) +
+    Math.max(0, Math.round(input.referralPaise)) +
+    (input.useWallet ? rawWallet : 0);
+  return {
+    grossPaise: gross,
+    autoDiscountPaise: auto,
+    couponPaise: coupon,
+    voucherPaise: voucher,
+    referralPaise: referral,
+    walletPaise: wallet,
+    netPaise: gross - totalDeducted,
+    minChargeApplied: gross >= MIN_CHARGE_PAISE && rawAttempted > room && totalDeducted === room,
+  };
+}
+
 export function commissionPaise(type: "percent" | "fixed", value: number, netPaidPaise: number): number {
   if (type === "percent") return Math.max(0, Math.floor(netPaidPaise * Math.min(90, Math.max(0, value)) / 100));
   return Math.max(0, Math.round(value * 100));

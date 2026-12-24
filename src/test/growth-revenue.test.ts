@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkoutQuote, commissionPaise, couponDiscountPaise, couponEligible, evalRule, parseCouponCsv, parseRules, referralQualifies, tierFor, type Coupon, type Facts } from "@/lib/growth-revenue";
+import { checkoutQuote, commissionPaise, couponDiscountPaise, couponEligible, evalRule, parseCouponCsv, parseRules, referralQualifies, tierFor, unifiedCheckoutQuote, type Coupon, type Facts } from "@/lib/growth-revenue";
+import { capturePromoCode, clearPromoCode, storedPromoCode } from "@/lib/promo-capture";
 
 const coupon = (o: Partial<Coupon> = {}): Coupon => ({
   id: "c1", code: "SAVE10", kind: "coupon", benefit: "percent", value: 10, status: "active", max_discount_paise: null, min_purchase_paise: 0,
@@ -123,5 +124,73 @@ describe("referral link capture", () => {
     const s = mem();
     expect(captureReferral("?ref=<script>", s)).toBeNull();
     expect(storedReferral(s)).toBeNull();
+  });
+});
+
+describe("unified checkout & promo capture (vouchers + auto-discounts + ₹1 PG floor)", () => {
+  it("deducts auto-discount, voucher, referral, and wallet before sending net amount to Razorpay", () => {
+    expect(
+      unifiedCheckoutQuote({
+        grossPaise: 99900,
+        autoDiscountPaise: 10000,
+        autoDiscountStackable: true,
+        couponPaise: 0,
+        voucherPaise: 25000,
+        referralPaise: 5000,
+        walletBalancePaise: 10000,
+        useWallet: true,
+        codeStackable: true,
+      }),
+    ).toEqual({
+      grossPaise: 99900,
+      autoDiscountPaise: 10000,
+      couponPaise: 0,
+      voucherPaise: 25000,
+      referralPaise: 5000,
+      walletPaise: 10000,
+      netPaise: 49900,
+      minChargeApplied: false,
+    });
+  });
+
+  it("picks larger discount when auto-offer and voucher are non-stackable and enforces ₹1 PG minimum", () => {
+    expect(
+      unifiedCheckoutQuote({
+        grossPaise: 49900,
+        autoDiscountPaise: 10000,
+        autoDiscountStackable: false,
+        couponPaise: 0,
+        voucherPaise: 20000,
+        referralPaise: 0,
+        walletBalancePaise: 0,
+        useWallet: false,
+        codeStackable: false,
+      }),
+    ).toMatchObject({ autoDiscountPaise: 0, voucherPaise: 20000, netPaise: 29900, minChargeApplied: false });
+
+    expect(
+      unifiedCheckoutQuote({
+        grossPaise: 49900,
+        autoDiscountPaise: 0,
+        autoDiscountStackable: false,
+        couponPaise: 0,
+        voucherPaise: 100000,
+        referralPaise: 0,
+        walletBalancePaise: 0,
+        useWallet: false,
+        codeStackable: false,
+      }),
+    ).toMatchObject({ voucherPaise: 49800, netPaise: 100, minChargeApplied: true });
+  });
+
+  it("captures ?code=, ?promo=, ?voucher= for 30 days and clears cleanly", () => {
+    const m = new Map<string, string>();
+    const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    expect(capturePromoCode("?voucher=gift-ab12cd34", s, 0)).toBe("GIFT-AB12CD34");
+    expect(storedPromoCode(s, 10 * 86_400_000)).toBe("GIFT-AB12CD34");
+    expect(storedPromoCode(s, 31 * 86_400_000)).toBeNull();
+    clearPromoCode(s);
+    expect(storedPromoCode(s, 0)).toBeNull();
+    expect(capturePromoCode("?code=<script>", s)).toBeNull();
   });
 });

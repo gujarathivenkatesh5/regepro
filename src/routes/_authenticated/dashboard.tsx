@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { attachReferral } from "@/lib/growth-owner.functions";
+import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
 import { createBusiness, type NewBusiness } from "@/lib/register-business";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
@@ -80,8 +80,9 @@ function Dashboard() {
     }
   }, [selectedPlan, isLoading, wpLoading, adminLoading, accessLoading, error, data.length, hasAdmin, workplaces, navigate]);
 
-  // Finishes a /register sign-up that waited for email confirmation: creates the saved business once and applies the partner referral.
+  // Finishes a /register sign-up that waited for email confirmation: creates the saved business once and applies referral + promo code.
   const attach = useServerFn(attachReferral);
+  const applyPromoFn = useServerFn(applySignupPromoCode);
   const finishing = useRef(false);
   useEffect(() => {
     const pending = user?.user_metadata?.["pending_business"] as NewBusiness | null | undefined;
@@ -97,20 +98,27 @@ function Dashboard() {
     finishing.current = true;
     void (async () => {
       try {
-        const { id, referral } = await createBusiness(
+        const { id, referral, promo } = await createBusiness(
           pending,
           attach,
           user?.user_metadata?.["ref_code"],
+          applyPromoFn,
+          user?.user_metadata?.["pending_promo_code"],
         );
-        await supabase.auth.updateUser({ data: { pending_business: null } });
+        await supabase.auth.updateUser({ data: { pending_business: null, pending_promo_code: null } });
         if (referral === "attached") toast.success("Partner referral applied");
+        if (promo?.mode === "redeemed") toast.success(`Offer code ${promo.code} applied to your trial account`);
+        else if (promo?.mode === "checkout") toast.success(`Offer code ${promo.code} saved for checkout`);
         toast.success("Your business is registered — waiting for admin approval before going live");
         const p = pending.plan && pending.plan !== "free" ? pending.plan : null;
         const m: 1 | 12 = pending.months === 12 ? 12 : 1;
+        const checkoutCode = promo?.mode === "checkout" ? promo.code : undefined;
         navigate({
           to: "/manage/$businessId",
           params: { businessId: id },
-          search: p ? { tab: "plan", plan: p, months: m } : { tab: "setup" },
+          search: p
+            ? { tab: "plan", plan: p, months: m, ...(checkoutCode ? { code: checkoutCode } : {}) }
+            : { tab: "setup" },
         });
       } catch (err) {
         finishing.current = false;
@@ -119,7 +127,7 @@ function Dashboard() {
         );
       }
     })();
-  }, [user, isLoading, error, data.length, attach, navigate]);
+  }, [user, isLoading, error, data.length, attach, applyPromoFn, navigate]);
 
   const totals = data.reduce(
     (t, b) => ({

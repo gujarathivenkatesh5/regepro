@@ -84,6 +84,7 @@ export function evaluateVoucher(
 export interface DiscountRule {
   id: string;
   name: string;
+  discount_category?: string;
   discount_type: "percent" | "fixed";
   discount_value: number;
   max_discount_paise: number | null;
@@ -110,7 +111,7 @@ export interface StackedDiscountResult {
 export function applyDiscounts(
   orderPaise: number,
   discounts: DiscountRule[],
-  ctx: { accountType: string; planId?: string | null; now?: Date },
+  ctx: { accountType: string; planId?: string | null; paidPayments?: number; now?: Date },
 ): StackedDiscountResult {
   if (orderPaise <= 0) return { appliedIds: [], totalDiscountPaise: 0, finalPayablePaise: 0 };
   const now = ctx.now ?? new Date();
@@ -120,6 +121,9 @@ export function applyDiscounts(
       if (new Date(d.valid_from) > now) return false;
       if (d.valid_until && new Date(d.valid_until) <= now) return false;
       if (orderPaise < d.min_order_paise) return false;
+      if (d.discount_category === "new_user" && (ctx.paidPayments ?? 0) > 0) return false;
+      if (d.discount_category === "early_bird" && (ctx.paidPayments ?? 0) > 0) return false;
+      if (d.discount_category === "renewal" && (ctx.paidPayments ?? 0) === 0) return false;
       if (d.eligible_account_types.length > 0 && !d.eligible_account_types.includes(ctx.accountType)) return false;
       if (d.eligible_plan_ids.length > 0 && (!ctx.planId || !d.eligible_plan_ids.includes(ctx.planId))) return false;
       return true;

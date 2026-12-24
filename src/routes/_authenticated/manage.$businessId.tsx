@@ -305,6 +305,7 @@ export const Route = createFileRoute("/_authenticated/manage/$businessId")({
     template: z.string().max(60).optional(),
     plan: z.string().max(30).optional(),
     months: z.union([z.literal(1), z.literal(12)]).optional(),
+    code: z.string().max(40).optional(),
   }),
   head: () => ({
     meta: [
@@ -329,7 +330,7 @@ export const Route = createFileRoute("/_authenticated/manage/$businessId")({
 
 function ManagePage() {
   const { businessId } = Route.useParams();
-  const { tab, template, plan, months } = Route.useSearch();
+  const { tab, template, plan, months, code } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useSession();
@@ -870,6 +871,7 @@ function ManagePage() {
                         businessId={businessId}
                         {...(plan ? { selectedPlan: plan } : {})}
                         {...(months !== undefined ? { selectedMonths: months } : {})}
+                        {...(code ? { initialCode: code } : {})}
                       />
                     )}
                     {current === "menu" && (

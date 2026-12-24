@@ -78,8 +78,13 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
   const [dEditId, setDEditId] = useState<string | null>(null);
   const [dType, setDType] = useState<"percent" | "fixed">("percent");
   const [dName, setDName] = useState("");
-  const [dCategory, setDCategory] = useState<"seasonal" | "festival" | "agency" | "enterprise" | "renewal" | "loyalty">("seasonal");
+  const [dCategory, setDCategory] = useState<"seasonal" | "festival" | "early_bird" | "new_user" | "agency" | "enterprise" | "renewal" | "loyalty">("new_user");
   const [dValue, setDValue] = useState("15");
+  const [dMaxRupees, setDMaxRupees] = useState("");
+  const [dMinOrder, setDMinOrder] = useState("0");
+  const [dPlans, setDPlans] = useState("");
+  const [dPriority, setDPriority] = useState("10");
+  const [dValidUntil, setDValidUntil] = useState("");
   const [dStackable, setDStackable] = useState(false);
   const [dAuto, setDAuto] = useState(true);
 
@@ -182,18 +187,24 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
           discountCategory: dCategory,
           discountType: dType,
           discountValue: Number(dValue) || 0,
-          maxDiscountRupees: null,
-          minOrderRupees: 0,
+          maxDiscountRupees: dMaxRupees.trim() ? Math.max(0, Number(dMaxRupees) || 0) : null,
+          minOrderRupees: Math.max(0, Number(dMinOrder) || 0),
+          eligiblePlanIds: dPlans.split(",").map((s) => s.trim()).filter(Boolean),
           autoApply: dAuto,
           stackable: dStackable,
-          priority: 10,
-          validUntil: null,
+          priority: Math.max(1, Math.min(100, Math.floor(Number(dPriority) || 10))),
+          validUntil: dValidUntil ? `${dValidUntil}T23:59:59+05:30` : null,
         },
       }),
     onSuccess: () => {
       toast.success(dEditId ? "Discount rule updated" : "Discount rule saved");
       setDEditId(null);
       setDName("");
+      setDMaxRupees("");
+      setDMinOrder("0");
+      setDPlans("");
+      setDPriority("10");
+      setDValidUntil("");
       invalidate();
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -345,16 +356,26 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
         <TabsContent value="vouchers" className="space-y-4 mt-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">{vEditId ? "Edit Voucher" : "Generate Vouchers (Single or Bulk)"}</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle className="text-base">{vEditId ? "Edit Voucher" : "Generate Vouchers (Single or Bulk)"}</CardTitle>
+              <CardDescription>Owners can apply generated voucher codes at signup (works with free trial) or on Plan &amp; billing — deducted before Razorpay opens and debited only after verified payment.</CardDescription>
+            </CardHeader>
             <CardContent className="grid sm:grid-cols-6 gap-3 items-end">
               <div><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Holiday Gift Credit" /></div>
-              {!vEditId && <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value)} placeholder="GIFT" /></div>}
+              {!vEditId && <div><Label>Prefix</Label><Input value={vPrefix} onChange={(e) => setVPrefix(e.target.value.toUpperCase())} placeholder="GIFT" /></div>}
+              <div>
+                <Label>Type</Label>
+                <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={vDiscountType} onChange={(e) => setVDiscountType(e.target.value as "fixed" | "percent")}>
+                  <option value="fixed">Fixed ₹</option>
+                  <option value="percent">Percent %</option>
+                </select>
+              </div>
               {vDiscountType === "percent"
                 ? <div><Label>Percent (%)</Label><Input type="number" min={1} max={100} value={vPercent} onChange={(e) => setVPercent(e.target.value)} /></div>
                 : <div><Label>Value (₹)</Label><Input type="number" min={1} value={vRupees} onChange={(e) => setVRupees(e.target.value)} /></div>}
               <div><Label>Max Uses</Label><Input type="number" min={1} value={vMaxUses} onChange={(e) => setVMaxUses(e.target.value)} /></div>
               {!vEditId && <div><Label>Quantity (1–50)</Label><Input type="number" min={1} max={50} value={vCount} onChange={(e) => setVCount(e.target.value)} /></div>}
-              <div><Label>Business ID (optional)</Label><BusinessIdInput value={vBiz} onResolve={setVBiz} /></div>
+              <div className="sm:col-span-2"><Label>Business ID (optional)</Label><BusinessIdInput value={vBiz} onResolve={setVBiz} /></div>
               <div className="sm:col-span-6 flex flex-wrap gap-2">
                 <Button disabled={!vName.trim() || createVoucherMut.isPending} onClick={() => createVoucherMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />{vEditId ? "Save Changes" : "Generate Voucher(s)"}
@@ -403,12 +424,17 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
 
         <TabsContent value="discounts" className="space-y-4 mt-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">{dEditId ? "Edit Discount Rule" : "Create Unified Discount Rule"}</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle className="text-base">{dEditId ? "Edit Discount Rule" : "Create Unified Discount Rule"}</CardTitle>
+              <CardDescription>Auto-apply rules deduct directly before Razorpay checkout. Use &ldquo;New Users Only&rdquo; or &ldquo;Early Bird&rdquo; to reward unpaid/trial accounts on their first plan payment.</CardDescription>
+            </CardHeader>
             <CardContent className="grid sm:grid-cols-4 gap-3 items-end">
-              <div><Label>Discount Name</Label><Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="Agency Partner 20%" /></div>
+              <div><Label>Discount Name</Label><Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="New User Launch 20%" /></div>
               <div>
                 <Label>Category</Label>
                 <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={dCategory} onChange={(e) => setDCategory(e.target.value as typeof dCategory)}>
+                  <option value="new_user">New Users Only</option>
+                  <option value="early_bird">Early Bird (First Payment)</option>
                   <option value="seasonal">Seasonal</option>
                   <option value="festival">Festival</option>
                   <option value="agency">Agency Partner</option>
@@ -417,16 +443,28 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <option value="loyalty">Loyalty</option>
                 </select>
               </div>
+              <div>
+                <Label>Type</Label>
+                <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={dType} onChange={(e) => setDType(e.target.value as "percent" | "fixed")}>
+                  <option value="percent">Percent %</option>
+                  <option value="fixed">Fixed ₹</option>
+                </select>
+              </div>
               <div><Label>{dType === "fixed" ? "Amount (₹)" : "Percent (%)"}</Label><Input type="number" min={0} max={dType === "percent" ? 100 : undefined} value={dValue} onChange={(e) => setDValue(e.target.value)} /></div>
-              <div className="flex items-center gap-4 pb-2">
-                <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dAuto} onCheckedChange={(c) => setDAuto(c === true)} />Auto-apply</label>
+              <div><Label>Max discount (₹, opt.)</Label><Input type="number" min={0} value={dMaxRupees} onChange={(e) => setDMaxRupees(e.target.value)} placeholder="No cap" /></div>
+              <div><Label>Min order (₹)</Label><Input type="number" min={0} value={dMinOrder} onChange={(e) => setDMinOrder(e.target.value)} /></div>
+              <div><Label>Plan IDs (opt., comma)</Label><Input value={dPlans} onChange={(e) => setDPlans(e.target.value)} placeholder="starter, growth, pro" /></div>
+              <div><Label>Valid until (opt.)</Label><Input type="date" value={dValidUntil} onChange={(e) => setDValidUntil(e.target.value)} /></div>
+              <div><Label>Priority (1 = first)</Label><Input type="number" min={1} max={100} value={dPriority} onChange={(e) => setDPriority(e.target.value)} /></div>
+              <div className="flex items-center gap-4 pb-2 sm:col-span-2">
+                <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dAuto} onCheckedChange={(c) => setDAuto(c === true)} />Auto-apply at checkout</label>
                 <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={dStackable} onCheckedChange={(c) => setDStackable(c === true)} />Stackable</label>
               </div>
               <div className="sm:col-span-4 flex flex-wrap gap-2">
                 <Button disabled={!dName.trim() || saveDiscountMut.isPending} onClick={() => saveDiscountMut.mutate()}>
                   <Plus className="h-4 w-4 mr-1.5" />{dEditId ? "Save Changes" : "Save Discount"}
                 </Button>
-                {dEditId && <Button variant="ghost" onClick={() => { setDEditId(null); setDType("percent"); setDName(""); }}>Cancel</Button>}
+                {dEditId && <Button variant="ghost" onClick={() => { setDEditId(null); setDType("percent"); setDName(""); setDMaxRupees(""); setDMinOrder("0"); setDPlans(""); setDPriority("10"); setDValidUntil(""); }}>Cancel</Button>}
               </div>
             </CardContent>
           </Card>
@@ -445,7 +483,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   {d.auto_apply && <Badge variant="outline">Auto</Badge>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => { setDEditId(d.id); setDType(d.discount_type as "percent" | "fixed"); setDName(d.name); setDCategory(d.discount_category as typeof dCategory); setDValue(String(d.discount_value)); setDAuto(d.auto_apply); setDStackable(d.stackable); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setDEditId(d.id); setDType(d.discount_type as "percent" | "fixed"); setDName(d.name); setDCategory(d.discount_category as typeof dCategory); setDValue(String(d.discount_value)); setDMaxRupees(d.max_discount_paise != null ? String(Number(d.max_discount_paise) / 100) : ""); setDMinOrder(String(Number(d.min_order_paise ?? 0) / 100)); setDPlans((d.eligible_plan_ids ?? []).join(", ")); setDPriority(String(d.priority ?? 10)); setDValidUntil(d.valid_until ? d.valid_until.slice(0, 10) : ""); setDAuto(d.auto_apply); setDStackable(d.stackable); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</Button>
                   <Button size="sm" variant="outline" disabled={toggleDiscountMut.isPending} onClick={() => toggleDiscountMut.mutate({ id: d.id, status: d.status === "active" ? "paused" : "active" })}>
                     {d.status === "active" ? "Pause" : "Activate"}
                   </Button>

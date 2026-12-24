@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PAYABLE_PLANS, isPayablePlan, planChargePaise } from "./billing-rules";
 import { canScheduleDowngrade, checkoutIdempotencyKey } from "./subscription-eligibility";
+import { asUntypedDb } from "./untyped-db";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 
@@ -36,8 +37,9 @@ export const startPlanPayment = createServerFn({ method: "POST" })
     const gross = fullPrice - credit;
     const { priceCheckout } = await import("./growth-checkout.server");
     const quote = await priceCheckout(sa, { businessId: data.businessId, userId: context.userId, planId: planRow.id, months: data.months, grossPaise: gross, couponCode: data.couponCode, useWallet: data.useWallet });
-    if (data.couponCode && !quote.couponId && quote.couponMessage && quote.referralPaise === 0) throw new Error(quote.couponMessage);
+    if (data.couponCode && !quote.couponId && !quote.voucherId && quote.couponMessage && quote.referralPaise === 0 && quote.autoDiscountPaise === 0) throw new Error(quote.couponMessage);
     const amount = quote.netPaise;
+    const totalDiscountPaise = quote.couponPaise + quote.voucherPaise + quote.autoDiscountPaise;
     const { razorpay, razorpayEnv } = await import("./razorpay.server");
     const env = razorpayEnv();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -47,18 +49,32 @@ export const startPlanPayment = createServerFn({ method: "POST" })
     const dbPlan = planRow.id;
 
     // Reuse the unpaid order for exactly this purchase so double clicks, retries and extra tabs never create a second charge.
-    const idempotencyKey = checkoutIdempotencyKey({ businessId: data.businessId, planId: dbPlan, months: data.months, amountPaise: amount, walletPaise: quote.walletPaise, couponId: quote.couponId, kind });
+    const idempotencyKey = checkoutIdempotencyKey({
+      businessId: data.businessId,
+      planId: dbPlan,
+      months: data.months,
+      amountPaise: amount,
+      walletPaise: quote.walletPaise,
+      couponId: quote.couponId,
+      voucherId: quote.voucherId,
+      autoDiscountPaise: quote.autoDiscountPaise,
+      kind,
+    });
     const findExisting = async () => (await supabaseAdmin.from("subscription_payments").select("id, rzp_order_id")
       .eq("idempotency_key", idempotencyKey).eq("status", "pending").maybeSingle()).data;
     const existing = await findExisting();
     let paymentId = existing?.id;
     let orderId = existing?.rzp_order_id ?? null;
     if (!paymentId) {
-      const { data: row, error } = await supabaseAdmin.from("subscription_payments").insert({
+      const udb = asUntypedDb(supabaseAdmin);
+      const { data: row, error } = await udb.from<{ id: string }>("subscription_payments").insert({
         business_id: data.businessId, business_name: biz?.name ?? "", plan_id: dbPlan, months: data.months,
         amount_paise: amount, created_by: context.userId,
-        gross_paise: fullPrice, discount_paise: quote.couponPaise, referral_discount_paise: quote.referralPaise,
+        gross_paise: fullPrice, discount_paise: totalDiscountPaise, referral_discount_paise: quote.referralPaise,
         wallet_paise: quote.walletPaise, coupon_id: quote.couponId,
+        voucher_id: quote.voucherId, voucher_discount_paise: quote.voucherPaise,
+        auto_discount_paise: quote.autoDiscountPaise, auto_discount_ids: quote.autoDiscountIds,
+        applied_offer_code: quote.appliedOfferCode,
         change_kind: kind, credit_paise: credit, from_plan_id: check.state.planId, idempotency_key: idempotencyKey,
       }).select("id").single();
       if (error) {
@@ -66,12 +82,12 @@ export const startPlanPayment = createServerFn({ method: "POST" })
         const again = error.code === "23505" ? await findExisting() : null;
         if (!again) throw new Error(error.message);
         paymentId = again.id; orderId = again.rzp_order_id ?? null;
-      } else paymentId = row.id;
+      } else paymentId = row!.id;
     }
     if (!orderId) {
       const order = await razorpay<{ id: string }>("orders", {
         method: "POST",
-        body: { amount, currency: "INR", receipt: paymentId.slice(0, 40), notes: { paymentId, businessId: data.businessId, plan: dbPlan, months: String(data.months), change: kind } },
+        body: { amount, currency: "INR", receipt: paymentId.slice(0, 40), notes: { paymentId, businessId: data.businessId, plan: dbPlan, months: String(data.months), change: kind, ...(quote.appliedOfferCode ? { offer: quote.appliedOfferCode } : {}) } },
       });
       orderId = order.id;
       const { error: orderErr } = await supabaseAdmin.from("subscription_payments").update({ rzp_order_id: orderId, updated_at: new Date().toISOString() }).eq("id", paymentId);
@@ -95,7 +111,7 @@ export const startPlanPayment = createServerFn({ method: "POST" })
           isRevenueVerified: false,
           consentGranted: attr.consentGranted,
           touch: attr.touch,
-          meta: { plan: dbPlan, months: data.months, change_kind: kind },
+          meta: { plan: dbPlan, months: data.months, change_kind: kind, discount_paise: totalDiscountPaise, voucher_discount_paise: quote.voucherPaise, auto_discount_paise: quote.autoDiscountPaise },
         });
       })
       .catch(() => undefined);

@@ -68,6 +68,20 @@ export function upgradeCreditPaise(lastPaid: { amountPaise: number; periodStart:
 }
 
 /** Stable key so repeated clicks / tabs reuse one pending order instead of creating another. */
-export function checkoutIdempotencyKey(p: { businessId: string; planId: string; months: number; amountPaise: number; walletPaise: number; couponId: string | null; kind: PurchaseKind }): string {
-  return [p.businessId, p.planId, p.months, p.amountPaise, p.walletPaise, p.couponId ?? "-", p.kind].join(":");
+export function checkoutIdempotencyKey(p: {
+  businessId: string;
+  planId: string;
+  months: number;
+  amountPaise: number;
+  walletPaise: number;
+  couponId: string | null;
+  kind: PurchaseKind;
+  voucherId?: string | null;
+  autoDiscountPaise?: number;
+}): string {
+  const parts = [p.businessId, p.planId, p.months, p.amountPaise, p.walletPaise, p.couponId ?? "-", p.kind];
+  if (p.voucherId || (p.autoDiscountPaise ?? 0) > 0) {
+    parts.push(p.voucherId ?? "-", p.autoDiscountPaise ?? 0);
+  }
+  return parts.join(":");
 }

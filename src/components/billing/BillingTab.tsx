@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { OffersCard } from "@/components/growth/OffersCard";
 import { OrgLinksCard } from "@/components/growth/OrgLinksCard";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/db";
+import { clearPromoCode, parsePromoCode, storedPromoCode } from "@/lib/promo-capture";
 
 type RazorpayCtor = new (o: Record<string, unknown>) => { open: () => void; on: (e: string, cb: (r: { error: { description: string } }) => void) => void };
 declare global { interface Window { Razorpay?: RazorpayCtor } }
@@ -31,12 +32,26 @@ function loadCheckout(): Promise<RazorpayCtor> {
 
 const PLAN_NAMES: Record<string, string> = { trial: "Free trial", starter: "Starter", growth: "Growth", pro: "Professional", enterprise: "Enterprise" };
 
-export function BillingTab({ businessId, selectedPlan, selectedMonths }: { businessId: string; selectedPlan?: string; selectedMonths?: PayMonths }) {
+export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCode }: { businessId: string; selectedPlan?: string; selectedMonths?: PayMonths; initialCode?: string }) {
   const qc = useQueryClient();
   const start = useServerFn(startPlanPayment);
   const confirm = useServerFn(confirmPlanPayment);
   const [busy, setBusy] = useState<string | null>(null);
-  const [couponInput, setCouponInput] = useState(""); const [coupon, setCoupon] = useState(""); const [useWallet, setUseWallet] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState("");
+  const [useWallet, setUseWallet] = useState(false);
+  const couponBoxRef = useRef<HTMLElement | null>(null);
+  const prefilledRef = useRef(false);
+
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    const prefill = parsePromoCode(initialCode) ?? (() => { try { return storedPromoCode(window.localStorage); } catch { return null; } })();
+    prefilledRef.current = true;
+    if (prefill) {
+      setCouponInput(prefill);
+      setCoupon(prefill);
+    }
+  }, [initialCode]);
 
   const { data } = useQuery({
     queryKey: ["billing", businessId],
@@ -85,13 +100,18 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
     enabled: options.length > 0, retry: false,
   });
   const priceFor = (plan: string, months: number) => prices.data?.find((x) => x.plan === plan && x.months === months);
-  const couponNote = coupon ? (prices.error ? errorMessage(prices.error) : prices.data?.find((x) => x.couponMessage)?.couponMessage ?? (prices.data?.some((x) => x.couponId) ? `Code ${coupon} applied` : null)) : null;
+  const hasAppliedCode = Boolean(prices.data?.some((x) => x.couponId || x.voucherId));
+  const couponNote = coupon ? (prices.error ? errorMessage(prices.error) : prices.data?.find((x) => x.couponMessage)?.couponMessage ?? (hasAppliedCode ? `Offer code ${coupon} applied — deducted before Razorpay checkout` : null)) : null;
 
   async function check(paymentId: string) {
     try {
       const r = await confirm({ data: { paymentId } });
-      if (r.status === "paid") toast.success("Payment received. Your plan is active.");
-      else toast.message("Payment not completed yet. If money was taken, it will show here within a few minutes.");
+      if (r.status === "paid") {
+        try { clearPromoCode(window.localStorage); } catch { /* ignore */ }
+        setCoupon("");
+        setCouponInput("");
+        toast.success("Payment received. Your plan is active.");
+      } else toast.message("Payment not completed yet. If money was taken, it will show here within a few minutes.");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't check the payment"); }
     refresh();
   }
@@ -123,7 +143,14 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
     <div className="grid gap-6">
       <PlanUsageCard businessId={businessId} />
       <OrgLinksCard businessId={businessId} />
-      <OffersCard businessId={businessId} />
+      <OffersCard
+        businessId={businessId}
+        onCheckoutCode={(c) => {
+          setCouponInput(c);
+          setCoupon(c);
+          couponBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }}
+      />
       {selectedPlan && <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
         {selected ? <><p className="font-medium">Selected: {selected.name} · {selectedMonths === 12 ? "annual" : "monthly"}</p><p className="mt-1 text-muted-foreground">Choose the matching payment option below. The payment amount is confirmed before checkout.</p></> : <p className="text-muted-foreground">The selected plan is no longer available for online payment. Choose an active plan below or contact the team.</p>}
       </div>}
@@ -145,14 +172,16 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
       {ready && !connected && (
         <p className="rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">Online card/UPI payments aren't available right now. Contact the ReviewGeniePro team to renew your plan.</p>
       )}
-      {plans.length > 0 && <section className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4 text-sm">
-        <div className="grid gap-1"><label htmlFor="bt-coupon" className="font-medium">Coupon code</label>
-          <div className="flex gap-2"><Input id="bt-coupon" className="w-44" placeholder="CODE" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
-            <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => setCoupon(couponInput.trim())}>Apply</Button>
-            {coupon && <Button variant="ghost" onClick={() => { setCoupon(""); setCouponInput(""); }}>Remove</Button>}</div></div>
+      {plans.length > 0 && <section ref={couponBoxRef} className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4 text-sm">
+        <div className="grid gap-1"><label htmlFor="bt-coupon" className="font-medium">Offer, coupon or voucher code</label>
+          <div className="flex flex-wrap gap-2"><Input id="bt-coupon" className="w-48" placeholder="WELCOME20 or GIFT-XXXX" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
+            <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => setCoupon(couponInput.trim().toUpperCase())}>Apply</Button>
+            {coupon && <Button variant="ghost" onClick={() => { setCoupon(""); setCouponInput(""); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>Remove</Button>}</div></div>
         {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} />Use wallet credit ({formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)} available)</label>}
-        {couponNote && <p className={`basis-full text-xs ${prices.data?.some((x) => x.couponId) ? "text-primary" : "text-destructive"}`}>{couponNote}</p>}
+        {couponNote && <p className={`basis-full text-xs ${hasAppliedCode ? "text-primary font-medium" : "text-destructive"}`}>{couponNote}</p>}
+        {(prices.data?.[0]?.autoDiscountPaise ?? 0) > 0 && <p className="basis-full text-xs text-primary font-medium">Automatic offer applied: {prices.data?.[0]?.autoDiscountNames.join(", ") || "Active discount"} — deducted before Razorpay checkout.</p>}
         {(prices.data?.[0]?.referralPaise ?? 0) > 0 && <p className="basis-full text-xs text-primary">Referral welcome discount of {formatInr(prices.data?.[0]?.referralPaise ?? 0)} included.</p>}
+        <p className="basis-full text-xs text-muted-foreground">Active offers, vouchers, referral discounts and wallet credit are deducted before opening Razorpay. You only pay the final net amount.</p>
       </section>}
       <section className="grid gap-4 md:grid-cols-3">
         {plans.map((p) => {
@@ -180,9 +209,25 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths }: { busin
                   if (!amount) return null;
                   const q = priceFor(p.id, m); const net = q?.netPaise ?? amount;
                   const credit = q?.creditPaise ?? 0;
+                  const autoD = q?.autoDiscountPaise ?? 0;
+                  const codeD = (q?.couponPaise ?? 0) + (q?.voucherPaise ?? 0);
+                  const refD = q?.referralPaise ?? 0;
+                  const walD = q?.walletPaise ?? 0;
+                  const hasBreakdown = credit > 0 || autoD > 0 || codeD > 0 || refD > 0 || walD > 0;
                   return (
                     <div key={m} className="grid gap-1">
-                    {credit > 0 && <p className="text-xs text-muted-foreground">{planName(p.id)} {formatInr(amount)} − credit {formatInr(credit)} for unused days of {planName(sub.data?.currentPlan ?? "")}{(q?.couponPaise ?? 0) + (q?.walletPaise ?? 0) + (q?.referralPaise ?? 0) > 0 ? " − offers" : ""} = {formatInr(net)} ({GST_INCLUDED ? "GST included" : "+ GST"})</p>}
+                    {hasBreakdown && (
+                      <div className="rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground space-y-0.5">
+                        <div className="flex justify-between"><span>{planName(p.id)} ({m === 12 ? "12 mo" : "1 mo"})</span><span>{formatInr(amount)}</span></div>
+                        {credit > 0 && <div className="flex justify-between"><span>Unused days credit</span><span>−{formatInr(credit)}</span></div>}
+                        {autoD > 0 && <div className="flex justify-between text-primary"><span>{q?.autoDiscountNames.join(" + ") || "Auto offer"}</span><span>−{formatInr(autoD)}</span></div>}
+                        {codeD > 0 && <div className="flex justify-between text-primary"><span>{q?.appliedOfferCode ?? (q?.voucherId ? "Voucher" : "Coupon")}</span><span>−{formatInr(codeD)}</span></div>}
+                        {refD > 0 && <div className="flex justify-between text-primary"><span>Referral welcome</span><span>−{formatInr(refD)}</span></div>}
+                        {walD > 0 && <div className="flex justify-between text-primary"><span>Wallet credit</span><span>−{formatInr(walD)}</span></div>}
+                        <div className="flex justify-between border-t border-border/50 pt-0.5 font-semibold text-foreground"><span>Pay via Razorpay</span><span>{formatInr(net)}</span></div>
+                        {q?.minChargeApplied && <p className="text-[11px] text-muted-foreground">Minimum ₹1 required online by Razorpay after discount.</p>}
+                      </div>
+                    )}
                     <Button variant={p.id === storedSelectedPlan && m === selectedMonths ? "hero" : m === 1 ? "default" : "outline"} disabled={!!busy || !connected} onClick={() => void pay(p.id, m)}>
                       {busy === `${p.id}-${m}` ? <Loader2 className="animate-spin" /> : <CreditCard />}
                       Pay {formatInr(net)}{net < amount && <s className="text-xs opacity-70">{formatInr(amount)}</s>} · {m === 1 ? "1 month" : "12 months"}

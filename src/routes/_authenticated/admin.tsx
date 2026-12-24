@@ -1,6 +1,7 @@
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { readAllPages } from "@/lib/complete-read";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { cn } from "@/lib/utils";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -213,8 +214,22 @@ function AdminPage() {
   const [controlFor, setControlFor] = useState<Row | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [alertsDismissed, setAlertsDismissed] = useState(false);
 
-  const { data = [], isLoading } = useQuery({
+  useEffect(() => {
+    setAccessTarget(
+      urlSearch.business
+        ? { type: "business", id: urlSearch.business, label: `Business #${urlSearch.business}` }
+        : undefined,
+    );
+  }, [urlSearch.business]);
+
+  const {
+    data = [],
+    isLoading,
+    isError: businessesError,
+    refetch: refetchBusinesses,
+  } = useQuery({
     queryKey: ["admin-businesses"],
     enabled: !!isAdmin,
     queryFn: async (): Promise<Row[]> => {
@@ -276,6 +291,9 @@ function AdminPage() {
         return q;
       };
       const [t, d, m] = await Promise.all([c(), c(day), c(month)]);
+      if (t.error) throw t.error;
+      if (d.error) throw d.error;
+      if (m.error) throw m.error;
       return { total: t.count ?? 0, today: d.count ?? 0, month: m.count ?? 0 };
     },
   });
@@ -354,6 +372,7 @@ function AdminPage() {
     a.href = URL.createObjectURL(blob);
     a.download = `reviewgeniepro_businesses_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   if (roleLoading)
@@ -526,9 +545,14 @@ function AdminPage() {
               </select>
             </div>
             <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
+              {groupedTabs.length === 0 && (
+                <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                  No modules match &ldquo;{navSearch.trim()}&rdquo;.
+                </p>
+              )}
               {groupedTabs.map(([section, items]) => (
                 <details key={section} open>
-                  <summary className="cursor-pointer px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <summary className="cursor-pointer px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 hover:text-sidebar-foreground">
                     {section}
                   </summary>
                   <div className="grid gap-0.5">
@@ -541,7 +565,12 @@ function AdminPage() {
                           setAccessTarget(undefined);
                         }}
                         aria-current={activeTab === t.id ? "page" : undefined}
-                        className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors duration-150 ${activeTab === t.id ? "border border-primary/25 bg-primary/15 font-semibold text-primary" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}
+                        className={cn(
+                          "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
+                          activeTab === t.id
+                            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                            : "text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
+                        )}
                       >
                         {t.label}
                       </button>
@@ -552,10 +581,10 @@ function AdminPage() {
             </nav>
             {tabs.includes("growth") && (
               <details open={activeTab === "growth"} className="mt-4">
-                <summary className="cursor-pointer text-xs font-semibold">
+                <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/80">
                   Growth &amp; Revenue submodules
                 </summary>
-                <nav aria-label="Growth submodules" className="mt-2 grid gap-1">
+                <nav aria-label="Growth submodules" className="mt-1.5 grid gap-0.5">
                   {growthSectionsFor(access.permissions)
                     .filter(
                       (item) =>
@@ -563,56 +592,69 @@ function AdminPage() {
                         (!navSearch.trim() ||
                           item.label.toLowerCase().includes(navSearch.trim().toLowerCase())),
                     )
-                    .map((item) => (
-                      <Link
-                        key={item.id}
-                        to="/admin"
-                        search={{ tab: "growth", section: item.id }}
-                        aria-current={
-                          activeTab === "growth" && urlSearch.section === item.id
-                            ? "page"
-                            : undefined
-                        }
-                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
+                    .map((item) => {
+                      const active = activeTab === "growth" && (urlSearch.section ?? "overview") === item.id;
+                      return (
+                        <Link
+                          key={item.id}
+                          to="/admin"
+                          search={{ tab: "growth", section: item.id }}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1.5 text-sm transition-colors",
+                            active
+                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                              : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
+                          )}
+                        >
+                          {item.label}
+                        </Link>
+                      );
+                    })}
                 </nav>
               </details>
             )}
             {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
               <details open={activeTab === "ai"} className="mt-4">
-                <summary className="cursor-pointer text-xs font-semibold">AI submodules</summary>
-                <nav aria-label="AI submodules" className="mt-2 grid gap-1">
+                <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/80">
+                  AI submodules
+                </summary>
+                <nav aria-label="AI submodules" className="mt-1.5 grid gap-0.5">
                   {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
                     .filter(
                       (item) =>
                         !navSearch.trim() ||
                         item.label.toLowerCase().includes(navSearch.trim().toLowerCase()),
                     )
-                    .map((item) => (
-                      <Link
-                        key={item.id}
-                        to="/admin"
-                        search={{ tab: "ai", sub: item.id }}
-                        aria-current={
-                          activeTab === "ai" && urlSearch.sub === item.id ? "page" : undefined
-                        }
-                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
+                    .map((item) => {
+                      const active = activeTab === "ai" && urlSearch.sub === item.id;
+                      return (
+                        <Link
+                          key={item.id}
+                          to="/admin"
+                          search={{ tab: "ai", sub: item.id }}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1.5 text-sm transition-colors",
+                            active
+                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                              : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
+                          )}
+                        >
+                          {item.label}
+                        </Link>
+                      );
+                    })}
                 </nav>
               </details>
             )}
             {access.master && (
               <details className="mt-4">
-                <summary className="cursor-pointer text-xs font-semibold">
-                  API &amp; Integrations Center
+                <summary className="flex cursor-pointer items-center justify-between px-2 text-xs font-semibold text-sidebar-foreground/80">
+                  <span>API &amp; Integrations Center</span>
+                  <ExternalLink className="size-3 opacity-60" aria-hidden />
                 </summary>
-                <nav aria-label="Platform integration settings" className="mt-2 grid gap-1">
+                <nav aria-label="Platform integration settings" className="mt-1.5 grid gap-0.5">
                   {(
                     [
                       ["categories", "Integrations"],
@@ -634,9 +676,10 @@ function AdminPage() {
                         key={tab}
                         to="/api-center"
                         search={{ tab }}
-                        className="rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-accent/50"
+                        className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
                       >
-                        {label}
+                        <span>{label}</span>
+                        <ExternalLink className="size-3 opacity-45" aria-hidden />
                       </Link>
                     ))}
                 </nav>
@@ -820,21 +863,39 @@ function AdminPage() {
             <TabsContent value="businesses">
               <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
                 {stats.map((s) => (
-                  <div key={s.label} className="glass rounded-2xl p-4">
-                    <p className="text-xs text-muted-foreground">{s.label}</p>
-                    <p className="mt-1 font-display text-2xl font-bold">{s.value}</p>
+                  <div key={s.label} className="rounded-2xl border border-border/80 bg-card p-4 shadow-[var(--shadow-card)]">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{s.label}</p>
+                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums">{s.value}</p>
                   </div>
                 ))}
               </div>
 
-              {alerts.length > 0 && (
-                <div className="glass mt-4 rounded-2xl p-4 text-sm">
-                  <p className="font-medium">Alerts</p>
+              {alerts.length > 0 && !alertsDismissed && (
+                <div className="relative mt-4 rounded-2xl border border-warning/40 bg-warning-container p-4 pr-11 text-sm">
+                  <p className="font-semibold text-foreground">Alerts</p>
                   <ul className="mt-1 list-disc pl-5 text-muted-foreground">
                     {alerts.map((a) => (
                       <li key={a}>{a}</li>
                     ))}
                   </ul>
+                  <button
+                    type="button"
+                    aria-label="Dismiss alerts"
+                    onClick={() => setAlertsDismissed(true)}
+                    className="absolute right-3 top-3 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground"
+                  >
+                    <Ban className="hidden" aria-hidden />
+                    <span aria-hidden className="text-base leading-none">×</span>
+                  </button>
+                </div>
+              )}
+
+              {businessesError && (
+                <div role="alert" className="alert-clear-error mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-sm">
+                  <span>Registered businesses could not be loaded.</span>
+                  <Button size="sm" variant="outline" onClick={() => void refetchBusinesses()}>
+                    Retry
+                  </Button>
                 </div>
               )}
 
@@ -969,7 +1030,7 @@ function AdminPage() {
                             </p>
                           )}
                         </td>
-                        <td className="p-3">{r.feedback_count}</td>
+                        <td className="p-3 font-mono tabular-nums">{r.feedback_count}</td>
                         <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">
                           {new Date(r.created_at).toLocaleDateString("en-IN")}
                         </td>

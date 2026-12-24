@@ -44,6 +44,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const [turn, setTurn] = useState(0);
   const [draftNote, setDraftNote] = useState("");
+  const [expandServices, setExpandServices] = useState(false);
   const [expandStaff, setExpandStaff] = useState(false);
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => {
     setTurn((t) => Math.max(t, 2));
@@ -91,7 +92,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
           </p>
           {services.length > 0 && (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {services.slice(0, 10).map((svc) => {
+              {(expandServices ? services : services.slice(0, 10)).map((svc) => {
                 const on = s.serviceIds.includes(svc.id);
                 return (
                   <button
@@ -109,6 +110,15 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
                   </button>
                 );
               })}
+              {services.length > 10 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandServices((v) => !v)}
+                  className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}
+                >
+                  <Plus className="size-3" aria-hidden /> {expandServices ? "Show fewer" : `Show all (${services.length})`}
+                </button>
+              )}
             </div>
           )}
         </BotBubble>
@@ -132,7 +142,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
 
         {s.activeAspects.length > 0 && <UserBubble text={s.activeAspects.join(" · ")} />}
 
-        {(turn >= 2 || s.highlightCount > 0 || s.selectedStaff.length > 0 || Boolean(s.props.staffGenderToggle?.showingAll)) && s.hasTeamSection && (
+        {(turn >= 2 || s.highlightCount > 0 || s.visibleSelectedStaff.length > 0 || Boolean(s.props.staffGenderToggle?.showingAll)) && s.hasTeamSection && (
           <div
             id="rw-step-team"
             className={cn(
@@ -150,9 +160,9 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    aria-pressed={s.selectedStaff.length === 0}
+                    aria-pressed={s.visibleSelectedStaff.length === 0}
                     onClick={s.clearStaff}
-                    className={cn(chipBase, "min-h-9 px-3 text-xs", s.selectedStaff.length === 0 ? chipOn : chipOff)}
+                    className={cn(chipBase, "min-h-9 px-3 text-xs", s.visibleSelectedStaff.length === 0 ? chipOn : chipOff)}
                   >
                     Skip
                   </button>
@@ -191,7 +201,7 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
           </div>
         )}
 
-        {s.selectedStaff.length > 0 && <UserBubble text={`Thanks to ${joinList(s.selectedStaff)}!`} />}
+        {s.visibleSelectedStaff.length > 0 && <UserBubble text={`Thanks to ${joinList(s.visibleSelectedStaff)}!`} />}
 
         {s.experience.trim() && <UserBubble text={s.experience.trim()} />}
 

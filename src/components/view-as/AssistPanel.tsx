@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, Wrench } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,14 +16,28 @@ type Biz = { name: string; phone: string | null; business_email: string | null; 
 /** Support Assistance: only the actions allowed when the session started; each needs its own confirmation and is logged. */
 export function AssistPanel({ session, business }: { session: ViewAsSession; business: Biz }) {
   const [open, setOpen] = useState<AssistAction | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const allowed = ASSIST_ACTIONS.filter((a) => session.allowed_actions.includes(a.key));
   if (!allowed.length) return null;
   return (
-    <div className="mb-4 rounded-2xl border border-warning/60 bg-warning/10 p-3 text-sm">
-      <p className="flex items-center gap-2 font-medium"><Wrench className="size-4" /> Support Assistance — allowed actions</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {allowed.map((a) => <Button key={a.key} size="sm" variant="outline" onClick={() => setOpen(a.key)}>{a.label}</Button>)}
+    <div className="alert-clear-warning mb-4 rounded-2xl border p-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 font-medium"><Wrench className="size-4 text-warning" /> Support Assistance — allowed actions</p>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          {collapsed ? <><ChevronDown className="size-3.5" /> Show</> : <><ChevronUp className="size-3.5" /> Collapse</>}
+        </Button>
       </div>
+      {!collapsed && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {allowed.map((a) => <Button key={a.key} size="sm" variant="outline" onClick={() => setOpen(a.key)}>{a.label}</Button>)}
+        </div>
+      )}
       {open && <ActionDialog action={open} business={business} onClose={() => setOpen(null)} />}
     </div>
   );

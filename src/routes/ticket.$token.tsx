@@ -38,20 +38,20 @@ function TicketPage() {
         <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{t.subject}</h2><Badge variant="secondary">{t.status}</Badge></div>
         {t.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{t.description}</p>}
         <ul className="grid gap-2">
-          {t.messages.map((m, i) => <li key={i} className={`rounded-xl p-3 text-sm ${m.author === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground">{m.name} · {new Date(m.at).toLocaleString()}</p><p className="whitespace-pre-wrap">{m.body}</p></li>)}
+          {t.messages.map((m, i) => <li key={i} className={`rounded-xl p-3 text-sm ${m.author === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground tabular-nums">{m.name} · {new Date(m.at).toLocaleString()}</p><p className="whitespace-pre-wrap">{m.body}</p></li>)}
         </ul>
         {t.status !== "closed" && (
           <div className="grid gap-2"><Textarea aria-label="Your reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
             <Button variant="hero" className="justify-self-end" disabled={busy || !body.trim()} onClick={() => run(() => reply({ data: { token, body } }))}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div>
         )}
         {["resolved", "closed"].includes(t.status) && !t.csat && (
-          <div className="grid gap-2 rounded-xl border border-border p-3"><p className="text-sm font-medium">How did we do?</p>
-            <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button type="button" key={n} aria-label={`${n} stars`} onClick={() => setStars(n)}><Star className={`h-7 w-7 ${n <= stars ? "fill-primary text-primary" : "text-muted-foreground"}`} /></button>)}</div>
+          <div className="grid gap-2 rounded-xl border border-border p-3"><p id="ticket-rate-label" className="text-sm font-medium">How did we do?</p>
+            <div role="radiogroup" aria-labelledby="ticket-rate-label" className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button type="button" role="radio" aria-checked={n === stars} key={n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => setStars(n)}><Star className={`h-7 w-7 ${n <= stars ? "fill-star text-star" : "text-muted-foreground"}`} /></button>)}</div>
             <Textarea aria-label="Comment" rows={2} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />
             <Button variant="glass" className="justify-self-start" disabled={busy || !stars} onClick={() => run(() => rate({ data: { token, csat: stars, comment } }))}>Send rating</Button></div>
         )}
-        {t.csat && <p className="text-sm text-muted-foreground">Thanks for rating us {t.csat}/5.</p>}
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {t.csat && <p className="text-sm text-muted-foreground tabular-nums">Thanks for rating us {t.csat}/5.</p>}
+        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       </section>
     </PublicShell>
   );

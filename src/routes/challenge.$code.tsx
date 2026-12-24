@@ -48,12 +48,25 @@ function ChallengeCardPage() {
   const [qr, setQr] = useState("");
 
   useEffect(() => {
-    if (!card) return;
+    if (!card) {
+      setQr("");
+      return;
+    }
+    let cancelled = false;
     void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, {
       width: 480,
       margin: 1,
       errorCorrectionLevel: "M",
-    }).then(setQr);
+    })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [card?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!card) return <Unavailable what="This challenge card" />;
@@ -116,7 +129,7 @@ function ChallengeCardPage() {
             <div
               key={`${kind}-${i}`}
               title={cellLabel(kind)}
-              className={`grid aspect-square place-items-center rounded-lg border text-xs font-medium ${
+              className={`grid aspect-square place-items-center rounded-lg border text-xs font-medium tabular-nums ${
                 kind === "c"
                   ? "border-primary/40 bg-primary text-primary-foreground"
                   : kind === "t"
@@ -147,7 +160,7 @@ function ChallengeCardPage() {
             <Flame className="size-3" aria-hidden /> {checkedToday ? "Checked in today" : "Check in today"}
           </Badge>
           {card.completed_count > 0 && (
-            <Badge variant="outline" className="gap-1">
+            <Badge variant="outline" className="gap-1 tabular-nums">
               <Trophy className="size-3" aria-hidden /> Completed {card.completed_count}×
             </Badge>
           )}

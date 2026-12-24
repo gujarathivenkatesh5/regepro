@@ -182,6 +182,12 @@ export function StampPassSuite({
 
   return (
     <div className="grid gap-4">
+      {q.error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{q.error instanceof Error ? q.error.message : "Could not load StampPass studio."}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Spin-to-Win wheels"

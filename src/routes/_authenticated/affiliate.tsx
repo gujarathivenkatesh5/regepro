@@ -7,6 +7,7 @@ import { Copy, Download, ExternalLink, LayoutDashboard, Loader2, Megaphone, Shar
 import QRCode from "qrcode";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -38,13 +39,18 @@ const date = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN") 
 
 function AffiliatePage() {
   const load = useServerFn(myAffiliate);
-  const { data, isLoading, error } = useQuery({ queryKey: ["my-affiliate"], queryFn: () => load() });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["my-affiliate"], queryFn: () => load() });
   return (
     <div className="min-h-screen"><AppHeader />
       <main className="mx-auto grid max-w-5xl gap-4 px-4 py-8">
         <div><h1 className="text-3xl font-bold">Affiliate programme</h1>
           <p className="text-muted-foreground">Earn commission when businesses you refer pay for a plan. Every commission is checked by our team and paid by bank transfer or UPI.</p></div>
-        {isLoading ? <Loader2 className="animate-spin" aria-label="Loading" /> : error ? <p className="text-destructive">{errorMessage(error)}</p>
+        {isLoading ? <Loader2 className="animate-spin" aria-label="Loading" /> : error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+            <span>{errorMessage(error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
+        )
           : !data?.affiliate || data.affiliate.status === "rejected" ? <ApplyForm data={data} />
           : <Dashboard data={data} />}
       </main>
@@ -59,6 +65,23 @@ function ApplyForm({ data }: { data: Data | undefined }) {
   const a = data?.affiliate;
   const [f, setF] = useState({ name: a?.name ?? "", phone: a?.phone ?? "", whatsapp: a?.whatsapp ?? "", city: a?.city ?? "", state: a?.state ?? "", country: a?.country ?? "India", organization: a?.organization ?? "", website: a?.website ?? "", channels: a?.channels ?? "", experience: a?.experience ?? "", reason: a?.join_reason ?? "", payoutNote: a?.payout_note ?? "" });
   const [terms, setTerms] = useState(false);
+  useEffect(() => {
+    if (!a) return;
+    setF({
+      name: a.name ?? "",
+      phone: a.phone ?? "",
+      whatsapp: a.whatsapp ?? "",
+      city: a.city ?? "",
+      state: a.state ?? "",
+      country: a.country ?? "India",
+      organization: a.organization ?? "",
+      website: a.website ?? "",
+      channels: a.channels ?? "",
+      experience: a.experience ?? "",
+      reason: a.join_reason ?? "",
+      payoutNote: a.payout_note ?? "",
+    });
+  }, [a]);
   const m = useMutation({
     mutationFn: () => apply({ data: { ...f, acceptTerms: true } }),
     onSuccess: () => { toast.success("Application sent. We'll let you know once it's reviewed."); return qc.invalidateQueries({ queryKey: ["my-affiliate"] }); },
@@ -81,7 +104,7 @@ function ApplyForm({ data }: { data: Data | undefined }) {
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-exp">Marketing or sales experience</Label><Textarea id="af-exp" rows={2} maxLength={500} value={f.experience} onChange={set("experience")} /></div>
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-why">Why do you want to join?</Label><Textarea id="af-why" rows={2} maxLength={500} value={f.reason} onChange={set("reason")} /></div>
         <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="af-note">Payout details (bank account or UPI ID)</Label><Textarea id="af-note" rows={2} maxLength={500} value={f.payoutNote} onChange={set("payoutNote")} /></div>
-        <label className="flex items-start gap-2 text-sm md:col-span-2"><input type="checkbox" className="mt-1" required checked={terms} onChange={(e) => setTerms(e.target.checked)} />
+        <label className="flex cursor-pointer items-start gap-2 text-sm md:col-span-2"><Checkbox className="mt-1" checked={terms} onCheckedChange={(v) => setTerms(v === true)} />
           <span>I agree to the affiliate terms: commission is paid only on real paid plans, refunded payments are reversed, and self-referrals or misleading promotion end the account.</span></label>
         <Button type="submit" variant="hero" className="w-fit" disabled={m.isPending || !terms}>{m.isPending && <Loader2 className="animate-spin" />}Send application</Button>
       </form>
@@ -129,7 +152,7 @@ function Dashboard({ data }: { data: Data }) {
             <div className="grid gap-2">
               <Label htmlFor="af-link">Your referral link</Label>
               <div className="flex gap-2"><Input id="af-link" readOnly value={link} className="text-xs" />
-                <Button size="icon" variant="glass" aria-label="Copy link" disabled={!link} onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
+                <Button size="icon" variant="glass" aria-label="Copy link" disabled={!link} onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"), () => toast.error("Could not copy link"))}><Copy /></Button>
                 <Button size="icon" variant="glass" aria-label="Share on WhatsApp" disabled={!link} asChild><a href={`https://wa.me/?text=${encodeURIComponent(`Get more Google reviews with ReviewGeniePro: ${link}`)}`} target="_blank" rel="noreferrer"><Share2 /></a></Button>
               </div>
               <p className="text-xs text-muted-foreground">Referral code: <span className="font-mono">{data.code}</span></p>
@@ -143,7 +166,7 @@ function Dashboard({ data }: { data: Data }) {
       <TabsContent value="referrals" className="mt-0 grid gap-4">
         <SectionCard title="Businesses you referred" description="Registered through your link or code. Contact details stay private.">
           {data.businesses.length === 0 ? <p className="text-sm text-muted-foreground">No registered businesses yet.</p> :
-          <ul className="grid gap-1 text-sm">{data.businesses.map((b) => <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+          <ul className="grid gap-1 text-sm tabular-nums">{data.businesses.map((b) => <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
             <span className="min-w-0 truncate"><span className="font-semibold">{b.name}</span>{b.city ? ` · ${b.city}` : ""} · {new Date(b.registered_at).toLocaleDateString()}</span>
             <span className="text-muted-foreground">{b.paying ? `Paying${b.plan ? ` · ${b.plan}` : ""} · ${formatInr(b.revenue_paise)}` : b.status === "demo" ? "Trial" : b.status || "Registered"}</span></li>)}</ul>}
         </SectionCard>
@@ -153,7 +176,7 @@ function Dashboard({ data }: { data: Data }) {
       <TabsContent value="coupons" className="mt-0 grid gap-4">
         <SectionCard title="Your coupons" description="Businesses that pay with these codes count as your referrals.">
           {data.coupons.length > 0 ? (
-            <ul className="grid gap-1 text-sm">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
+            <ul className="grid gap-1 text-sm tabular-nums">{data.coupons.map((c) => <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-border py-1.5">
               <span className="min-w-0"><span className="font-mono font-semibold">{c.code}</span> · {BENEFIT_LABELS[c.benefit as Benefit] ?? c.benefit} {c.benefit === "percent" ? `${c.value}%` : c.benefit === "fixed" ? formatInr(Number(c.value) * 100) : c.value}{c.expires_at ? ` · until ${date(c.expires_at)}` : ""}</span>
               <span className="text-muted-foreground">{c.used_count}{c.total_limit ? ` / ${c.total_limit}` : ""} uses · {c.status}</span></li>)}</ul>
           ) : (
@@ -168,9 +191,9 @@ function Dashboard({ data }: { data: Data }) {
 
       <TabsContent value="payouts" className="mt-0 grid gap-4">
         <PayoutRequest data={data} approved={t.approved} />
-        <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
+        <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm tabular-nums">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
           : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
-        {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
+        {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm tabular-nums">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
       </TabsContent>
     </Tabs>
   );
@@ -247,7 +270,7 @@ function PromoKit({ code }: { code: string }) {
                   variant="glass"
                   aria-label="Copy tracked link"
                   disabled={!copyLink}
-                  onClick={() => void navigator.clipboard.writeText(copyLink).then(() => toast.success("Tracked link copied"))}
+                  onClick={() => void navigator.clipboard.writeText(copyLink).then(() => toast.success("Tracked link copied"), () => toast.error("Could not copy tracked link"))}
                 >
                   <Copy />
                 </Button>
@@ -274,7 +297,7 @@ function PromoKit({ code }: { code: string }) {
                 size="sm"
                 variant="outline"
                 disabled={!copyLink}
-                onClick={() => void navigator.clipboard.writeText(tpl.text).then(() => toast.success(`${tpl.channel} pitch copied`))}
+                onClick={() => void navigator.clipboard.writeText(tpl.text).then(() => toast.success(`${tpl.channel} pitch copied`), () => toast.error("Could not copy pitch"))}
               >
                 <Copy className="size-3.5" /> Copy
               </Button>

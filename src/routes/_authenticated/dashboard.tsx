@@ -7,7 +7,8 @@ import { createBusiness, type NewBusiness } from "@/lib/register-business";
 import { filterActionablePendingPayments, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Bell, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AppHeader } from "@/components/AppHeader";
@@ -70,7 +71,7 @@ function Dashboard() {
   const { data: isAdmin, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: access, isLoading: accessLoading } = usePlatformAccess(user?.id);
   const hasAdmin = !!isAdmin || (!!access && hasAnyAdminAccess(access));
-  const { data = [], isLoading, error } = usePortfolio();
+  const { data = [], isLoading, error, refetch } = usePortfolio();
   const { data: workplaces, isLoading: wpLoading } = useWorkplaces();
   const navigate = useNavigate();
   // Team members who don't own a business or hold platform admin access land on their work page.
@@ -278,10 +279,11 @@ function Dashboard() {
         </div>
 
         {hasAdmin && !alertDismissed && (pendingApprovalsCount > 0 || pendingPayBizCount > 0) && (
-          <section role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-[var(--shadow-card)]">
-            <div className="min-w-0">
-              <h2 className="font-semibold">Admin status alerts</h2>
-              <p className="text-muted-foreground">
+          <Alert variant="info" onDismiss={dismissAlert} className="mt-6 rounded-2xl">
+            <Bell className="size-4" />
+            <AlertTitle>Admin status alerts</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 text-foreground/85">
                 {[
                   pendingApprovalsCount > 0
                     ? `${pendingApprovalsCount} business${pendingApprovalsCount === 1 ? "" : "es"} pending approval`
@@ -293,51 +295,46 @@ function Dashboard() {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {pendingApprovalsCount > 0 && (
-                <Button asChild size="sm" variant="outline">
-                  <Link to="/admin" search={{ tab: "businesses" }}>Review approvals</Link>
-                </Button>
-              )}
-              {pendingPayBizCount > 0 && (
-                <Button asChild size="sm" variant="glass">
-                  <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
-                </Button>
-              )}
-              <Button size="icon" variant="ghost" aria-label="Close admin alerts" onClick={dismissAlert}>
-                <X className="size-4" />
-              </Button>
-            </div>
-          </section>
+              <div className="flex flex-wrap items-center gap-2">
+                {pendingApprovalsCount > 0 && (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/admin" search={{ tab: "businesses" }}>Review approvals</Link>
+                  </Button>
+                )}
+                {pendingPayBizCount > 0 && (
+                  <Button asChild size="sm" variant="glass">
+                    <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
+                  </Button>
+                )}
+              </div>
+            </AlertDescription>
+          </Alert>
         )}
 
         {!hasAdmin && !alertDismissed && firstPendingBizId && (
-          <section role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 p-4 text-sm">
-            <div className="min-w-0">
-              <h2 className="font-semibold">Pending payment for {firstPendingBiz?.name || firstPendingBiz?.bid || "your business"}</h2>
-              <p className="text-muted-foreground">
+          <Alert variant="warning" onDismiss={dismissAlert} className="mt-6 rounded-2xl">
+            <AlertTriangle className="size-4" />
+            <AlertTitle>Pending payment for {firstPendingBiz?.name || firstPendingBiz?.bid || "your business"}</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 text-foreground/85">
                 {ownerPendingOrders.length} unfinished plan checkout{ownerPendingOrders.length === 1 ? "" : "s"} ({firstPendingBiz?.bid ?? firstPendingBizId}). Open that business or complete payment in one click.
               </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="hero" onClick={() => setQuickPayBizId(firstPendingBizId)}>
-                Complete payment
-              </Button>
-              <Button asChild variant="outline">
-                <Link to="/manage/$businessId" params={{ businessId: firstPendingBizId }} search={{ tab: "plan" }}>
-                  View plans
-                </Link>
-              </Button>
-              <Button size="icon" variant="ghost" aria-label="Close payment alert" onClick={dismissAlert}>
-                <X className="size-4" />
-              </Button>
-            </div>
-          </section>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="hero" size="sm" onClick={() => setQuickPayBizId(firstPendingBizId)}>
+                  Complete payment
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/manage/$businessId" params={{ businessId: firstPendingBizId }} search={{ tab: "plan" }}>
+                    View plans
+                  </Link>
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
         )}
 
         {selectedPlan && (
-          <section className="mt-6 grid gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
+          <section className="mt-6 grid gap-3 rounded-2xl border border-primary/40 bg-info-container p-4">
             <div>
               <h2 className="font-semibold">Continue with {selectedPlanName}</h2>
               <p className="text-sm text-muted-foreground">
@@ -402,7 +399,10 @@ function Dashboard() {
             ))}
           </div>
         ) : error ? (
-          <p className="mt-6 text-destructive">Couldn't load your businesses. Please refresh.</p>
+          <div role="alert" className="alert-clear-error mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-sm">
+            <span>Couldn&apos;t load your businesses. Please retry.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
         ) : data.length === 0 ? (
           <div className="glass mt-6 rounded-2xl p-8 text-center">
             <Store className="mx-auto size-10 text-muted-foreground" />
@@ -430,27 +430,27 @@ function Dashboard() {
                   key={b.id}
                   to="/manage/$businessId"
                   params={{ businessId: b.id }}
-                  className="rgp-card-interactive group rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]"
+                  className="rgp-card-interactive group min-w-0 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20 transition-colors group-hover:bg-primary/15">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20 transition-colors group-hover:bg-primary/15">
                       <CategoryIcon id={t.id} className="size-5 text-primary" />
                     </span>
-                    <div className="text-right">
-                      <p className="font-mono text-xs text-muted-foreground">{b.bid}</p>
+                    <div className="min-w-0 text-right">
+                      <p className="font-mono text-xs tabular-nums text-muted-foreground">{b.bid}</p>
                       <div className="mt-1 flex flex-wrap justify-end gap-1">
                         <Badge variant="secondary">{ROLE_LABEL[b.my_role] ?? b.my_role}</Badge>
                         {b.plan_name && <Badge variant="outline">{b.plan_name}</Badge>}
                         {(pendingByBiz.get(b.id) ?? 0) > 0 && (
-                          <Badge variant="outline" className="border-warning/60 bg-warning/10 text-warning">
+                          <Badge variant="outline" className="border-warning/60 bg-warning-container text-foreground tabular-nums">
                             Pending payment ({pendingByBiz.get(b.id)})
                           </Badge>
                         )}
                       </div>
                     </div>
                   </div>
-                  <h2 className="mt-3 text-lg font-semibold">{b.name || "Unnamed business"}</h2>
-                  <p className="text-sm text-muted-foreground">{b.location || t.label}</p>
+                  <h2 className="mt-3 truncate text-lg font-semibold">{b.name || "Unnamed business"}</h2>
+                  <p className="truncate text-sm text-muted-foreground">{b.location || t.label}</p>
                   {paused ? (
                     <p className="mt-3 text-sm text-destructive">Account {b.account_status}</p>
                   ) : pending ? (
@@ -458,7 +458,7 @@ function Dashboard() {
                       Pending admin approval — finish setup while you wait
                     </p>
                   ) : (
-                    <dl className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
+                    <dl className="mt-3 grid grid-cols-4 gap-2 text-center text-xs tabular-nums">
                       <div>
                         <dt className="sr-only">Average rating</dt>
                         <dd className="flex items-center justify-center gap-0.5 text-sm font-semibold">

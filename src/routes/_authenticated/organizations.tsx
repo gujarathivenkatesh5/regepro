@@ -29,7 +29,7 @@ export const Route = createFileRoute("/_authenticated/organizations")({
 
 function OrganizationsPage() {
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["my-orgs"],
     queryFn: async () => { const { data, error } = await supabase.rpc("my_organizations"); if (error) throw error; return data ?? []; },
   });
@@ -61,13 +61,18 @@ function OrganizationsPage() {
             </TabsList>
           </div>
           <TabsContent value="list" className="mt-0">
-            {isLoading ? <Loader2 className="animate-spin" /> : error ? <p className="text-sm text-destructive">{errorMessage(error)}</p> : (
+            {isLoading ? <Loader2 className="animate-spin" /> : error ? (
+              <div className="space-y-2">
+                <p className="text-sm text-destructive">{errorMessage(error)}</p>
+                <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+              </div>
+            ) : (
               <div className="grid gap-3 sm:grid-cols-2">{data?.map((o) => (
                 <Link key={o.id} to="/organizations/$orgId" params={{ orgId: o.id }} className="glass flex items-start gap-3 rounded-2xl p-4 hover:border-primary">
-                  {o.kind === "agency" ? <Network className="size-6 text-primary" /> : <Building className="size-6 text-primary" />}
-                  <div className="flex-1"><p className="font-semibold">{o.name}</p><p className="font-mono text-xs text-muted-foreground">{o.public_id}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{o.clients} businesses · {o.members} people</p></div>
-                  <div className="grid justify-items-end gap-1"><Badge variant="secondary" className="capitalize">{o.role}</Badge>{o.status !== "active" && <Badge variant="destructive">{o.status}</Badge>}<ArrowRight className="size-4" /></div>
+                  {o.kind === "agency" ? <Network className="size-6 shrink-0 text-primary" /> : <Building className="size-6 shrink-0 text-primary" />}
+                  <div className="min-w-0 flex-1"><p className="truncate font-semibold">{o.name}</p><p className="truncate font-mono text-xs text-muted-foreground">{o.public_id}</p>
+                    <p className="mt-1 tabular-nums text-sm text-muted-foreground">{o.clients} businesses · {o.members} people</p></div>
+                  <div className="grid shrink-0 justify-items-end gap-1"><Badge variant="secondary" className="capitalize">{o.role}</Badge>{o.status !== "active" && <Badge variant="destructive">{o.status}</Badge>}<ArrowRight className="size-4" /></div>
                 </Link>))}
                 {!data?.length && (
                   <div className="glass flex flex-col items-start gap-3 rounded-2xl p-6 sm:col-span-2">

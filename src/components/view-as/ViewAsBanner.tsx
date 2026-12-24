@@ -35,12 +35,12 @@ export function ViewAsBanner() {
   }
 
   return (
-    <div role="status" className="border-b border-warning/60 bg-warning/15 text-sm backdrop-blur">
+    <div role="status" className="alert-clear-warning border-b text-sm backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-        <Eye className="size-4 shrink-0" aria-hidden />
+        <Eye className="size-4 shrink-0 text-warning" aria-hidden />
         <p className="min-w-0 flex-1">
           <b>{session.mode === "assist" ? "Support Assistance" : "View-As (read-only)"}</b> — {session.business_name || "Business"} #{session.business_id}
-          <span className="text-muted-foreground"> · you are signed in as yourself ({session.admin_role || "admin"}) · {left} min left</span>
+          <span className="text-foreground/80"> · you are signed in as yourself ({session.admin_role || "admin"}) · <span className="tabular-nums">{left}</span> min left</span>
         </p>
         <Button asChild size="sm" variant="outline"><Link to="/manage/$businessId" params={{ businessId: session.business_id }}>Return to business</Link></Button>
         <Button size="sm" variant="destructive" onClick={end}><LogOut /> End View-As</Button>

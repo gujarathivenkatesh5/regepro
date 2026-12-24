@@ -8,7 +8,17 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SimpleSelect } from "@/components/manage/shared";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { SectionCard, SimpleSelect } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import type { Json } from "@/integrations/supabase/types";
@@ -38,7 +48,7 @@ const TYPE_LABELS = { text: "Short answer", choice: "Pick one option", yes_no: "
 /** Owner-controlled customer journey: what each star rating shows, asks and links to. */
 export function JourneyTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["journey", businessId],
     queryFn: async (): Promise<JourneyConfig> => {
       const { data, error } = await supabase.from("review_journeys").select("config").eq("business_id", businessId).maybeSingle();
@@ -47,24 +57,42 @@ export function JourneyTab({ businessId }: { businessId: string }) {
     },
   });
   const [f, setF] = useState<JourneyConfig>(DEFAULT_JOURNEY);
+  const [optionDrafts, setOptionDrafts] = useState<Record<string, string>>({});
+  const [resetOpen, setResetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (data) setF(data); }, [data]);
+  useEffect(() => {
+    if (data) {
+      setF(data);
+      setOptionDrafts({});
+    }
+  }, [data]);
 
   const setStep = (s: (typeof STARS)[number], patch: Partial<StarStep>) =>
     setF((c) => ({ ...c, stars: { ...c.stars, [s]: { ...c.stars[s], ...patch } } }));
   const setQ = (id: string, patch: Partial<JourneyQuestion>) =>
     setF((c) => ({ ...c, questions: c.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)) }));
 
+  const parseOptionText = (raw: string) =>
+    [...new Set(raw.split(",").map((x) => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 12);
+
   async function save(next: JourneyConfig = f) {
+    const resolved: JourneyConfig = {
+      ...next,
+      questions: next.questions.map((q) =>
+        q.type === "choice" && typeof optionDrafts[q.id] === "string"
+          ? { ...q, options: parseOptionText(optionDrafts[q.id]!) }
+          : q,
+      ),
+    };
     for (const s of STARS) {
-      const u = next.stars[s].extraLinkUrl.trim();
-      if (u && !/^https:\/\/\S+$/i.test(u)) { toast.error(`${s}★: the extra link must start with https://`); return; }
+      const u = resolved.stars[s].extraLinkUrl.trim();
+      if (u && !/^https:\/\/\S+$/i.test(u)) { toast.error(`${s}-star: the extra link must start with https://`); return; }
     }
-    for (const q of next.questions) {
+    for (const q of resolved.questions) {
       if (!q.label.trim()) { toast.error("Every question needs text"); return; }
       if (q.type === "choice" && q.options.length < 2) { toast.error(`"${q.label}" needs at least two options`); return; }
     }
-    const clean = parseJourney(next);
+    const clean = parseJourney(resolved);
     setBusy(true);
     const { error } = await supabase.from("review_journeys").upsert({
       business_id: businessId,
@@ -73,21 +101,30 @@ export function JourneyTab({ businessId }: { businessId: string }) {
     });
     setBusy(false);
     if (error) { toast.error("Couldn't save the customer journey"); return; }
+    setF(clean);
+    setOptionDrafts({});
     toast.success("Customer journey saved");
     void invalidateBusinessConfig(qc, businessId, ["journey"]);
   }
 
   if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
+  if (isError) {
+    return (
+      <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+        <span>Customer journey settings could not be loaded. Refresh before saving to avoid overwriting your saved configuration.</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="grid gap-4">
-        <section className="glass grid gap-4 rounded-2xl p-5">
-          <div>
-            <h2 className="text-lg font-semibold">Customer journey</h2>
-            <p className="text-sm text-muted-foreground">Choose what customers see after they tap each star — screens, messages, questions, links and thank-you text.</p>
-          </div>
-          <p className="flex items-start gap-2 rounded-xl bg-primary/10 p-3 text-sm">
+        <SectionCard
+          title="Customer journey"
+          description="Choose what customers see after they tap each star — screens, messages, questions, links and thank-you text."
+        >
+          <p className="mb-4 flex items-start gap-2 rounded-xl bg-primary/10 p-3 text-sm">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
             The Google review button shows for every rating. Google doesn't allow hiding it from unhappy customers, so it's always there.
           </p>
@@ -105,7 +142,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
               <Input id="j-google" maxLength={60} placeholder="Open Google review page" value={f.googleLabel} onChange={(e) => setF({ ...f, googleLabel: e.target.value })} />
             </div>
           </div>
-        </section>
+        </SectionCard>
 
         <section className="glass rounded-2xl p-5">
           <Tabs defaultValue="5" className="space-y-4">
@@ -127,11 +164,11 @@ export function JourneyTab({ businessId }: { businessId: string }) {
                     <SimpleSelect id={id("first")} label="Opens first" value={st.first} onChange={(v) => setStep(s, { first: v as StarStep["first"] })}
                       options={JOURNEY_ACTIONS.map((a) => ({ value: a, label: JOURNEY_ACTION_LABELS[a] }))} />
                     <div className="grid content-end gap-2">
-                      <label className="flex items-center justify-between rounded-xl border border-border p-2.5 text-sm">
-                        Offer the AI review writer <Switch checked={st.allowAiWriter || st.first === "ai_review"} disabled={st.first === "ai_review"} onCheckedChange={(v) => setStep(s, { allowAiWriter: v })} />
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border p-2.5 text-sm">
+                        <span>Offer the AI review writer</span> <Switch className="shrink-0" checked={st.allowAiWriter || st.first === "ai_review"} disabled={st.first === "ai_review"} onCheckedChange={(v) => setStep(s, { allowAiWriter: v })} />
                       </label>
-                      <label className="flex items-center justify-between rounded-xl border border-border p-2.5 text-sm">
-                        Offer private feedback <Switch checked={st.allowPrivateFeedback || st.first === "private_feedback"} disabled={st.first === "private_feedback"} onCheckedChange={(v) => setStep(s, { allowPrivateFeedback: v })} />
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border p-2.5 text-sm">
+                        <span>Offer private feedback</span> <Switch className="shrink-0" checked={st.allowPrivateFeedback || st.first === "private_feedback"} disabled={st.first === "private_feedback"} onCheckedChange={(v) => setStep(s, { allowPrivateFeedback: v })} />
                       </label>
                     </div>
                   </div>
@@ -183,7 +220,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
                   </div>
                   <div>
                     <Button variant="ghost" size="sm" onClick={() => setF((c) => ({ ...c, stars: { 1: st, 2: st, 3: st, 4: st, 5: st } }))}>
-                      <Copy /> Use these {s}★ settings for every star
+                      <Copy /> Use these {s}-star settings for every star
                     </Button>
                   </div>
                 </TabsContent>
@@ -220,20 +257,29 @@ export function JourneyTab({ businessId }: { businessId: string }) {
                 {q.type === "choice" && (
                   <div className="grid gap-1.5">
                     <Label htmlFor={qid("opts")}>Options (comma separated)</Label>
-                    <Input id={qid("opts")} key={`${q.id}-${q.options.join("|")}`} defaultValue={q.options.join(", ")}
-                      onBlur={(e) => setQ(q.id, { options: [...new Set(e.target.value.split(",").map((x) => x.trim().slice(0, 80)).filter(Boolean))].slice(0, 12) })} />
+                    <Input
+                      id={qid("opts")}
+                      value={optionDrafts[q.id] ?? q.options.join(", ")}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOptionDrafts((d) => ({ ...d, [q.id]: val }));
+                        setQ(q.id, { options: parseOptionText(val) });
+                      }}
+                    />
                   </div>
                 )}
-                <fieldset className="flex flex-wrap items-center gap-1.5">
-                  <legend className="mb-1 text-sm">Show for <span className="text-muted-foreground">(none = every star)</span></legend>
-                  {STARS.map((s) => (
-                    <button key={s} type="button" aria-pressed={q.stars.includes(s)} className={`${chip} ${q.stars.includes(s) ? on : off}`}
-                      onClick={() => setQ(q.id, { stars: q.stars.includes(s) ? q.stars.filter((x) => x !== s) : [...q.stars, s].sort() })}>{s}★</button>
-                  ))}
+                <fieldset className="grid gap-1.5">
+                  <legend className="text-sm font-medium">Show for <span className="font-normal text-muted-foreground">(none = every star)</span></legend>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {STARS.map((s) => (
+                      <button key={s} type="button" aria-pressed={q.stars.includes(s)} className={`inline-flex items-center gap-1 ${chip} ${q.stars.includes(s) ? on : off}`}
+                        onClick={() => setQ(q.id, { stars: q.stars.includes(s) ? q.stars.filter((x) => x !== s) : [...q.stars, s].sort() })}>{s} <Star className="size-3 fill-star text-star" aria-hidden /></button>
+                    ))}
+                  </div>
                 </fieldset>
                 <div className="grid items-end gap-3 sm:grid-cols-[auto_1fr_1fr_auto]">
-                  <label className="flex items-center gap-2 pb-2 text-sm">
-                    <Switch checked={q.required} onCheckedChange={(v) => setQ(q.id, { required: v })} /> Required
+                  <label className="flex cursor-pointer items-center gap-2 pb-2 text-sm">
+                    <Switch checked={q.required} className="shrink-0" onCheckedChange={(v) => setQ(q.id, { required: v })} /> Required
                   </label>
                   {choices.length > 0 ? (
                     <>
@@ -254,11 +300,23 @@ export function JourneyTab({ businessId }: { businessId: string }) {
 
         <div className="flex flex-wrap gap-2">
           <Button variant="hero" onClick={() => save()} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save journey</Button>
-          <Button variant="ghost" onClick={() => { const next = { ...DEFAULT_JOURNEY, ...(f.pageDesign ? { pageDesign: f.pageDesign } : {}) }; setF(next); void save(next); }} disabled={busy}><RotateCcw /> Reset to defaults</Button>
+          <Button variant="ghost" onClick={() => setResetOpen(true)} disabled={busy}><RotateCcw /> Reset to defaults</Button>
         </div>
+        <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset customer journey to defaults?</AlertDialogTitle>
+              <AlertDialogDescription>This replaces your star messages and custom questions with the default journey while preserving your public page design.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => { const next = { ...DEFAULT_JOURNEY, ...(f.pageDesign ? { pageDesign: f.pageDesign } : {}) }; setF(next); setOptionDrafts({}); void save(next); }}>Reset journey</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
 
-      <aside className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4 lg:self-start">
+      <aside className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-20 lg:self-start">
         <h3 className="font-semibold">Summary</h3>
         <ul className="grid gap-2 text-sm">
           {[...STARS].reverse().map((s) => {
@@ -268,7 +326,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
             const qs = questionsFor(f, s).length;
             return (
               <li key={s} className="rounded-xl bg-secondary/60 p-2.5">
-                <p className="font-medium">{s}★ → {JOURNEY_ACTION_LABELS[st.first]}</p>
+                <p className="flex items-center gap-1 font-medium tabular-nums"><span>{s}</span><Star className="size-3.5 fill-star text-star" aria-hidden /><span>→ {JOURNEY_ACTION_LABELS[st.first]}</span></p>
                 <p className="text-xs text-muted-foreground">Also: {extras.join(", ")}{qs ? ` · ${qs} question${qs === 1 ? "" : "s"}` : ""}</p>
               </li>
             );

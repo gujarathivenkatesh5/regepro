@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { buildPlanBullets, parsePlanDescription } from "@/lib/pricing";
 import { formatInr, planChargePaise, GST_INCLUDED, type PayMonths } from "@/lib/billing-rules";
@@ -41,7 +42,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
     }
   }, [initialCode]);
 
-  const { data } = useQuery({
+  const { data, isError: billingError, refetch: refetchBilling } = useQuery({
     queryKey: ["billing", businessId],
     queryFn: async () => {
       const [b, plan, pays] = await Promise.all([
@@ -49,13 +50,16 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
         supabase.from("business_plans").select("plan_id").eq("business_id", businessId).maybeSingle(),
         supabase.from("subscription_payments").select("id, plan_id, months, amount_paise, status, paid_at, period_end, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50),
       ]);
+      if (b.error) throw b.error;
+      if (plan.error) throw plan.error;
+      if (pays.error) throw pays.error;
       return { biz: b.data, planId: plan.data?.plan_id ?? "trial", payments: pays.data ?? [] };
     },
   });
 
   const { data: ready } = useQuery({ queryKey: ["payments-ready"], queryFn: () => paymentsReady(), staleTime: 300_000 });
   const listPlans = useServerFn(payablePlans);
-  const { data: plans = [] } = useQuery({ queryKey: ["payable-plans", businessId], queryFn: () => listPlans({ data: { businessId } }) });
+  const { data: plans = [], isLoading: plansLoading, isError: plansError, refetch: refetchPlans } = useQuery({ queryKey: ["payable-plans", businessId], queryFn: () => listPlans({ data: { businessId } }) });
   const connected = !!ready?.ready;
   const storedSelectedPlan = selectedPlan === "professional" ? "pro" : selectedPlan;
   const selected = plans.find((plan) => plan.id === storedSelectedPlan);
@@ -126,6 +130,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
   async function pay(plan: string, months: PayMonths) {
     if (busy) return; // ignore double clicks while an order is being prepared
     setBusy(`${plan}-${months}`);
+    let checkoutOpened = false;
     try {
       const o = await start({ data: { businessId, plan, months, ...(coupon ? { couponCode: coupon } : {}), useWallet } });
       const Rzp = await loadRazorpayCheckout();
@@ -133,14 +138,15 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
         key: o.keyId, order_id: o.orderId, amount: o.amount, currency: o.currency,
         name: "ReviewGeniePro", description: `${plans.find((p) => p.id === plan)?.name ?? plan} plan · ${months === 12 ? "12 months" : "1 month"}`,
         notes: { business: o.businessName },
-        handler: () => void check(o.paymentId),
+        handler: () => { setBusy(null); void check(o.paymentId); },
         modal: { ondismiss: () => { setBusy(null); void check(o.paymentId); } },
       });
-      rzp.on("payment.failed", (r) => toast.error(r.error.description));
+      rzp.on("payment.failed", (r) => { setBusy(null); toast.error(r.error.description); });
+      checkoutOpened = true;
       rzp.open();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't start the payment");
-    } finally { setBusy(null); }
+    } finally { if (!checkoutOpened) setBusy(null); }
   }
 
   const until = data?.biz?.paid_until ? new Date(data.biz.paid_until) : null;
@@ -148,6 +154,14 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
 
   return (
     <div className="grid gap-6">
+      {(billingError || plansError) && (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>Billing details could not be loaded cleanly.</span>
+          <Button size="sm" variant="outline" onClick={() => { void refetchBilling(); void refetchPlans(); }}>
+            Retry
+          </Button>
+        </div>
+      )}
       <PlanUsageCard businessId={businessId} />
       <OrgLinksCard businessId={businessId} />
       <OffersCard
@@ -185,23 +199,32 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
           <div className="flex flex-wrap gap-2"><Input id="bt-coupon" className="w-48" placeholder="WELCOME20 or GIFT-XXXX" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
             <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => { setRejectedCode(null); setCoupon(couponInput.trim().toUpperCase()); }}>Apply</Button>
             {coupon && <Button variant="ghost" onClick={() => { setRejectedCode(null); setCoupon(""); setCouponInput(""); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>Remove</Button>}</div></div>
-        {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} />Use wallet credit ({formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)} available)</label>}
+        {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={useWallet} onCheckedChange={(v) => setUseWallet(v === true)} /><span>Use wallet credit (<span className="tabular-nums">{formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)}</span> available)</span></label>}
         {couponNote && <p className={`basis-full text-xs ${hasAppliedCode ? "text-primary font-medium" : "text-destructive"}`}>{couponNote}</p>}
         {(prices.data?.[0]?.autoDiscountPaise ?? 0) > 0 && <p className="basis-full text-xs text-primary font-medium">Automatic offer applied: {prices.data?.[0]?.autoDiscountNames.join(", ") || "Active discount"} — deducted before Razorpay checkout.</p>}
         {(prices.data?.[0]?.referralPaise ?? 0) > 0 && <p className="basis-full text-xs text-primary">Referral welcome discount of {formatInr(prices.data?.[0]?.referralPaise ?? 0)} included.</p>}
         <p className="basis-full text-xs text-muted-foreground">Active offers, vouchers, referral discounts and wallet credit are deducted before opening Razorpay. You only pay the final net amount.</p>
       </section>}
+      {plansLoading && plans.length === 0 ? (
+        <section className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => <div key={i} className="glass h-56 animate-pulse rounded-2xl p-5" />)}
+        </section>
+      ) : plans.length === 0 && !plansError ? (
+        <section className="glass rounded-2xl p-5 text-sm text-muted-foreground">
+          No online self-serve plans are available right now. Contact the ReviewGeniePro team to renew or activate your plan.
+        </section>
+      ) : null}
       <section className="grid gap-4 md:grid-cols-3">
         {plans.map((p) => {
           const { tagline } = parsePlanDescription(p.description);
           const features = buildPlanBullets(p);
           return (
-            <div key={p.id} className="glass flex flex-col rounded-2xl p-5">
+            <div key={p.id} className="glass flex min-w-0 flex-col rounded-2xl p-5">
               <h3 className="font-semibold">{p.name}{p.is_custom ? " · your custom plan" : ""}</h3>
               {tagline && <p className="text-sm text-muted-foreground">{tagline}</p>}
               {features.length > 0 && (
-                <ul className="mt-3 grid gap-1 text-sm">
-                  {features.map((f, idx) => <li key={`${idx}-${f}`} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />{f}</li>)}
+                <ul className="mt-3 grid gap-1.5 text-sm">
+                  {features.map((f, idx) => <li key={`${idx}-${f}`} className="flex items-start gap-2 min-w-0 break-words"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 break-words">{f}</span></li>)}
                 </ul>
               )}
               <div className="mt-auto grid gap-2 pt-4">
@@ -228,7 +251,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
                   return (
                     <div key={m} className="grid gap-1">
                     {hasBreakdown && (
-                      <div className="rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground space-y-0.5">
+                      <div className="rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground space-y-0.5 tabular-nums">
                         <div className="flex justify-between"><span>{planName(p.id)} ({m === 12 ? "12 mo" : "1 mo"})</span><span>{formatInr(amount)}</span></div>
                         {credit > 0 && <div className="flex justify-between"><span>Unused days credit</span><span>−{formatInr(credit)}</span></div>}
                         {autoD > 0 && <div className="flex justify-between text-primary"><span>{q?.autoDiscountNames.join(" + ") || "Auto offer"}</span><span>−{formatInr(autoD)}</span></div>}
@@ -239,9 +262,9 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
                         {q?.minChargeApplied && <p className="text-[11px] text-muted-foreground">Minimum ₹1 required online by Razorpay after discount.</p>}
                       </div>
                     )}
-                    <Button variant={p.id === storedSelectedPlan && m === selectedMonths ? "hero" : m === 1 ? "default" : "outline"} disabled={!!busy || !connected} onClick={() => void pay(p.id, m)}>
+                    <Button variant={p.id === storedSelectedPlan && m === selectedMonths ? "hero" : m === 1 ? "default" : "outline"} className="tabular-nums" disabled={!!busy || !connected} onClick={() => void pay(p.id, m)}>
                       {busy === `${p.id}-${m}` ? <Loader2 className="animate-spin" /> : <CreditCard />}
-                      Pay {formatInr(net)}{net < amount && <s className="text-xs opacity-70">{formatInr(amount)}</s>} · {m === 1 ? "1 month" : "12 months"}
+                      Pay {formatInr(net)}{net < amount && <s className="ml-1 text-xs opacity-70">{formatInr(amount)}</s>} · {m === 1 ? "1 month" : "12 months"}
                     </Button>
                     </div>
                   );
@@ -258,17 +281,17 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
           {pending.length > 0 && <Button size="sm" variant="outline" onClick={() => pending.forEach((p) => void check(p.id))}>Check pending payments</Button>}
         </div>
         {data?.payments.length ? (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-muted-foreground"><tr><th className="py-2">Date</th><th>Plan</th><th>Period</th><th>Amount</th><th>Status</th></tr></thead>
-              <tbody>
+          <div className="mt-3 overflow-x-auto rounded-xl border border-border/60">
+            <table className="w-full min-w-[540px] text-sm">
+              <thead className="bg-muted/40 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-2.5">Date</th><th className="px-3 py-2.5">Plan</th><th className="px-3 py-2.5">Period</th><th className="px-3 py-2.5 text-right">Amount</th><th className="px-3 py-2.5">Status</th></tr></thead>
+              <tbody className="divide-y divide-border/60">
                 {data.payments.map((p) => (
-                  <tr key={p.id} className="border-t border-border">
-                    <td className="py-2">{new Date(p.created_at).toLocaleDateString("en-IN")}</td>
-                    <td>{PLAN_NAMES[p.plan_id] ?? p.plan_id}</td>
-                    <td>{p.months === 12 ? "12 months" : "1 month"}{p.period_end ? ` · until ${new Date(p.period_end).toLocaleDateString("en-IN")}` : ""}</td>
-                    <td>{formatInr(p.amount_paise)}</td>
-                    <td><Badge variant={p.status === "paid" ? "default" : p.status === "failed" ? "destructive" : "secondary"}>{p.status}</Badge></td>
+                  <tr key={p.id} className="transition-colors hover:bg-muted/30">
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{new Date(p.created_at).toLocaleDateString("en-IN")}</td>
+                    <td className="px-3 py-2.5 font-medium">{PLAN_NAMES[p.plan_id] ?? p.plan_id}</td>
+                    <td className="px-3 py-2.5">{p.months === 12 ? "12 months" : "1 month"}{p.period_end ? ` · until ${new Date(p.period_end).toLocaleDateString("en-IN")}` : ""}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums font-medium">{formatInr(p.amount_paise)}</td>
+                    <td className="px-3 py-2.5"><Badge variant={p.status === "paid" ? "default" : p.status === "failed" ? "destructive" : "secondary"}>{p.status}</Badge></td>
                   </tr>
                 ))}
               </tbody>

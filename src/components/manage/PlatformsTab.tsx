@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Star,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { cn } from "@/lib/utils";
 import type { Tables } from "@/integrations/supabase/types";
 import { needsEscalation } from "@/lib/growth-rules";
 import { ReviewDestinationManager } from "./ReviewDestinationManager";
@@ -65,9 +67,9 @@ export function PlatformsTab({
   onReply?: (source: string) => void;
 }) {
   const qc = useQueryClient();
-  const { data: rows = [] } = useReviewPlatforms(businessId);
+  const { data: rows = [], isError: platformsError, refetch: refetchPlatforms } = useReviewPlatforms(businessId);
   const globalRows = rows.filter((row) => !row.branch_id);
-  const { data: reviews = [], isLoading } = useQuery({
+  const { data: reviews = [], isLoading, isError: reviewsError, refetch: refetchReviews } = useQuery({
     queryKey: ["review-inbox", businessId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -177,36 +179,71 @@ export function PlatformsTab({
         />
       </div>
 
+      {(platformsError || reviewsError) && (
+        <div
+          role="alert"
+          className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"
+        >
+          <span>Couldn't load all platform data.</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void refetchPlatforms();
+              void refetchReviews();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       <SectionCard
         title="Reviews by platform"
         description="Every platform in one place. Numbers come only from reviews you added or imported."
       >
-        {stats.length === 0 ? (
+        {reviewsError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+            <span>Platform review totals could not be loaded.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetchReviews()}>
+              Retry
+            </Button>
+          </div>
+        ) : stats.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No reviews yet. Add them in the Review reply studio or import a CSV below.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-muted-foreground">
+          <div className="overflow-x-auto rounded-xl border border-border/70">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="bg-muted/40 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="py-2 pr-3">Platform</th>
-                  <th className="pr-3">Reviews</th>
-                  <th className="pr-3">Average</th>
-                  <th className="pr-3">Unanswered</th>
-                  <th className="pr-3">Latest</th>
-                  <th></th>
+                  <th className="px-3 py-2.5">Platform</th>
+                  <th className="px-3 py-2.5 text-right">Reviews</th>
+                  <th className="px-3 py-2.5 text-right">Average</th>
+                  <th className="px-3 py-2.5 text-right">Unanswered</th>
+                  <th className="px-3 py-2.5">Latest</th>
+                  <th className="px-3 py-2.5 text-right">
+                    <span className="sr-only">Reply</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-border/60">
                 {stats.map((s) => (
-                  <tr key={s.key} className="border-t border-border/50">
-                    <td className="py-2 pr-3 font-medium">{platformLabel(s.key, rows)}</td>
-                    <td className="pr-3">{s.count}</td>
-                    <td className="pr-3">{s.average.toFixed(1)}★</td>
-                    <td className="pr-3">{s.unanswered}</td>
-                    <td className="pr-3">{s.lastDate ?? "–"}</td>
-                    <td>
+                  <tr key={s.key} className="transition-colors hover:bg-muted/30">
+                    <td className="px-3 py-2.5 font-medium">{platformLabel(s.key, rows)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{s.count}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {s.average.toFixed(1)}
+                        <Star className="size-3.5 fill-star text-star" aria-hidden />
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{s.unanswered}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-muted-foreground">
+                      {s.lastDate ?? "–"}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
                       {onReply && (
                         <Button size="sm" variant="glass" onClick={() => onReply(s.key)}>
                           <MessageSquareReply /> Reply
@@ -231,7 +268,7 @@ export function PlatformsTab({
         title="Your review platforms"
         description={`Save your profile link and choose which platforms appear in your lists. Other platforms: ${CONNECTION_LABEL} — nothing is fetched or posted for them automatically.`}
       >
-        <div className="grid gap-2">
+        <div className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-alt/30">
           {presets.map((p) => {
             const r = byKey.get(p.key);
             return (
@@ -259,7 +296,7 @@ export function PlatformsTab({
             />
           ))}
         </div>
-        <div className="mt-4 grid gap-2 rounded-lg border border-dashed border-border p-3 md:grid-cols-[1fr_1.5fr_auto] md:items-end">
+        <div className="mt-4 grid gap-3 rounded-xl border border-dashed border-border p-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] md:items-end">
           <div className="grid gap-1.5">
             <Label htmlFor="np-name">Add your own platform</Label>
             <Input
@@ -280,7 +317,7 @@ export function PlatformsTab({
               onChange={(e) => setNewUrl(e.target.value)}
             />
           </div>
-          <Button variant="hero" onClick={() => void addCustom()}>
+          <Button variant="hero" className="w-full md:w-auto" onClick={() => void addCustom()}>
             <Plus /> Add
           </Button>
         </div>
@@ -310,26 +347,50 @@ function PlatformLine({
 }) {
   const [u, setU] = useState(url);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setU(url);
+  }, [url]);
+  const dirty = u.trim() !== url.trim();
   return (
-    <div className="grid gap-2 rounded-lg border border-border/60 p-3 md:grid-cols-[180px_1fr_auto] md:items-center">
-      <div className="flex flex-wrap items-center gap-2">
-        <Switch checked={enabled} onCheckedChange={onToggle} aria-label={`Show ${name}`} />
-        <span className="font-medium">{name}</span>
-        {suggested && <Badge variant="secondary">Suggested</Badge>}
-        {custom && <Badge variant="outline">Custom</Badge>}
+    <div className="grid gap-3 p-3.5 transition-colors hover:bg-muted/20 md:grid-cols-[minmax(240px,280px)_minmax(0,1fr)_auto] md:items-center">
+      <div className="flex min-w-0 items-center gap-3">
+        <Switch
+          checked={enabled}
+          onCheckedChange={onToggle}
+          className="shrink-0"
+          aria-label={`Show ${name}`}
+        />
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+          <span
+            className={cn(
+              "min-w-0 truncate text-sm font-medium leading-snug",
+              !enabled && "text-muted-foreground line-through",
+            )}
+            title={name}
+          >
+            {name}
+          </span>
+          {(suggested || custom) && (
+            <div className="flex shrink-0 items-center gap-1">
+              {suggested && <Badge variant="secondary">Suggested</Badge>}
+              {custom && <Badge variant="outline">Custom</Badge>}
+            </div>
+          )}
+        </div>
       </div>
       <Input
         aria-label={`${name} profile link`}
         placeholder="https://… your profile page"
         maxLength={500}
+        className="min-w-0"
         value={u}
         onChange={(e) => setU(e.target.value)}
       />
-      <div className="flex gap-1">
+      <div className="flex shrink-0 items-center justify-end gap-1.5">
         <Button
           size="sm"
-          variant="glass"
-          disabled={busy || u === url}
+          variant={dirty ? "default" : "glass"}
+          disabled={busy || !dirty}
           onClick={async () => {
             setBusy(true);
             if (await onSaveUrl(u.trim())) toast.success("Saved");
@@ -339,14 +400,20 @@ function PlatformLine({
           {busy ? <Loader2 className="animate-spin" /> : <Save />} Save
         </Button>
         {url && (
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="icon" variant="ghost" asChild>
             <a href={url} target="_blank" rel="noreferrer" aria-label={`Open ${name}`}>
               <ExternalLink />
             </a>
           </Button>
         )}
         {onRemove && (
-          <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`Remove ${name}`}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={onRemove}
+            aria-label={`Remove ${name}`}
+          >
             <Trash2 />
           </Button>
         )}
@@ -488,11 +555,16 @@ function GoogleCard({ businessId, onSynced }: { businessId: string; onSynced: ()
       description="Your business connects its own Google account. Existing reviews, public Google review links and CSV import keep working either way."
     >
       <div className="space-y-3">
-        <ul className="space-y-1 text-sm">
+        <ul className="space-y-2 text-sm">
           {steps.map((st) => (
-            <li key={st.label} className="flex items-center gap-2">
-              <Badge variant={st.ok ? "default" : "outline"}>{st.ok ? "Done" : "Needed"}</Badge>
-              <span>{st.label}</span>
+            <li key={st.label} className="flex items-center gap-3">
+              <Badge
+                variant={st.ok ? "default" : "outline"}
+                className="min-w-[72px] shrink-0 justify-center"
+              >
+                {st.ok ? "Done" : "Needed"}
+              </Badge>
+              <span className="min-w-0 leading-snug">{st.label}</span>
             </li>
           ))}
         </ul>

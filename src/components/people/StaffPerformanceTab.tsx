@@ -17,7 +17,7 @@ function Rating({ value }: { value: number | null }) {
 export function StaffPerformanceTab({ businessId, timezone, onlyStaffId }: { businessId: string; timezone: string; onlyStaffId?: string }) {
   const [period, setPeriod] = useState<PerfPeriod>("this_month");
   const range = perfRange(period, localDateIn(timezone || "Asia/Kolkata"));
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["staff-performance", businessId, range.from, range.to],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("staff_performance", { _business_id: businessId, _from: range.from, _to: range.to });
@@ -31,7 +31,14 @@ export function StaffPerformanceTab({ businessId, timezone, onlyStaffId }: { bus
   const periodPicker = <SimpleSelect id="perf-period" value={period} onChange={(v) => setPeriod(v as PerfPeriod)} options={PERF_PERIODS} />;
 
   if (isLoading) return <div className="glass h-48 animate-pulse rounded-2xl" />;
-  if (error) return <SectionCard title="Staff performance"><p className="text-sm text-muted-foreground">These numbers could not be loaded. Please try again.</p></SectionCard>;
+  if (error) return (
+    <SectionCard title="Staff performance">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+        <span>These numbers could not be loaded. Please try again.</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </div>
+    </SectionCard>
+  );
 
   if (mine) {
     const me = rows[0];
@@ -40,8 +47,8 @@ export function StaffPerformanceTab({ businessId, timezone, onlyStaffId }: { bus
         <SectionCard title="My performance" description={`${range.from} to ${range.to}. Reviews and feedback count when the customer named you.`} actions={periodPicker}>
           {!me ? <p className="text-sm text-muted-foreground">No numbers yet for this period.</p> : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="Appreciations" value={me.appreciations} hint={me.appreciation_avg !== null ? `${Number(me.appreciation_avg).toFixed(1)}★ average` : undefined} />
-              <Stat label="Reviews mentioning me" value={me.review_drafts} hint={me.review_avg !== null ? `${Number(me.review_avg).toFixed(1)}★ average` : undefined} />
+              <Stat label="Appreciations" value={me.appreciations} hint={me.appreciation_avg !== null ? `${Number(me.appreciation_avg).toFixed(1)} / 5 average` : undefined} />
+              <Stat label="Reviews mentioning me" value={me.review_drafts} hint={me.review_avg !== null ? `${Number(me.review_avg).toFixed(1)} / 5 average` : undefined} />
               <Stat label="Days present" value={me.days_present} hint={me.late_days ? `${me.late_days} late` : "On time"} />
               <Stat label="Private feedback naming me" value={me.feedback_count} />
             </div>
@@ -60,8 +67,8 @@ export function StaffPerformanceTab({ businessId, timezone, onlyStaffId }: { bus
             rows.map((r, i) => [i + 1, r.name, r.designation, r.appreciations, r.appreciation_avg ?? "", r.review_drafts, r.review_avg ?? "", r.feedback_count, r.feedback_avg ?? "", r.days_present, r.late_days, r.flagged_days]))}>Export CSV</Button>
         </div>}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Appreciations" value={t.appreciations} hint={t.appreciationAvg !== null ? `${t.appreciationAvg}★ average` : undefined} />
-          <Stat label="Reviews naming staff" value={t.reviewDrafts} hint={t.reviewAvg !== null ? `${t.reviewAvg}★ average` : undefined} />
+          <Stat label="Appreciations" value={t.appreciations} hint={t.appreciationAvg !== null ? `${t.appreciationAvg} / 5 average` : undefined} />
+          <Stat label="Reviews naming staff" value={t.reviewDrafts} hint={t.reviewAvg !== null ? `${t.reviewAvg} / 5 average` : undefined} />
           <Stat label="Private feedback naming staff" value={t.feedback} />
           <Stat label="Days present" value={t.daysPresent} hint={`${t.lateDays} late`} />
         </div>

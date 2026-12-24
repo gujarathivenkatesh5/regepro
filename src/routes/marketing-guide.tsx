@@ -586,7 +586,7 @@ function MarketingGuidePage() {
               <p className="text-xs font-semibold uppercase tracking-wider text-primary">Part 6 · Pre-Launch</p>
               <h2 className="mt-1 text-3xl font-bold">Interactive Marketing Launch Checklist</h2>
             </div>
-            <Badge variant="outline" className="text-xs">
+            <Badge variant="outline" className="text-xs tabular-nums">
               {completedCount} / {LAUNCH_CHECKLIST.length} checked
             </Badge>
           </div>
@@ -655,8 +655,10 @@ function MarketingGuidePage() {
             <Button asChild variant="outline">
               <Link to="/affiliate-program">Affiliate &amp; Students</Link>
             </Button>
-            <WhatsAppLink />
-            <CallLink />
+            <WhatsAppLink variant="glass">
+              <MessageCircle /> WhatsApp
+            </WhatsAppLink>
+            <CallLink variant="outline" />
           </div>
         </section>
       </main>

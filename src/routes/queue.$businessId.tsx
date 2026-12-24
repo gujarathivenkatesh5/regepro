@@ -44,7 +44,7 @@ function QueuePage() {
   }
   if (tok) return (
     <PublicShell title={data.name}>
-      <div className="glass rounded-2xl p-8 text-center"><p className="text-sm text-muted-foreground">{tok.counter}</p><p className="my-2 font-mono text-6xl font-bold">{tok.token}</p><p className="text-sm">{tok.ahead === 0 ? "You're next." : `${tok.ahead} ahead of you.`}</p><p className="mt-3 text-xs text-muted-foreground">Keep this screen open and watch the token screen for your number.</p></div>
+      <div className="glass rounded-2xl p-8 text-center"><p className="text-sm text-muted-foreground">{tok.counter}</p><p className="my-2 font-mono text-6xl font-bold tabular-nums">{tok.token}</p><p className="text-sm tabular-nums">{tok.ahead === 0 ? "You're next." : `${tok.ahead} ahead of you.`}</p><p className="mt-3 text-xs text-muted-foreground">Keep this screen open and watch the token screen for your number.</p></div>
     </PublicShell>
   );
   return (
@@ -56,11 +56,11 @@ function QueuePage() {
         </div>
         {data.counters.map((c) => (
           <div key={c.id} className="flex items-center justify-between gap-2 rounded-xl border border-border p-3">
-            <div><p className="font-medium">{c.name}</p><p className="text-xs text-muted-foreground">Now serving {c.now ?? "—"} · {c.waiting} waiting</p></div>
-            <Button variant="hero" disabled={!!busy} onClick={() => get(String(c.id))}>{busy === c.id ? <Loader2 className="animate-spin" /> : <Ticket />} Get token</Button>
+            <div><p className="font-medium">{c.name}</p><p className="text-xs text-muted-foreground tabular-nums">Now serving {c.now ?? "—"} · {c.waiting} waiting</p></div>
+            <Button variant="hero" disabled={!!busy} onClick={() => get(String(c.id))}>{busy === String(c.id) ? <Loader2 className="animate-spin" /> : <Ticket />} Get token</Button>
           </div>
         ))}
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       </div>
     </PublicShell>
   );

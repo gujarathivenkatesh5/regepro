@@ -29,7 +29,7 @@ export function ShootsTab({ businessId }: { businessId: string }) {
   const fmt = bizLocale.format;
   const [edit, setEdit] = useState<Shoot | "new" | null>(null);
   const [filter, setFilter] = useState<"open" | "due" | "all">("open");
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "shoots", businessId],
     queryFn: async () => {
       const [s, p, pay] = await Promise.all([
@@ -44,6 +44,7 @@ export function ShootsTab({ businessId }: { businessId: string }) {
     },
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["ops", "shoots", businessId] });
+  if (error) return <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load shoots and packages.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
   const dueOf = (s: Shoot) => amountDue(Number(s.amount_total), data.payments.filter((p) => p.shoot_id === s.id).map((p) => ({ amount: Number(p.amount) })));
   const shown = data.shoots.filter((s) => filter === "all" || (filter === "due" ? s.status !== "cancelled" && dueOf(s) > 0 : !["delivered", "cancelled"].includes(s.status)));

@@ -137,7 +137,7 @@ export function BulkCards({ business, sources, templates, official = [], existin
               <SimpleSelect id="bulk-template" label="Template" value={template} onChange={setTemplate} options={[...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}` })), ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })), ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` }))]} />
               <SimpleSelect id="bulk-size" label="Card size" value={size} onChange={(v) => setSize(v as SizeKey)} options={CARD_SIZES.filter((c) => c.key !== "custom" && c.group === "Cards").map((c) => ({ value: c.key, label: c.label }))} />
               <SimpleSelect id="bulk-orientation" label="Orientation" value={orientation} onChange={(v) => setOrientation(v as Orientation)} options={[{ value: "landscape", label: "Landscape" }, { value: "portrait", label: "Portrait" }]} />
-              <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Double-sided <Switch checked={doubleSided} onCheckedChange={setDoubleSided} /></label>
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">Double-sided <Switch className="shrink-0" checked={doubleSided} onCheckedChange={setDoubleSided} /></label>
               <div className="grid gap-1"><Label htmlFor="bulk-copies">Copies of each card (for your printer order)</Label><Input id="bulk-copies" type="number" min={1} max={10000} value={copies} onChange={(e) => setCopies(e.target.value)} /></div>
             </div>
           </SectionCard>
@@ -150,9 +150,9 @@ export function BulkCards({ business, sources, templates, official = [], existin
               <dt className="text-muted-foreground">Size</dt><dd>{dim.w} × {dim.h} mm</dd>
             </dl>
             {duplicates.length > 0 && (
-              <div className="mt-3 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
+              <div className="alert-clear-warning mt-3 rounded-lg p-2.5 text-xs">
                 <p className="flex gap-2"><AlertTriangle className="size-4 shrink-0" /> {duplicates.length} selected QR {duplicates.length === 1 ? "has" : "have"} the same link as another: {duplicates.map((d) => d.label).join(", ")}.</p>
-                <label className="mt-1 flex items-center gap-2"><Switch checked={skipDupes} onCheckedChange={setSkipDupes} /> Skip duplicates</label>
+                <label className="mt-1.5 flex items-center gap-2"><Switch className="shrink-0" checked={skipDupes} onCheckedChange={setSkipDupes} /> Skip duplicates</label>
               </div>
             )}
             {alreadySaved.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{alreadySaved.length} of these already have a saved card; “Save designs” skips them.</p>}

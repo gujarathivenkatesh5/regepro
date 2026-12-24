@@ -83,14 +83,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       storeLocally(fromAccount);
       setAppearance(fromAccount);
     }
-    supabase.auth.getSession().then(({ data }) => loadFor(data.session?.user.id ?? null));
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => loadFor(data.session?.user.id ?? null))
+      .catch(() => undefined);
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_IN" || event === "SIGNED_OUT") void loadFor(session?.user.id ?? null);
     });
     return () => { cancelled = true; sub.subscription.unsubscribe(); };
   }, []);
 
-  const shown = previewing ?? (businessTheme ? { ...DEFAULT_APPEARANCE, ...businessTheme } : appearance);
+  const shown = useMemo(
+    () => previewing ?? (businessTheme ? { ...DEFAULT_APPEARANCE, ...businessTheme } : appearance),
+    [previewing, businessTheme, appearance],
+  );
   useEffect(() => {
     // Until the device choice is read, keep what the head script already painted.
     if (!ready) return;

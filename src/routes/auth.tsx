@@ -424,7 +424,7 @@ function AuthPage() {
                         <InputOTPSlot
                           key={idx}
                           index={idx}
-                          className="h-11 w-10 text-base font-semibold"
+                          className="h-11 w-10 text-base font-semibold tabular-nums"
                         />
                       ))}
                     </InputOTPGroup>
@@ -443,7 +443,7 @@ function AuthPage() {
                 {canResend ? (
                   <button
                     type="button"
-                    className="text-primary hover:underline disabled:opacity-50"
+                    className="text-primary hover:underline disabled:opacity-50 tabular-nums"
                     disabled={busy || cooldown > 0}
                     onClick={() => void resendOtp()}
                   >

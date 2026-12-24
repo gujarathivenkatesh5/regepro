@@ -89,12 +89,12 @@ function PublicOfferPage() {
           {offer && (
             <>
               <div className="rounded-lg border border-border bg-muted/40 p-4 text-center space-y-1">
-                <div className="text-3xl font-bold text-primary">{formatDiscountLabel(offer.discount_type as DiscountType, offer.discount_value)}</div>
+                <div className="text-3xl font-bold text-primary tabular-nums">{formatDiscountLabel(offer.discount_type as DiscountType, offer.discount_value)}</div>
                 <div className="font-mono text-sm font-semibold tracking-wider break-all">{offer.code}</div>
                 {offer.campaign_name && <div className="text-xs text-muted-foreground">{offer.campaign_name}</div>}
               </div>
               {offer.description && <p className="text-sm text-muted-foreground">{offer.description}</p>}
-              <div className="text-xs text-muted-foreground space-y-1">
+              <div className="text-xs text-muted-foreground space-y-1 tabular-nums">
                 {offer.min_purchase_paise > 0 && <div>Minimum purchase: ₹{(offer.min_purchase_paise / 100).toLocaleString("en-IN")}</div>}
                 {offer.expires_at && <div>Valid until: {new Date(offer.expires_at).toLocaleDateString("en-IN")}</div>}
                 {offer.terms && <div>Terms: {offer.terms}</div>}
@@ -102,7 +102,7 @@ function PublicOfferPage() {
               {isInactive ? (
                 <p role="status" className="text-sm text-muted-foreground">This offer is currently inactive or unavailable.</p>
               ) : notStarted ? (
-                <p role="status" className="text-sm text-muted-foreground">
+                <p role="status" className="text-sm text-muted-foreground tabular-nums">
                   This offer hasn&apos;t started yet. Available from {new Date(offer.starts_at!).toLocaleDateString("en-IN")}.
                 </p>
               ) : expired ? (

@@ -31,6 +31,19 @@ export function IndustryModuleSetupPanel({
   });
 
   const d = q.data;
+  if (q.error) {
+    return (
+      <div
+        role="alert"
+        className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"
+      >
+        <span>Could not load industry modules.</span>
+        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!d) return <div className="glass h-40 animate-pulse rounded-2xl" />;
 
   const groups = ["Food & Hospitality", "Studio & Assets", "Core Operations"] as const;
@@ -88,6 +101,7 @@ export function IndustryModuleSetupPanel({
                     )}
                   </div>
                   <Switch
+                    className="shrink-0"
                     checked={cap.enabled}
                     disabled={!cap.allowOwnerToggle}
                     onCheckedChange={(checked) =>

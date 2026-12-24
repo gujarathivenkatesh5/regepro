@@ -1,5 +1,5 @@
 import { modeBlockMessage } from "@/lib/ai-access-modes";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { SectionCard, Stat } from "@/components/manage/shared";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ops/common";
 import { errorMessage } from "@/lib/db";
 import { AI_FEATURES, KEY_STRATEGIES, budgetLevel, maskKey } from "@/lib/ai-features";
@@ -38,7 +39,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const test = useServerFn(testMyAiKey); const upd = useServerFn(updateMyAiKey); const rot = useServerFn(rotateMyAiKey);
   const saveGw = useServerFn(saveMyGateway); const delGw = useServerFn(deleteMyGateway); const saveRoute = useServerFn(saveMyFeatureRoute); const saveLimits = useServerFn(saveMyAiLimits);
   const saveStrategy = useServerFn(saveMyAiStrategy); const saveMode = useServerFn(saveMyAiMode);
-  const { data, isLoading, error } = useQuery({ queryKey: ["my-ai", businessId], queryFn: () => get({ data: { businessId } }) });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["my-ai", businessId], queryFn: () => get({ data: { businessId } }) });
   const [f, setF] = useState(blankKey);
   const [picking, setPicking] = useState(false);
   const [selId, setSel] = useState<string | null>(null);
@@ -46,10 +47,11 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const [rotating, setRotating] = useState<{ id: string; key: string } | null>(null);
   const [limits, setLimits] = useState<{ daily: string; budget: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<{ type: "key" | "gateway"; id: string; name: string } | null>(null);
   const reload = () => qc.invalidateQueries({ queryKey: ["my-ai", businessId] });
   async function run(id: string, fn: () => Promise<unknown>, ok?: string): Promise<boolean> { setBusy(id); try { await fn(); if (ok) toast.success(ok); await reload(); return true; } catch (e) { toast.error(errorMessage(e)); return false; } finally { setBusy(null); } }
   if (isLoading) return <Loader2 className="animate-spin" />;
-  if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (error || !data) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(error)}</p><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   const a = data.access;
   const can = (permission: string) => a.hub_permissions.includes(permission);
   const pname = (id: string | null) => data.providers.find((p) => p.id === id)?.name ?? "provider";
@@ -109,10 +111,10 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
               <span className="text-xs text-muted-foreground">tested {when(k.last_test_at)} · last worked {when(k.last_success_at)}</span>
               {k.last_error ? <span className="text-xs text-destructive">{k.last_error.slice(0, 100)}</span> : null}
               <span className="ml-auto" />
-              <Switch aria-label="Key on or off" disabled={!k.last_test_ok && !k.active} checked={k.active} onCheckedChange={(c) => void run(k.id, () => upd({ data: { businessId, keyId: k.id, active: c } }))} />
+              <Switch className="shrink-0" aria-label="Key on or off" disabled={!k.last_test_ok && !k.active} checked={k.active} onCheckedChange={(c) => void run(k.id, () => upd({ data: { businessId, keyId: k.id, active: c } }))} />
                 <Button size="sm" variant="ghost" disabled={busy === "t" + k.id} onClick={() => void run("t" + k.id, async () => { const r = await test({ data: { businessId, keyId: k.id } }); const informational = ("unsupported" in r && r.unsupported) || ("transient" in r && r.transient); const verified = "verifiedModel" in r ? r.verifiedModel : null; toast[r.ok ? (verified ? "success" : "info") : informational ? "info" : "error"](r.ok ? (verified ? `Connected — ${verified} answered a live test. AI features can use this key.` : "Connected. No model has passed a live test on this key yet — test one in Model Library.") : r.error); if (r.ok) announceAutoModel(r.autoModel); })}>{busy === "t" + k.id ? <Loader2 className="animate-spin" /> : <RefreshCw />} Test</Button>
               <Button size="sm" variant="ghost" onClick={() => setRotating({ id: k.id, key: "" })}>Replace</Button>
-              <Button size="icon" variant="ghost" aria-label="Remove key" onClick={() => confirm("Remove this key?") && void run(k.id, () => del({ data: { businessId, keyId: k.id } }), "Key removed")}><Trash2 /></Button>
+              <Button size="icon" variant="ghost" aria-label="Remove key" onClick={() => setConfirmRemove({ type: "key", id: k.id, name: k.label || "this key" })}><Trash2 /></Button>
               {rotating?.id === k.id && <div className="flex w-full gap-2"><Input aria-label="New API key" type="password" placeholder="New API key" value={rotating.key} onChange={(e) => setRotating({ ...rotating, key: e.target.value })} /><Button variant="hero" disabled={!rotating.key || !!busy} onClick={() => void run("r" + k.id, async () => { const result = await rot({ data: { businessId, keyId: k.id, key: rotating.key } }); toast[result.discoveryUnsupported ? "info" : result.verifiedModel ? "success" : "info"](result.discoveryUnsupported ? result.discoveryError : result.verifiedModel ? `Key replaced — ${result.verifiedModel} answered a live test.` : "Key replaced and inactive. Test it before use."); }).then((saved) => { if (saved) setRotating(null); })}>Save replacement</Button><Button variant="ghost" onClick={() => setRotating(null)}>Cancel</Button></div>}
             </li>))}</ul>
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -150,7 +152,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
 
         {a.allow_custom_gateway && can("providers") && (
           <div id="own-gateways"><SectionCard title="Your own gateways" description="OpenAI, Anthropic or Gemini-compatible addresses. Only public https addresses are allowed. New models from a gateway need approval by the ReviewGeniePro team before use.">
-            <ul className="mb-3 grid gap-1 text-sm">{data.gateways.map((g) => <li key={g.id} className="flex flex-wrap items-center gap-2">{g.name} <span className="text-xs text-muted-foreground">{g.protocol} · {g.base_url}</span><StatusBadge value={g.active ? "active" : "pending"} label={g.active ? "Connected" : "Test a key to connect"} /><Button variant="ghost" size="sm" onClick={() => setGw({ ...blankGateway, ...g, protocol: ["openai", "anthropic", "gemini", "custom"].includes(g.protocol) ? g.protocol as typeof blankGateway.protocol : "openai", auth_header: ["bearer", "x-api-key", "api-key", "none"].includes(g.auth_header) ? g.auth_header as typeof blankGateway.auth_header : "bearer" })}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete gateway" onClick={() => confirm("Delete this gateway and its keys?") && void run(g.id, () => delGw({ data: { businessId, id: g.id } }))}><Trash2 /></Button></li>)}</ul>
+            <ul className="mb-3 grid gap-1 text-sm">{data.gateways.map((g) => <li key={g.id} className="flex flex-wrap items-center gap-2">{g.name} <span className="text-xs text-muted-foreground">{g.protocol} · {g.base_url}</span><StatusBadge value={g.active ? "active" : "pending"} label={g.active ? "Connected" : "Test a key to connect"} /><Button variant="ghost" size="sm" onClick={() => setGw({ ...blankGateway, ...g, protocol: ["openai", "anthropic", "gemini", "custom"].includes(g.protocol) ? g.protocol as typeof blankGateway.protocol : "openai", auth_header: ["bearer", "x-api-key", "api-key", "none"].includes(g.auth_header) ? g.auth_header as typeof blankGateway.auth_header : "bearer" })}>Edit</Button><Button size="icon" variant="ghost" aria-label="Delete gateway" onClick={() => setConfirmRemove({ type: "gateway", id: g.id, name: g.name })}><Trash2 /></Button></li>)}</ul>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input aria-label="Gateway name" placeholder="Name" value={gw.name} onChange={(e) => setGw({ ...gw, name: e.target.value })} />
               <select aria-label="Gateway type" className={sel} value={gw.protocol} onChange={(e) => setGw({ ...gw, protocol: e.target.value as "openai" })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
@@ -170,9 +172,26 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
       </>)}
 
       {can("logs") && <SectionCard title="Request history (latest 50)">
-        {data.logs.length === 0 ? <p className="text-sm text-muted-foreground">No AI requests yet.</p> : <div className="overflow-x-auto"><table className="w-full text-xs"><thead className="text-left text-muted-foreground"><tr><th className="py-1">When</th><th>Feature</th><th>Provider / model</th><th>Result</th><th>Tokens</th><th>Est. cost</th></tr></thead>
+        {data.logs.length === 0 ? <p className="text-sm text-muted-foreground">No AI requests yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-xs tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">When</th><th>Feature</th><th>Provider / model</th><th>Result</th><th>Tokens</th><th>Est. cost</th></tr></thead>
           <tbody>{data.logs.map((l) => <tr key={l.id} className="border-t border-border"><td className="py-1">{new Date(l.created_at).toLocaleString()}</td><td>{l.feature}</td><td>{l.provider} / {l.model}</td><td>{l.ok ? "OK" : `Failed (${l.error_kind || "error"})`}</td><td>{(l.input_tokens ?? 0) + (l.output_tokens ?? 0) || "—"}</td><td>{l.est_cost ? `$${Number(l.est_cost).toFixed(4)}` : "—"}</td></tr>)}</tbody></table></div>}
       </SectionCard>}
+      <ConfirmActionDialog
+        open={!!confirmRemove}
+        onOpenChange={(open) => { if (!open) setConfirmRemove(null); }}
+        title={confirmRemove?.type === "gateway" ? "Delete custom gateway?" : "Remove API key?"}
+        description={confirmRemove?.type === "gateway" ? `Delete gateway "${confirmRemove.name}" and its saved keys?` : `Remove key "${confirmRemove?.name ?? ""}"? This cannot be undone.`}
+        confirmLabel="Remove"
+        destructive
+        busy={!!busy && busy === confirmRemove?.id}
+        onConfirm={async () => {
+          if (!confirmRemove) return;
+          const target = confirmRemove;
+          const ok = target.type === "gateway"
+            ? await run(target.id, () => delGw({ data: { businessId, id: target.id } }), "Gateway deleted")
+            : await run(target.id, () => del({ data: { businessId, keyId: target.id } }), "Key removed");
+          if (ok) setConfirmRemove(null);
+        }}
+      />
     </div>
   );
 }
@@ -181,6 +200,12 @@ type R = { provider_id: string | null; model: string; backup_provider_id: string
 function FeatureRow({ label, route, providers, models, onSave }: { label: string; route: R | undefined; providers: { id: string; name: string }[]; models: { provider_id: string; model_id: string; model_type: string; test_status: string }[]; onSave: (v: { providerId: string | null; model: string; backupProviderId: string | null; backupModel: string }) => void }) {
   const [p, setP] = useState(route?.provider_id ?? ""); const [m, setM] = useState(route?.model ?? "");
   const [bp, setBp] = useState(route?.backup_provider_id ?? ""); const [bm, setBm] = useState(route?.backup_model ?? "");
+  useEffect(() => {
+    setP(route?.provider_id ?? "");
+    setM(route?.model ?? "");
+    setBp(route?.backup_provider_id ?? "");
+    setBm(route?.backup_model ?? "");
+  }, [route?.provider_id, route?.model, route?.backup_provider_id, route?.backup_model]);
   const opts = (pid: string) => models.filter((x) => x.provider_id === pid && x.test_status === "ok" && isTextGenerationModelType(x.model_type));
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm"><span className="w-48">{label}</span>
@@ -266,7 +291,7 @@ function TaskSettingRow({ businessId, feature, label, setting }: { businessId: s
   return <div className="grid gap-3 py-4 first:pt-0 last:pb-0">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h3 className="font-medium">{label}</h3>{feature === "review" && <p className="text-xs text-muted-foreground">Customer-facing review drafts keep the existing review and journey settings.</p>}</div>
-      <label className="flex items-center gap-2 text-xs"><Switch checked={enabled} onCheckedChange={setEnabled} aria-label={`Enable ${label}`} />Enabled</label>
+      <label className="flex items-center gap-2 text-xs"><Switch className="shrink-0" checked={enabled} onCheckedChange={setEnabled} aria-label={`Enable ${label}`} />Enabled</label>
     </div>
     {ownerOnlyFields && <div className="grid gap-3 md:grid-cols-2">
       <div className="grid gap-1.5"><Label htmlFor={`ai-context-${feature}`}>Business context</Label><Textarea id={`ai-context-${feature}`} rows={2} maxLength={1200} value={context} onChange={(e) => setContext(e.target.value)} placeholder="Owner-provided facts relevant to this task" /></div>

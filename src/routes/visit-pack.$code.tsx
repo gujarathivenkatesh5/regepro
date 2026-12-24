@@ -20,8 +20,25 @@ function PackPage() {
   const pack = Route.useLoaderData();
   const [qr, setQr] = useState("");
   useEffect(() => {
-    if (!pack) return;
-    void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, { width: 480, margin: 1, errorCorrectionLevel: "M" }).then(setQr);
+    if (!pack) {
+      setQr("");
+      return;
+    }
+    let cancelled = false;
+    void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, {
+      width: 480,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pack]);
   if (!pack) return <Unavailable what="This pack" />;
   const st = packState(pack);

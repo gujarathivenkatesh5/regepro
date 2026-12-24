@@ -64,7 +64,15 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
     setDisplayLabel(selected?.display_label ?? "");
     setSortOrder(String(selected?.sort_order ?? 0));
     setIsDefault(selected?.is_default ?? false);
-  }, [selected?.id, selected?.updated_at]);
+  }, [
+    selected?.id,
+    selected?.updated_at,
+    selected?.direct_review_url,
+    selected?.profile_url,
+    selected?.display_label,
+    selected?.sort_order,
+    selected?.is_default,
+  ]);
 
   async function saveDestination() {
     const validUrl = validateReviewDestinationUrl(url);
@@ -141,18 +149,18 @@ export function ReviewDestinationManager({ businessId, rows, onChanged }: { busi
         <div className="grid gap-1.5"><Label htmlFor="review-destination-url">Direct review link</Label><Input id="review-destination-url" type="url" maxLength={500} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></div>
         <div className="grid gap-1.5"><Label htmlFor="review-destination-label">Display label (optional)</Label><Input id="review-destination-label" maxLength={100} value={displayLabel} onChange={(e) => setDisplayLabel(e.target.value)} placeholder="Google Reviews · Downtown" /></div>
         <div className="grid gap-1.5"><Label htmlFor="review-destination-order">Display order</Label><Input id="review-destination-order" type="number" min="0" max="10000" step="1" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} /></div>
-        <label className="flex items-center gap-2 text-sm"><Switch checked={isDefault} onCheckedChange={setIsDefault} aria-label="Make this a preferred destination" />Preferred destination</label>
+        <label className="flex h-9 cursor-pointer items-center justify-between gap-3 rounded-md border border-input bg-surface-alt/40 px-3 text-sm sm:self-end"><span className="truncate font-medium">Preferred destination</span><Switch checked={isDefault} onCheckedChange={setIsDefault} className="shrink-0" aria-label="Make this a preferred destination" /></label>
       </div>
       <Button className="w-fit" variant="glass" disabled={busy || !url.trim()} onClick={() => void saveDestination()}>{busy ? "Saving…" : <><Save /> Save destination</>}</Button>
 
-      {linkedRows.length > 0 && <ul className="divide-y divide-border border-t border-border">
+      {linkedRows.length > 0 && <ul className="divide-y divide-border/70 rounded-xl border border-border/70 bg-surface-alt/25">
         {linkedRows.map((row) => {
           const branch = branches.find((item) => item.id === row.branch_id)?.name;
           const count = reviewDestinationTrackingCounts(clicks, row.id);
-          return <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-            <div className="min-w-0"><p className="font-medium">{row.display_label || row.name}{branch ? ` · ${branch}` : ""}</p><p className="truncate text-xs text-muted-foreground">{row.direct_review_url || row.profile_url}</p><p className="text-xs text-muted-foreground">{clicksError ? "Click history unavailable" : `${count.opens} open attempts · ${count.legacyClicks} legacy clicks`}</p></div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Switch checked={row.enabled} aria-label={`Show ${row.display_label || row.name}`} onCheckedChange={async (enabled) => { const { error } = await supabase.from("review_platforms").update({ enabled }).eq("id", row.id); if (error) toast.error(errorMessage(error)); else onChanged(); }} />
+          return <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 text-sm">
+            <div className="min-w-0 flex-1 space-y-0.5"><p className="truncate font-medium">{row.display_label || row.name}{branch ? ` · ${branch}` : ""}</p><p className="truncate text-xs text-muted-foreground">{row.direct_review_url || row.profile_url}</p><p className="text-xs text-muted-foreground tabular-nums">{clicksError ? "Click history unavailable" : `${count.opens} open attempts · ${count.legacyClicks} legacy clicks`}</p></div>
+            <div className="flex shrink-0 items-center gap-2.5">
+              <Switch checked={row.enabled} className="shrink-0" aria-label={`Show ${row.display_label || row.name}`} onCheckedChange={async (enabled) => { const { error } = await supabase.from("review_platforms").update({ enabled }).eq("id", row.id); if (error) toast.error(errorMessage(error)); else onChanged(); }} />
               {business?.bid && <Button size="sm" variant="ghost" onClick={() => void createQr(row)}><QrCode /> QR</Button>}
             </div>
           </li>;

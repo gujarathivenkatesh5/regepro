@@ -67,9 +67,17 @@ export function TicketsScreen({ businessId, perms }: ModuleProps) {
 
 function SupportSettings({ businessId, owner }: { businessId: string; owner: boolean }) {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["support-settings", businessId], queryFn: async () => ((await db.from("support_settings").select("*").eq("business_id", businessId).maybeSingle()).data as (SlaSettings & { portal_enabled: boolean }) | null) ?? { ...DEFAULT_SLA, portal_enabled: true } });
+  const { data, error, refetch } = useQuery({
+    queryKey: ["support-settings", businessId],
+    queryFn: async () => {
+      const { data: row, error: e } = await db.from("support_settings").select("*").eq("business_id", businessId).maybeSingle();
+      if (e) throw e;
+      return (row as (SlaSettings & { portal_enabled: boolean }) | null) ?? { ...DEFAULT_SLA, portal_enabled: true };
+    },
+  });
   const [s, setS] = useState<(SlaSettings & { portal_enabled: boolean }) | null>(null);
   const v = s ?? data;
+  if (error) return <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (!v) return null;
   async function save() {
     const { error } = await db.from("support_settings").upsert({ business_id: businessId, ...v });
@@ -78,7 +86,7 @@ function SupportSettings({ businessId, owner }: { businessId: string; owner: boo
   const field = (k: keyof SlaSettings, label: string) => <div className="grid gap-1.5"><Label htmlFor={`sla-${k}`}>{label}</Label><Input id={`sla-${k}`} inputMode="numeric" disabled={!owner} value={v[k]} onChange={(e) => setS({ ...v, [k]: Number(e.target.value) || 1 })} /></div>;
   return (
     <div className="grid gap-3">
-      <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Help page accepts requests<Switch disabled={!owner} checked={v.portal_enabled} onCheckedChange={(c) => setS({ ...v, portal_enabled: c })} /></label>
+      <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">Help page accepts requests<Switch className="shrink-0" disabled={!owner} checked={v.portal_enabled} onCheckedChange={(c) => setS({ ...v, portal_enabled: c })} /></label>
       <p className="text-sm font-medium">Response targets (hours)</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{field("sla_urgent_hours", "Urgent")}{field("sla_high_hours", "High")}{field("sla_normal_hours", "Normal")}{field("sla_low_hours", "Low")}</div>
       {owner && <Button size="sm" variant="glass" className="justify-self-start" onClick={save}>Save</Button>}
@@ -90,10 +98,12 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
   const qc = useQueryClient();
   const write = has(perms, "support.manage");
   const key = ["ticket", ticket.id];
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [t, m] = await Promise.all([db.from("support_tickets").select("*").eq("id", ticket.id).maybeSingle(), db.from("ticket_messages").select("*").eq("ticket_id", ticket.id).order("created_at")]);
+      if (t.error) throw t.error;
+      if (m.error) throw m.error;
       return { t: (t.data ?? ticket) as Row, msgs: (m.data ?? []) as Row[] };
     },
   });
@@ -122,19 +132,25 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="font-display text-xl font-bold">{String(t["number"])} · {String(t["subject"])}</h2><StatusBadge value={String(t["status"])} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>
+      {error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
         <SectionCard title="Conversation">
           {t["description"] ? <p className="mb-3 whitespace-pre-wrap rounded-xl bg-secondary/40 p-3 text-sm">{String(t["description"])}</p> : null}
           <ul className="grid gap-2">{(data?.msgs ?? []).map((m) => <li key={m.id} className={`rounded-xl p-3 text-sm ${m["internal"] ? "border border-dashed border-border" : m["author_kind"] === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground">{m["author_kind"] === "staff" ? "Team" : String(m["author_name"] || "Customer")}{m["internal"] ? " · internal note" : ""} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap">{String(m["body"])}</p></li>)}</ul>
           {write && <div className="mt-3 grid gap-2"><Textarea aria-label="Reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
-            <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
+            <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch className="shrink-0" checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
         </SectionCard>
         <div className="grid content-start gap-3">
           <SimpleSelect id="tk-status" label="Status" value={String(t["status"])} onChange={(v) => setField({ status: v })} options={STATUS} />
           <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"])} onChange={(v) => setField({ priority: v })} options={PRIORITY} />
           <div className="rounded-xl border border-border p-3 text-sm"><p className="font-medium">{String(t["name"])}</p><p className="text-muted-foreground">{[t["phone"], t["email"]].filter(Boolean).join(" · ")}</p>
             {t["due_at"] ? <p className="mt-1 text-xs">Due {new Date(String(t["due_at"])).toLocaleString()}</p> : null}{t["csat"] ? <p className="mt-1 text-xs">Customer rating {String(t["csat"])}/5</p> : null}</div>
-          {link && <Button variant="glass" size="sm" onClick={() => { void navigator.clipboard.writeText(link); toast.success("Customer link copied"); }}>Copy customer's ticket link</Button>}
+          {link && <Button variant="glass" size="sm" onClick={() => { void navigator.clipboard.writeText(link).then(() => toast.success("Customer link copied"), () => toast.error("Could not copy link")); }}>Copy customer's ticket link</Button>}
         </div>
       </div>
       <Stat label="Messages" value={data?.msgs.length ?? 0} />

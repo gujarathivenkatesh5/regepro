@@ -130,9 +130,16 @@ function OrgPage() {
     return (
       <div className="min-h-screen">
         <AppHeader />
-        <p className="m-8 text-sm text-destructive">
-          {q.error ? errorMessage(q.error) : "Organization not found or you don't have access."}
-        </p>
+        <div className="m-8 space-y-2">
+          <p className="text-sm text-destructive">
+            {q.error ? errorMessage(q.error) : "Organization not found or you don't have access."}
+          </p>
+          {q.error && (
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          )}
+        </div>
       </div>
     );
   const { org, role, portfolio, members, depts, policies, catalogue } = q.data;
@@ -168,7 +175,7 @@ function OrgPage() {
           <ArrowLeft className="size-4" /> Agencies & enterprises
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h1 className="text-3xl font-bold">{org.name}</h1>
             <div className="my-1">
               <EntityIdBadge
@@ -244,7 +251,7 @@ function OrgPage() {
                       key={business.business_id}
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
-                      <span className="font-medium">{business.name}</span>
+                      <span className="min-w-0 truncate font-medium">{business.name}</span>
                       <Button variant="outline" size="sm" asChild>
                         <Link
                           to="/manage/$businessId"
@@ -336,7 +343,7 @@ function OrgPage() {
                 </div>
               )}
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full min-w-[640px] tabular-nums text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
                       <th className="py-1">Business</th>
@@ -480,13 +487,13 @@ function OrgPage() {
                       key={m.id}
                       className="flex items-center justify-between gap-2 border-t border-border py-1"
                     >
-                      <span>
+                      <span className="min-w-0 truncate">
                         {m.email}{" "}
                         {m.status === "invited" && (
                           <span className="text-xs text-muted-foreground">(invited)</span>
                         )}
                       </span>
-                      <span className="flex items-center gap-2">
+                      <span className="flex shrink-0 items-center gap-2">
                         <span className="text-xs capitalize text-muted-foreground">
                           {m.role}
                           {m.department_id
@@ -614,7 +621,7 @@ function OrgPage() {
                         key={p.id}
                         className="flex items-center justify-between border-t border-border py-1"
                       >
-                        <span>
+                        <span className="min-w-0">
                           {catalogue.find((c) => c.key === p.key)?.label ?? p.key} —{" "}
                           {p.mode === "restrict"
                             ? "locked by platform"
@@ -669,7 +676,10 @@ function OrgPage() {
                           onClick={() =>
                             void navigator.clipboard
                               .writeText(`${invitationOrigin()}/?ref=${code}`)
-                              .then(() => toast.success("Copied"))
+                              .then(
+                                () => toast.success("Copied"),
+                                () => toast.error("Couldn't copy"),
+                              )
                           }
                         >
                           <Copy />

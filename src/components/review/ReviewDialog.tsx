@@ -142,17 +142,22 @@ export function ReviewDialog({
       })();
       starts.current.set(request.id, promise);
     }
-    void promise.then(result => {
-      if (!active) return;
-      if (result?.draftId && result.review && !reduceMotion.current) {
-        const from = Math.min(liveShownRef.current, result.review.length);
-        // Continue the live reveal from where it was; restart only if the saved text differs from what streamed.
-        revealFrom.current = { review: result.review, from: result.review.startsWith(liveTextRef.current.slice(0, from)) ? from : 0 };
-      }
-      streamFinishRef.current(request.id, result, result?.draftId ? null : result?.notice ? result.notice : result?.canRetry
-        ? "The review writer was busy and no review was written. Please try again."
-        : "Checking the original request is required before writing another review.");
-    });
+    void promise
+      .then((result) => {
+        if (!active) return;
+        if (result?.draftId && result.review && !reduceMotion.current) {
+          const from = Math.min(liveShownRef.current, result.review.length);
+          // Continue the live reveal from where it was; restart only if the saved text differs from what streamed.
+          revealFrom.current = { review: result.review, from: result.review.startsWith(liveTextRef.current.slice(0, from)) ? from : 0 };
+        }
+        streamFinishRef.current(request.id, result, result?.draftId ? null : result?.notice ? result.notice : result?.canRetry
+          ? "The review writer was busy and no review was written. Please try again."
+          : "Checking the original request is required before writing another review.");
+      })
+      .catch(() => {
+        if (!active) return;
+        streamFinishRef.current(request.id, null, "The review writer ran into an error. Please try again.");
+      });
     // StrictMode re-subscribes to the same promise; it must not abort/restart inference.
     return () => { active = false; };
   }, [streamRequest, live.start, checkJob]);
@@ -431,7 +436,7 @@ export function ReviewDialog({
                   className="min-h-[8rem] rounded-2xl border-border/80 bg-card/90 px-3.5 py-2.5 text-[15px] leading-relaxed shadow-xs focus-visible:ring-primary/40"
                 />
               )}
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                 <span>
                   {wordCount} {wordCount === 1 ? "word" : "words"} · {text.length}/{MAX_REVIEW_CHARS} chars
                 </span>
@@ -583,7 +588,7 @@ export function ReviewDialog({
         </div>
 
         {/* Sticky bottom bar: copy & post CTA is ALWAYS reachable without scrolling. */}
-        <div className="shrink-0 border-t border-border/80 bg-card/95 px-4 py-3 backdrop-blur-md shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.16)] sm:px-6">
+        <div className="shrink-0 border-t border-border/80 bg-card/95 px-4 py-3 backdrop-blur-md shadow-[var(--shadow-card)] sm:px-6">
           <div className="grid gap-2 sm:grid-cols-2">
             {platform ? (
               <Button

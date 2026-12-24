@@ -134,6 +134,17 @@ function CreateDialog({ open, onOpenChange, business, services, existing, initia
   const [slugTouched, setSlugTouched] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    const list = templatesFor(business.business_type);
+    const nextTpl = initialTemplate && list.some((t) => t.id === initialTemplate) ? initialTemplate : list[0]!.id;
+    const nextChosen = list.find((t) => t.id === nextTpl) ?? list[0]!;
+    setTpl(nextTpl);
+    setTitle(nextChosen.label);
+    setSlug(slugify(nextChosen.label));
+    setSlugTouched(false);
+  }, [open, initialTemplate, business.id, business.business_type]);
+
   function pick(id: string) {
     const t = templates.find((x) => x.id === id)!;
     setTpl(id);

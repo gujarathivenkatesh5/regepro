@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -39,6 +39,11 @@ function ResetPasswordPage() {
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -47,11 +52,22 @@ function ResetPasswordPage() {
   }, [cooldown]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setReady(!!data.session));
+    let active = true;
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) setReady(!!data.session);
+      })
+      .catch(() => {
+        if (active) setReady(false);
+      });
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
-      if ((e === "PASSWORD_RECOVERY" || e === "SIGNED_IN") && s) setReady(true);
+      if ((e === "PASSWORD_RECOVERY" || e === "SIGNED_IN") && s && active) setReady(true);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   async function verifyCode(e: FormEvent) {
@@ -67,14 +83,19 @@ function ResetPasswordPage() {
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ email: em, token: code, type: "recovery" });
-    setBusy(false);
-    if (error) {
-      toast.error("That code is invalid or expired. Check your latest email or request a new one.");
-      return;
+    try {
+      const { error } = await supabase.auth.verifyOtp({ email: em, token: code, type: "recovery" });
+      if (error) {
+        toast.error("That code is invalid or expired. Check your latest email or request a new one.");
+        return;
+      }
+      if (mountedRef.current) setReady(true);
+      toast.success("Code verified — choose your new password.");
+    } catch {
+      toast.error("Could not verify the reset code. Please try again.");
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
-    setReady(true);
-    toast.success("Code verified — choose your new password.");
   }
 
   async function resendReset() {
@@ -85,20 +106,25 @@ function ResetPasswordPage() {
     }
     if (cooldown > 0 || busy) return;
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(em, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setBusy(false);
-    if (error) {
-      toast.error(
-        /rate|seconds/i.test(error.message)
-          ? "Please wait a minute before requesting another email."
-          : "Couldn't send the reset email. Please try again.",
-      );
-      return;
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(em, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error) {
+        toast.error(
+          /rate|seconds/i.test(error.message)
+            ? "Please wait a minute before requesting another email."
+            : "Couldn't send the reset email. Please try again.",
+        );
+        return;
+      }
+      if (mountedRef.current) setCooldown(60);
+      toast.success("If this email has an account, a new reset link and code are on their way.");
+    } catch {
+      toast.error("Couldn't send the reset email. Please try again.");
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
-    setCooldown(60);
-    toast.success("If this email has an account, a new reset link and code are on their way.");
   }
 
   async function submit(e: FormEvent) {
@@ -112,15 +138,20 @@ function ResetPasswordPage() {
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.updateUser({ password: pw });
-    if (error) {
-      setBusy(false);
-      toast.error("Couldn't save the new password. Open the link or verify a fresh code from your email.");
-      return;
+    try {
+      const { error } = await supabase.auth.updateUser({ password: pw });
+      if (error) {
+        toast.error("Couldn't save the new password. Open the link or verify a fresh code from your email.");
+        return;
+      }
+      await clearFlag().catch(() => undefined);
+      toast.success("Password changed");
+      void navigate({ to: "/dashboard", replace: true });
+    } catch {
+      toast.error("Couldn't save the new password. Please try again.");
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
-    await clearFlag().catch(() => undefined);
-    toast.success("Password changed");
-    void navigate({ to: "/dashboard", replace: true });
   }
 
   return (
@@ -164,7 +195,7 @@ function ResetPasswordPage() {
                         <InputOTPSlot
                           key={idx}
                           index={idx}
-                          className="h-11 w-10 text-base font-semibold"
+                          className="h-11 w-10 text-base font-semibold tabular-nums"
                         />
                       ))}
                     </InputOTPGroup>
@@ -177,7 +208,7 @@ function ResetPasswordPage() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <button
                   type="button"
-                  className="text-primary hover:underline disabled:opacity-50"
+                  className="text-primary hover:underline disabled:opacity-50 tabular-nums"
                   disabled={busy || cooldown > 0}
                   onClick={() => void resendReset()}
                 >

@@ -21,7 +21,7 @@ export function OrdersTab({ businessId }: { businessId: string }) {
   const bizLocale = useBusinessLocale(businessId);
   const fmt = bizLocale.format;
   const [view, setView] = useState<"live" | "today" | "all">("live");
-  const { data: orders = [], isLoading, dataUpdatedAt } = useQuery({
+  const { data: orders = [], error, isLoading, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["ops", "orders", businessId, view],
     refetchInterval: view === "live" ? 10000 : false,
     queryFn: async () => {
@@ -66,7 +66,7 @@ export function OrdersTab({ businessId }: { businessId: string }) {
       </div>
       {view !== "live" && <p className="text-sm text-muted-foreground">{done.length} orders · {fmt(takings)} (cancelled orders not counted)</p>}
       {view === "live" && <p className="text-xs text-muted-foreground">Last checked {new Date(dataUpdatedAt || Date.now()).toLocaleTimeString()}</p>}
-      {isLoading ? <p className="text-muted-foreground">Loading…</p> : orders.length === 0 ? <p className="glass rounded-2xl p-4 text-sm text-muted-foreground">No orders here yet.</p> : (
+      {error ? <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load orders.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <p className="text-muted-foreground">Loading…</p> : orders.length === 0 ? <p className="glass rounded-2xl p-4 text-sm text-muted-foreground">No orders here yet.</p> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{orders.map((o) => {
           const items = (o.items as { name: string; qty: number; price: number }[]) ?? [];
           const next = nextOrderStatus(o.status as OrderStatus, o.mode as OrderMode);

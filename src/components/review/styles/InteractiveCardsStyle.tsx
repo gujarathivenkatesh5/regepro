@@ -1,5 +1,6 @@
 // Style 5: Interactive Cards — rich visual tile showcase for thumb-friendly multi-selection.
-import { Check, LayoutGrid, Plus, Search, Users } from "lucide-react";
+import { useState } from "react";
+import { Check, ChevronDown, ChevronUp, LayoutGrid, Plus, Search, Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,6 +15,7 @@ import { staffInitials, type ReviewWriterState } from "@/components/review/useRe
 
 export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
   const { services, options } = s.props;
+  const [expandChecklist, setExpandChecklist] = useState(false);
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal);
 
@@ -37,9 +39,9 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <LanguagePillSelect s={s} />
-          {(s.serviceIds.length + s.highlightCount + s.selectedStaff.length) > 0 && (
-            <span className="hidden shrink-0 animate-pop-in rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground motion-reduce:animate-none sm:inline-flex">
-              {s.serviceIds.length + s.highlightCount + s.selectedStaff.length} picked
+          {(s.serviceIds.length + s.highlightCount + s.visibleSelectedStaff.length) > 0 && (
+            <span className="hidden shrink-0 animate-pop-in rounded-full border border-primary/35 bg-primary/12 px-2.5 py-1 text-xs font-semibold text-foreground tabular-nums motion-reduce:animate-none sm:inline-flex">
+              {s.serviceIds.length + s.highlightCount + s.visibleSelectedStaff.length} picked
             </span>
           )}
         </div>
@@ -93,6 +95,9 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {!s.matchingServices.length && (
+              <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+            )}
           </div>
         </fieldset>
       )}
@@ -112,6 +117,9 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {!s.matchingServices.length && (
+              <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+            )}
           </div>
         </fieldset>
       ))}
@@ -122,7 +130,7 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
             <fieldset className="grid gap-2.5">
               <legend className="text-sm font-semibold">Highlight cards (optional)</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {s.visibleChecklist.slice(0, 6).map((c) => {
+                {(expandChecklist ? s.visibleChecklist : s.visibleChecklist.slice(0, 6)).map((c) => {
                   const on = s.ticked.includes(c.id);
                   return (
                     <button
@@ -141,6 +149,15 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
                   );
                 })}
               </div>
+              {s.visibleChecklist.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandChecklist((v) => !v)}
+                  className="inline-flex justify-self-start items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  {expandChecklist ? <><ChevronUp className="size-3.5" aria-hidden /> Show fewer</> : <><ChevronDown className="size-3.5" aria-hidden /> Show all ({s.visibleChecklist.length})</>}
+                </button>
+              )}
             </fieldset>
           )}
           <HighlightsSection s={s} initialCount={10} />

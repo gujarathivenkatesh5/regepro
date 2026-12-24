@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, Loader2, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Search } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,8 @@ export function ModulesFeaturesPanel({ onOpenAccess }: { onOpenAccess?: (() => v
   const [status, setStatus] = useState("all");
   const [pending, setPending] = useState<Pending | null>(null);
   const [reason, setReason] = useState("");
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [regDismissed, setRegDismissed] = useState(false);
 
   const save = useMutation({
     mutationFn: async (p: Pending) => p.kind === "switch"
@@ -73,10 +76,20 @@ export function ModulesFeaturesPanel({ onOpenAccess }: { onOpenAccess?: (() => v
   return (
     <div className="grid gap-4">
       <SectionCard title="Modules & Features" description="Every module of the platform from one registry. Switches here apply to all businesses at once; plans decide the rest; per-business exceptions are set in Access Control.">
-        {d.registeredNow > 0 && <p className="mb-3 text-sm text-success">{d.registeredNow} new module(s) were registered automatically.</p>}
-        {!d.master && <p className="mb-3 rounded-lg border border-warning/60 bg-warning/10 p-2 text-sm">You can view this page. Only the Master Admin can change platform switches and plan control.</p>}
+        {d.registeredNow > 0 && !regDismissed && (
+          <Alert variant="success" className="mb-3" onDismiss={() => setRegDismissed(true)}>
+            <CheckCircle2 className="size-4" />
+            <AlertDescription>{d.registeredNow} new module(s) were registered automatically.</AlertDescription>
+          </Alert>
+        )}
+        {!d.master && !noticeDismissed && (
+          <Alert variant="warning" className="mb-3" onDismiss={() => setNoticeDismissed(true)}>
+            <AlertTriangle className="size-4" />
+            <AlertDescription>You can view this page. Only the Master Admin can change platform switches and plan control.</AlertDescription>
+          </Alert>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-          {stats.map(([label, n]) => <div key={label} className="rounded-xl border p-3"><div className="text-2xl font-semibold">{n}</div><div className="text-xs text-muted-foreground">{label}</div></div>)}
+          {stats.map(([label, n]) => <div key={label} className="rounded-xl border p-3"><div className="text-2xl font-semibold tabular-nums">{n}</div><div className="text-xs text-muted-foreground">{label}</div></div>)}
         </div>
       </SectionCard>
 

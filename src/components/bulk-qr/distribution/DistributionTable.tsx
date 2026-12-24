@@ -90,7 +90,14 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
       const tpl = r.campaign ? data.campaigns.find((c) => c.id === r.campaign?.id)?.templates[how] : undefined;
       const msg = r.record?.message || (tpl ? fillTemplate(tpl, { name: r.record?.name ?? "", link: link.url, brand: brand.name, cta: brand.cta }) : invitationMessage(link.url, brand, r.record?.name ?? ""));
       const phone = (r.record?.contact ?? "").replace(/\D/g, ""); const intl = phone.length === 10 ? `91${phone}` : phone;
-      if (how === "copy") { await navigator.clipboard.writeText(link.url); toast.success("Invitation link copied — share recorded"); }
+      if (how === "copy") {
+        try {
+          await navigator.clipboard.writeText(link.url);
+          toast.success("Invitation link copied — share recorded");
+        } catch {
+          toast.error("Share recorded, but copying to clipboard failed");
+        }
+      }
       else if (how === "whatsapp") { const url = `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`; if (popup) popup.location.href = url; else window.location.assign(url); }
       else if (how === "sms") window.location.assign(`sms:${phone ? `+${intl}` : ""}?body=${encodeURIComponent(msg)}`);
       else window.location.assign(`mailto:${encodeURIComponent(r.record?.email || r.record?.contact || "")}?subject=${encodeURIComponent(`Your free business QR from ${brand.name}`)}&body=${encodeURIComponent(msg)}`);

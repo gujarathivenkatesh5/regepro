@@ -110,15 +110,17 @@ function LoyaltyDisplayPage() {
       setQr("");
       return;
     }
-    let live = true;
+    let cancelled = false;
     const scanUrl = `${publicOrigin()}/loyalty-checkin?c=${encodeURIComponent(code)}`;
-    void QRCode.toDataURL(scanUrl, { width: 720, margin: 2, errorCorrectionLevel: "M" }).then(
-      (u) => {
-        if (live) setQr(u);
-      },
-    );
+    void QRCode.toDataURL(scanUrl, { width: 720, margin: 2, errorCorrectionLevel: "M" })
+      .then((u) => {
+        if (!cancelled) setQr(u);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
     return () => {
-      live = false;
+      cancelled = true;
     };
   }, [code]);
 
@@ -172,7 +174,7 @@ function LoyaltyDisplayPage() {
               <p className="text-sm text-muted-foreground">
                 {[info.location, info.counterName].filter(Boolean).join(" · ")}
               </p>
-              <p className="font-mono text-xs text-muted-foreground" suppressHydrationWarning>
+              <p className="font-mono text-xs text-muted-foreground tabular-nums" suppressHydrationWarning>
                 {clock}
               </p>
             </header>
@@ -230,7 +232,7 @@ function LoyaltyDisplayPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void document.documentElement.requestFullscreen?.()}
+                onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}
               >
                 <Maximize className="size-3.5" /> Full screen
               </Button>

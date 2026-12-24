@@ -54,7 +54,7 @@ export function MenuTab({
   const word = catalogueWord(businessType);
   const isFood = businessType === "food_beverage";
   const [edit, setEdit] = useState<Item | "new" | null>(null);
-  const { data: items = [], isLoading } = useQuery({
+  const { data: items = [], error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "menu", businessId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -164,7 +164,12 @@ export function MenuTab({
           </Button>
         </div>
       </div>
-      {isLoading ? (
+      {error ? (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+          <span>Could not load menu items.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
       ) : items.length === 0 ? (
         <p className="glass rounded-2xl p-4 text-sm text-muted-foreground">
@@ -172,7 +177,7 @@ export function MenuTab({
         </p>
       ) : (
         <div className="glass overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[640px] text-sm tabular-nums">
             <thead>
               <tr className="text-left text-muted-foreground">
                 <th className="p-3">Name</th>
@@ -213,6 +218,7 @@ export function MenuTab({
                   <td>{bizLocale.format(Number(i.price))}</td>
                   <td>
                     <Switch
+                      className="shrink-0"
                       checked={i.is_available}
                       onCheckedChange={() => toggle.mutate(i)}
                       aria-label={`${i.name} available`}
@@ -513,6 +519,7 @@ function TablesSection({ businessId }: { businessId: string }) {
               <span className="font-medium">Table {t.label}</span>
               <span className="flex items-center gap-1">
                 <Switch
+                  className="shrink-0"
                   checked={t.is_active}
                   onCheckedChange={(v) => update.mutate({ id: t.id, is_active: v })}
                   aria-label={`Table ${t.label} active`}
@@ -522,8 +529,9 @@ function TablesSection({ businessId }: { businessId: string }) {
                   variant="ghost"
                   aria-label="Copy table link"
                   onClick={() => {
-                    void navigator.clipboard.writeText(link(t.token));
-                    toast.success("Link copied");
+                    void navigator.clipboard
+                      .writeText(link(t.token))
+                      .then(() => toast.success("Link copied"), () => toast.error("Could not copy link"));
                   }}
                 >
                   Link

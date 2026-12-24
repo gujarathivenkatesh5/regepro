@@ -23,8 +23,25 @@ function CardPage() {
   const card = Route.useLoaderData();
   const [qr, setQr] = useState("");
   useEffect(() => {
-    if (!card) return;
-    void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, { width: 480, margin: 1, errorCorrectionLevel: "M" }).then(setQr);
+    if (!card) {
+      setQr("");
+      return;
+    }
+    let cancelled = false;
+    void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, {
+      width: 480,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [card]);
   if (!card) return <Unavailable what="This card" />;
   const percent = Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100));

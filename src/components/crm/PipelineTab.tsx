@@ -33,7 +33,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
   const key = ["leads", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [leads, pages] = await Promise.all([
@@ -100,6 +100,12 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
     refresh();
   }
 
+  if (error || refs.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load leads pipeline."}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const pv = pipelineValue(leads);
   const pageName = (id: string | null) => (id ? data?.pages.get(id) ?? "Deleted page" : "");
@@ -234,6 +240,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
     assigned: lead?.assigned_staff_id ?? NONE, branch: lead?.branch_id ?? NONE, consent: lead?.consent ?? false,
   }));
   const [busy, setBusy] = useState(false);
+  const [converting, setConverting] = useState(false);
   const { data: customers = [] } = useQuery({
     queryKey: ["crm-dup-customers", businessId],
     queryFn: async () => (await supabase.from("customers").select("id, name, phone, email").eq("business_id", businessId).limit(5000)).data ?? [],
@@ -262,9 +269,14 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
     if (!lead) onClose();
   }
   async function convert() {
-    if (!lead) return;
-    const { error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
-    if (error) toast.error(errorText(error)); else { toast.success("Marked as won and saved as a customer"); onSaved(); onClose(); }
+    if (!lead || converting) return;
+    setConverting(true);
+    try {
+      const { error } = await supabase.rpc("convert_lead_to_customer", { _lead_id: lead.id });
+      if (error) toast.error(errorText(error)); else { toast.success("Marked as won and saved as a customer"); onSaved(); onClose(); }
+    } finally {
+      setConverting(false);
+    }
   }
   async function remove() {
     if (!lead || !confirm(`Delete the lead ${lead.name}? Its history is deleted too.`)) return;
@@ -309,7 +321,7 @@ function LeadDialog({ businessId, lead, leads, acc, pageName, onClose, onSaved, 
             {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`tel:+${phoneDigits(lead.phone)}`}><Phone /> Call</a></Button>}
             {phoneDigits(lead.phone) && <Button asChild variant="glass" size="sm"><a href={`https://wa.me/${phoneDigits(lead.phone)}`} target="_blank" rel="noreferrer"><MessageCircle /> WhatsApp</a></Button>}
             {lead.email && <Button asChild variant="glass" size="sm"><a href={`mailto:${lead.email}`}><Mail /> Email</a></Button>}
-            {canEdit && <Button size="sm" variant="secondary" onClick={convert}><UserCheck /> {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
+            {canEdit && <Button size="sm" variant="secondary" disabled={converting || busy} onClick={convert}>{converting ? <Loader2 className="animate-spin" /> : <UserCheck />} {lead.customer_id ? "Mark won" : "Won → save as customer"}</Button>}
           </div>
         )}
         {lead ? (

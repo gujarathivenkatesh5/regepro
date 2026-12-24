@@ -252,7 +252,8 @@ const HEX_6_RE = /^#[0-9a-fA-F]{6}$/;
 export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const [design, setDesign] = useState<ReviewPageDesignConfig>(DEFAULT_PAGE_DESIGN);
-  const [savedSnapshot, setSavedSnapshot] = useState<string>("");
+  const defaultSnapshot = useMemo(() => JSON.stringify(DEFAULT_PAGE_DESIGN), []);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(defaultSnapshot);
   const [isGenderSpecific, setIsGenderSpecific] = useState(false);
   const [previewGender, setPreviewGender] = useState<Gender>("");
   const [previewGenderAnswered, setPreviewGenderAnswered] = useState(false);
@@ -348,13 +349,13 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   useEffect(() => {
     savedBusinessRef.current = null;
     setDesign(DEFAULT_PAGE_DESIGN);
-    setSavedSnapshot("");
+    setSavedSnapshot(defaultSnapshot);
     setPreviewGender("");
     setPreviewGenderAnswered(false);
     setPreviewShowAllStaff(false);
     setPreviewFocusStaffSignal(0);
     setPreviewStyle(null);
-  }, [businessId]);
+  }, [businessId, defaultSnapshot]);
 
   useEffect(() => {
     if (!q.data || (q.data.business?.id && q.data.business.id !== businessId)) return;
@@ -368,12 +369,12 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
 
   useEffect(() => {
     if (!q.data || (q.data.business?.id && q.data.business.id !== businessId)) return;
-    if (!q.data.journey.pageDesign) return;
-    const nextSnap = JSON.stringify(q.data.journey.pageDesign);
+    const nextDesign = q.data.journey.pageDesign ?? DEFAULT_PAGE_DESIGN;
+    const nextSnap = JSON.stringify(nextDesign);
     // Avoid overwriting in-progress unsaved edits on background React Query refetches.
     if (savedBusinessRef.current !== businessId || !isDirty) {
       savedBusinessRef.current = businessId;
-      setDesign(q.data.journey.pageDesign);
+      setDesign(nextDesign);
       setSavedSnapshot(nextSnap);
     }
   }, [businessId, q.data, isDirty]);
@@ -399,7 +400,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     () => Boolean(previewGender) && previewServices.some((s) => serviceIncludesKids(s)),
     [previewGender, previewServices],
   );
-  const fullPreviewStaff = q.data?.staff ?? [];
+  const fullPreviewStaff = useMemo(() => q.data?.staff ?? [], [q.data?.staff]);
   const genderPreviewStaff = useMemo(
     () => filterStaffForGender(fullPreviewStaff, previewGender, isGenderSpecific),
     [fullPreviewStaff, previewGender, isGenderSpecific],
@@ -835,6 +836,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
 
           <label className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2 text-sm">
             <Switch
+              className="shrink-0"
               checked={design.custom.showLogo}
               onCheckedChange={(v) => updateCustom("showLogo", v)}
             />
@@ -951,11 +953,11 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
 
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium">
-                  <Switch checked={design.custom.logoBorder} onCheckedChange={(v) => updateCustom("logoBorder", v)} />
+                  <Switch className="shrink-0" checked={design.custom.logoBorder} onCheckedChange={(v) => updateCustom("logoBorder", v)} />
                   <span>Show border</span>
                 </label>
                 <label className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium">
-                  <Switch checked={design.custom.logoShadow} onCheckedChange={(v) => updateCustom("logoShadow", v)} />
+                  <Switch className="shrink-0" checked={design.custom.logoShadow} onCheckedChange={(v) => updateCustom("logoShadow", v)} />
                   <span>Glow &amp; shadow</span>
                 </label>
               </div>
@@ -966,7 +968,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             <Switch
               checked={design.custom.allowCustomerLanguageChoice}
               onCheckedChange={(v) => updateCustom("allowCustomerLanguageChoice", v)}
-              className="mt-0.5"
+              className="mt-0.5 shrink-0"
             />
             <span className="grid gap-0.5">
               <span className="font-medium">Let customers change language manually</span>
@@ -980,7 +982,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             <Switch
               checked={design.custom.askReviewFor}
               onCheckedChange={(v) => updateCustom("askReviewFor", v)}
-              className="mt-0.5"
+              className="mt-0.5 shrink-0"
             />
             <span className="grid gap-0.5">
               <span className="font-medium">Ask who the review is for (Myself / Someone else)</span>
@@ -995,7 +997,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               checked={isGenderSpecific}
               disabled={genderBusy}
               onCheckedChange={(v) => void toggleGenderSpecific(v)}
-              className="mt-0.5"
+              className="mt-0.5 shrink-0"
             />
             <span className="grid gap-0.5">
               <span className="font-medium">Different services for men and women? (Gender filter)</span>
@@ -1157,6 +1159,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.oneClick.showOptionsBar}
                 onCheckedChange={(v) => updateOneClick("showOptionsBar", v)}
               />
@@ -1164,6 +1167,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             </label>
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.oneClick.showOptionalDetails}
                 onCheckedChange={(v) => updateOneClick("showOptionalDetails", v)}
               />
@@ -1285,6 +1289,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.custom.starAnimation}
                 onCheckedChange={(v) => updateCustom("starAnimation", v)}
               />
@@ -1292,6 +1297,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             </label>
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.custom.staggerItems}
                 onCheckedChange={(v) => updateCustom("staggerItems", v)}
               />
@@ -1299,6 +1305,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             </label>
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.custom.buttonShimmer}
                 onCheckedChange={(v) => updateCustom("buttonShimmer", v)}
               />
@@ -1306,6 +1313,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             </label>
             <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
               <Switch
+                className="shrink-0"
                 checked={design.custom.ambientGlow}
                 onCheckedChange={(v) => updateCustom("ambientGlow", v)}
               />
@@ -1344,7 +1352,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             {q.data!.locations.map((loc) => {
               const ov = design.locationOverrides[loc.id];
               return (
-                <div key={loc.id} className="grid gap-1.5 rounded-xl border border-border/70 bg-card/70 p-3">
+                <div key={loc.id} className="grid min-w-0 gap-1.5 rounded-xl border border-border/70 bg-card/70 p-3">
                   <p className="truncate text-sm font-medium">{loc.display_name || loc.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{loc.city || loc.location_type || "Location"}</p>
                   <Select value={ov ?? "__inherit"} onValueChange={(v) => setLocationOverride(loc.id, v)}>

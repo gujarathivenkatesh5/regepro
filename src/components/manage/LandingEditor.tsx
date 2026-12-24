@@ -469,9 +469,10 @@ export function LandingEditor({
                     description="Changes appear instantly in the live preview."
                   >
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm sm:col-span-2">
+                      <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm sm:col-span-2">
                         Show form on page
                         <Switch
+                          className="shrink-0"
                           checked={formSection.visible}
                           onCheckedChange={(v) => updateSection(formSection.id, { visible: v })}
                         />
@@ -513,9 +514,10 @@ export function LandingEditor({
                           onChange={(e) => setS("button", e.target.value)}
                         />
                       </div>
-                      <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+                      <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
                         WhatsApp button after submit
                         <Switch
+                          className="shrink-0"
                           checked={isYes("whatsappFollowup")}
                           onCheckedChange={(v) => setS("whatsappFollowup", v ? "yes" : "no")}
                         />
@@ -728,9 +730,9 @@ export function LandingEditor({
                     placeholder="Or paste https://…"
                   />
                 </div>
-                <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
                   Hide from Google search (noindex){" "}
-                  <Switch checked={noindex} onCheckedChange={touch(setNoindex)} />
+                  <Switch className="shrink-0" checked={noindex} onCheckedChange={touch(setNoindex)} />
                 </label>
               </div>
             </SectionCard>
@@ -995,9 +997,10 @@ function FormFieldsBuilder({
                       label: ENQUIRY_MAP_LABELS[m],
                     }))}
                   />
-                  <label className="flex items-center justify-between self-end rounded-xl border border-border px-3 py-2 text-sm">
+                  <label className="flex items-center justify-between gap-2 self-end rounded-xl border border-border px-3 py-2 text-sm">
                     Required
                     <Switch
+                      className="shrink-0"
                       checked={field.required}
                       onCheckedChange={(v) => patch(field.id, { required: v })}
                     />

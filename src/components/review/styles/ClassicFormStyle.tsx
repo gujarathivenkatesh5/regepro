@@ -171,9 +171,9 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                aria-pressed={s.selectedStaff.length === 0}
+                aria-pressed={s.visibleSelectedStaff.length === 0}
                 onClick={s.clearStaff}
-                className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}
+                className={cn(chipBase, s.visibleSelectedStaff.length === 0 ? chipOn : chipOff)}
               >
                 {s.copy.skipStaff}
               </button>
@@ -220,7 +220,7 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
         />
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <QuickPhraseChips s={s} />
-          <p className="text-[11px] text-muted-foreground">{s.experience.length}/1000</p>
+          <p className="text-[11px] text-muted-foreground tabular-nums">{s.experience.length}/1000</p>
         </div>
       </div>
 

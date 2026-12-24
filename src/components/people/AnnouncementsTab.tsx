@@ -22,7 +22,7 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
   const poster = can(perms, "announcements.manage") && !myStaffId;
   const refs = usePeopleRefs(businessId);
   const key = ["announcements", businessId, myStaffId ?? "manager"];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [a, s] = await Promise.all([
@@ -43,6 +43,12 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
   const [busy, setBusy] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
+  if (error || refs.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{errorText(error ?? refs.error)}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
 
   async function post() {
@@ -79,8 +85,8 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <SimpleSelect id="an-branch" label="Who sees it" value={v.branch_id} onChange={(x) => setV({ ...v, branch_id: x })} options={[{ value: ALL, label: "Whole team" }, ...refs.data.branches.map((b) => ({ value: b.id, label: b.name }))]} />
               <div className="grid gap-1.5"><Label htmlFor="an-when">Publish at (optional)</Label><Input id="an-when" type="datetime-local" value={v.publish_at} onChange={(e) => setV({ ...v, publish_at: e.target.value })} /></div>
-              <label htmlFor="an-urgent" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Urgent<Switch id="an-urgent" checked={v.urgent} onCheckedChange={(x) => setV({ ...v, urgent: x })} /></label>
-              <label htmlFor="an-ack" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Must acknowledge<Switch id="an-ack" checked={v.require_ack} onCheckedChange={(x) => setV({ ...v, require_ack: x })} /></label>
+              <label htmlFor="an-urgent" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Urgent<Switch id="an-urgent" className="shrink-0" checked={v.urgent} onCheckedChange={(x) => setV({ ...v, urgent: x })} /></label>
+              <label htmlFor="an-ack" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Must acknowledge<Switch id="an-ack" className="shrink-0" checked={v.require_ack} onCheckedChange={(x) => setV({ ...v, require_ack: x })} /></label>
             </div>
             <div><Button onClick={post} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Megaphone />} Post</Button></div>
           </div>

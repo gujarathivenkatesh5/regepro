@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +32,7 @@ export function CampaignManager({ rows, data }: { rows: DistRow[]; data: Distrib
   const act = (c: Campaign, action: "pause" | "resume" | "archive" | "restore" | "delete", label: string, description: string, danger = false) => confirm.ask({ title: `${label}: ${c.name}`, description, confirmLabel: label, danger,
     run: async () => { try { await group("campaign", c.id, action); toast.success(`${label}: done`); } catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); } } });
   return <div className="space-y-3">
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Show archived campaigns</label>
+    <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />Show archived campaigns</label>
     {list.length === 0 && <p className="text-sm text-muted-foreground">No {showArchived ? "archived " : ""}campaigns.</p>}
     <div className="grid gap-3">{list.map((c) => { const r = rows.filter((x) => x.campaign?.id === c.id && x.state !== "deleted"); return <article key={c.id} className="rounded-md border border-border p-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"><div className="min-w-0"><h3 className="truncate font-semibold">{c.name}</h3><p className="text-xs text-muted-foreground">{c.status}{c.archived_at ? " · archived" : ""} · {r.length} QR codes · {r.filter((x) => !!x.business_id).length} activated · expires {fmt(c.expires_at)}</p>{c.description && <p className="mt-1 text-sm">{c.description}</p>}</div>
@@ -72,7 +73,7 @@ export function BatchManager({ rows, data }: { rows: DistRow[]; data: Distributi
   const group = useGroup(); const forceDelBatch = useServerFn(forceDeleteBulkBatch); const refresh = useRefreshDistribution(); const confirm = useConfirm(); const [edit, setEdit] = useState<{ id: string; name: string; notes: string } | null>(null); const [showArchived, setShowArchived] = useState(false);
   const list = data.batches.filter((b) => showArchived ? !!b.archived_at : !b.archived_at);
   return <div className="space-y-3">
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Show archived batches</label>
+    <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />Show archived batches</label>
     {list.length === 0 && <p className="text-sm text-muted-foreground">No {showArchived ? "archived " : ""}batches.</p>}
     <div className="grid gap-3">{list.map((b) => { const r = rows.filter((x) => x.batch_id === b.id && x.state !== "deleted"); const claimed = r.filter((x) => !!x.business_id).length; return <article key={b.id} className="grid grid-cols-1 gap-2 rounded-md border border-border p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0"><h3 className="truncate font-semibold">{b.name}</h3><p className="text-xs text-muted-foreground">{data.campaigns.find((c) => c.id === b.campaign_id)?.name ?? "—"} · {r.length} live QR codes of {b.quantity} · {claimed} activated (protected) · created {fmt(b.created_at)}</p>{b.notes && <p className="text-sm">{b.notes}</p>}</div>
@@ -99,7 +100,7 @@ export function BatchManager({ rows, data }: { rows: DistRow[]; data: Distributi
 const TEMPLATE_CHANNELS = ["whatsapp", "sms", "email", "social"] as const;
 export function TemplateManager({ data, brand }: { data: DistributionData; brand: BulkBrand }) {
   const group = useGroup(); const live = data.campaigns.filter((c) => !c.archived_at);
-  const [id, setId] = useState(live[0]?.id ?? ""); const campaign = live.find((c) => c.id === id);
+  const [id, setId] = useState(live[0]?.id ?? ""); const campaign = live.find((c) => c.id === id) ?? live[0];
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({}); const [busy, setBusy] = useState(false);
   if (!campaign) return <p className="text-sm text-muted-foreground">Create a campaign first.</p>;
   const values = { ...campaign.templates, ...(drafts[campaign.id] ?? {}) };
@@ -115,7 +116,7 @@ export function TemplateManager({ data, brand }: { data: DistributionData; brand
     } catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); } finally { setBusy(false); }
   }
   return <div className="space-y-3">
-    <NativeSelect id="tpl-campaign" label="Campaign" value={id} onChange={setId} className="max-w-sm">{live.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
+    <NativeSelect id="tpl-campaign" label="Campaign" value={campaign.id} onChange={setId} className="max-w-sm">{live.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect>
     <p className="text-xs text-muted-foreground">Placeholders: {"{name}"} recipient name, {"{link}"} activation link, {"{brand}"} platform name, {"{cta}"} support line. Empty channels use the standard invitation. Changing a template never edits messages already delivered.</p>
     <div className="grid gap-3 md:grid-cols-2">{TEMPLATE_CHANNELS.map((ch) => { const v = values[ch] ?? ""; return <div key={ch} className="space-y-1"><Label htmlFor={`tpl-${ch}`}>{ch === "whatsapp" ? "WhatsApp" : ch === "sms" ? "SMS" : ch === "email" ? "Email" : "Social"} template</Label>
       <Textarea id={`tpl-${ch}`} rows={6} maxLength={2000} value={v} placeholder={invitationMessage("{link}", brand, "{name}")} onChange={(e) => setDrafts({ ...drafts, [campaign.id]: { ...(drafts[campaign.id] ?? {}), [ch]: e.target.value } })} />

@@ -1,7 +1,7 @@
 // Single shared state & rules hook consumed by ALL 10 public review page styles.
 // Guarantees zero duplicate logic, strict adherence to review-rules / review-page-config,
 // and explicit click-only AI generation (src/components/review/AGENTS.md).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   findRelatedAddOnServices,
   resolveDynamicAspects,
@@ -376,6 +376,10 @@ export function useReviewWriterState(props: ReviewWriterProps) {
   const [serviceQuery, setServiceQuery] = useState("");
   const [subs, setSubs] = useState<string[]>([]);
   const [selectedStaff, setSelectedStaff] = useState<string[]>(initialStaffName ? [initialStaffName] : []);
+  useEffect(() => {
+    if (!initialStaffName) return;
+    setSelectedStaff((cur) => (cur.includes(initialStaffName) ? cur : [initialStaffName, ...cur].slice(0, MAX_SELECTED_STAFF)));
+  }, [initialStaffName]);
   const [staffNotes, setStaffNotes] = useState<Record<string, string>>({});
   const [staffServiceMap, setStaffServiceMap] = useState<Record<string, string[]>>({});
   const [showAllStaff, setShowAllStaff] = useState(false);
@@ -648,6 +652,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     setServiceQuery,
     subs,
     selectedStaff,
+    visibleSelectedStaff,
     staffNotes,
     staffNotesText,
     staffServiceMap,

@@ -60,6 +60,15 @@ export function UniversalQrMaker({ defaultBusinessName = "" }: { defaultBusiness
   const [url, setUrl] = useState("https://");
   const [name, setName] = useState(defaultBusinessName);
   const [company, setCompany] = useState(defaultBusinessName);
+  const [lastDefaultName, setLastDefaultName] = useState(defaultBusinessName);
+
+  useEffect(() => {
+    if (defaultBusinessName !== lastDefaultName) {
+      setName((cur) => (cur === lastDefaultName || !cur ? defaultBusinessName : cur));
+      setCompany((cur) => (cur === lastDefaultName || !cur ? defaultBusinessName : cur));
+      setLastDefaultName(defaultBusinessName);
+    }
+  }, [defaultBusinessName, lastDefaultName]);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
@@ -350,8 +359,9 @@ export function UniversalQrMaker({ defaultBusinessName = "" }: { defaultBusiness
                 size="sm"
                 disabled={!payload}
                 onClick={() => {
-                  void navigator.clipboard.writeText(payload);
-                  toast.success("QR data copied");
+                  void navigator.clipboard
+                    .writeText(payload)
+                    .then(() => toast.success("QR data copied"), () => toast.error("Could not copy QR data"));
                 }}
               >
                 <Copy /> Copy

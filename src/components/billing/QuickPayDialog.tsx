@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, CreditCard, ExternalLink, Loader2, RefreshCw
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { formatInr, GST_INCLUDED, planChargePaise, type PayMonths } from "@/lib/billing-rules";
@@ -144,7 +145,11 @@ export function QuickPayDialog({
   const prefilledRef = useRef(false);
 
   useEffect(() => {
-    if (!open || prefilledRef.current) return;
+    if (!open) {
+      prefilledRef.current = false;
+      return;
+    }
+    if (prefilledRef.current) return;
     const prefill =
       parsePromoCode(initialCode) ??
       (() => {
@@ -180,16 +185,17 @@ export function QuickPayDialog({
     enabled: open,
   });
 
-  const { data: fetchedPending = [] } = useQuery({
+  const { data: fetchedPending = [], isError: pendingError, refetch: refetchPending } = useQuery({
     queryKey: ["pending-payments", businessId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("subscription_payments")
         .select("id, plan_id, months, amount_paise, status, failure_reason, created_at")
         .eq("business_id", businessId)
         .eq("status", "pending")
         .order("created_at", { ascending: false })
         .limit(5);
+      if (error) throw error;
       return (data ?? []) as PendingPaymentRow[];
     },
     enabled: open && !pendingPayments,
@@ -332,6 +338,7 @@ export function QuickPayDialog({
   async function startPayment(planId: string, payMonths: PayMonths) {
     if (busy) return;
     setBusy(`pay-${planId}-${payMonths}`);
+    let checkoutOpened = false;
     try {
       const o = await start({
         data: {
@@ -351,7 +358,10 @@ export function QuickPayDialog({
         name: "ReviewGeniePro",
         description: `${planName(planId)} plan · ${payMonths === 12 ? "12 months" : "1 month"}`,
         notes: { business: o.businessName || businessName },
-        handler: () => void checkPayment(o.paymentId),
+        handler: () => {
+          setBusy(null);
+          void checkPayment(o.paymentId);
+        },
         modal: {
           ondismiss: () => {
             setBusy(null);
@@ -359,12 +369,16 @@ export function QuickPayDialog({
           },
         },
       });
-      rzp.on("payment.failed", (r) => toast.error(r.error.description));
+      rzp.on("payment.failed", (r) => {
+        setBusy(null);
+        toast.error(r.error.description);
+      });
+      checkoutOpened = true;
       rzp.open();
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
-      setBusy(null);
+      if (!checkoutOpened) setBusy(null);
     }
   }
 
@@ -399,6 +413,15 @@ export function QuickPayDialog({
           </div>
         )}
 
+        {pendingError && (
+          <div role="alert" className="alert-clear-error flex items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>Couldn&apos;t load pending checkouts.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetchPending()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
         {pending.length > 0 && (
           <div className="grid gap-2 rounded-xl border border-warning/50 bg-warning/10 p-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
@@ -415,7 +438,7 @@ export function QuickPayDialog({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium">{planName(p.plan_id)}</span>
                       <Badge variant="secondary">{pm === 12 ? "12 mo" : "1 mo"}</Badge>
-                      <span className="font-semibold">{formatInr(p.amount_paise)}</span>
+                      <span className="font-semibold tabular-nums">{formatInr(p.amount_paise)}</span>
                     </div>
                     {p.failure_reason && (
                       <p className="mt-0.5 text-xs text-destructive">{p.failure_reason}</p>
@@ -507,7 +530,7 @@ export function QuickPayDialog({
                       const pd = parsePlanDescription(p.description);
                       return pd.tagline ? <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{pd.tagline}</p> : null;
                     })()}
-                    <div className="mt-1 flex items-baseline gap-2">
+                    <div className="mt-1 flex items-baseline gap-2 tabular-nums">
                       <span className="text-lg font-bold">{formatInr(net)}</span>
                       {net < amt && <s className="text-xs text-muted-foreground">{formatInr(amt)}</s>}
                       <span className="text-xs text-muted-foreground">/ {months === 12 ? "year" : "month"}</span>
@@ -562,13 +585,12 @@ export function QuickPayDialog({
               )}
             </div>
             {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && (
-              <label className="mt-1 flex items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
+              <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs">
+                <Checkbox
                   checked={useWallet}
-                  onChange={(e) => setUseWallet(e.target.checked)}
+                  onCheckedChange={(v) => setUseWallet(v === true)}
                 />
-                Use wallet credit ({formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)} available)
+                <span>Use wallet credit (<span className="tabular-nums">{formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)}</span> available)</span>
               </label>
             )}
             {couponNote && (
@@ -579,7 +601,7 @@ export function QuickPayDialog({
           </div>
 
           {activePlan && hasBreakdown && (
-            <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
+            <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground tabular-nums">
               <div className="flex justify-between">
                 <span>{planName(activePlan.id)} ({months === 12 ? "12 mo" : "1 mo"})</span>
                 <span>{formatInr(baseAmount)}</span>

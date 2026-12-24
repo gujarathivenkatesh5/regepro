@@ -22,7 +22,7 @@ type Draft = Tables<"review_drafts">;
 export function DraftsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const key = ["drafts", businessId];
-  const { data = [], isFetching, isError, refetch } = useQuery({
+  const { data = [], isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: key,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
@@ -77,8 +77,18 @@ export function DraftsTab({ businessId }: { businessId: string }) {
         Drafts customers wrote with the AI. A draft is not a published review — customers post on their chosen platform themselves.
       </p>
       <ReviewTrackingPanel businessId={businessId} />
-      {isError && <p role="alert" className="text-sm text-destructive">Drafts couldn't be updated. Please refresh before exporting.</p>}
-      {events.isError && <p role="alert">Draft progress couldn't be loaded. Please refresh.</p>}
+      {isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>Drafts couldn't be updated. Please refresh before exporting.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
+      {events.isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>Draft progress couldn't be loaded.</span>
+          <Button size="sm" variant="outline" onClick={() => void events.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <div className="relative min-w-56 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -92,19 +102,26 @@ export function DraftsTab({ businessId }: { businessId: string }) {
         </Button>
       </div>
       <div className="glass overflow-x-auto rounded-2xl">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full min-w-[720px] table-fixed tabular-nums text-sm">
           <thead className="border-b border-border text-left text-muted-foreground">
             <tr>
-              <th className="p-3 font-medium">Date</th>
-              <th className="p-3 font-medium">Rating</th>
+              <th className="w-40 p-3 font-medium">Date</th>
+              <th className="w-28 p-3 font-medium">Rating</th>
               <th className="p-3 font-medium">Review</th>
-              <th className="p-3 font-medium">Language</th>
-              <th className="p-3 font-medium">Status</th>
-              <th className="p-3" />
+              <th className="w-28 p-3 font-medium">Language</th>
+              <th className="w-48 p-3 font-medium">Status</th>
+              <th className="w-24 p-3" />
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && (
+            {isLoading && (
+              <tr>
+                <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                  Loading drafts…
+                </td>
+              </tr>
+            )}
+            {!isLoading && rows.length === 0 && (
               <tr>
                 <td colSpan={6} className="p-8 text-center text-muted-foreground">
                   No drafts yet. They appear here when customers use the AI review writer.
@@ -121,8 +138,8 @@ export function DraftsTab({ businessId }: { businessId: string }) {
                     ))}
                   </span>
                 </td>
-                <td className="max-w-md truncate p-3">{d.final_text || d.draft}</td>
-                <td className="p-3">{languageLabel(d.language)}</td>
+                <td className="min-w-0 truncate p-3">{d.final_text || d.draft}</td>
+                <td className="p-3 break-words">{languageLabel(d.language)}</td>
                 <td className="p-3">
                   <div className="flex flex-wrap gap-1">
                     <Badge variant="secondary">Generated</Badge>

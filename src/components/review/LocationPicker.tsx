@@ -114,11 +114,12 @@ export function LocationPicker({
             aria-checked={value.kind === "other"}
             onClick={() => onChange({ kind: "other", note: value.kind === "other" ? value.note : "" })}
             className={cn(
-              "min-h-12 w-full rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              value.kind === "other" ? "border-primary bg-primary/10" : "border-dashed border-border hover:border-primary/50",
+              "grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              value.kind === "other" ? "border-primary bg-primary/10 ring-1 ring-primary/25" : "border-dashed border-border hover:border-primary/50",
             )}
           >
-            Other location / not listed
+            <span>Other location / not listed</span>
+            {value.kind === "other" && <Check className="size-4 shrink-0 animate-pop-in text-primary motion-reduce:animate-none" aria-hidden />}
           </button>
         )}
       </div>

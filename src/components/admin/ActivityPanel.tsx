@@ -53,7 +53,7 @@ export function ActivityPanel() {
   const [hidden, setHidden] = useState(false);
   const [clearMode, setClearMode] = useState<"older_than_30d" | "older_than_90d" | "all" | null>(null);
   const [reason, setReason] = useState("");
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, error, refetch } = useQuery({
     queryKey: ["audit-logs"],
     queryFn: async () => {
       const { data, error } = await supabase.from("audit_logs").select("id, business_id, action, details, created_at").order("created_at", { ascending: false }).limit(200);
@@ -98,9 +98,14 @@ export function ActivityPanel() {
           <Button size="sm" variant="ghost" onClick={() => setHidden((v) => !v)}>{hidden ? "Show activity" : "Hide activity"}</Button>
         </div>
       </div>
-      {hidden ? <div className="glass rounded-2xl p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
+      {error ? (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-4 text-sm">
+          <span>{error instanceof Error ? error.message : "Activity log could not be loaded."}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : hidden ? <div className="glass rounded-2xl p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
         <div className="glass overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[640px] text-sm tabular-nums">
         <thead className="border-b border-border text-left text-xs text-muted-foreground">
           <tr><th className="p-3">When</th><th className="p-3">Business</th><th className="p-3">Activity</th><th className="p-3">Details</th></tr>
         </thead>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, FileText, Lock } from "lucide-react";
+import { ArrowLeft, Diamond, FileText, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard, Stat } from "@/components/manage/shared";
@@ -47,13 +47,15 @@ export function ProjectsScreen({ businessId, perms }: ModuleProps) {
 function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleProps & { project: Row; currency: string; onBack: () => void }) {
   const qc = useQueryClient();
   const write = has(perms, "projects.manage");
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["project-detail", project.id],
     queryFn: async () => {
       const [i, t] = await Promise.all([
         db.from("project_items").select("*").eq("project_id", project.id).order("position"),
         db.from("time_entries").select("*").eq("project_id", project.id),
       ]);
+      if (i.error) throw i.error;
+      if (t.error) throw t.error;
       return { items: (i.data ?? []) as Row[], time: (t.data ?? []) as Row[] };
     },
   });
@@ -70,6 +72,12 @@ function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleP
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All projects</Button><h2 className="font-display text-xl font-bold">{String(project["name"])}</h2><StatusBadge value={String(project["status"])} /></div>
+      {error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Progress" value={`${progress}%`} />
         <Stat label="Tasks done" value={`${items.filter((i) => i["status"] === "done").length}/${items.length}`} />
@@ -82,7 +90,7 @@ function ProjectDetail({ businessId, perms, project, currency, onBack }: ModuleP
         queryKey={["project-items", project.id]} order={{ column: "position", ascending: true }}
         filters={[{ key: "status", label: "Status", options: ITEM_STATUS }]}
         fields={[
-          { key: "title", label: "Title", required: true, list: true, render: (r) => <span className="flex items-center gap-1">{r["kind"] === "milestone" ? "◆ " : ""}{String(r["title"])}{!canStartItem(r as never, items as never) && r["status"] !== "done" && <Lock className="h-3 w-3 text-muted-foreground" aria-label="Waiting on another task" />}</span> },
+          { key: "title", label: "Title", required: true, list: true, render: (r) => <span className="flex items-center gap-1.5">{r["kind"] === "milestone" && <Diamond className="size-3 shrink-0 fill-primary text-primary" aria-label="Milestone" />}{String(r["title"])}{!canStartItem(r as never, items as never) && r["status"] !== "done" && <Lock className="h-3 w-3 text-muted-foreground" aria-label="Waiting on another task" />}</span> },
           { key: "kind", label: "Type", type: "select", options: opts([["task", "Task"], ["milestone", "Milestone"]]), required: true, default: "task" },
           { key: "depends_on", label: "Starts after", type: "select", options: items.filter((i) => i.id).map((i) => ({ value: i.id, label: String(i["title"]) })), help: "The task can't start until this one is done" },
           { key: "assignee_staff_id", label: "Assigned to", type: "ref", ref: { table: "staff_members", label: "full_name" }, list: true },

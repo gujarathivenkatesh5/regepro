@@ -77,6 +77,12 @@ export function RunnerPassScreen({ businessId }: ModuleScreenProps) {
 
   return (
     <div className="space-y-4">
+      {q.error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+          <span>{q.error instanceof Error ? q.error.message : "Could not load runner pass workspace."}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Ready to serve</p>
@@ -363,6 +369,12 @@ export function DispatchBoardScreen({ businessId }: ModuleScreenProps) {
         title="Pickup, takeaway & delivery dispatch"
         description="Track kitchen completion, hand off packages, and notify customers with one tap."
       >
+        {q.error && (
+          <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+            <span>{q.error instanceof Error ? q.error.message : "Could not load dispatch orders."}</span>
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          </div>
+        )}
         {dispatchOrders.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
             No {filter} takeaway or delivery orders right now.

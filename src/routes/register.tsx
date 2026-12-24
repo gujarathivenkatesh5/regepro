@@ -14,6 +14,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { Label } from "@/components/ui/label";
 import { cleanOtpCode, isValidOtpCode } from "@/lib/account-rules";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Brand } from "@/components/Brand";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-auth";
@@ -115,6 +116,10 @@ function RegisterPage() {
   const [promoPreview, setPromoPreview] = useState<PublicPromoPreview | null>(null);
   const [checkingPromo, setCheckingPromo] = useState(false);
   useEffect(() => {
+    if (planParam && signupPlans.some((p) => p.id === planParam)) setPlan(planParam);
+  }, [planParam, signupPlans]);
+
+  useEffect(() => {
     if (cooldown <= 0) return;
     const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearTimeout(t);
@@ -214,7 +219,7 @@ function RegisterPage() {
       const { error } = await supabase.auth.verifyOtp({ email: sentTo, token: code, type: "signup" });
       if (error) throw new Error("That code is invalid or expired. Check your latest email or resend it.");
       if (pendingBiz) {
-        await finish(pendingBiz, ref);
+        await finish(pendingBiz, ref, pendingBiz.promoCode ?? (promoInput.trim() || null));
       } else {
         void navigate({ to: "/dashboard", replace: true });
       }
@@ -292,6 +297,9 @@ function RegisterPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
+      <div className="mb-6">
+        <Brand />
+      </div>
       <h1 className="font-display text-3xl font-bold">Register your business</h1>
       <p className="mt-2 text-muted-foreground">
         Create your account and business in one step. Fields marked * are required.{" "}
@@ -371,8 +379,8 @@ function RegisterPage() {
             )}
             <p className="text-xs text-muted-foreground">Trial codes extend your free trial right away. Discount vouchers &amp; offers are deducted before Razorpay payment.</p>
           </div>
-          <label className="flex items-start gap-2 text-sm"><Checkbox checked={terms} onCheckedChange={(v) => setTerms(v === true)} aria-label="Accept Terms and Conditions" /> <span>I accept the <Link to="/terms" className="text-primary underline" target="_blank">Terms and Conditions</Link> *</span></label>
-          <label className="flex items-start gap-2 text-sm"><Checkbox checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} aria-label="Accept Privacy Policy" /> <span>I accept the <Link to="/privacy" className="text-primary underline" target="_blank">Privacy Policy</Link> *</span></label>
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox className="mt-0.5 shrink-0" checked={terms} onCheckedChange={(v) => setTerms(v === true)} aria-label="Accept Terms and Conditions" /> <span>I accept the <Link to="/terms" className="text-primary underline" target="_blank">Terms and Conditions</Link> *</span></label>
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm"><Checkbox className="mt-0.5 shrink-0" checked={privacy} onCheckedChange={(v) => setPrivacy(v === true)} aria-label="Accept Privacy Policy" /> <span>I accept the <Link to="/privacy" className="text-primary underline" target="_blank">Privacy Policy</Link> *</span></label>
         </section>
         <Button type="submit" variant="hero" size="lg" disabled={busy || loading}>{busy && <Loader2 className="animate-spin" />} Register Business</Button>
         <p className="text-center text-sm text-muted-foreground">Already registered? <Link to="/auth" className="text-primary hover:underline">Existing business login</Link></p>

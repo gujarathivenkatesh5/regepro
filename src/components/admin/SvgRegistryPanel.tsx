@@ -79,12 +79,19 @@ export function SvgRegistryPanel() {
   return (
     <div className="space-y-4">
       <SectionCard title="Platform integration overview" description="Live platform-wide integration metrics. Business owners' private credentials and tokens are never shown here.">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Linked Google profiles</p><p className="mt-1 text-2xl font-semibold">{statsQ.data?.linkedGoogleProfiles ?? "—"}</p></div>
-          <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Active webhooks</p><p className="mt-1 text-2xl font-semibold">{statsQ.data?.activeWebhooks ?? "—"}</p></div>
-          <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Active business API keys</p><p className="mt-1 text-2xl font-semibold">{statsQ.data?.activeApiKeys ?? "—"}</p></div>
-          <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Tracked listings</p><p className="mt-1 text-2xl font-semibold">{statsQ.data?.trackedListings ?? "—"}</p></div>
-        </div>
+        {statsQ.error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(statsQ.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void statsQ.refetch()}>Retry</Button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Linked Google profiles</p><p className="mt-1 text-2xl font-semibold tabular-nums">{statsQ.isLoading ? "…" : (statsQ.data?.linkedGoogleProfiles ?? "—")}</p></div>
+            <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Active webhooks</p><p className="mt-1 text-2xl font-semibold tabular-nums">{statsQ.isLoading ? "…" : (statsQ.data?.activeWebhooks ?? "—")}</p></div>
+            <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Active business API keys</p><p className="mt-1 text-2xl font-semibold tabular-nums">{statsQ.isLoading ? "…" : (statsQ.data?.activeApiKeys ?? "—")}</p></div>
+            <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Tracked listings</p><p className="mt-1 text-2xl font-semibold tabular-nums">{statsQ.isLoading ? "…" : (statsQ.data?.trackedListings ?? "—")}</p></div>
+          </div>
+        )}
       </SectionCard>
 
       <SectionCard
@@ -100,8 +107,8 @@ export function SvgRegistryPanel() {
         }
       >
         {dupes.length > 0 && (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
-            <AlertTriangle className="size-4" /> Duplicate icon keys detected: {dupes.join(", ")}
+          <div role="alert" className="alert-clear-error mb-3 flex items-center gap-2 rounded-xl border p-3 text-xs">
+            <AlertTriangle className="size-4 text-destructive" /> Duplicate icon keys detected: {dupes.join(", ")}
           </div>
         )}
         <div className="flex flex-wrap gap-2 mb-4">
@@ -115,7 +122,7 @@ export function SvgRegistryPanel() {
           </select>
         </div>
 
-        <div className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 rounded-xl p-3 border border-border ${darkPreview ? "bg-zinc-950 text-zinc-100" : "bg-background text-foreground"}`}>
+        <div className={`grid max-h-[420px] grid-cols-2 gap-2.5 overflow-y-auto rounded-xl border border-border p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${darkPreview ? "bg-zinc-950 text-zinc-100" : "bg-background text-foreground"}`}>
           {filtered.map((icon) => (
             <div key={icon.id} className="flex flex-col items-center justify-center rounded-lg border border-border/60 p-3 text-center gap-1.5">
               <AppIcon id={icon.id} size={previewSize} />
@@ -159,7 +166,16 @@ export function SvgRegistryPanel() {
           </Button>
         </div>
 
-        {(customQ.data?.length ?? 0) > 0 && (
+        {customQ.isLoading ? (
+          <div className="mt-4 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" /> Loading custom SVG assets…
+          </div>
+        ) : customQ.error ? (
+          <div role="alert" className="alert-clear-error mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs">
+            <span>{errorMessage(customQ.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void customQ.refetch()}>Retry</Button>
+          </div>
+        ) : (customQ.data?.length ?? 0) > 0 && (
           <div className="mt-4 border-t border-border pt-4 space-y-2">
             <p className="text-xs font-medium text-muted-foreground">Saved custom SVG assets</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

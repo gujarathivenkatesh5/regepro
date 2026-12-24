@@ -64,12 +64,24 @@ export function LiveBusinessMap({
         attribution: "&copy; OpenStreetMap contributors",
       }).addTo(map);
 
+      const cs = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
+      const cssVar = (name: string, fallback: string) => cs?.getPropertyValue(name).trim() || fallback;
+      const resolvedColors: Record<string, string> = {
+        active: cssVar("--success", STATUS_COLOR["active"]!),
+        pending: cssVar("--warning", STATUS_COLOR["pending"]!),
+        suspended: cssVar("--destructive", STATUS_COLOR["suspended"]!),
+        archived: cssVar("--muted-foreground", STATUS_COLOR["archived"]!),
+        inactive: cssVar("--muted-foreground", STATUS_COLOR["inactive"]!),
+      };
+      const markerBorder = cssVar("--background", "#ffffff");
+      const markerFallback = cssVar("--primary", "#2563eb");
+
       for (const p of pins) {
-        const color = STATUS_COLOR[p.status] ?? "#2563eb";
+        const color = resolvedColors[p.status] ?? markerFallback;
         const marker = L.circleMarker([p.lat, p.lng], {
           radius: 8,
           fillColor: color,
-          color: "#ffffff",
+          color: markerBorder,
           weight: 2,
           fillOpacity: 0.9,
         }).addTo(map);
@@ -119,13 +131,13 @@ export function LiveBusinessMap({
             <div>
               <p className="mb-1 font-medium text-muted-foreground">Top States</p>
               {byState.length === 0 ? <p className="text-muted-foreground">No state data</p> : (
-                <ul className="space-y-1">{byState.slice(0, 5).map((s) => <li key={s.name} className="flex justify-between"><span>{s.name}</span><span className="font-mono font-medium">{s.count}</span></li>)}</ul>
+                <ul className="space-y-1">{byState.slice(0, 5).map((s) => <li key={s.name} className="flex justify-between"><span>{s.name}</span><span className="font-mono font-medium tabular-nums">{s.count}</span></li>)}</ul>
               )}
             </div>
             <div>
               <p className="mb-1 font-medium text-muted-foreground">Top Cities</p>
               {byCity.length === 0 ? <p className="text-muted-foreground">No city data</p> : (
-                <ul className="space-y-1">{byCity.slice(0, 5).map((c) => <li key={c.name} className="flex justify-between"><span>{c.name}</span><span className="font-mono font-medium">{c.count}</span></li>)}</ul>
+                <ul className="space-y-1">{byCity.slice(0, 5).map((c) => <li key={c.name} className="flex justify-between"><span>{c.name}</span><span className="font-mono font-medium tabular-nums">{c.count}</span></li>)}</ul>
               )}
             </div>
           </CardContent>

@@ -474,7 +474,7 @@ function PortalPanel({ businessId }: { businessId: string }) {
         },
       });
       const url = `${invitationOrigin()}/portal/${res.token}`;
-      void navigator.clipboard?.writeText(url);
+      void navigator.clipboard?.writeText(url).catch(() => undefined);
       toast.success("Document created & share link copied!");
       setF({
         doc_type: "proposal",
@@ -696,6 +696,12 @@ function RecurringPanel({ businessId }: { businessId: string }) {
         title="Add recurring retainer / AMC / membership"
         description="Schedule repeating invoices with multi-currency amounts, tax rates, and overdue dunning windows."
       >
+        {q.error && (
+          <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+            <span>{errorMessage(q.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          </div>
+        )}
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-4">
           <Input
             required

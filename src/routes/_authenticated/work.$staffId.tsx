@@ -152,7 +152,12 @@ function WorkPage() {
   const { staffId } = Route.useParams();
   const { view = "me" } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const { data: places = [], isLoading } = useWorkplaces();
+  const {
+    data: places = [],
+    isLoading,
+    error: placesError,
+    refetch: refetchPlaces,
+  } = useWorkplaces();
   const w = places.find((p) => p.staff_id === staffId);
   const moduleAccess = useModuleAccess(w?.business_id);
   const loadCapsFn = useServerFn(getBusinessCapabilities);
@@ -185,6 +190,18 @@ function WorkPage() {
     return (
       <Shell>
         <div className="glass h-40 animate-pulse rounded-2xl" />
+      </Shell>
+    );
+  if (placesError)
+    return (
+      <Shell>
+        <div className="glass space-y-3 rounded-2xl p-8 text-center">
+          <h1 className="text-xl font-semibold">Couldn't load your workplace</h1>
+          <p className="text-sm text-destructive">{errorText(placesError)}</p>
+          <Button size="sm" variant="outline" onClick={() => void refetchPlaces()}>
+            Retry
+          </Button>
+        </div>
       </Shell>
     );
   if (!w)
@@ -342,7 +359,7 @@ function WorkPage() {
           businessId={w.business_id}
           perms={perms}
           myStaffId={w.staff_id}
-          onGo={(t) => navigate({ search: { view: t === "quotes" ? "quotes" : t }, replace: true })}
+          onGo={(t) => navigate({ search: { view: t }, replace: true })}
         />
       )}
       {current === "leads" && <PipelineTab businessId={w.business_id} perms={perms} />}
@@ -467,7 +484,7 @@ function MyDay({
   const month = today.slice(0, 7);
   const { first, last } = monthBounds(month);
   const key = ["my-day", staffId, month];
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [records, leaves, corrections, me] = await Promise.all([
@@ -492,6 +509,10 @@ function MyDay({
           .limit(20),
         supabase.from("staff_members").select("shift_id").eq("id", staffId).maybeSingle(),
       ]);
+      if (records.error) throw records.error;
+      if (leaves.error) throw leaves.error;
+      if (corrections.error) throw corrections.error;
+      if (me.error) throw me.error;
       const sh = me.data?.shift_id
         ? await supabase
             .from("shifts")
@@ -499,6 +520,7 @@ function MyDay({
             .eq("id", me.data.shift_id)
             .maybeSingle()
         : null;
+      if (sh?.error) throw sh.error;
       return {
         records: records.data ?? [],
         leaves: leaves.data ?? [],
@@ -588,7 +610,18 @@ function MyDay({
     }
   }
 
-  if (isLoading || !data) return <div className="glass h-40 animate-pulse rounded-2xl" />;
+  if (isLoading) return <div className="glass h-40 animate-pulse rounded-2xl" />;
+  if (error || !data)
+    return (
+      <SectionCard title="Today" description={`${today} · ${timezone}`}>
+        <div className="space-y-2 text-sm text-destructive">
+          <p>{error ? errorText(error) : "Couldn't load your attendance."}</p>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </div>
+      </SectionCard>
+    );
   const todayRec = data.records.find((r) => r.work_date === today);
   const sum = monthSummary([staffId], data.records, data.leaves, month)[staffId]!;
   const pendingFix = new Set(

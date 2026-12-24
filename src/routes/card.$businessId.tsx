@@ -143,9 +143,11 @@ function CardPage() {
     ].filter(Boolean);
     const blob = new Blob([lines.join("\r\n")], { type: "text/vcard" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `${b.name.replace(/[^\w]+/g, "_") || "contact"}.vcf`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   async function shareProfile() {
@@ -154,12 +156,21 @@ function CardPage() {
       try {
         await navigator.share({ title: b.name, text: `${b.name}${b.location ? ` — ${b.location}` : ""}`, url });
         return;
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         // fall through to copy
       }
     }
-    await navigator.clipboard?.writeText(url);
-    toast.success("Profile link copied");
+    try {
+      if (!navigator.clipboard?.writeText) {
+        toast.error("Could not copy profile link");
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Profile link copied");
+    } catch {
+      toast.error("Could not copy profile link");
+    }
   }
 
   async function onSubmitInquiry(e: FormEvent) {
@@ -263,7 +274,7 @@ function CardPage() {
           <Button asChild variant="glass">
             <Link to="/r/$businessId" params={{ businessId: pageAddress }}><Star /> Leave us a review</Link>
           </Button>
-          <Button variant="glass" onClick={shareProfile}><Share2 /> Share profile</Button>
+          <Button variant="glass" onClick={() => void shareProfile()}><Share2 /> Share profile</Button>
         </div>
 
         {hasB2cActions && (
@@ -299,17 +310,17 @@ function CardPage() {
                 </Button>
               )}
               {activeOffer && (
-                <Button asChild variant="glass" className="justify-start">
+                <Button asChild variant="glass" className="min-w-0 justify-start">
                   <Link to="/offer/$code" params={{ code: activeOffer.code }}>
-                    <Tag className="size-4 text-primary" />
+                    <Tag className="size-4 shrink-0 text-primary" />
                     <span className="truncate">{activeOffer.title || `Offer ${activeOffer.code}`}</span>
                   </Link>
                 </Button>
               )}
               {activeLoyalty && (
-                <Button asChild variant="glass" className="justify-start">
+                <Button asChild variant="glass" className="min-w-0 justify-start">
                   <Link to="/join/$programId" params={{ programId: activeLoyalty.id }}>
-                    <Stamp className="size-4 text-primary" />
+                    <Stamp className="size-4 shrink-0 text-primary" />
                     <span className="truncate">Join {activeLoyalty.name}</span>
                   </Link>
                 </Button>
@@ -327,7 +338,7 @@ function CardPage() {
               {publicReviews.map((rv, idx) => (
                 <article key={`${rv.reviewerName}-${idx}`} className="rounded-xl border border-border bg-secondary/25 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-0.5 text-warning" aria-label={`${rv.rating} out of 5 stars`}>
+                    <div className="flex items-center gap-0.5 text-star" aria-label={`${rv.rating} out of 5 stars`}>
                       {Array.from({ length: rv.rating }).map((_, s) => (
                         <Star key={s} className="size-3.5 fill-current" />
                       ))}
@@ -386,7 +397,7 @@ function CardPage() {
                 )}
                 <div className="grid gap-1"><Label htmlFor="cp-msg" className="text-xs">Message</Label><Textarea id="cp-msg" rows={3} maxLength={1000} value={leadForm.message} onChange={(e) => setLeadForm({ ...leadForm, message: e.target.value })} /></div>
                 <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <Checkbox checked={leadForm.consent} onCheckedChange={(v) => setLeadForm({ ...leadForm, consent: v === true })} />
+                  <Checkbox className="mt-0.5 shrink-0" checked={leadForm.consent} onCheckedChange={(v) => setLeadForm({ ...leadForm, consent: v === true })} />
                   <span>I agree that {b.name} may contact me about this inquiry.</span>
                 </label>
                 <Button type="submit" variant="hero" disabled={leadBusy}><Send /> {leadBusy ? "Sending…" : "Submit inquiry"}</Button>
@@ -402,9 +413,9 @@ function CardPage() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Services</h2>
             <div className="grid gap-2 sm:grid-cols-2">
               {services.slice(0, 8).map((s) => (
-                <div key={s.id} className="rounded-xl border border-border bg-secondary/30 p-3">
-                  <p className="flex items-center gap-1.5 text-sm font-medium"><ServiceIcon name={s.name} className="size-4 text-primary" /> {s.name}</p>
-                  {s.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>}
+                <div key={s.id} className="min-w-0 rounded-xl border border-border bg-secondary/30 p-3">
+                  <p className="flex items-center gap-1.5 text-sm font-medium"><ServiceIcon name={s.name} className="size-4 shrink-0 text-primary" /> <span className="min-w-0 break-words">{s.name}</span></p>
+                  {s.description && <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{s.description}</p>}
                 </div>
               ))}
             </div>

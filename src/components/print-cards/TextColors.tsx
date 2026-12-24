@@ -112,14 +112,14 @@ export function TextColorsPanel({ design, doubleSided, w, h, onChange, extraSwat
         <Button size="sm" variant="glass" className="shrink-0" onClick={resetAll}><RotateCcw /> Reset all</Button>
       </div>
       {issues.size > 0 && (
-        <p className="flex gap-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="size-4 shrink-0" /> {issues.size} text {issues.size === 1 ? "is" : "are"} hard to read on {issues.size === 1 ? "its" : "their"} background.</p>
+        <p className="alert-clear-warning flex gap-2 rounded-lg p-2.5 text-xs"><AlertTriangle className="size-4 shrink-0" /> {issues.size} text {issues.size === 1 ? "is" : "are"} hard to read on {issues.size === 1 ? "its" : "their"} background.</p>
       )}
       <ul className="space-y-3">
         {items.map(({ side, el }) => {
           const issue = issues.get(el.id);
           const role = roleLabel(textRole(el));
           return (
-            <li key={el.id} className={`space-y-2 rounded-xl border p-3 ${issue ? "border-amber-500/60" : "border-border"}`}>
+            <li key={el.id} className={`space-y-2 rounded-xl border p-3 ${issue ? "border-warning/60" : "border-border"}`}>
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{role} <span className="font-normal text-muted-foreground">· {side === "front" ? "Front" : "Back"}</span></p>
                 <p className="truncate text-xs text-muted-foreground">{el.type === "platform" ? el.name : el.text || el.name}</p>
@@ -128,7 +128,7 @@ export function TextColorsPanel({ design, doubleSided, w, h, onChange, extraSwat
               {el.type === "text" && el.bgColor !== undefined && (
                 <ColorField id={`${side}-${el.id}-btn`} label="Button background" value={el.bgColor} brand={brand} onChange={(c) => patch(side, el.id, { bgColor: c })} />
               )}
-              {issue && <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> Contrast {issue.ratio}:1 — needs at least {issue.needed}:1 to be easy to read.</p>}
+              {issue && <p className="flex gap-1.5 text-xs text-warning"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> Contrast {issue.ratio}:1 — needs at least {issue.needed}:1 to be easy to read.</p>}
             </li>
           );
         })}
@@ -161,7 +161,7 @@ export function FixedTextColors<K extends string>({ idPrefix, texts, colors, res
           return (
             <div key={t.key} className="space-y-1">
               <ColorField id={`${idPrefix}-${t.key}`} label={`${t.label} colour`} value={value} defaultValue={t.fallback} brand={brand} onChange={(c) => onChange({ ...colors, [t.key]: c })} />
-              {ratio < 4.5 && <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
+              {ratio < 4.5 && <p className="flex gap-1.5 text-xs text-warning"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> Hard to read on the white card ({Math.round(ratio * 10) / 10}:1, aim for 4.5:1).</p>}
             </div>
           );
         })}

@@ -15,6 +15,7 @@ import {
   Plug,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
@@ -41,6 +42,7 @@ import { HealthPanel } from "@/components/api-center/HealthPanel";
 import { OAuthApplications } from "@/components/social/OAuthApplications";
 import { OwnerConnections } from "@/components/social/OwnerConnections";
 import { IdToolsPanel } from "@/components/api-center/IdToolsPanel";
+import { errorMessage } from "@/lib/db";
 import type { CenterBusiness, CenterOrg } from "@/components/api-center/shared";
 
 const TABS = [
@@ -93,26 +95,28 @@ function ApiCenterPage() {
   const isAdmin = !!access?.master;
   const list = useServerFn(listCredentials);
 
-  const { data: businesses = [] } = useQuery({
+  const { data: businesses = [], error: businessesError, refetch: refetchBusinesses } = useQuery({
     queryKey: ["api-center-businesses", user?.id],
     enabled: !!user,
-    queryFn: async (): Promise<CenterBusiness[]> =>
-      (
-        await supabase
-          .from("businesses")
-          .select("id, name")
-          .is("deleted_at", null)
-          .is("archived_at", null)
-          .neq("account_status", "archived")
-          .order("name")
-          .limit(500)
-      ).data ?? [],
+    queryFn: async (): Promise<CenterBusiness[]> => {
+      const { data, error } = await supabase
+        .from("businesses")
+        .select("id, name")
+        .is("deleted_at", null)
+        .is("archived_at", null)
+        .neq("account_status", "archived")
+        .order("name")
+        .limit(500);
+      if (error) throw error;
+      return data ?? [];
+    },
   });
-  const { data: orgs = [] } = useQuery({
+  const { data: orgs = [], error: orgsError, refetch: refetchOrgs } = useQuery({
     queryKey: ["api-center-orgs", user?.id],
     enabled: !!user,
     queryFn: async (): Promise<CenterOrg[]> => {
-      const { data } = await supabase.rpc("my_organizations");
+      const { data, error } = await supabase.rpc("my_organizations");
+      if (error) throw error;
       type Row = { id: string; public_id: string; name: string; kind: string; role: string | null };
       return ((data ?? []) as Row[])
         .filter((o) => o.kind === "agency" || o.kind === "enterprise")
@@ -130,11 +134,12 @@ function ApiCenterPage() {
   const PLATFORM_SCOPE = "__platform__";
   const businessId = business ?? (isAdmin ? null : (businesses[0]?.id ?? null));
   const credKey = ["credentials", isAdmin ? "platform" : "owner", businessId];
-  const { data: credentials = [] } = useQuery({
+  const { data: credentials = [], error: credentialsError, refetch: refetchCredentials } = useQuery({
     queryKey: credKey,
     enabled: !!user,
     queryFn: () => list({ data: businessId ? { businessId } : {} }),
   });
+  const loadError = businessesError || orgsError || credentialsError;
   const refresh = () => void qc.invalidateQueries({ queryKey: ["credentials"] });
   const rawActive: Tab = tab ?? (isAdmin && !businessId ? "oauth" : "categories");
   const active: Tab = isAdmin && rawActive === "accounts" ? "oauth" : rawActive;
@@ -211,6 +216,22 @@ function ApiCenterPage() {
           onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}
           className="space-y-4"
         >
+          {loadError && (
+            <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+              <span>{errorMessage(loadError) || "Some API & Integrations data could not be loaded."}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (businessesError) void refetchBusinesses();
+                  if (orgsError) void refetchOrgs();
+                  if (credentialsError) void refetchCredentials();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           <div className="overflow-x-auto pb-1">
             <TabsList className="min-w-full sm:min-w-0">
               <TabsTrigger value="categories">

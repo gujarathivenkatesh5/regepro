@@ -88,7 +88,7 @@ export function HighlightsSection({
                   className="flex w-full min-w-0 items-center justify-between gap-2 text-left text-xs font-semibold text-foreground"
                 >
                   <span className="truncate">{sec}</span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground tabular-nums">
                     {selectedInGroup > 0 && (
                       <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-primary">
                         {selectedInGroup}

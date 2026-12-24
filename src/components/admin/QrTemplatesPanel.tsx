@@ -439,14 +439,14 @@ function PreviewDialog({ row, sources, business, platformLine, versions, onClose
           {problems.length ? (
             <ul className="space-y-1" data-testid="publish-problems">{problems.map((p) => <li key={p} className="flex gap-2 text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{p}</li>)}</ul>
           ) : (
-            <p className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4" /> Placeholders valid and the QR is large and dark-on-light enough to publish.</p>
+            <p className="flex items-center gap-2 text-success"><CheckCircle2 className="size-4" /> Placeholders valid and the QR is large and dark-on-light enough to publish.</p>
           )}
-          {contrast.map((c) => <p key={c.id} className="flex gap-2 text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{c.side === "front" ? "Front" : "Back"}: “{c.name}” text contrast {c.ratio}:1 (needs {c.needed}:1).</p>)}
+          {contrast.map((c) => <p key={c.id} className="flex gap-2 text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{c.side === "front" ? "Front" : "Back"}: “{c.name}” text contrast {c.ratio}:1 (needs {c.needed}:1).</p>)}
           {missing.length > 0 && <p className="flex gap-2 text-muted-foreground"><Info className="mt-0.5 size-4 shrink-0" />With this sample, {missing.join(", ")} {missing.length === 1 ? "is" : "are"} empty and simply left out (add a fallback with {"{{name|Fallback}}"} to show text instead).</p>}
           <Button size="sm" variant="glass" disabled={!!busy} onClick={runScan}>{busy === "scan" ? <Loader2 className="animate-spin" /> : <ScanLine />} Test QR scanning</Button>
           {scan && (
             <ul className="space-y-1" data-testid="template-scan">
-              {scan.map((r) => <li key={`${r.side}-${r.element}`} className={r.ok ? "text-emerald-700 dark:text-emerald-300" : "text-destructive"}>{r.side === "front" ? "Front" : "Back"} — {r.element}: {r.ok ? "scans correctly" : "could not be read"}</li>)}
+              {scan.map((r) => <li key={`${r.side}-${r.element}`} className={r.ok ? "text-success" : "text-destructive"}>{r.side === "front" ? "Front" : "Back"} — {r.element}: {r.ok ? "scans correctly" : "could not be read"}</li>)}
             </ul>
           )}
           <p className="text-xs text-muted-foreground">Print/export quality: downloads use the same drawing as this preview (vector PDF, 300 DPI PNG/JPG, SVG). Use “Download print file” in the editor to inspect a file.</p>

@@ -43,15 +43,30 @@ function SpinCardPage() {
 
   useEffect(() => {
     setCard(initial);
+    setResult(null);
+    setSpinning(false);
   }, [initial]);
 
   useEffect(() => {
-    if (!card) return;
+    if (!card) {
+      setQr("");
+      return;
+    }
+    let cancelled = false;
     void QRCode.toDataURL(window.location.href.split("?")[0] ?? window.location.href, {
       width: 480,
       margin: 1,
       errorCorrectionLevel: "M",
-    }).then(setQr);
+    })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [card?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!card) return <Unavailable what="This spin card" />;
@@ -196,7 +211,7 @@ function SpinCardPage() {
             {pendingGifts.map((g) => (
               <li key={g.id} className="flex items-center justify-between gap-2 py-2">
                 <span className="min-w-0 truncate font-medium">{g.title}</span>
-                <Badge variant="secondary" className="shrink-0">
+                <Badge variant="secondary" className="shrink-0 tabular-nums">
                   Until {new Date(g.expires_at).toLocaleDateString()}
                 </Badge>
               </li>

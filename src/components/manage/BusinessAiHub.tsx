@@ -2,6 +2,7 @@ import { modeBlockMessage } from "@/lib/ai-access-modes";
 // Business AI hub: same sections as the admin hub (Overview, Providers, Models, Keys & settings, Usage & logs), scoped to this business.
 // Platform-wide controls (catalogue, platform keys, other businesses) stay admin-only.
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -103,7 +104,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
     "workspace", "permissions",
   ];
   const activeTab = tabs.includes(requestedTab) ? requestedTab : tabs[0] ?? "overview";
-  if (info.error && !info.isLoading) return <p className="text-sm text-destructive">{errorMessage(info.error)}</p>;
+  if (info.error && !info.isLoading) return <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(info.error)}</p><Button size="sm" variant="outline" onClick={() => void info.refetch()}>Retry</Button></div>;
   if (info.data && tabs.length <= 2) return <BlockedNotice businessId={businessId} permKey="ai.own_keys" title="Missing permission: AI hub access" message="The administrator hasn't granted any AI hub capabilities to this business yet. Request own AI keys and the administrator can approve it from the Permissions Center." canRequest fix={{ label: "See all permissions", href: `/manage/${businessId}?tab=access` }} />;
   return (
     <Tabs value={activeTab} onValueChange={setRequestedTab} className="grid min-w-0 gap-4">
@@ -151,7 +152,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
       <TabsContent value="workspace">
         <SectionCard title="AI workspace & business tools" description="Every AI tool uses this business's AI settings above. Pick where to go.">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{AI_TOOL_LINKS.map((t) => (
-            <a key={t.tab} href={`/manage/${businessId}?tab=${t.tab}`} className="rounded-xl border border-border p-3 text-sm hover:border-primary"><p className="text-xs text-muted-foreground">{t.group}</p><p className="font-medium">{t.label}</p><p className="text-xs text-muted-foreground">{t.hint}</p></a>
+            <Link key={t.tab} to="/manage/$businessId" params={{ businessId }} search={{ tab: t.tab }} className="rounded-xl border border-border p-3 text-sm hover:border-primary"><p className="text-xs text-muted-foreground">{t.group}</p><p className="font-medium">{t.label}</p><p className="text-xs text-muted-foreground">{t.hint}</p></Link>
           ))}</div>
         </SectionCard>
       </TabsContent>
@@ -174,14 +175,14 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
             <li>Own keys allowed: <strong>{access.allow_byok ? "Yes" : "No"}</strong> · Platform AI allowed: <strong>{access.allow_platform ? "Yes" : "No"}</strong></li>
             <li>Hub sections you can open: <span className="text-muted-foreground">{access.hub_permissions.join(", ") || "none"}</span></li>
           </ul> : <Loader2 className="animate-spin" />}
-          <a className="mt-3 inline-block text-sm text-primary underline" href={`/manage/${businessId}?tab=access`}>See or request permissions</a>
+          <Link className="mt-3 inline-block text-sm text-primary underline" to="/manage/$businessId" params={{ businessId }} search={{ tab: "access" }}>See or request permissions</Link>
         </SectionCard>
       </TabsContent>
 
       <TabsContent value="overview">
         {can("usage") && <AnalyticsFilterBar filters={filters} onChange={changeFilters} />}
         <SectionCard title="AI overview" description={overview.data ? overviewDescription : undefined}>
-          {overview.isLoading ? <Loader2 className="animate-spin" /> : overview.error || !overview.data ? <p className="text-sm text-destructive">{errorMessage(overview.error)}</p>
+          {overview.isLoading ? <Loader2 className="animate-spin" /> : overview.error || !overview.data ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(overview.error)}</p><Button size="sm" variant="outline" onClick={() => void overview.refetch()}>Retry</Button></div>
             : <AiOverviewView summary={overview.data.summary} scope="business" keyLabel={kname} />}
         </SectionCard>
       </TabsContent>
@@ -225,7 +226,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
             <Button variant="glass" disabled={!manualModel.providerId || !manualModel.modelId.trim() || busy === "manual-model"} onClick={() => void run("manual-model", async () => { await addModel({ data: { businessId, providerId: manualModel.providerId, modelId: manualModel.modelId.trim() } }); setManualModel({ providerId: "", modelId: "" }); refreshAll(); return "Model added; test it with a saved key. Administrator approval may be required before use."; })}>Add model ID</Button>
             <p className="w-full text-xs text-muted-foreground">Use this when the provider doesn't list models. New models remain unavailable until tested and approved.</p>
           </div>}
-          {models.isLoading ? <Loader2 className="animate-spin" /> : models.error ? <p className="text-sm text-destructive">{errorMessage(models.error)}</p> : (
+          {models.isLoading ? <Loader2 className="animate-spin" /> : models.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(models.error)}</p><Button size="sm" variant="outline" onClick={() => void models.refetch()}>Retry</Button></div> : (
             <ModelTestTable models={(models.data?.models ?? []).filter(isTestableTextModel)} keys={models.data?.keys ?? []} providerName={pname}
               onTest={async (modelId, keyId) => { const r = await t({ data: { businessId, modelId, keyId } }); refreshAll(); return r; }} />
           )}
@@ -239,8 +240,8 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
           actions={<Button size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>}>
           {hideLogs ? <p className="text-sm text-muted-foreground">Request history hidden from view.</p> : <>
           <div className="mb-3"><AnalyticsFilterBar filters={filters} onChange={changeFilters} /></div>
-          {logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <p className="text-sm text-destructive">{errorMessage(logs.error)}</p> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
-            <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm">
+          {logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(logs.error)}</p><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
+            <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Time</th><th>Feature</th><th>Provider · model</th><th>Source</th><th>Status</th><th>Tokens</th><th>Est. cost</th></tr></thead>
               <tbody>{logs.data.rows.map((l) => (
                 <tr key={l.id} className="border-t border-border align-top">

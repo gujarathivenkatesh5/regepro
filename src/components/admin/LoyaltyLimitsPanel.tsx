@@ -37,8 +37,9 @@ export function LoyaltyLimitsPanel() {
       return data as unknown as Data;
     },
   });
-  const [s, setS] = useState<LoyaltySettings | null>(null);
-  useEffect(() => { if (data) setS(data.settings); }, [data]);
+  const [draft, setDraft] = useState<LoyaltySettings | null>(null);
+  useEffect(() => { if (data) setDraft(null); }, [data]);
+  const s = draft ?? data?.settings;
   const [edit, setEdit] = useState<OverrideRow | "new" | null>(null);
   const [removing, setRemoving] = useState<OverrideRow | null>(null);
 
@@ -49,12 +50,13 @@ export function LoyaltyLimitsPanel() {
       const { error } = await supabase.rpc("admin_save_loyalty_settings", { _s: body as never });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success("Loyalty limits saved"); void qc.invalidateQueries({ queryKey: KEY }); },
+    onSuccess: () => { toast.success("Loyalty limits saved"); setDraft(null); void qc.invalidateQueries({ queryKey: KEY }); },
     onError: (e) => toast.error(msg(e)),
   });
 
   if (isLoading) return <div className="glass rounded-2xl p-5 text-sm text-muted-foreground">Loading…</div>;
-  if (error || !data || !s) return <div className="glass rounded-2xl p-5 text-sm text-destructive">Loyalty limits could not be loaded. You may not have permission to see them.</div>;
+  if (error || !data) return <div role="alert" className="alert-clear-error glass rounded-2xl border p-5 text-sm">Loyalty limits could not be loaded. You may not have permission to see them.</div>;
+  if (!s) return null;
   const can = data.can_manage;
   const problems = settingsProblems(s);
 
@@ -64,12 +66,12 @@ export function LoyaltyLimitsPanel() {
         <h2 className="text-lg font-semibold">Loyalty defaults & limits</h2>
         <p className="mt-1 text-sm text-muted-foreground">These apply to every business and are checked by the server whenever a programme is saved, a card is joined, stamps are given or points are added. Switching a feature off never deletes cards, stamps or points — customers can still use what they already have. Points from paid invoices are capped or skipped instead of blocking the payment.</p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span className="text-sm font-medium">Stamp cards available</span><Switch checked={s.stamp_cards_enabled} disabled={!can} onCheckedChange={(v) => setS({ ...s, stamp_cards_enabled: v })} /></label>
-          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span className="text-sm font-medium">Points available</span><Switch checked={s.points_enabled} disabled={!can} onCheckedChange={(v) => setS({ ...s, points_enabled: v })} /></label>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span className="text-sm font-medium">Stamp cards available</span><Switch checked={s.stamp_cards_enabled} disabled={!can} onCheckedChange={(v) => setDraft({ ...s, stamp_cards_enabled: v })} /></label>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span className="text-sm font-medium">Points available</span><Switch checked={s.points_enabled} disabled={!can} onCheckedChange={(v) => setDraft({ ...s, points_enabled: v })} /></label>
           {NUMERIC_LIMITS.map((l) => (
             <div key={l.key} className="grid gap-1">
               <Label htmlFor={`ll-${l.key}`}>{l.label}</Label>
-              <Input id={`ll-${l.key}`} type="number" min={l.min} max={l.max} disabled={!can} value={s[l.key]} onChange={(e) => setS({ ...s, [l.key]: Math.round(Number(e.target.value)) })} />
+              <Input id={`ll-${l.key}`} type="number" min={l.min} max={l.max} disabled={!can} value={s[l.key]} onChange={(e) => setDraft({ ...s, [l.key]: Math.round(Number(e.target.value)) })} />
             </div>
           ))}
         </div>
@@ -90,7 +92,7 @@ export function LoyaltyLimitsPanel() {
         </div>
         {data.overrides.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No business overrides.</p> : (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[720px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Business</th><th className="p-2">Changes</th><th className="p-2">Reason</th><th className="p-2">Ends</th><th className="p-2" /></tr></thead>
               <tbody>
                 {data.overrides.map((o) => (

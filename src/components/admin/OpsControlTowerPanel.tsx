@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard } from "@/components/manage/shared";
 import { adminToggleGlobalOpsModule, getAdminOpsControlTower } from "@/lib/ops-suite.functions";
@@ -18,8 +19,15 @@ export function OpsControlTowerPanel() {
   });
 
   if (q.isLoading) return <Loader2 className="my-8 size-6 animate-spin text-primary" />;
+  if (q.error || !q.data) {
+    return (
+      <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-sm">
+        <span>{q.error instanceof Error ? q.error.message : "Operations control tower could not be loaded."}</span>
+        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+      </div>
+    );
+  }
   const d = q.data;
-  if (!d) return null;
 
   return (
     <div className="space-y-4">

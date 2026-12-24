@@ -56,7 +56,7 @@ export function NextVisitLoopCard({
                 <Ticket className="size-4 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{offer.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span className="block truncate text-xs text-muted-foreground tabular-nums">
                     {formatDiscountLabel(offer.discount_type, offer.discount_value)} · Code{" "}
                     <span className="font-mono">{offer.code}</span>
                   </span>
@@ -81,7 +81,7 @@ export function NextVisitLoopCard({
                 <Gift className="size-4 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{prog.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span className="block truncate text-xs text-muted-foreground tabular-nums">
                     {prog.stamps_required} stamps → {prog.reward}
                   </span>
                 </span>

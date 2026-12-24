@@ -7,7 +7,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, KeyRound, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,9 +69,13 @@ function GlobalTable({
   keyField?: string;
 }) {
   const qc = useQueryClient();
-  const { data = [] } = useQuery({
+  const { data = [], error, refetch } = useQuery({
     queryKey: ["global", table],
-    queryFn: async () => ((await db.from(table).select("*").order(order)).data ?? []) as R[],
+    queryFn: async () => {
+      const { data, error } = await db.from(table).select("*").order(order);
+      if (error) throw error;
+      return (data ?? []) as R[];
+    },
   });
   const bizKeys = fields.filter((f) => f.type === "business").map((f) => f.key);
   const { data: bizLabels = {} } = useQuery({
@@ -194,11 +199,16 @@ function GlobalTable({
           </div>
         </div>
       )}
-      {data.length === 0 ? (
+      {error ? (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : data.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[600px] text-sm tabular-nums">
             <thead>
               <tr className="text-left text-muted-foreground">
                 {fields
@@ -1455,19 +1465,26 @@ function FeatureRouteRow({
 
 export function PlatformHealthPanel() {
   const health = useServerFn(platformHealth);
+  const [alertsDismissed, setAlertsDismissed] = useState(false);
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["platform-health"],
     queryFn: () => health(),
   });
   if (isLoading) return <Loader2 className="animate-spin" />;
-  if (error) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
-  const h = data!;
+  if (error || !data) return (
+    <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+      <span>{errorMessage(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
+  const h = data;
   const ok = (b: boolean) => (
     <StatusBadge value={b ? "active" : "failed"} label={b ? "OK" : "Missing"} />
   );
   return (
     <div className="grid gap-4">
       {(() => {
+        if (alertsDismissed) return null;
         const alerts: { tone: "destructive" | "warning"; text: string }[] = [];
         if (h.queueFailed > 0) alerts.push({ tone: "destructive", text: `${h.queueFailed} automation step(s) failed and need retry or review.` });
         if (h.googleErrors > 0) alerts.push({ tone: "destructive", text: `${h.googleErrors} Google sync error(s) detected across linked businesses.` });
@@ -1476,17 +1493,25 @@ export function PlatformHealthPanel() {
         if (!h.env.email) alerts.push({ tone: "warning", text: "Transactional email (SMTP / Resend) is not configured yet." });
         if (!h.env.payments) alerts.push({ tone: "warning", text: "Razorpay keys are not configured yet — online plan billing is paused." });
         if (!alerts.length) return null;
+        const hasCritical = alerts.some((a) => a.tone === "destructive");
         return (
-          <div role="status" className="grid gap-2 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
-            <p className="font-semibold text-foreground">Proactive system alerts ({alerts.length})</p>
-            <ul className="grid gap-1 text-xs">
-              {alerts.map((a) => (
-                <li key={a.text} className={a.tone === "destructive" ? "font-medium text-destructive" : "text-foreground"}>
-                  • {a.text}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <Alert
+            variant={hasCritical ? "destructive" : "warning"}
+            onDismiss={() => setAlertsDismissed(true)}
+            className="rounded-2xl"
+          >
+            <AlertTriangle className="size-4" />
+            <AlertTitle>Proactive system alerts ({alerts.length})</AlertTitle>
+            <AlertDescription>
+              <ul className="mt-1 grid gap-1 text-xs">
+                {alerts.map((a) => (
+                  <li key={a.text} className={a.tone === "destructive" ? "font-medium text-destructive" : "text-foreground"}>
+                    • {a.text}
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
         );
       })()}
       <SectionCard

@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { ExternalLink, Loader2, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -29,7 +30,7 @@ export function AiCataloguePanel() {
   const list = useServerFn(listAiCatalogue); const save = useServerFn(saveAiProvider);
   const [search, setSearch] = useState(""); const [category, setCategory] = useState(""); const [page, setPage] = useState(0);
   const [setup, setSetup] = useState<{ id: string; name: string; protocol: "openai" | "anthropic" | "gemini" | "custom"; base_url: string } | null>(null);
-  const { data, isLoading } = useQuery({ queryKey: ["ai-catalogue", search, category, page], queryFn: () => list({ data: { search, category, page } }) });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["ai-catalogue", search, category, page], queryFn: () => list({ data: { search, category, page } }) });
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / 50));
   async function enable() {
     if (!setup) return;
@@ -54,8 +55,13 @@ export function AiCataloguePanel() {
           <div className="flex gap-2 self-end"><Button variant="hero" onClick={() => void enable()}>Save provider</Button><Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
         </div>
       )}
-      {isLoading ? <Loader2 className="animate-spin" /> : (
-        <div className="overflow-x-auto"><table className="w-full text-sm">
+      {isLoading ? <Loader2 className="animate-spin" /> : error ? (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : (
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-muted-foreground"><tr><th className="py-2">Provider</th><th>Category</th><th>Connection</th><th>Status</th><th /></tr></thead>
           <tbody>{(data?.rows ?? []).map((p) => (
             <tr key={String(p["id"])} className="border-t border-border">
@@ -90,7 +96,7 @@ export function AiUsagePanel() {
     const now = new Date(); const to = now.toISOString().slice(0, 10); const from = new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     setFilters((current) => ({ ...current, from, to }));
   }, [filters.from, filters.to]);
-  const { data, isLoading, error } = useQuery({ queryKey: ["ai-usage-summary", filters], queryFn: () => summaryFn({ data: filters }), enabled: queryEnabled });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["ai-usage-summary", filters], queryFn: () => summaryFn({ data: filters }), enabled: queryEnabled });
   const logs = useQuery({ queryKey: ["ai-request-logs", filters, page], queryFn: () => logsFn({ data: { ...filters, page } }), enabled: queryEnabled });
   const meta = useQuery({ queryKey: ["ai-usage-meta"], queryFn: () => metaFn() });
   const setup = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn() });
@@ -101,12 +107,17 @@ export function AiUsagePanel() {
     setBusy(false);
   }
   const Table = ({ rows, label }: { rows: { key: string; calls: number; failed: number; tokens: number; cost: number }[]; label: string }) => (
-    <table className="w-full text-sm"><thead className="text-left text-muted-foreground"><tr><th className="py-1">{label}</th><th>Calls</th><th>Failed</th><th>Tokens</th><th>Est. cost (USD)</th></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{label === "Business ID" && r.key !== "platform" ? <span className="font-mono"><BusinessIdLabel id={r.key} fallback={r.key} /></span> : r.key}</td><td>{r.calls}</td><td>{r.failed}</td><td>{r.tokens.toLocaleString()}</td><td>{r.cost ? r.cost.toFixed(4) : "—"}</td></tr>)}</tbody></table>
+    <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">{label}</th><th>Calls</th><th>Failed</th><th>Tokens</th><th>Est. cost (USD)</th></tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{label === "Business ID" && r.key !== "platform" ? <span className="font-mono"><BusinessIdLabel id={r.key} fallback={r.key} /></span> : r.key}</td><td>{r.calls}</td><td>{r.failed}</td><td>{r.tokens.toLocaleString()}</td><td>{r.cost ? r.cost.toFixed(4) : "—"}</td></tr>)}</tbody></table></div>
   );
   if (!validBusinessFilter) return <p className="text-sm text-muted-foreground">Enter a complete Business ID (BIZ-XXXXXXXX) or clear the field.</p>;
   if (!filters.from || !filters.to || isLoading) return <Loader2 className="animate-spin" />;
-  if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (error || !data) return (
+    <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+      <span>{errorMessage(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   const providerRows = setup.data?.providers ?? [];
   const modelRows = setup.data?.models ?? [];
   return (
@@ -123,15 +134,15 @@ export function AiUsagePanel() {
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-3"><Stat label="Calls" value={data.total} /><Stat label="Failed" value={data.failed} /><Stat label="Est. cost" value={`$${data.cost.toFixed(2)}`} /></div>
       <p className="mb-3 text-xs text-muted-foreground">Model lists refresh automatically. Last refresh: {meta.data?.settings?.["last_sync_at"] ? new Date(String(meta.data.settings["last_sync_at"])).toLocaleString() : "never"}</p>
-      <div className="grid gap-4 lg:grid-cols-2"><div className="overflow-x-auto"><Table rows={data.byProvider} label="Provider" /></div><div className="overflow-x-auto"><Table rows={data.byBusiness} label="Business ID" /></div>
-        <div className="overflow-x-auto"><Table rows={data.byModel} label="Model" /></div><div className="overflow-x-auto"><Table rows={data.byFeature} label="Feature" /></div><div className="overflow-x-auto"><Table rows={data.byKey} label="Key" /></div></div>
+      <div className="grid gap-4 lg:grid-cols-2"><Table rows={data.byProvider} label="Provider" /><Table rows={data.byBusiness} label="Business ID" />
+        <Table rows={data.byModel} label="Model" /><Table rows={data.byFeature} label="Feature" /><Table rows={data.byKey} label="Key" /></div>
       <div className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Matching requests · {logs.data?.total ?? "…"}</h3>
           <Button size="sm" variant="ghost" onClick={() => setHideRequests((v) => !v)}>{hideRequests ? "Show requests" : "Hide requests"}</Button>
         </div>
-        {hideRequests ? <p className="text-sm text-muted-foreground">Matching requests hidden from view. Use AI log management to clear eligible logs.</p> : logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <p className="text-sm text-destructive">{errorMessage(logs.error)}</p> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
-          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th></tr></thead>
+        {hideRequests ? <p className="text-sm text-muted-foreground">Matching requests hidden from view. Use AI log management to clear eligible logs.</p> : logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(logs.error)}</span><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
+          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody>{logs.data.rows.map((row) => <tr key={String(row["id"])} className="border-t border-border"><td className="whitespace-nowrap py-1 text-xs">{new Date(String(row["created_at"])).toLocaleString()}</td><td className="font-mono text-xs">{row["business_id"] ? <BusinessIdLabel id={String(row["business_id"])} /> : "Platform"}</td><td>{String(row["feature"] ?? row["task"] ?? "—")}</td><td className="text-xs">{String(row["provider"] ?? "—")} / {String(row["model"] ?? "—")}</td><td><StatusBadge value={row["ok"] ? "active" : "failed"} label={row["ok"] ? "OK" : String(row["error_kind"] ?? "Failed")} />{row["is_test"] ? <span className="ml-1 text-xs text-muted-foreground">test</span> : null}</td><td>{(Number(row["input_tokens"] ?? 0) + Number(row["output_tokens"] ?? 0)).toLocaleString()}</td><td>{row["est_cost"] ? `$${Number(row["est_cost"]).toFixed(4)}` : "—"}</td></tr>)}</tbody>
           </table></div>
         )}
@@ -177,10 +188,10 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
             <label className="flex items-center gap-2"><Switch checked={form.allow_custom_gateway} onCheckedChange={(c) => setForm({ ...form, allow_custom_gateway: c })} /> May add own gateways</label>
           </div>
           <div><p className="mb-1 font-medium">Features (none ticked = all)</p><div className="flex flex-wrap gap-3">{FEATURES.map((f) => (
-            <label key={f.id} className="flex items-center gap-1.5"><input type="checkbox" checked={form.allowed_features.includes(f.id)} onChange={(e) => setForm({ ...form, allowed_features: e.target.checked ? [...form.allowed_features, f.id] : form.allowed_features.filter((x) => x !== f.id) })} />{f.label}</label>
+            <label key={f.id} className="flex cursor-pointer items-center gap-1.5"><Checkbox checked={form.allowed_features.includes(f.id)} onCheckedChange={(c) => setForm({ ...form, allowed_features: c === true ? [...form.allowed_features, f.id] : form.allowed_features.filter((x) => x !== f.id) })} />{f.label}</label>
           ))}</div></div>
           <div><p className="mb-1 font-medium">Business AI hub permissions</p><p className="mb-2 text-xs text-muted-foreground">These grants control actions, not the number of API keys.</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{AI_HUB_PERMISSION_DEFS.map((permission) => (
-            <label key={permission.id} className="flex items-center gap-2"><input type="checkbox" checked={form.hub_permissions.includes(permission.id)} onChange={(e) => setForm({ ...form, hub_permissions: e.target.checked ? [...new Set([...form.hub_permissions, permission.id])] : form.hub_permissions.filter((item) => item !== permission.id) })} />{permission.label}</label>
+            <label key={permission.id} className="flex cursor-pointer items-center gap-2"><Checkbox checked={form.hub_permissions.includes(permission.id)} onCheckedChange={(c) => setForm({ ...form, hub_permissions: c === true ? [...new Set([...form.hub_permissions, permission.id])] : form.hub_permissions.filter((item) => item !== permission.id) })} />{permission.label}</label>
           ))}</div></div>
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="ba-q">Monthly requests (empty = no limit)</Label><Input id="ba-q" inputMode="numeric" value={form.monthly_request_quota ?? ""} onChange={(e) => setForm({ ...form, monthly_request_quota: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) })} /></div>
@@ -207,8 +218,8 @@ export function AiPlatformOverviewPanel() {
   const qc = useQueryClient();
   const overview = useServerFn(aiHubOverview); const saveFb = useServerFn(saveAiPlatformFallback);
   const setup = useServerFn(listAiSetup); const testModel = useServerFn(testAiModelNow);
-  const { data, isLoading } = useQuery({ queryKey: ["ai-overview"], queryFn: () => overview() });
-  const { data: s } = useQuery({ queryKey: ["ai-setup"], queryFn: () => setup() });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["ai-overview"], queryFn: () => overview() });
+  const { data: s, error: setupError, refetch: refetchSetup } = useQuery({ queryKey: ["ai-setup"], queryFn: () => setup() });
   const [fb, setFb] = useState<{ enabled: boolean; providerId: string | null; model: string } | null>(null);
   const cur = fb ?? data?.fallback ?? { enabled: true, providerId: null, model: "" };
   const models = ((s?.models ?? []) as Record<string, unknown>[]).filter((m) => m["status"] === "enabled" && m["test_status"] === "ok" && isTextGenerationModelType(String(m["model_type"])));
@@ -222,7 +233,12 @@ export function AiPlatformOverviewPanel() {
   return (
     <>
       <SectionCard title="AI overview" description="Last 30 days, all businesses. Costs are estimates.">
-        {isLoading || !data ? <Loader2 className="animate-spin" /> : <AiOverviewView summary={data.summary} scope="platform" keyLabel={(k) => (k === "built-in" ? "Built-in AI" : keyName(k))} />}
+        {error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
+        ) : isLoading || !data ? <Loader2 className="animate-spin" /> : <AiOverviewView summary={data.summary} scope="platform" keyLabel={(k) => (k === "built-in" ? "Built-in AI" : keyName(k))} />}
       </SectionCard>
       <SectionCard title="Platform backup" description="A business's own key is always tried first. Your platform key is used only as a backup, and only when this is on.">
         <div className="grid gap-3 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end">
@@ -240,12 +256,19 @@ export function AiPlatformOverviewPanel() {
       <LiveWritingDefaultCard />
       <SectionCard title="Model verification" description="Each test sends one tiny real request. Only a real answer marks a model Verified (and switches it on); failures show the provider's reason. Listing a model never verifies it."
         actions={<ModelRunControl />}>
+        {setupError ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{errorMessage(setupError)}</span>
+            <Button size="sm" variant="outline" onClick={() => void refetchSetup()}>Retry</Button>
+          </div>
+        ) : (
         <ModelTestTable
           models={testable.map((m) => ({ status: String(m["status"]), id: String(m["id"]), provider_id: String(m["provider_id"]), model_id: String(m["model_id"]), test_status: String(m["test_status"] ?? "untested"), test_error: (m["test_error"] as string | null) ?? null, last_tested_at: (m["last_tested_at"] as string | null) ?? null, model_type: String(m["model_type"] ?? "text"), capabilities: Array.isArray(m["capabilities"]) ? m["capabilities"] as string[] : [], context_window: m["context_window"] == null ? null : Number(m["context_window"]), max_output: m["max_output"] == null ? null : Number(m["max_output"]), price_in_per_m: m["price_in_per_m"] == null ? null : Number(m["price_in_per_m"]), price_out_per_m: m["price_out_per_m"] == null ? null : Number(m["price_out_per_m"]) }))}
           keys={((s?.keys ?? []) as Record<string, unknown>[]).filter((k) => k["active"]).map((k) => ({ id: String(k["id"]), provider_id: String(k["provider_id"]), label: String(k["label"]) }))}
           providerName={providerName}
           onTest={async (modelId, keyId) => { const r = await testModel({ data: { modelId, keyId } }); void qc.invalidateQueries({ queryKey: ["ai-setup"] }); void qc.invalidateQueries({ queryKey: ["ai-overview"] }); return r; }}
         />
+        )}
       </SectionCard>
     </>
   );
@@ -278,7 +301,7 @@ function LiveWritingDefaultCard() {
 export function AiOnboardingPolicyPanel() {
   const qc = useQueryClient();
   const get = useServerFn(getAiOnboardingPolicy); const save = useServerFn(saveAiOnboardingPolicy);
-  const { data, isLoading, error } = useQuery({ queryKey: ["ai-onboarding-policy"], queryFn: () => get() });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["ai-onboarding-policy"], queryFn: () => get() });
   const [busy, setBusy] = useState(false);
   async function update(patch: Partial<{ step: "required" | "optional" | "off"; newBusinessByok: boolean }>) {
     if (!data) return;
@@ -288,7 +311,7 @@ export function AiOnboardingPolicyPanel() {
     setBusy(false);
   }
   return <SectionCard title="New business AI setup" description="New businesses see an AI-key step before business setup. Skipping marks AI as not set up; it never switches on platform AI by itself.">
-    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <p className="text-sm text-destructive">{errorMessage(error)}</p> : <div className="grid gap-3">
+    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid gap-3">
       <div className="grid gap-1.5 sm:max-w-sm"><Label htmlFor="ai-onb-step">AI key step</Label>
         <select id="ai-onb-step" className="h-9 rounded-md border border-input bg-background px-2 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
           <option value="required">Required — a tested key is needed before setup</option>

@@ -39,7 +39,7 @@ function ExpiryBadge({ d }: { d: Doc }) {
 
 /** Staff self-view: only documents the business shared with them. */
 export function MyDocumentsTab({ staffId }: { staffId: string }) {
-  const { data: docs = [], isLoading } = useQuery({
+  const { data: docs = [], error, isLoading, refetch } = useQuery({
     queryKey: ["my-hr-docs", staffId],
     queryFn: async () => {
       const { data, error } = await supabase.from("staff_documents").select("*").eq("staff_id", staffId).order("created_at", { ascending: false });
@@ -49,7 +49,12 @@ export function MyDocumentsTab({ staffId }: { staffId: string }) {
   });
   return (
     <SectionCard title="My documents" description="Documents your employer has shared with you. Only you and your HR managers can open them.">
-      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : docs.length === 0 ? (
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+          <span>{errorText(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      ) : isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : docs.length === 0 ? (
         <p className="text-sm text-muted-foreground">No documents shared with you yet.</p>
       ) : (
         <ul className="grid gap-2">
@@ -73,7 +78,7 @@ export function MyDocumentsTab({ staffId }: { staffId: string }) {
 /** Owner / HR view: pick a staff member, upload, share, download and delete their documents. */
 export function HrDocumentsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
-  const { data: staff = [] } = useQuery({
+  const staffQ = useQuery({
     queryKey: ["hr-staff", businessId],
     queryFn: async () => {
       const { data, error } = await supabase.from("staff_members").select("id, full_name, job_title, status").eq("business_id", businessId).order("full_name");
@@ -81,7 +86,7 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
       return data;
     },
   });
-  const { data: docs = [], isLoading } = useQuery({
+  const docsQ = useQuery({
     queryKey: ["hr-docs", businessId],
     queryFn: async () => {
       const { data, error } = await supabase.from("staff_documents").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(2000);
@@ -89,6 +94,9 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
       return data;
     },
   });
+  const staff = staffQ.data ?? [];
+  const docs = docsQ.data ?? [];
+  const isLoading = docsQ.isLoading;
   const refresh = () => void qc.invalidateQueries({ queryKey: ["hr-docs", businessId] });
   const [staffId, setStaffId] = useState("all");
   const t = today();
@@ -107,6 +115,15 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
     if (e1) { toast.error(errorText(e1)); return; }
     const { error } = await supabase.from("staff_documents").delete().eq("id", d.id);
     if (error) toast.error(errorText(error)); else { toast.success("Document deleted"); refresh(); }
+  }
+
+  if (staffQ.error || docsQ.error) {
+    return (
+      <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+        <span>{errorText(staffQ.error ?? docsQ.error)}</span>
+        <Button size="sm" variant="outline" onClick={() => { void staffQ.refetch(); void docsQ.refetch(); }}>Retry</Button>
+      </div>
+    );
   }
 
   return (
@@ -133,7 +150,7 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
                 </div>
                 <ExpiryBadge d={d} />
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Switch checked={d.visible_to_staff} onCheckedChange={(v) => void toggleShare(d, v)} aria-label={`Share ${d.title} with staff member`} /> Staff can see
+                  <Switch className="shrink-0" checked={d.visible_to_staff} onCheckedChange={(v) => void toggleShare(d, v)} aria-label={`Share ${d.title} with staff member`} /> Staff can see
                 </label>
                 <Button size="sm" variant="glass" onClick={() => void openFile(d)} aria-label={`Download ${d.title}`}><Download /></Button>
                 <Button size="sm" variant="ghost" onClick={() => void remove(d)} aria-label={`Delete ${d.title}`}><Trash2 /></Button>
@@ -183,7 +200,7 @@ function UploadCard({ businessId, staff, defaultStaff, onDone }: { businessId: s
         <div className="grid gap-1.5"><Label htmlFor="hr-title">Title</Label><Input id="hr-title" maxLength={120} placeholder="e.g. Aadhaar card" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
         <div className="grid gap-1.5"><Label htmlFor="hr-exp">Expiry date (optional)</Label><Input id="hr-exp" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></div>
         <div className="grid gap-1.5"><Label htmlFor="hr-file">File</Label><Input id="hr-file" ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm"><Switch checked={f.share} onCheckedChange={(v) => setF({ ...f, share: v })} aria-label="Staff member can see this document" /> Staff member can see and download it</label>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm"><Switch className="shrink-0" checked={f.share} onCheckedChange={(v) => setF({ ...f, share: v })} aria-label="Staff member can see this document" /> Staff member can see and download it</label>
       </div>
       <Button variant="hero" className="mt-3" disabled={busy} onClick={() => void upload()}>{busy ? <Loader2 className="animate-spin" /> : <Upload />} Upload</Button>
     </SectionCard>

@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CloudOff, RefreshCw, WifiOff } from "lucide-react";
+import { ChevronDown, ChevronUp, CloudOff, RefreshCw, WifiOff } from "lucide-react";
 import { checkCloudNow, getCloudHealth, getServerCloudHealth, subscribeCloudHealth } from "@/lib/cloud-health-store";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -37,28 +37,45 @@ export function CloudStatusBanner() {
   const health = useSyncExternalStore(subscribeCloudHealth, getCloudHealth, getServerCloudHealth);
   const down = health.status !== "ok";
   const pending = usePendingCount(down);
+  const [minimized, setMinimized] = useState(false);
 
   if (!down) return null;
   const offline = health.status === "offline";
   const Icon = offline ? WifiOff : CloudOff;
   return (
-    <div role="status" aria-live="polite" className="sticky top-0 z-50 border-b border-border bg-destructive/15 text-foreground backdrop-blur">
-      <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-sm">
-        <p className="min-w-0">
-          <Icon className="mr-2 inline size-4 shrink-0 align-text-bottom" aria-hidden />
+    <div role="status" aria-live="polite" className="alert-clear-error sticky top-0 z-50 border-b backdrop-blur">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
+        <p className="min-w-0 flex-1">
+          <Icon className="mr-2 inline size-4 shrink-0 align-text-bottom text-destructive" aria-hidden />
           <span className="font-semibold">{offline ? "You're offline." : "Cloud service is unavailable."}</span>{" "}
-          New changes are not being saved to the cloud right now. What you see may be out of date.
-          {pending > 0 ? ` ${pending} ${pending === 1 ? "action is" : "actions are"} saved on this device and waiting to sync.` : ""}
+          {!minimized && (
+            <>
+              New changes are not being saved to the cloud right now. What you see may be out of date.
+              {pending > 0 ? ` ${pending} ${pending === 1 ? "action is" : "actions are"} saved on this device and waiting to sync.` : ""}
+            </>
+          )}
+          {minimized && pending > 0 ? ` (${pending} queued)` : ""}
         </p>
-        <button
-          type="button"
-          onClick={() => { void checkCloudNow(); }}
-          disabled={health.checking}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-input bg-background px-3 py-1 text-xs font-medium hover:bg-accent disabled:opacity-60"
-        >
-          <RefreshCw className={`size-3 ${health.checking ? "animate-spin" : ""}`} aria-hidden />
-          {health.checking ? "Checking…" : "Check again"}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => { void checkCloudNow(); }}
+            disabled={health.checking}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-input bg-background px-3 py-1 text-xs font-medium hover:bg-accent disabled:opacity-60"
+          >
+            <RefreshCw className={`size-3 ${health.checking ? "animate-spin" : ""}`} aria-hidden />
+            {health.checking ? "Checking…" : "Check again"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMinimized((v) => !v)}
+            aria-label={minimized ? "Expand cloud status notice" : "Minimize cloud status notice"}
+            aria-expanded={!minimized}
+            className="inline-flex size-7 items-center justify-center rounded-md border border-input bg-background text-xs font-medium hover:bg-accent"
+          >
+            {minimized ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronUp className="size-3.5" aria-hidden />}
+          </button>
+        </div>
       </div>
     </div>
   );

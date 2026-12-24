@@ -28,7 +28,8 @@ function useTeam(businessId: string) {
   return useQuery({
     queryKey: ["task-team", businessId],
     queryFn: async () => {
-      const { data } = await supabase.from("staff_members").select("id, full_name, display_name, branch_id, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name");
+      const { data, error } = await supabase.from("staff_members").select("id, full_name, display_name, branch_id, status, deleted_at, archived_at").eq("business_id", businessId).order("full_name");
+      if (error) throw error;
       return (data ?? []).map((s) => ({ id: s.id, name: s.display_name || s.full_name, branch_id: s.branch_id, status: s.status, retired: !!s.deleted_at || !!s.archived_at || !["active", "invited"].includes(s.status) }));
     },
   });
@@ -41,7 +42,7 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   const refs = usePeopleRefs(businessId);
   const team = useTeam(businessId);
   const key = ["staff-tasks", businessId];
-  const { data: tasks = [], isLoading } = useQuery({
+  const { data: tasks = [], error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase.from("staff_tasks").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(1000);
@@ -56,6 +57,12 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
   const today = localDateIn(timezone || "Asia/Kolkata");
   const refresh = () => qc.invalidateQueries({ queryKey: key });
 
+  if (error || refs.error || team.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{errorText(error ?? refs.error ?? team.error)}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); void team.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const everyone = team.data ?? [];
   const people = everyone.filter((p) => !p.retired);
@@ -188,7 +195,7 @@ function TaskDialog({ businessId, task, people, branches, onClose, onSaved }: {
             <SimpleSelect id="t-cat" label="Type" value={v.category} onChange={(x) => setV({ ...v, category: x })} options={[...TASK_CATEGORIES]} />
             <SimpleSelect id="t-pri" label="Priority" value={v.priority} onChange={(x) => setV({ ...v, priority: x })} options={TASK_PRIORITIES} />
             <div className="grid gap-1.5"><Label htmlFor="t-due">Due date</Label><Input id="t-due" type="date" value={v.due_date} onChange={(e) => setV({ ...v, due_date: e.target.value })} /></div>
-            <label htmlFor="t-appr" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Manager approves when done<Switch id="t-appr" checked={v.needs_approval} onCheckedChange={(x) => setV({ ...v, needs_approval: x })} /></label>
+            <label htmlFor="t-appr" className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-3 py-2 text-sm">Manager approves when done<Switch id="t-appr" className="shrink-0" checked={v.needs_approval} onCheckedChange={(x) => setV({ ...v, needs_approval: x })} /></label>
           </div>
           <div className="grid gap-1.5"><Label htmlFor="t-check">Checklist (one step per line)</Label><Textarea id="t-check" rows={4} value={v.checklist} onChange={(e) => setV({ ...v, checklist: e.target.value })} /></div>
         </div>

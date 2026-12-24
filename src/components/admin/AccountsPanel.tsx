@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -104,7 +104,7 @@ export function AccountsPanel({ access }: { access: PlatformAccess }) {
         </form>
         {error && <p className="mt-3 text-sm text-destructive">{(error as Error).message}</p>}
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[900px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground"><tr>
               <th className="py-2 pr-2">Account</th><th className="pr-2">Type</th><th className="pr-2">Contact</th><th className="pr-2">Status</th>
               <th className="pr-2">Registered</th><th className="pr-2">Last login</th><th className="pr-2">Plan / businesses</th><th className="text-right">Actions</th>
@@ -182,9 +182,9 @@ function GlobalOverview({ o }: { o: Record<string, unknown> }) {
     <div className="glass rounded-2xl p-5">
       <h2 className="text-lg font-semibold">Global overview</h2>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-        {cards.map(([l, v]) => <div key={l} className="rounded-xl border border-border p-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-lg font-semibold">{v}</div></div>)}
+        {cards.map(([l, v]) => <div key={l} className="rounded-xl border border-border p-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-lg font-semibold tabular-nums">{v}</div></div>)}
       </div>
-      <div className="mt-4 grid grid-cols-1 gap-4 text-sm md:grid-cols-2 xl:grid-cols-4 [&_li]:gap-2 [&_li>span:first-child]:min-w-0 [&_li>span:first-child]:break-words">
+      <div className="mt-4 grid grid-cols-1 gap-4 text-sm tabular-nums md:grid-cols-2 xl:grid-cols-4 [&_li]:gap-2 [&_li>span:first-child]:min-w-0 [&_li>span:first-child]:break-words">
         <div><h3 className="font-medium">Feature use (businesses using it)</h3><ul className="mt-1 space-y-0.5">{Object.entries(util).map(([k, v]) => <li key={k} className="flex justify-between"><span>{utilLabels[k] ?? k}</span><span>{v}</span></li>)}</ul></div>
         <div><h3 className="font-medium">Revenue by account</h3><ul className="mt-1 space-y-0.5">{top.length === 0 && <li className="text-muted-foreground">No paid plans yet.</li>}{top.map((t) => <li key={t.business_id} className="flex justify-between gap-2"><span className="truncate">{t.name}</span><span>{formatInr(Number(t.paise))}</span></li>)}</ul></div>
         <div><h3 className="font-medium">Recent registrations</h3><ul className="mt-1 space-y-0.5">{recent.map((r, i) => <li key={i} className="flex justify-between gap-2"><span className="truncate">{r.name || "—"} <span className="text-xs text-muted-foreground">({accountTypeLabel(r.kind === "person" ? "individual" : r.kind)})</span></span><span className="shrink-0 text-xs text-muted-foreground">{new Date(r.at).toLocaleDateString()}</span></li>)}</ul></div>
@@ -198,6 +198,11 @@ function StatusDialog({ row, onClose }: { row: AccountRow | null; onClose: () =>
   const [status, setStatus] = useState<PersonStatus>("suspended");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setStatus("suspended");
+    setReason("");
+    setBusy(false);
+  }, [row?.ref]);
   const fn = useServerFn(setAccountStatus);
   const qc = useQueryClient();
   async function save() {
@@ -230,6 +235,11 @@ function AccessDialog({ row, onClose }: { row: AccountRow | null; onClose: () =>
   const [reason, setReason] = useState("");
   const [minutes, setMinutes] = useState(60);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setReason("");
+    setMinutes(60);
+    setBusy(false);
+  }, [row?.ref]);
   const fn = useServerFn(startAdminAccess);
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -268,15 +278,22 @@ function AssignDialog({ row, onClose }: { row: AccountRow | null; onClose: () =>
   const qc = useQueryClient();
   const [group, setGroup] = useState("");
   const [level, setLevel] = useState<"view" | "manage">("manage");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setGroup("");
+    setLevel("manage");
+    setBusy(false);
+  }, [row?.ref]);
   const { data: orgs = [] } = useQuery({ queryKey: ["admin-orgs-all"], enabled: !!row, queryFn: () => orgsFn({ data: { kind: "" } }) });
   async function save() {
     if (!row || !group) return;
+    setBusy(true);
     try {
       await fn({ data: { groupId: group, businessId: row.ref, access: level } });
       toast.success("Business added to the organization");
       await qc.invalidateQueries({ queryKey: ["admin-accounts"] });
       onClose();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   }
   return (
     <Dialog open={!!row} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -288,7 +305,7 @@ function AssignDialog({ row, onClose }: { row: AccountRow | null; onClose: () =>
           <Select value={level} onValueChange={(v) => setLevel(v as "view" | "manage")}><SelectTrigger aria-label="Access level"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="manage">Can manage</SelectItem><SelectItem value="view">View only</SelectItem></SelectContent></Select>
         </div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="hero" disabled={!group} onClick={() => void save()}>Assign</Button></DialogFooter>
+        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="hero" disabled={!group || busy} onClick={() => void save()}>{busy && <Loader2 className="animate-spin" />} Assign</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

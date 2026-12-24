@@ -120,7 +120,7 @@ export function OverviewPanel() {
       value: `${data.encoded} / ${data.chips}`,
       sub: `${encodedPct}% ready · ${data.failures} failures`,
       icon: Cpu,
-      tone: "text-secondary bg-secondary/10 border-secondary/25",
+      tone: "text-info bg-info/10 border-info/25",
     },
     {
       label: "Open orders",
@@ -188,7 +188,7 @@ export function OverviewPanel() {
         <Card className="border-border shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Cpu className="size-4 text-secondary" /> NFC chip readiness
+              <Cpu className="size-4 text-info" /> NFC chip readiness
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">

@@ -69,7 +69,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   useEffect(
     () =>
       onCloudRecovered(() => {
-        void router.invalidate().then(() => reset());
+        void router
+          .invalidate()
+          .then(() => reset())
+          .catch(() => reset());
       }),
     [router, reset],
   );
@@ -149,7 +152,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap",
       },
     ],
   }),

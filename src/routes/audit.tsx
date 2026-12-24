@@ -282,7 +282,7 @@ function AuditPage() {
                         {result.overallScore}
                         <span className="text-lg font-normal text-muted-foreground">/100</span>
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         Reviews {result.reviewScore}/100
                         {result.websiteScore !== null ? ` · Website ${result.websiteScore}/100` : ""}
                       </p>
@@ -397,6 +397,7 @@ function AuditPage() {
                       />
                       <label className="flex items-start gap-2 text-xs text-muted-foreground">
                         <Checkbox
+                          className="mt-0.5 shrink-0"
                           checked={lead.consent}
                           onCheckedChange={(v) => setLead({ ...lead, consent: v === true })}
                         />

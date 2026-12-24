@@ -385,9 +385,9 @@ export function AdminTeamPanel() {
   return (
     <div className="space-y-6">
       {(roles.error || admins.error) && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="size-4 shrink-0" />
+            <AlertTriangle className="size-4 shrink-0 text-destructive" />
             {(roles.error as Error)?.message || (admins.error as Error)?.message || "Could not load admin team data."}
           </span>
           <Button size="sm" variant="outline" onClick={refresh}>Retry</Button>
@@ -464,13 +464,14 @@ export function AdminTeamPanel() {
 
       {/* Master Admins list (Main Admin only) */}
       {isMaster && (
-        <section className="glass overflow-x-auto rounded-2xl">
+        <section className="glass rounded-2xl">
           <div className="border-b border-border px-4 py-3">
             <h2 className="font-display text-base font-semibold">Master Admins</h2>
             <p className="text-xs text-muted-foreground">
               Full platform access across every business, credential, billing tool, and security setting.
             </p>
           </div>
+          <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] text-sm">
             <thead className="border-b border-border text-left text-xs text-muted-foreground">
               <tr>
@@ -485,7 +486,7 @@ export function AdminTeamPanel() {
                 <tr><td colSpan={4} className="p-4 text-center text-muted-foreground">Loading Master Admins…</td></tr>
               )}
               {masters.error && (
-                <tr><td colSpan={4} className="p-4 text-center text-destructive">{(masters.error as Error).message}</td></tr>
+                <tr><td colSpan={4} className="p-4 text-center"><div role="alert" className="alert-clear-error inline-flex items-center gap-3 rounded-lg border px-3 py-1.5 text-xs"><span>{(masters.error as Error).message}</span><Button size="sm" variant="outline" onClick={() => void masters.refetch()}>Retry</Button></div></td></tr>
               )}
               {masters.data?.map((m) => (
                 <tr key={m.id} className="border-b border-border/60 last:border-0">
@@ -573,18 +574,20 @@ export function AdminTeamPanel() {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
       {/* Delegated Admin team table */}
-      <section className="glass overflow-x-auto rounded-2xl">
+      <section className="glass rounded-2xl">
         <div className="border-b border-border px-4 py-3">
           <h2 className="font-display text-base font-semibold">Delegated admin team</h2>
           <p className="text-xs text-muted-foreground">
             Super Admin, Support Admin, Finance Admin, Auditor, and custom roles.
           </p>
         </div>
-        <table className="w-full min-w-[720px] text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm tabular-nums">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>
               <th className="p-3">Admin</th>
@@ -727,6 +730,7 @@ export function AdminTeamPanel() {
             })}
           </tbody>
         </table>
+        </div>
       </section>
 
       {/* Admin roles */}
@@ -894,7 +898,10 @@ export function AdminTeamPanel() {
             <Button type="submit" variant="outline">Search</Button>
           </form>
           {accounts.error && (
-            <p className="mt-3 text-sm text-destructive">{(accounts.error as Error).message}</p>
+            <div role="alert" className="alert-clear-error mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+              <span>{(accounts.error as Error).message}</span>
+              <Button size="sm" variant="outline" onClick={() => void accounts.refetch()}>Retry</Button>
+            </div>
           )}
           <div className="mt-3 overflow-x-auto rounded-xl border border-border/70">
             <table className="w-full min-w-[740px] text-left text-sm">
@@ -1183,7 +1190,7 @@ export function AdminTeamPanel() {
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3 text-sm">
-              <div className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${credModal.emailSent ? "bg-success/10 text-foreground" : "bg-warning/15 text-foreground"}`}>
+              <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${credModal.emailSent ? "alert-clear-success" : "alert-clear-warning"}`}>
                 {credModal.emailSent ? (
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                 ) : (
@@ -1210,8 +1217,10 @@ export function AdminTeamPanel() {
                       onClick={() => {
                         void navigator.clipboard.writeText(
                           `ReviewGeniePro ${credModal.roleLabel} Login\nURL: ${window.location.origin}/auth\nEmail: ${credModal.email}\nPassword: ${credModal.password}`,
+                        ).then(
+                          () => toast.success("Login details copied"),
+                          () => toast.error("Could not copy login details"),
                         );
-                        toast.success("Login details copied");
                       }}
                     >
                       <Copy /> Copy
@@ -1226,8 +1235,10 @@ export function AdminTeamPanel() {
                   onClick={() => {
                     void navigator.clipboard.writeText(
                       `You have been granted ${credModal.roleLabel} access on ReviewGeniePro.\nSign in at: ${window.location.origin}/auth\nEmail: ${credModal.email}\nUse your existing password (or Forgot password).`,
+                    ).then(
+                      () => toast.success("Access details copied"),
+                      () => toast.error("Could not copy access details"),
                     );
-                    toast.success("Access details copied");
                   }}
                 >
                   <Copy /> Copy access message

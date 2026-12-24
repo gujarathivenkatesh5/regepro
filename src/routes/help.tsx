@@ -63,8 +63,10 @@ function HelpPage() {
           <h2 className="text-2xl font-bold">Need direct assistance?</h2>
           <p className="mt-2 text-sm text-muted-foreground">Talk to our team for onboarding help, QR printing, or plan questions.</p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <WhatsAppLink />
-            <CallLink />
+            <WhatsAppLink variant="hero">
+              <MessageCircle /> Chat on WhatsApp
+            </WhatsAppLink>
+            <CallLink variant="outline" />
           </div>
         </section>
       </main>

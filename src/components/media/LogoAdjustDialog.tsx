@@ -588,6 +588,7 @@ export function LogoAdjustDialog({
               <label className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2 text-xs font-medium">
                 <span>Crop image to {params.shape} shape</span>
                 <Switch
+                  className="shrink-0"
                   checked={params.bakeShape}
                   onCheckedChange={(v) => update("bakeShape", v)}
                   disabled={params.shape === "square"}

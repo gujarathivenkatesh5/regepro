@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, Globe2, ReceiptText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -37,6 +37,17 @@ export function GlobalTaxCalculatorPanel({
   const [interstate, setInterstate] = useState(false);
   const [reverseCharge, setReverseCharge] = useState(false);
   const [targetCurrency, setTargetCurrency] = useState(preset.currency === "USD" ? "EUR" : "USD");
+
+  useEffect(() => {
+    const nextIso =
+      GLOBAL_TAX_PRESETS.find((p) => p.currency === defaultCurrency.toUpperCase())?.countryIso ??
+      "IN";
+    const nextPreset = getTaxPreset(nextIso);
+    setCountryIso(nextIso);
+    setRate(String(nextPreset.standardRate));
+    setInclusive(nextPreset.defaultInclusive);
+    setTargetCurrency(nextPreset.currency === "USD" ? "EUR" : "USD");
+  }, [defaultCurrency]);
 
   const calc = useMemo(
     () =>
@@ -135,16 +146,16 @@ export function GlobalTaxCalculatorPanel({
             </div>
             <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               <span>Price includes {preset.taxLabel}</span>
-              <Switch checked={inclusive} onCheckedChange={setInclusive} />
+              <Switch className="shrink-0" checked={inclusive} onCheckedChange={setInclusive} />
             </label>
             <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               <span>B2B reverse charge</span>
-              <Switch checked={reverseCharge} onCheckedChange={setReverseCharge} />
+              <Switch className="shrink-0" checked={reverseCharge} onCheckedChange={setReverseCharge} />
             </label>
             {preset.splitMode === "gst_in" && (
               <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm sm:col-span-2">
                 <span>Inter-state supply (IGST instead of CGST + SGST)</span>
-                <Switch checked={interstate} onCheckedChange={setInterstate} />
+                <Switch className="shrink-0" checked={interstate} onCheckedChange={setInterstate} />
               </label>
             )}
             <div className="grid gap-1.5 sm:col-span-2">

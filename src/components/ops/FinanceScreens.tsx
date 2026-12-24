@@ -121,9 +121,9 @@ export function FinanceDashboard({ businessId }: ModuleProps) {
   });
   if (error)
     return (
-      <div role="alert">
-        <p className="text-destructive">Financial totals could not be loaded.</p>
-        <Button variant="outline" onClick={() => void refetch()}>
+      <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive">
+        <span>Financial totals could not be loaded.</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>
           Retry
         </Button>
       </div>
@@ -226,7 +226,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
   const write = has(perms, "finance.manage");
   const currency = useCurrency(businessId);
   const key = ["invoices", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [invoices, customers] = await Promise.all([
@@ -276,6 +276,7 @@ export function InvoicesScreen({ businessId, perms }: ModuleProps) {
       ),
     [data, q, status],
   );
+  if (error) return <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const inv = data.invoices.filter(
     (i) => i.kind === "invoice" && i.status !== "void" && i.status !== "draft",
@@ -500,10 +501,15 @@ function InvoiceEditor({
   const payments = useQuery({
     queryKey: ["payments", invoice?.id],
     enabled: !!invoice && invoice.status !== "draft",
-    queryFn: async () =>
-      ((
-        await db.from("invoice_payments").select("*").eq("invoice_id", invoice!.id).order("paid_on")
-      ).data as Row[]) ?? [],
+    queryFn: async () => {
+      const { data: rows, error } = await db
+        .from("invoice_payments")
+        .select("*")
+        .eq("invoice_id", invoice!.id)
+        .order("paid_on");
+      if (error) throw error;
+      return (rows as Row[]) ?? [];
+    },
   });
 
   async function save(issue: boolean) {

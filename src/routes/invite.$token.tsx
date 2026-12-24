@@ -31,9 +31,13 @@ function InvitePage() {
   const [email, setEmail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    let active = true;
+    setInfo(undefined);
+    setLoadError(null);
     void (async () => {
       try {
         const { data, error } = await supabase.rpc("invitation_info", { _token: token });
+        if (!active) return;
         if (error) {
           setLoadError(error.message);
           setInfo(null);
@@ -41,19 +45,35 @@ function InvitePage() {
         }
         setInfo(((data as Info[] | null) ?? [])[0] ?? null);
       } catch (e) {
+        if (!active) return;
         setLoadError(e instanceof Error ? e.message : "Could not load invitation");
         setInfo(null);
       }
     })();
-    void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
+    void supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (active) setEmail(data.user?.email ?? null);
+      })
+      .catch(() => {
+        if (active) setEmail(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [token]);
   async function accept() {
     setBusy(true);
-    const { error } = await supabase.rpc("accept_staff_invitation", { _token: token });
-    setBusy(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success("You've joined the team");
-    navigate({ to: "/work" });
+    try {
+      const { error } = await supabase.rpc("accept_staff_invitation", { _token: token });
+      if (error) { toast.error(error.message); return; }
+      toast.success("You've joined the team");
+      void navigate({ to: "/work" });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not accept invitation");
+    } finally {
+      setBusy(false);
+    }
   }
   const back = `/invite/${token}`;
   return (

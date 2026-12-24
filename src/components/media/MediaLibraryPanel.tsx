@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Copy, Image as ImageIcon, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { SectionCard } from "@/components/manage/shared";
@@ -19,6 +20,8 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
   const [category, setCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [uploadCat, setUploadCat] = useState<MediaCategory>("gallery");
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
 
   const q = useQuery({
     queryKey: ["vps-media-library", businessId, category, search],
@@ -73,7 +76,12 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
         </select>
       </div>
 
-      {q.isLoading ? (
+      {q.error ? (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+          <span>Could not load media library.</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      ) : q.isLoading ? (
         <Loader2 className="my-6 size-5 animate-spin text-primary" />
       ) : (q.data?.items ?? []).length === 0 ? (
         <div className="grid place-items-center gap-2 rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
@@ -120,7 +128,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     onClick={() =>
                       void navigator.clipboard
                         .writeText(`${publicOrigin()}${item.url}`)
-                        .then(() => toast.success("Copied URL"))
+                        .then(() => toast.success("Copied URL"), () => toast.error("Could not copy URL"))
                     }
                   >
                     <Copy className="size-3.5" />
@@ -129,14 +137,7 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
                     size="icon"
                     variant="ghost"
                     aria-label="Delete media"
-                    onClick={() =>
-                      void delFn({ data: { businessId, assetId: item.id } })
-                        .then(() => {
-                          toast.success("Deleted");
-                          void q.refetch();
-                        })
-                        .catch((e) => toast.error(errorMessage(e)))
-                    }
+                    onClick={() => setDeleting({ id: item.id, name: item.original_filename })}
                   >
                     <Trash2 className="size-3.5 text-destructive" />
                   </Button>
@@ -146,6 +147,29 @@ export function MediaLibraryPanel({ businessId }: { businessId: string }) {
           ))}
         </div>
       )}
+      <ConfirmActionDialog
+        open={!!deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        title="Delete media file?"
+        description={deleting ? `Delete "${deleting.name}"? Pages or designs using it will lose this image.` : ""}
+        confirmLabel="Delete"
+        destructive
+        busy={delBusy}
+        onConfirm={async () => {
+          if (!deleting) return;
+          setDelBusy(true);
+          try {
+            await delFn({ data: { businessId, assetId: deleting.id } });
+            toast.success("Deleted");
+            setDeleting(null);
+            void q.refetch();
+          } catch (e) {
+            toast.error(errorMessage(e));
+          } finally {
+            setDelBusy(false);
+          }
+        }}
+      />
     </SectionCard>
   );
 }

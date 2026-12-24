@@ -65,7 +65,7 @@ function SupportPage() {
             <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="s-sub">Subject</Label><Input id="s-sub" required maxLength={200} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></div>
             <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="s-desc">Details</Label><Textarea id="s-desc" rows={4} maxLength={5000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
           </div>
-          {err && <p className="text-sm text-destructive">{err}</p>}
+          {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
           <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Send request</Button>
         </form>
       )}

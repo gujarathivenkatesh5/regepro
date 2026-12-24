@@ -69,10 +69,10 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
       items.push({ id: "highlights", target: "rw-step-highlights", label: "Highlights", done: s.highlightCount > 0 });
     }
     if (s.hasTeamSection) {
-      items.push({ id: "team", target: "rw-step-team", label: "Team", done: s.selectedStaff.length > 0 });
+      items.push({ id: "team", target: "rw-step-team", label: "Team", done: s.visibleSelectedStaff.length > 0 });
     }
     return items;
-  }, [s.hasWords, services.length, s.serviceIds.length, s.visibleChecklist.length, s.dynamicAspects.length, s.highlightCount, s.hasTeamSection, s.selectedStaff.length]);
+  }, [s.hasWords, services.length, s.serviceIds.length, s.visibleChecklist.length, s.dynamicAspects.length, s.highlightCount, s.hasTeamSection, s.visibleSelectedStaff.length]);
 
   const summaryParts = useMemo(() => {
     const parts: string[] = [];
@@ -80,10 +80,10 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     else if (s.chosen.length > 1) parts.push(`${s.chosen.length} items`);
     if (s.subs.length > 0) parts.push(`${s.subs.length} detail${s.subs.length > 1 ? "s" : ""}`);
     if (s.highlightCount > 0) parts.push(`${s.highlightCount} highlight${s.highlightCount > 1 ? "s" : ""}`);
-    if (s.selectedStaff.length > 0) parts.push(joinList(s.selectedStaff.slice(0, 2)));
+    if (s.visibleSelectedStaff.length > 0) parts.push(joinList(s.visibleSelectedStaff.slice(0, 2)));
     if (s.hasWords) parts.push("your words");
     return parts;
-  }, [s.chosen, s.subs.length, s.highlightCount, s.selectedStaff, s.hasWords]);
+  }, [s.chosen, s.subs.length, s.highlightCount, s.visibleSelectedStaff, s.hasWords]);
 
   return (
     <section
@@ -173,8 +173,11 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {!visibleServiceCards.length && (
+              <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+            )}
           </div>
-          <span className="text-[11px] text-muted-foreground">{s.experience.length}/1000</span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{s.experience.length}/1000</span>
         </div>
       </div>
 
@@ -183,7 +186,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
         <fieldset id="rw-step-services" className="grid min-w-0 gap-3">
           <div className="flex items-baseline justify-between gap-2">
             <legend className="text-sm font-semibold">{s.copy.servicesPrompt}</legend>
-            {s.serviceIds.length > 0 && <span className="text-xs font-medium text-primary">{s.serviceIds.length} selected</span>}
+            {s.serviceIds.length > 0 && <span className="text-xs font-medium text-primary tabular-nums">{s.serviceIds.length} selected</span>}
           </div>
           {services.length >= 8 && (
             <div className="relative">
@@ -222,6 +225,9 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {!visibleServiceCards.length && (
+              <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+            )}
           </div>
           {(hiddenServicesCount > 0 || (showAllServices && services.length > INITIAL_SERVICES_SHOWN && !s.serviceQuery.trim())) && (
             <button type="button" onClick={() => setShowAllServices((v) => !v)} className="inline-flex justify-self-start items-center gap-1.5 rounded-full border border-border/75 bg-secondary/40 px-3 py-1.5 text-xs font-medium text-foreground">
@@ -244,6 +250,9 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {!visibleServiceCards.length && (
+              <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+            )}
           </div>
         </fieldset>
       ))}
@@ -309,8 +318,8 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{s.copy.staffPrompt}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {s.selectedStaff.length > 0
-                    ? `Crediting ${joinList(s.selectedStaff)}`
+                  {s.visibleSelectedStaff.length > 0
+                    ? `Crediting ${joinList(s.visibleSelectedStaff)}`
                     : staff.length > 0
                       ? `Optional · ${staff.length} team member${staff.length > 1 ? "s" : ""}`
                       : `Optional · ${s.props.staffGenderToggle?.hiddenCount ?? 0} other team member${(s.props.staffGenderToggle?.hiddenCount ?? 0) === 1 ? "" : "s"} hidden`}
@@ -325,7 +334,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
               <StaffSpecialistToggle s={s} />
               {s.visibleStaff.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" aria-pressed={s.selectedStaff.length === 0} onClick={s.clearStaff} className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}>
+                  <button type="button" aria-pressed={s.visibleSelectedStaff.length === 0} onClick={s.clearStaff} className={cn(chipBase, s.visibleSelectedStaff.length === 0 ? chipOn : chipOff)}>
                     {s.copy.skipStaff}
                   </button>
                   {s.visibleStaff.map((m) => {

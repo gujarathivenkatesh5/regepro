@@ -73,7 +73,7 @@ function ContactPage() {
           <h1 className="text-4xl font-extrabold">Contact Our Team</h1>
           <p className="mt-3 max-w-2xl text-lg text-muted-foreground">Request a free consultation. Tell us about your business and we'll call you back — or reach us right now.</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            {numbers.call && <Button asChild variant="hero" size="lg"><CallLink><Phone /> Call {displayPhone(numbers.call)}</CallLink></Button>}
+            {numbers.call && <Button asChild variant="hero" size="lg"><CallLink><Phone /> <span className="tabular-nums">Call {displayPhone(numbers.call)}</span></CallLink></Button>}
             {numbers.whatsapp && <Button asChild variant="glass" size="lg"><WhatsAppLink><MessageCircle /> Chat With Our Team on WhatsApp</WhatsAppLink></Button>}
           </div>
         </section>
@@ -99,14 +99,14 @@ function ContactPage() {
                   <Label>I'm interested in</Label>
                   <div className="flex flex-wrap gap-2">
                     {INTERESTS.map((i) => (
-                      <button type="button" key={i} onClick={() => setF({ ...f, interest: i })}
+                      <button type="button" key={i} aria-pressed={f.interest === i} onClick={() => setF({ ...f, interest: i })}
                         className={`rounded-full border px-3 py-1.5 text-sm ${f.interest === i ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground"}`}>{i}</button>
                     ))}
                   </div>
                 </div>
                 <div className="grid gap-1.5"><Label htmlFor="c-msg">Message</Label><Textarea id="c-msg" rows={4} maxLength={2000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></div>
                 <label className="flex items-start gap-2 text-sm text-muted-foreground">
-                  <Checkbox checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} aria-label="I agree to be contacted" />
+                  <Checkbox className="mt-0.5 shrink-0" checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} aria-label="I agree to be contacted" />
                   <span>I agree to be contacted by {settings.brand_name} by phone, WhatsApp or email about my enquiry.</span>
                 </label>
                 <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Send enquiry</Button>

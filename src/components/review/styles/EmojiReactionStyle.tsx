@@ -33,6 +33,7 @@ const MOOD_META = [
 export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
   const { services, options, rating = 0 } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const [expandServices, setExpandServices] = useState(false);
   const [expandStaff, setExpandStaff] = useState(false);
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setExpandStaff(true));
   const showAllEmojiStaff = expandStaff || Boolean(s.props.staffGenderToggle?.showingAll);
@@ -104,7 +105,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
             What was this for? (optional)
           </legend>
           <div className="flex flex-wrap gap-2">
-            {services.slice(0, 10).map((svc) => {
+            {(expandServices ? services : services.slice(0, 10)).map((svc) => {
               const on = s.serviceIds.includes(svc.id);
               return (
                 <button key={svc.id} type="button" aria-pressed={on} onClick={() => s.toggleService(svc.id)} className={cn(chipBase, "text-xs sm:text-sm", on ? chipOn : chipOff)}>
@@ -113,6 +114,11 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {services.length > 10 && (
+              <button type="button" onClick={() => setExpandServices((v) => !v)} className={cn(chipBase, chipOff, "text-xs text-primary sm:text-sm")}>
+                <Plus className="size-3.5" aria-hidden /> {expandServices ? "Show fewer" : `Show all (${services.length})`}
+              </button>
+            )}
           </div>
         </fieldset>
       )}

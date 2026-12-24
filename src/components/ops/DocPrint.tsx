@@ -17,8 +17,8 @@ export function DocPrint({ doc }: { doc: PrintDoc }) {
         <Button variant="hero" onClick={() => window.print()}><Printer /> Print or save as PDF</Button>
       </div>
       <article className="mx-auto max-w-3xl rounded-2xl border border-border bg-card p-8 text-card-foreground print:rounded-none print:border-0">
-        <header className="flex items-start justify-between gap-4">
-          <div>
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
             {doc.seller.logo && <img src={doc.seller.logo} alt="" className="mb-2 h-12 w-auto" />}
             <h1 className="text-xl font-bold">{doc.seller.name}</h1>
             {doc.seller.lines.filter(Boolean).map((l) => <p key={l} className="text-sm text-muted-foreground">{l}</p>)}
@@ -39,7 +39,7 @@ export function DocPrint({ doc }: { doc: PrintDoc }) {
             {doc.party.gstin && <p>GSTIN: <span className="font-mono">{doc.party.gstin}</span></p>}
           </section>
         )}
-        <table className="mt-6 w-full text-sm">
+        <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[540px] tabular-nums text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2">HSN/SAC</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Rate</th><th className="py-2 text-right">GST</th><th className="py-2 text-right">Amount</th></tr></thead>
           <tbody>
             {doc.items.map((i, n) => (
@@ -50,8 +50,8 @@ export function DocPrint({ doc }: { doc: PrintDoc }) {
               </tr>
             ))}
           </tbody>
-        </table>
-        <dl className="ml-auto mt-4 grid w-72 grid-cols-2 gap-1 text-sm">
+        </table></div>
+        <dl className="ml-auto mt-4 grid w-72 grid-cols-2 gap-1 tabular-nums text-sm">
           {doc.totals.map(([l, v, bold]) => <div key={l} className="contents"><dt className={bold ? "font-bold" : ""}>{l}</dt><dd className={`text-right ${bold ? "font-bold" : ""}`}>{formatMoney(v, doc.currency)}</dd></div>)}
         </dl>
         {doc.notes && <p className="mt-6 whitespace-pre-wrap text-sm">{doc.notes}</p>}

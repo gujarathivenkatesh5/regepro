@@ -39,6 +39,10 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
   const preview = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => setOrigin(invitationOrigin()), []);
+  useEffect(() => {
+    setMessage(business.qr_message || "Scan to leave a review!");
+    setShowLogo(!!business.logo_url);
+  }, [business.id, business.qr_message, business.logo_url]);
   const reviewUrl = origin ? reviewLink(origin, business.bid) : "";
   const qrUrl = origin ? reviewLink(origin, business.bid, "qr") : "";
   const profileUrl = origin ? businessLink(origin, business.bid) : "";
@@ -149,9 +153,9 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
             <Label htmlFor="qr-colour">QR colour</Label>
             <Input id="qr-colour" type="color" className="h-10 p-1" value={colour} onChange={(e) => setColour(e.target.value)} />
           </div>
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Logo in the middle
-            <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!business.logo_url} />
+            <Switch className="shrink-0" checked={showLogo} onCheckedChange={setShowLogo} disabled={!business.logo_url} />
           </label>
           {showLogo && business.logo_url && (
             <div className="grid gap-3 rounded-xl border border-border p-3 sm:col-span-2 sm:grid-cols-3">

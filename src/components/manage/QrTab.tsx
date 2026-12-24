@@ -39,6 +39,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   const preview = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => setOrigin(publicOrigin()), []);
+  useEffect(() => setMessage(business.qr_message), [business.id, business.qr_message]);
   // The poster carries the Main Business QR's permanent link once that QR exists; until then the short BID link
   // (?src=qr counts scans, attribution only). Posters printed earlier keep working either way.
   const mainQr = useQuery({
@@ -136,14 +137,14 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-5">
-        <section className="glass rounded-2xl p-5">
+    <div className="grid gap-6 lg:grid-cols-12">
+      <div className="space-y-5 lg:col-span-7">
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
           <h3 className="text-lg font-semibold">Your review link</h3>
-          <div className="mt-3 flex gap-2">
-            <Input readOnly value={link} />
-            <Button variant="glass" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied"))}><Copy /> Copy</Button>
-            <Button asChild variant="glass"><a href={link} target="_blank" rel="noreferrer"><ExternalLink /></a></Button>
+          <div className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap">
+            <Input readOnly className="min-w-0 font-mono text-xs sm:text-sm" value={link} />
+            <Button variant="glass" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied")).catch(() => toast.error("Could not copy link"))}><Copy /> Copy</Button>
+            <Button asChild variant="glass"><a href={link} target="_blank" rel="noreferrer" aria-label="Open review link"><ExternalLink /></a></Button>
           </div>
           <Button asChild variant="link" className="mt-2 px-0">
             <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
@@ -152,12 +153,12 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           </Button>
         </section>
 
-        <section className="glass grid gap-4 rounded-2xl p-5 sm:grid-cols-2">
+        <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)] sm:grid-cols-2">
           <h3 className="text-lg font-semibold sm:col-span-2">Customise the poster</h3>
           <div className="grid gap-1.5 sm:col-span-2">
-            <Label>Message (max 50 characters)</Label>
+            <Label htmlFor="qr-poster-msg">Message (max 50 characters)</Label>
             <div className="flex gap-2">
-              <Input maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
+              <Input id="qr-poster-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
               <Button variant="glass" onClick={saveMessage}><Save /> Save</Button>
             </div>
           </div>
@@ -169,17 +170,17 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
             <Label htmlFor="c2">Second colour</Label>
             <Input id="c2" type="color" className="h-10 p-1" value={secondary} onChange={(e) => setSecondary(e.target.value)} />
           </div>
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Include logo <Switch checked={showLogo} onCheckedChange={setShowLogo} /></label>
-          <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Mention Google <Switch checked={showGoogle} onCheckedChange={setShowGoogle} /></label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm"><span>Include logo</span> <Switch className="shrink-0" checked={showLogo} onCheckedChange={setShowLogo} /></label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm"><span>Mention Google</span> <Switch className="shrink-0" checked={showGoogle} onCheckedChange={setShowGoogle} /></label>
           {showLogo && business.logo_url && (
-            <div className="grid gap-3 rounded-xl border border-border p-3 sm:col-span-2 sm:grid-cols-2">
+            <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/40 p-3.5 sm:col-span-2 sm:grid-cols-2">
               <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
                 <span className="text-sm font-medium">Logo adjustments on poster</span>
                 <LogoAdjustButton logoUrl={business.logo_url} businessId={business.id} label="Crop / rotate logo" />
               </div>
               <div className="grid gap-1">
                 <Label htmlFor="poster-logo-shape" className="text-xs">Shape</Label>
-                <select id="poster-logo-shape" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoShape} onChange={(e) => setLogoShape(e.target.value as LogoShape)}>
+                <select id="poster-logo-shape" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={logoShape} onChange={(e) => setLogoShape(e.target.value as LogoShape)}>
                   <option value="rounded">Rounded</option>
                   <option value="circle">Circle</option>
                   <option value="square">Square</option>
@@ -187,22 +188,22 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
               </div>
               <div className="grid gap-1">
                 <Label htmlFor="poster-logo-fit" className="text-xs">Fit</Label>
-                <select id="poster-logo-fit" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoFit} onChange={(e) => setLogoFit(e.target.value as LogoFit)}>
+                <select id="poster-logo-fit" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={logoFit} onChange={(e) => setLogoFit(e.target.value as LogoFit)}>
                   <option value="contain">Fit full logo</option>
                   <option value="cover">Fill frame</option>
                 </select>
               </div>
               <div className="grid gap-1">
-                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-size">Size</Label><span className="font-mono text-muted-foreground">{Math.round(logoSize * 100)}%</span></div>
+                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-size">Size</Label><span className="font-mono text-muted-foreground tabular-nums">{Math.round(logoSize * 100)}%</span></div>
                 <input id="poster-logo-size" type="range" min={0.65} max={1.4} step={0.05} value={logoSize} onChange={(e) => setLogoSize(Number(e.target.value))} className="accent-primary" />
               </div>
               <div className="grid gap-1">
-                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-pad">Padding</Label><span className="font-mono text-muted-foreground">{logoPadding}%</span></div>
+                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-pad">Padding</Label><span className="font-mono text-muted-foreground tabular-nums">{logoPadding}%</span></div>
                 <input id="poster-logo-pad" type="range" min={0} max={28} step={1} value={logoPadding} onChange={(e) => setLogoPadding(Number(e.target.value))} className="accent-primary" />
               </div>
               <div className="grid gap-1 sm:col-span-2">
                 <Label htmlFor="poster-logo-bg" className="text-xs">Background behind logo</Label>
-                <select id="poster-logo-bg" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoBg} onChange={(e) => setLogoBg(e.target.value)}>
+                <select id="poster-logo-bg" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={logoBg} onChange={(e) => setLogoBg(e.target.value)}>
                   <option value="transparent">Transparent</option>
                   <option value="white">White</option>
                   <option value="dark">Dark</option>
@@ -210,7 +211,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
               </div>
             </div>
           )}
-          <details className="rounded-xl border border-border p-3 sm:col-span-2" data-testid="poster-text-colours">
+          <details className="rounded-xl border border-border p-3.5 sm:col-span-2" data-testid="poster-text-colours">
             <summary className="cursor-pointer text-sm font-medium">Text colours</summary>
             <p className="mt-2 text-xs text-muted-foreground">Each text has its own colour. The QR code and background colours stay as they are.</p>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -228,31 +229,33 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           </details>
         </section>
 
-        <section className="glass rounded-2xl p-5">
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
           <h3 className="text-lg font-semibold">Download for printing</h3>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
             {POSTER_SIZES.map((s) => (
-              <Button key={s.label} variant="glass" className="justify-between" disabled={!!busy || !url} onClick={() => download(s.label, s.w, s.h)}>
-                <span>{s.label}</span>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Button key={s.label} variant="tile" className="h-auto justify-between py-2.5" disabled={!!busy || !url} onClick={() => download(s.label, s.w, s.h)}>
+                <span className="font-medium">{s.label}</span>
+                <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums">
                   {s.w}×{s.h} {busy === s.label ? <Loader2 className="animate-spin" /> : <Download />}
                 </span>
               </Button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">Very large sizes may fail on phones — use a computer for wall and outdoor signs.</p>
+          <p className="mt-2.5 text-xs text-muted-foreground">Very large sizes may fail on phones — use a computer for wall and outdoor signs.</p>
         </section>
       </div>
-      <div>
-        <p className="mb-2 text-sm text-muted-foreground">Preview</p>
-        <canvas ref={preview} className="w-full rounded-2xl shadow-glow" />
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="hero" disabled={!link} onClick={sharePoster}><Share2 /> Share QR</Button>
-          <Button size="sm" variant="glass" disabled={!link} asChild>
-            <a href={buildWhatsAppShareUrl(link, business.name)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
-          </Button>
-          <Button size="sm" variant="glass" disabled={!link} onClick={copyImage}><ImageIcon /> Copy image</Button>
-          <Button size="sm" variant="glass" disabled={!link} onClick={downloadJpg}><Download /> JPG</Button>
+      <div className="lg:col-span-5 lg:sticky lg:top-20 lg:self-start">
+        <div className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live Poster Preview</p>
+          <canvas ref={preview} className="w-full rounded-xl border border-border/60 shadow-xs" />
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button size="sm" variant="hero" disabled={!link} onClick={sharePoster}><Share2 /> Share QR</Button>
+            <Button size="sm" variant="glass" disabled={!link} asChild>
+              <a href={buildWhatsAppShareUrl(link, business.name)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
+            </Button>
+            <Button size="sm" variant="glass" disabled={!link} onClick={copyImage}><ImageIcon /> Copy image</Button>
+            <Button size="sm" variant="glass" disabled={!link} onClick={downloadJpg}><Download /> JPG</Button>
+          </div>
         </div>
       </div>
     </div>

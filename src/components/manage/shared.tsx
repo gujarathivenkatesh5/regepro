@@ -28,25 +28,26 @@ export function Stat({
   label,
   value,
   hint,
+  icon,
 }: {
   label: string;
   value: ReactNode;
   hint?: string | undefined;
+  icon?: ReactNode;
 }) {
   return (
-    <div className="rgp-card-interactive group relative min-w-0 max-w-full overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
-      <span
-        aria-hidden
-        className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-primary/0 via-primary/60 to-primary/0 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-      />
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-        {label}
-      </p>
+    <div className="rgp-card-interactive group relative flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+          {label}
+        </p>
+        {icon && <div className="shrink-0 text-primary">{icon}</div>}
+      </div>
       <p className="mt-2 font-display text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
         {value}
       </p>
       {hint && (
-        <p className="mt-2 inline-flex rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+        <p className="mt-2 inline-flex w-fit rounded-full border border-border/70 bg-surface-alt px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
           {hint}
         </p>
       )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Megaphone, Plus, SkipForward, X } from "lucide-react";
@@ -22,7 +22,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
   const currency = useCurrency(businessId);
   const [day, setDay] = useState(dayStr(new Date()));
   const qc = useQueryClient();
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["appt-day", businessId, day],
     queryFn: async () => {
       const start = new Date(`${day}T00:00:00`);
@@ -31,6 +31,8 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
         db.from("appointments").select("*").eq("business_id", businessId).gte("starts_at", start.toISOString()).lt("starts_at", end.toISOString()).order("starts_at"),
         db.from("resources").select("id, name").eq("business_id", businessId).eq("active", true).order("name"),
       ]);
+      if (a.error) throw a.error;
+      if (r.error) throw r.error;
       return { appts: (a.data ?? []) as Row[], res: (r.data ?? []) as { id: string; name: string }[] };
     },
   });
@@ -44,7 +46,7 @@ export function AppointmentsScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <SectionCard title="Day calendar" description="Appointments for the chosen day, one column per staff member, room or piece of equipment."
         actions={<><Button size="icon" variant="ghost" aria-label="Previous day" onClick={() => shift(-1)}><ChevronLeft /></Button><Input type="date" aria-label="Day" className="w-40" value={day} onChange={(e) => setDay(e.target.value)} /><Button size="icon" variant="ghost" aria-label="Next day" onClick={() => shift(1)}><ChevronRight /></Button></>}>
-        {!data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.appts.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No appointments on this day.</p> : (
+        {error ? <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.appts.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No appointments on this day.</p> : (
           <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols.length)}, minmax(180px, 1fr))`, overflowX: "auto" }}>
             {cols.map((c) => (
               <div key={c.id || "none"} className="grid content-start gap-2">
@@ -126,11 +128,22 @@ const DEFAULT: Settings = { enabled: false, slot_minutes: 30, days_ahead: 30, op
 export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
   const owner = perms.all;
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["booking-settings", businessId], queryFn: async () => ({ ...DEFAULT, ...(((await db.from("booking_settings").select("*").eq("business_id", businessId).maybeSingle()).data as Settings | null) ?? {}) }) });
+  const { data, error, refetch } = useQuery({
+    queryKey: ["booking-settings", businessId],
+    queryFn: async () => {
+      const { data: row, error: e } = await db.from("booking_settings").select("*").eq("business_id", businessId).maybeSingle();
+      if (e) throw e;
+      return { ...DEFAULT, ...((row as Settings | null) ?? {}) };
+    },
+  });
   const [slotTime, setSlotTime] = useState({ time: "12:00", guests: "" });
   const [s, setS] = useState<Settings | null>(null);
+  useEffect(() => {
+    setS(null);
+  }, [businessId]);
   const v = s ?? data ?? null;
   const [busy, setBusy] = useState(false);
+  if (error) return <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (!v) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const set = (p: Partial<Settings>) => setS({ ...v, ...p });
   async function save() {
@@ -145,12 +158,12 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
     <SectionCard title="Online booking page" description="Customers pick a service and a free time. They only ever see free and busy times, never other people's names."
       actions={<Button asChild size="sm" variant="glass"><a href={`/book/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Open page</a></Button>}>
       <div className="grid gap-4">
-        <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">Online booking is on<Switch disabled={!owner} checked={v.enabled} onCheckedChange={(c) => set({ enabled: c })} /></label>
+        <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">Online booking is on<Switch className="shrink-0" disabled={!owner} checked={v.enabled} onCheckedChange={(c) => set({ enabled: c })} /></label>
         <p className="break-all text-xs text-muted-foreground">Share this link: {link}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label htmlFor="bs-slot">Slot length (minutes)</Label><Input id="bs-slot" inputMode="numeric" value={v.slot_minutes} onChange={(e) => set({ slot_minutes: Number(e.target.value) || 30 })} /></div>
           <div className="grid gap-1.5"><Label htmlFor="bs-days">Bookable days ahead</Label><Input id="bs-days" inputMode="numeric" value={v.days_ahead} onChange={(e) => set({ days_ahead: Number(e.target.value) || 30 })} /></div>
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">You confirm each booking<Switch disabled={!owner} checked={v.require_confirmation} onCheckedChange={(c) => set({ require_confirmation: c })} /></label>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">You confirm each booking<Switch className="shrink-0" disabled={!owner} checked={v.require_confirmation} onCheckedChange={(c) => set({ require_confirmation: c })} /></label>
         </div>
         <div>
           <p className="mb-2 text-sm font-medium">Opening hours</p>
@@ -168,7 +181,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
         </div>
         <div className="grid gap-3 rounded-xl border border-border p-3">
           <p className="text-sm font-medium">Guest capacity (restaurants, events, classes)</p>
-          <label className="flex items-center justify-between gap-2 text-sm">Count guests instead of calendars<Switch disabled={!owner} checked={v.capacity_mode === "guests"} onCheckedChange={(c) => set({ capacity_mode: c ? "guests" : "resource" })} /></label>
+          <label className="flex items-center justify-between gap-2 text-sm">Count guests instead of calendars<Switch className="shrink-0" disabled={!owner} checked={v.capacity_mode === "guests"} onCheckedChange={(c) => set({ capacity_mode: c ? "guests" : "resource" })} /></label>
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5"><Label htmlFor="bs-venue">Total venue capacity (guests)</Label><Input id="bs-venue" inputMode="numeric" placeholder="No limit" value={v.venue_capacity ?? ""} onChange={(e) => set({ venue_capacity: e.target.value.trim() === "" ? null : Math.max(1, Number(e.target.value) || 1) })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="bs-maxg">Max guests per booking</Label><Input id="bs-maxg" inputMode="numeric" value={v.max_guests_per_booking} onChange={(e) => set({ max_guests_per_booking: Math.max(1, Number(e.target.value) || 1) })} /></div>
@@ -190,7 +203,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
           <p className="mb-2 text-sm font-medium">Services customers can book</p>
           <div className="grid gap-2">
             {v.services.map((x, i) => (
-              <div key={i} className="grid grid-cols-[1fr_100px_110px_40px] gap-2">
+              <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_100px_110px_40px]">
                 <Input aria-label="Service name" value={x.name} maxLength={120} onChange={(e) => set({ services: v.services.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)) })} />
                 <Input aria-label="Minutes" inputMode="numeric" value={x.minutes} onChange={(e) => set({ services: v.services.map((y, j) => (j === i ? { ...y, minutes: Number(e.target.value) || 30 } : y)) })} />
                 <Input aria-label="Price" inputMode="decimal" value={x.price} onChange={(e) => set({ services: v.services.map((y, j) => (j === i ? { ...y, price: Number(e.target.value) || 0 } : y)) })} />
@@ -211,7 +224,7 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
 export function QueueScreen({ businessId, perms }: ModuleProps) {
   const write = has(perms, "queue.manage");
   const qc = useQueryClient();
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["queue", businessId],
     refetchInterval: 10_000,
     queryFn: async () => {
@@ -220,6 +233,8 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
         db.from("queue_counters").select("*").eq("business_id", businessId).order("name"),
         db.from("queue_tokens").select("*").eq("business_id", businessId).gte("token_date", dayStr(new Date(Date.now() - 86_400_000))).order("token_no"),
       ]);
+      if (c.error) throw c.error;
+      if (t.error) throw t.error;
       return { counters: (c.data ?? []) as Row[], tokens: ((t.data ?? []) as Row[]).filter((x) => String(x["token_date"]) >= today || x["status"] === "waiting") };
     },
   });
@@ -239,7 +254,7 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <SectionCard title="Queue tokens" description="Customers scan the QR or open the link to take a token. Put the token screen on a TV."
         actions={<><Button asChild size="sm" variant="glass"><a href={`/queue/${businessId}`} target="_blank" rel="noreferrer"><ExternalLink /> Take-a-token page</a></Button><Button asChild size="sm" variant="glass"><a href={`/queue/${businessId}/board`} target="_blank" rel="noreferrer"><ExternalLink /> Token screen</a></Button></>}>
-        {!data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.counters.length === 0 ? <p className="text-sm text-muted-foreground">Add a counter below to start.</p> : (
+        {error ? <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : !data ? <div className="h-24 animate-pulse rounded-xl bg-secondary/40" /> : data.counters.length === 0 ? <p className="text-sm text-muted-foreground">Add a counter below to start.</p> : (
           <div className="grid gap-3 md:grid-cols-2">
             {data.counters.filter((c) => c["active"]).map((c) => {
               const mine = data.tokens.filter((t) => t["counter_id"] === c.id);

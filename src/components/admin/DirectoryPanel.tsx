@@ -20,7 +20,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(0);
   const [target, setTarget] = useState<ViewAsTarget | null>(null);
-  const { data = [], isFetching } = useQuery({
+  const { data = [], isFetching, error, refetch } = useQuery({
     queryKey: ["platform-directory", search, status, page],
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -36,10 +36,12 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
     const header = ["Business ID", "Name", "City", "Type", "Plan", "Account", "Subscription", "Paid until", "Owner", "Branches", "Staff", "Last activity"];
     const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const lines = data.map((r) => [r.bid, r.name, r.city, getBusinessType(r.business_type).label, r.plan_id, r.account_status, r.subscription_status, r.paid_until ?? "", r.owner_email, r.branches, r.staff, r.last_activity ?? ""].map(esc).join(","));
+    const url = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
+    a.href = url;
     a.download = `business-directory-page-${page + 1}.csv`;
     a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -58,8 +60,14 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
         <Button type="submit" variant="glass">Search</Button>
         <Button type="button" variant="ghost" onClick={exportCsv} disabled={!data.length}><Download /> CSV</Button>
       </form>
+      {error && (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{error instanceof Error ? error.message : "Businesses could not be loaded."}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="glass overflow-x-auto rounded-2xl">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[900px] text-sm tabular-nums">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr><th className="p-3">Business</th><th className="p-3">Owner</th><th className="p-3">Plan</th><th className="p-3">Status</th><th className="p-3">Branches / staff</th><th className="p-3">Last activity</th><th className="p-3" /></tr>
           </thead>

@@ -48,12 +48,12 @@ export function DeletedItemsPanel() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [reallocTarget, setReallocTarget] = useState<RetiredBusinessIdItem | null | "manual">(null);
 
-  const { data, isLoading, error } = useQuery({ queryKey: ["recovery-center"], queryFn: () => fetchCenter() });
+  const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({ queryKey: ["recovery-center"], queryFn: () => fetchCenter() });
   const fetchRetired = useServerFn(listRetiredBusinessIds);
   const retiredQ = useQuery({ queryKey: ["retired-business-ids"], queryFn: () => fetchRetired(), enabled: tab === "reallocate" });
-  const items = data?.items ?? [];
-  const auditLogs = data?.auditLogs ?? [];
-  const now = new Date();
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const auditLogs = useMemo(() => data?.auditLogs ?? [], [data?.auditLogs]);
+  const now = useMemo(() => (dataUpdatedAt ? new Date(dataUpdatedAt) : new Date()), [dataUpdatedAt]);
 
   const stats = useMemo(() => {
     const archived = items.filter((i) => i.state === "archived").length;
@@ -61,7 +61,7 @@ export function DeletedItemsPanel() {
     const expired = items.filter((i) => i.state === "soft_deleted" && retentionDaysLeft(i.deletedAt, now) === 0).length;
     const permanent = auditLogs.filter((a) => a.action === "force_delete").length;
     return { archived, softDeleted, recoverable: items.length - expired, expired, permanent };
-  }, [items, auditLogs]);
+  }, [items, auditLogs, now]);
 
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -86,7 +86,7 @@ export function DeletedItemsPanel() {
       const diff = Date.parse(a.deletedAt) - Date.parse(b.deletedAt);
       return sortOrder === "newest" ? -diff : diff;
     });
-  }, [items, tab, q, sortOrder]);
+  }, [items, tab, q, sortOrder, now]);
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -187,11 +187,11 @@ export function DeletedItemsPanel() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Archived</p><p className="mt-1 text-2xl font-semibold">{stats.archived}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Soft Deleted</p><p className="mt-1 text-2xl font-semibold">{stats.softDeleted}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Recoverable</p><p className="mt-1 text-2xl font-semibold">{stats.recoverable}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Expired Recovery</p><p className="mt-1 text-2xl font-semibold">{stats.expired}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Permanently Deleted</p><p className="mt-1 text-2xl font-semibold">{stats.permanent}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Archived</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.archived}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Soft Deleted</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.softDeleted}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Recoverable</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.recoverable}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Expired Recovery</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.expired}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Permanently Deleted</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.permanent}</p></div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -259,10 +259,13 @@ export function DeletedItemsPanel() {
           {retiredQ.isLoading ? (
             <div className="glass p-6 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> Loading retired Business IDs…</div>
           ) : retiredQ.error ? (
-            <p className="text-sm text-destructive">{errorMessage(retiredQ.error)}</p>
+            <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+              <span>{errorMessage(retiredQ.error)}</span>
+              <Button size="sm" variant="outline" onClick={() => void retiredQ.refetch()}>Retry</Button>
+            </div>
           ) : (
             <div className="glass overflow-x-auto rounded-2xl">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full min-w-[720px] text-sm tabular-nums">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr className="border-b"><th className="p-3">Business ID</th><th className="p-3">Original BID</th><th className="p-3">Last known name</th><th className="p-3">Removed</th><th className="p-3">Reason</th><th className="p-3 text-right">Action</th></tr>
                 </thead>
@@ -299,7 +302,7 @@ export function DeletedItemsPanel() {
         </div>
       ) : tab === "audit" ? (
         <div className="glass overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="w-full min-w-[760px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground"><tr className="border-b"><th className="p-3">Reference</th><th className="p-3">Entity</th><th className="p-3">Action</th><th className="p-3">Actor</th><th className="p-3">Reason</th><th className="p-3">Date</th></tr></thead>
             <tbody>
               {auditLogs.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No deletion audit entries yet.</td></tr>}
@@ -327,7 +330,7 @@ export function DeletedItemsPanel() {
         </div>
       ) : (
         <div className="glass overflow-x-auto rounded-2xl">
-          <table className="w-full min-w-[780px] text-sm">
+          <table className="w-full min-w-[780px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b">
                 <th className="w-10 p-3">
@@ -343,7 +346,7 @@ export function DeletedItemsPanel() {
             </thead>
             <tbody>
               {isLoading && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">Loading Archive & Recycle Center…</td></tr>}
-              {error && <tr><td colSpan={7} className="p-6 text-center text-destructive">{errorMessage(error)}</td></tr>}
+              {error && <tr><td colSpan={7} className="p-6 text-center"><div role="alert" className="alert-clear-error inline-flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div></td></tr>}
               {!isLoading && !error && rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No matching archived or deleted records.</td></tr>}
               {pageRows.map((r) => {
                 const left = retentionDaysLeft(r.deletedAt, now);
@@ -553,8 +556,8 @@ function ReallocateBusinessIdDialog({ preset, onClose }: { preset: RetiredBusine
             <Label htmlFor="ra-email">Owner email (optional)</Label>
             <Input id="ra-email" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="owner@business.com" />
           </div>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={startTrial} onChange={(e) => setStartTrial(e.target.checked)} />
+          <label className="flex cursor-pointer items-center gap-2">
+            <Checkbox checked={startTrial} onCheckedChange={(v) => setStartTrial(v === true)} />
             Start with a 7-day free trial (otherwise starts as inactive)
           </label>
           <div className="grid gap-1">

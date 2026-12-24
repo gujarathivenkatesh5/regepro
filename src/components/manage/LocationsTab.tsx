@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Loader2, MapPin, MapPinned, Pencil, Plus, Power, QrCode, Star, Trash2, X } from "lucide-react";
@@ -78,7 +78,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
   const [covKind, setCovKind] = useState<CoverageKind>("city");
   const [covValue, setCovValue] = useState("");
 
-  const all = data?.branches ?? [];
+  const all = useMemo(() => data?.branches ?? [], [data?.branches]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = all.filter((b) => {
@@ -121,17 +121,23 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     setForm(null); setEditingId(null); refresh();
   }
   async function patch(b: Branch, values: Partial<Branch>, done: string) {
+    if (busy) return;
+    setBusy(true);
     const { error: err } = await supabase.from("branches").update(values).eq("id", b.id);
+    setBusy(false);
     if (err) toast.error(saveError(err)); else { toast.success(done); refresh(); }
   }
   async function move(b: Branch, dir: -1 | 1) {
+    if (busy) return;
     const order = [...all];
     const i = order.findIndex((x) => x.id === b.id), j = i + dir;
     const other = order[j];
     if (i < 0 || !other) return;
     order[i] = other; order[j] = b;
     const changed = order.map((x, position) => ({ x, position })).filter(({ x, position }) => x.position !== position);
+    setBusy(true);
     const results = await Promise.all(changed.map(({ x, position }) => supabase.from("branches").update({ position }).eq("id", x.id)));
+    setBusy(false);
     const failed = results.find((r) => r.error);
     if (failed?.error) {
       toast.error(saveError(failed.error));
@@ -140,9 +146,14 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     refresh();
   }
   async function remove(b: Branch) {
+    if (busy) return;
+    setBusy(true);
     const { error: err } = await supabase.from("branches").update({ is_active: false, deleted_at: new Date().toISOString(), deletion_reason: "Removed from Locations & Service Areas" }).eq("id", b.id);
+    setBusy(false);
+    if (err) { toast.error(saveError(err)); return; }
     setDeleting(null);
-    if (err) toast.error(saveError(err)); else { toast.success("Location deleted. Its own QR codes were removed too; past reviews and reports are kept."); refresh(); }
+    toast.success("Location deleted. Its own QR codes were removed too; past reviews and reports are kept.");
+    refresh();
   }
   async function setOther(on: boolean) {
     const { error: err } = await supabase.from("businesses").update({ review_location_other: on }).eq("id", businessId);
@@ -211,9 +222,9 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
           <Stat label="Default location" value={<span className="block truncate text-base">{defaultOne ? defaultOne.display_name || defaultOne.name : "Not set"}</span>} />
         </div>
         {data.usage?.max_branches != null && <p className="mt-3 text-xs text-muted-foreground">Your plan allows {data.usage.max_branches} branch-type location{data.usage.max_branches === 1 ? "" : "s"} ({branchUse.used} used). Service areas and online entries don't count.</p>}
-        <label className="mt-4 flex items-start gap-3 text-sm">
-          <Switch checked={data.business?.review_location_other ?? false} onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
-          <span><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
+        <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm">
+          <Switch checked={data.business?.review_location_other ?? false} className="mt-0.5 shrink-0" onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
+          <span className="min-w-0 leading-snug"><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
         </label>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
@@ -377,6 +388,9 @@ function LocationLinks({ businessId, location, parent, platforms: allRows, setup
     if (res.error) toast.error(saveError(res.error)); else { toast.success(`${name} is switched back on for this location`); onChanged(); }
   }
   const [placeId, setPlaceId] = useState(location.google_place_id);
+  useEffect(() => {
+    setPlaceId(location.google_place_id);
+  }, [location.id, location.google_place_id]);
   async function savePlaceId() {
     const id = placeId.trim();
     if (id && !/^[A-Za-z0-9_-]{10,200}$/.test(id)) { toast.error("That doesn't look like a Google Place ID. It is a code such as ChIJ… with no spaces."); return; }

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -239,48 +239,50 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
     });
   }
 
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && clipboard) {
-        e.preventDefault();
-        if (clipboard.type === "platform") return;
-        const copy = fit({ ...clipboard, id: newId(), name: clipboard.name.endsWith("copy") ? clipboard.name : `${clipboard.name} copy`, x: clipboard.x + 2, y: clipboard.y + 2 });
-        patchSide((sd) => ({ ...sd, elements: [...sd.elements, copy] }));
-        setSelected(copy.id);
-        return;
-      }
-      if (!sel) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
-        if (sel.type !== "platform") { setClipboard(sel); toast.success(`Copied “${sel.name}” — press Ctrl+V to paste`); }
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
-        e.preventDefault();
-        duplicateEl(sel.id);
-        return;
-      }
-      if (sel.locked) return;
-      const step = e.shiftKey ? 2 : 0.5;
-      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (d) {
-        e.preventDefault();
-        updateEl(fit({ ...sel, x: sel.x + d[0]!, y: sel.y + d[1]! }));
-      } else if ((e.key === "Delete" || e.key === "Backspace") && sel.type !== "platform") {
-        e.preventDefault();
-        removeEl(sel.id);
-      }
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && clipboard) {
+      e.preventDefault();
+      if (clipboard.type === "platform") return;
+      const copy = fit({ ...clipboard, id: newId(), name: clipboard.name.endsWith("copy") ? clipboard.name : `${clipboard.name} copy`, x: clipboard.x + 2, y: clipboard.y + 2 });
+      patchSide((sd) => ({ ...sd, elements: [...sd.elements, copy] }));
+      setSelected(copy.id);
+      return;
+    }
+    if (!sel) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      if (sel.type !== "platform") { setClipboard(sel); toast.success(`Copied “${sel.name}” — press Ctrl+V to paste`); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      duplicateEl(sel.id);
+      return;
+    }
+    if (sel.locked) return;
+    const step = e.shiftKey ? 2 : 0.5;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) {
+      e.preventDefault();
+      updateEl(fit({ ...sel, x: sel.x + d[0]!, y: sel.y + d[1]! }));
+    } else if ((e.key === "Delete" || e.key === "Backspace") && sel.type !== "platform") {
+      e.preventDefault();
+      removeEl(sel.id);
+    }
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => keyHandlerRef.current(e);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, []);
 
   // ---------- checks ----------
   const problems = useMemo(() => {
@@ -385,7 +387,7 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
   }
 
   const templateOptions = [
-    ...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}${t.featured ? " ★" : ""}` })),
+    ...official.map((t) => ({ value: `${OFFICIAL_PREFIX}${t.id}`, label: `Official — ${t.name}${t.featured ? " (Featured)" : ""}` })),
     ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })),
     ...templates.map((t) => ({ value: t.id, label: `My template — ${t.name}` })),
     ...(s.templateKey?.startsWith(OFFICIAL_PREFIX) && !official.some((t) => `${OFFICIAL_PREFIX}${t.id}` === s.templateKey) ? [{ value: s.templateKey, label: "Official template (no longer offered)" }] : []),
@@ -622,14 +624,14 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
           <div className="glass rounded-2xl p-4 text-sm" aria-live="polite">
             <p className="mb-2 font-medium">Print checks</p>
             {problems.length ? (
-              <ul className="space-y-1">{problems.map((p) => <li key={p} className="flex gap-2 text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{p}</li>)}</ul>
+              <ul className="space-y-1">{problems.map((p) => <li key={p} className="flex gap-2 text-warning"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{p}</li>)}</ul>
             ) : (
-              <p className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-4" /> Size, safe area and QR readability look good.</p>
+              <p className="flex items-center gap-2 text-success"><CheckCircle2 className="size-4" /> Size, safe area and QR readability look good.</p>
             )}
             {scan && (
               <ul className="mt-3 space-y-1" data-testid="scan-results">
                 {scan.map((r) => (
-                  <li key={`${r.side}-${r.element}`} className={`flex gap-2 ${r.ok ? "text-emerald-700 dark:text-emerald-300" : "text-destructive"}`}>
+                  <li key={`${r.side}-${r.element}`} className={`flex gap-2 ${r.ok ? "text-success" : "text-destructive"}`}>
                     {r.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
                     <span className="min-w-0 break-all">{r.side === "front" ? "Front" : "Back"} — {r.element}: {r.ok ? `scans and opens ${r.decoded}` : r.decoded ? `opens ${r.decoded}, expected ${r.expected}` : "could not be read — make it bigger or increase contrast"}</span>
                   </li>
@@ -702,7 +704,7 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload,
           <Num label="Opacity %" step={5} value={Math.round((el.opacity ?? 1) * 100)} onChange={(v) => set({ opacity: Math.min(100, Math.max(5, v)) / 100 })} />
         </div>
       )}
-      {el.type === "qr" && (el.rotation ?? 0) % 90 !== 0 && <p className="text-xs text-amber-700 dark:text-amber-300">Tilted QR codes still scan, but straight ones are easier — run “Check QR scan” before printing.</p>}
+      {el.type === "qr" && (el.rotation ?? 0) % 90 !== 0 && <p className="text-xs text-warning">Tilted QR codes still scan, but straight ones are easier — run “Check QR scan” before printing.</p>}
       {el.type === "text" && (
         <>
           <Textarea aria-label="Text" rows={3} value={el.text ?? ""} onChange={(e) => set({ text: e.target.value }, false)} onBlur={() => set({})} />

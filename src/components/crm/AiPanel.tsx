@@ -32,7 +32,7 @@ export function AiPanel({ businessId, leadId, customerId, scope }: { businessId:
       {out && (
         <div className="grid gap-2">
           <p className="whitespace-pre-wrap rounded-lg bg-secondary/40 p-3 text-sm">{out}</p>
-          <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => { navigator.clipboard.writeText(out); toast.success("Copied"); }}><Copy /> Copy</Button>
+          <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => { void navigator.clipboard.writeText(out).then(() => toast.success("Copied"), () => toast.error("Could not copy")); }}><Copy /> Copy</Button>
         </div>
       )}
     </div>

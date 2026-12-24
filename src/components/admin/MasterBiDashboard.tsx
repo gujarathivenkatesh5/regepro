@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -53,6 +54,8 @@ export function MasterBiDashboard({
   const [statusFilter, setStatusFilter] = useState("all");
   const [livePaused, setLivePaused] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string } | null>(null);
+  const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
   const [healthDraft, setHealthDraft] = useState<HealthRules>(DEFAULT_HEALTH_RULES);
   const [alertDraft, setAlertDraft] = useState<AlertRules>(DEFAULT_ALERT_RULES);
 
@@ -66,6 +69,7 @@ export function MasterBiDashboard({
     mutationFn: (args: { businessId: string; decision: "approve" | "reject"; reason?: string }) => decideBiz({ data: args }),
     onSuccess: (_, vars) => {
       toast.success(vars.decision === "approve" ? "Business approved and live" : "Business rejected");
+      setRejectTarget(null);
       void qc.invalidateQueries({ queryKey: ["master-bi"] });
       void qc.invalidateQueries({ queryKey: ["admin-businesses"] });
     },
@@ -73,7 +77,12 @@ export function MasterBiDashboard({
   });
 
   const saveRulesMut = useMutation({
-    mutationFn: () => saveSettings({ data: { healthRules: healthDraft, alertRules: alertDraft } }),
+    mutationFn: () => {
+      if (healthDraft.healthyMin < healthDraft.attentionMin) {
+        throw new Error("Healthy score threshold must be greater than or equal to Needs Attention threshold.");
+      }
+      return saveSettings({ data: { healthRules: healthDraft, alertRules: alertDraft } });
+    },
     onSuccess: () => {
       toast.success("Health & Alert thresholds saved");
       setRulesOpen(false);
@@ -121,9 +130,11 @@ export function MasterBiDashboard({
     { label: "Active Users Today", value: k.activeUsersToday, tab: "activity" },
   ];
 
+  const visibleAlerts = data.alerts.filter((a) => !dismissedAlerts.includes(a.id));
+
   return (
     <div className="space-y-6">
-      <div className="glass flex flex-wrap items-center gap-2 rounded-2xl p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/80 bg-card p-3 shadow-[var(--shadow-card)]">
         <Select value={preset} onValueChange={(v) => setPreset(v as DatePreset)}>
           <SelectTrigger className="w-36" aria-label="Date range"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -166,15 +177,23 @@ export function MasterBiDashboard({
         <Button size="sm" variant="glass" onClick={() => window.print()}><Printer /> Print / PDF</Button>
       </div>
 
-      {data.alerts.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {data.alerts.map((a) => (
-            <div key={a.id} className="glass flex items-start gap-2.5 rounded-xl border border-border p-3 text-xs">
-              <AlertTriangle className={`mt-0.5 size-4 shrink-0 ${a.severity === "critical" ? "text-destructive" : "text-primary"}`} />
-              <div>
-                <p className="font-medium text-foreground">{a.title}</p>
+      {visibleAlerts.length > 0 && (
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleAlerts.map((a) => (
+            <div key={a.id} className="relative flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 pr-9 text-xs shadow-xs">
+              <AlertTriangle className={`mt-0.5 size-4 shrink-0 ${a.severity === "critical" ? "text-destructive" : "text-warning"}`} />
+              <div className="min-w-0">
+                <p className="font-semibold text-foreground">{a.title}</p>
                 <p className="text-muted-foreground">{a.detail}</p>
               </div>
+              <button
+                type="button"
+                aria-label={`Dismiss ${a.title}`}
+                onClick={() => setDismissedAlerts((prev) => [...prev, a.id])}
+                className="absolute right-2 top-2 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
           ))}
         </div>
@@ -191,12 +210,16 @@ export function MasterBiDashboard({
                 : access
                   ? canOpenTab(access, c.tab as AdminTab)
                   : false);
+          const highlightAttention = (c.label === "Pending Payments" || c.label === "Failed Payments") && Number(c.value) > 0;
           const content = (
             <>
-              <p className="truncate text-xs text-muted-foreground">{c.label}</p>
-              <p className="mt-1 text-xl font-semibold">{c.value}</p>
+              <div className="flex items-start justify-between gap-1">
+                <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{c.label}</p>
+                {canJump && <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" aria-hidden />}
+              </div>
+              <p className="mt-1.5 font-display text-xl font-bold tabular-nums">{c.value}</p>
               {c.delta && c.delta.pct !== null && (
-                <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] ${c.delta.direction === "down" ? "text-destructive" : "text-primary"}`}>
+                <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] tabular-nums ${c.delta.direction === "down" ? "text-destructive" : "text-success"}`}>
                   {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
                   {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
                 </span>
@@ -208,12 +231,12 @@ export function MasterBiDashboard({
               key={c.label}
               type="button"
               onClick={() => onJumpTab?.(c.tab)}
-              className="glass rounded-xl p-3 text-left transition hover:border-primary/40"
+              className={`group cursor-pointer rounded-2xl border p-3.5 text-left transition-all hover:border-primary/50 ${highlightAttention ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"}`}
             >
               {content}
             </button>
           ) : (
-            <div key={c.label} className="glass rounded-xl p-3 text-left">
+            <div key={c.label} className={`rounded-2xl border p-3.5 text-left ${highlightAttention ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"}`}>
               {content}
             </div>
           );
@@ -223,16 +246,16 @@ export function MasterBiDashboard({
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Revenue & Financial Analytics (Collected vs Gross)</CardTitle>
+            <CardTitle className="text-base">Revenue &amp; Financial Analytics (Collected vs Gross)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-6">
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">Gross</p><p className="font-semibold">{inr(data.finance.grossPaise)}</p></div>
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">Net</p><p className="font-semibold">{inr(data.finance.netPaise)}</p></div>
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">Refunds</p><p className="font-semibold">{inr(data.finance.refundsPaise)}</p></div>
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">Discounts</p><p className="font-semibold">{inr(data.finance.discountsPaise)}</p></div>
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">Tax</p><p className="font-semibold">{inr(data.finance.taxPaise)}</p></div>
-              <div className="rounded-lg bg-secondary/40 p-2"><p className="text-muted-foreground">ARPA</p><p className="font-semibold">{inr(data.finance.arpaPaise)}</p></div>
+            <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-6">
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Gross</p><p className="mt-0.5 font-semibold">{inr(data.finance.grossPaise)}</p></div>
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Net</p><p className="mt-0.5 font-semibold">{inr(data.finance.netPaise)}</p></div>
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Refunds</p><p className="mt-0.5 font-semibold">{inr(data.finance.refundsPaise)}</p></div>
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Discounts</p><p className="mt-0.5 font-semibold">{inr(data.finance.discountsPaise)}</p></div>
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Tax</p><p className="mt-0.5 font-semibold">{inr(data.finance.taxPaise)}</p></div>
+              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">ARPA</p><p className="mt-0.5 font-semibold">{inr(data.finance.arpaPaise)}</p></div>
             </div>
             {data.finance.revenueSeries.length === 0 ? (
               <p className="py-10 text-center text-xs text-muted-foreground">No paid transactions in the selected period. Pending and failed payments are excluded from collected revenue.</p>
@@ -268,7 +291,7 @@ export function MasterBiDashboard({
                   <p className="text-muted-foreground">{p.category} · {p.city || p.state || "Location pending"}</p>
                   <div className="mt-2 flex gap-1.5">
                     <Button size="sm" variant="hero" disabled={decisionMut.isPending} onClick={() => decisionMut.mutate({ businessId: p.id, decision: "approve" })}><Check /> Approve</Button>
-                    <Button size="sm" variant="ghost" className="text-destructive" disabled={decisionMut.isPending} onClick={() => decisionMut.mutate({ businessId: p.id, decision: "reject", reason: "Rejected from Master BI Approvals" })}><X /> Reject</Button>
+                    <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={decisionMut.isPending} onClick={() => setRejectTarget({ id: p.id, name: p.name })}><X /> Reject</Button>
                   </div>
                 </div>
               ))
@@ -292,14 +315,18 @@ export function MasterBiDashboard({
             </div>
           </CardHeader>
           <CardContent className="max-h-72 overflow-auto">
-            <table className="w-full text-xs">
-              <thead className="text-left text-muted-foreground"><tr className="border-b"><th className="py-1.5">Business</th><th className="py-1.5">Score</th><th className="py-1.5">Band</th><th className="py-1.5">Signals</th></tr></thead>
+            <table className="w-full min-w-[540px] text-xs">
+              <thead className="text-left text-muted-foreground"><tr className="border-b"><th className="py-2 pr-2">Business</th><th className="py-2 pr-2 text-right">Score</th><th className="py-2 pr-2">Band</th><th className="py-2">Signals</th></tr></thead>
               <tbody>
                 {data.health.rows.slice(0, 12).map((h) => (
                   <tr key={h.id} className="border-b last:border-0">
-                    <td className="py-2 font-medium"><Link to="/manage/$businessId" params={{ businessId: h.id }} className="text-primary hover:underline">{h.name}</Link></td>
-                    <td className="py-2 font-mono">{h.score}</td>
-                    <td className="py-2 capitalize">{h.band.replace("_", " ")}</td>
+                    <td className="py-2 pr-2 font-medium"><Link to="/manage/$businessId" params={{ businessId: h.id }} className="text-primary hover:underline">{h.name}</Link></td>
+                    <td className="py-2 pr-2 text-right font-mono tabular-nums">{h.score}</td>
+                    <td className="py-2 pr-2 capitalize">
+                      <Badge variant={h.band === "healthy" ? "success" : h.band === "needs_attention" ? "warning" : "destructive"}>
+                        {h.band.replace("_", " ")}
+                      </Badge>
+                    </td>
                     <td className="py-2 text-muted-foreground">{h.reasons.slice(0, 2).join(", ") || "All clear"}</td>
                   </tr>
                 ))}
@@ -374,15 +401,15 @@ export function MasterBiDashboard({
       </div>
 
       <Dialog open={rulesOpen} onOpenChange={setRulesOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Configure Business Health & Alert Rules</DialogTitle></DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2 text-sm">
-            <div><Label>Healthy min score</Label><Input type="number" value={healthDraft.healthyMin} onChange={(e) => setHealthDraft({ ...healthDraft, healthyMin: Number(e.target.value) || 0 })} /></div>
-            <div><Label>Needs Attention min score</Label><Input type="number" value={healthDraft.attentionMin} onChange={(e) => setHealthDraft({ ...healthDraft, attentionMin: Number(e.target.value) || 0 })} /></div>
-            <div><Label>Inactivity threshold (days)</Label><Input type="number" value={healthDraft.inactivityDays} onChange={(e) => setHealthDraft({ ...healthDraft, inactivityDays: Number(e.target.value) || 1 })} /></div>
-            <div><Label>Alert: AI error rate (%)</Label><Input type="number" value={alertDraft.aiErrorRatePct} onChange={(e) => setAlertDraft({ ...alertDraft, aiErrorRatePct: Number(e.target.value) || 1 })} /></div>
-            <div><Label>Alert: Failed payments ≥</Label><Input type="number" value={alertDraft.failedPaymentsThreshold} onChange={(e) => setAlertDraft({ ...alertDraft, failedPaymentsThreshold: Number(e.target.value) || 1 })} /></div>
-            <div><Label>Alert: Expiring within (days)</Label><Input type="number" value={alertDraft.expiringDays} onChange={(e) => setAlertDraft({ ...alertDraft, expiringDays: Number(e.target.value) || 1 })} /></div>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Configure Business Health &amp; Alert Rules</DialogTitle></DialogHeader>
+          <div className="grid gap-3 text-sm sm:grid-cols-2">
+            <div><Label htmlFor="bi-healthy-min">Healthy min score</Label><Input id="bi-healthy-min" type="number" min={0} max={100} value={healthDraft.healthyMin} onChange={(e) => setHealthDraft({ ...healthDraft, healthyMin: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /></div>
+            <div><Label htmlFor="bi-attention-min">Needs Attention min score</Label><Input id="bi-attention-min" type="number" min={0} max={100} value={healthDraft.attentionMin} onChange={(e) => setHealthDraft({ ...healthDraft, attentionMin: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /></div>
+            <div><Label htmlFor="bi-inactivity-days">Inactivity threshold (days)</Label><Input id="bi-inactivity-days" type="number" min={1} max={365} value={healthDraft.inactivityDays} onChange={(e) => setHealthDraft({ ...healthDraft, inactivityDays: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} /></div>
+            <div><Label htmlFor="bi-ai-err">Alert: AI error rate (%)</Label><Input id="bi-ai-err" type="number" min={1} max={100} value={alertDraft.aiErrorRatePct} onChange={(e) => setAlertDraft({ ...alertDraft, aiErrorRatePct: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })} /></div>
+            <div><Label htmlFor="bi-failed-pay">Alert: Failed payments ≥</Label><Input id="bi-failed-pay" type="number" min={1} max={1000} value={alertDraft.failedPaymentsThreshold} onChange={(e) => setAlertDraft({ ...alertDraft, failedPaymentsThreshold: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })} /></div>
+            <div><Label htmlFor="bi-expiring-days">Alert: Expiring within (days)</Label><Input id="bi-expiring-days" type="number" min={1} max={365} value={alertDraft.expiringDays} onChange={(e) => setAlertDraft({ ...alertDraft, expiringDays: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRulesOpen(false)}>Cancel</Button>
@@ -390,6 +417,27 @@ export function MasterBiDashboard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmActionDialog
+        open={rejectTarget !== null}
+        onOpenChange={(next) => !next && setRejectTarget(null)}
+        title={`Reject ${rejectTarget?.name || "business"}?`}
+        description="This marks the registration rejected and notifies audit logs."
+        confirmLabel="Reject business"
+        destructive
+        requireReason
+        reasonLabel="Rejection reason"
+        reasonPlaceholder="e.g. Duplicate registration or incomplete verification"
+        busy={decisionMut.isPending}
+        onConfirm={(reason) => {
+          if (!rejectTarget) return;
+          decisionMut.mutate({
+            businessId: rejectTarget.id,
+            decision: "reject",
+            reason: reason || "Rejected from Master BI Approvals",
+          });
+        }}
+      />
     </div>
   );
 }

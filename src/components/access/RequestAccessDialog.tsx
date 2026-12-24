@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -18,6 +19,12 @@ export function RequestAccessDialog({ businessId, permKey, label, open, onOpenCh
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setReason("");
+      setDays("");
+    }
+  }, [open]);
   const submit = async () => {
     setBusy(true);
     try {
@@ -51,13 +58,14 @@ export function RequestAccessDialog({ businessId, permKey, label, open, onOpenCh
 /** Shown wherever an action is blocked: names the missing permission and offers the fix. */
 export function BlockedNotice({ businessId, permKey, title, message, canRequest, pending, fix }: { businessId: string; permKey: string; title: string; message: string; canRequest: boolean; pending?: boolean; fix?: { label: string; href: string } | null }) {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   return (
-    <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-4">
+    <div role="status" className="alert-clear-warning rounded-xl border p-4">
       <p className="font-medium">{title}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{message}</p>
+      <p className="mt-1 text-sm text-foreground/85">{message}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {canRequest && (pending ? <span className="text-sm text-muted-foreground">Your request is waiting for the administrator.</span> : <Button size="sm" variant="hero" onClick={() => setOpen(true)}><Send /> Request access</Button>)}
-        {fix && <Button size="sm" variant="glass" asChild><a href={fix.href}>{fix.label}</a></Button>}
+        {canRequest && (pending ? <span className="text-sm text-foreground/80">Your request is waiting for the administrator.</span> : <Button size="sm" variant="hero" onClick={() => setOpen(true)}><Send /> Request access</Button>)}
+        {fix && (fix.href.startsWith("/") ? <Button size="sm" variant="glass" onClick={() => void navigate({ href: fix.href })}>{fix.label}</Button> : <Button size="sm" variant="glass" asChild><a href={fix.href}>{fix.label}</a></Button>)}
       </div>
       <RequestAccessDialog businessId={businessId} permKey={permKey} label={title.replace(/^Missing permission:\s*/, "")} open={open} onOpenChange={setOpen} />
     </div>

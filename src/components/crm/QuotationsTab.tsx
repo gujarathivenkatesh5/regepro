@@ -33,7 +33,7 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
   const key = ["quotations", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       await supabase.rpc("expire_quotations", { _business_id: businessId });
@@ -61,6 +61,12 @@ export function QuotationsTab({ businessId, perms }: { businessId: string; perms
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [quotes, q, status, data]);
 
+  if (error || refs.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load quotations."}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const sum = (s: string) => quotes.filter((x) => x.status === s).reduce((a, x) => a + Number(x.total), 0);
   return (
@@ -221,7 +227,7 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
             <SimpleSelect id="qt-st" label="Status" value={f.status} onChange={(v) => setF({ ...f, status: v })} options={QUOTE_STATUSES} />
           </div>
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[640px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Item</th><th className="p-2">Description</th><th className="w-20 p-2">Qty</th><th className="w-20 p-2">Unit</th><th className="w-28 p-2">Price</th><th className="w-20 p-2">Tax %</th><th className="w-28 p-2 text-right">Amount</th><th className="w-10" /></tr></thead>
               <tbody>
                 {rows.map((r, i) => (

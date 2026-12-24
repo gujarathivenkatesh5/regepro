@@ -1,6 +1,6 @@
 import { MediaUploader } from "@/components/media/MediaUploader";
 import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -50,7 +50,25 @@ export function ProfileTab({ business }: { business: Business }) {
   const [form, setForm] = useState(() => pickProfile(business));
   const [geo, setGeo] = useState(() => pickGeo(business));
   const [busy, setBusy] = useState(false);
-  const dirty = JSON.stringify(form) !== JSON.stringify(pickProfile(business)) || JSON.stringify(geo) !== JSON.stringify(pickGeo(business));
+  const [baseline, setBaseline] = useState(() => ({
+    id: business.id,
+    form: JSON.stringify(pickProfile(business)),
+    geo: JSON.stringify(pickGeo(business)),
+  }));
+  const dirty = JSON.stringify(form) !== baseline.form || JSON.stringify(geo) !== baseline.geo;
+  const initIdRef = useRef(business.id);
+  useEffect(() => {
+    const nextForm = pickProfile(business);
+    const nextGeo = pickGeo(business);
+    const nextFormSnap = JSON.stringify(nextForm);
+    const nextGeoSnap = JSON.stringify(nextGeo);
+    if (initIdRef.current !== business.id || !dirty) {
+      initIdRef.current = business.id;
+      setForm(nextForm);
+      setGeo(nextGeo);
+      setBaseline({ id: business.id, form: nextFormSnap, geo: nextGeoSnap });
+    }
+  }, [business, dirty]);
   const lookup = useServerFn(findLocation);
   const saveGlobalFn = useServerFn(saveGlobalSettings);
   const [syncingLocale, setSyncingLocale] = useState(false);
@@ -124,6 +142,7 @@ export function ProfileTab({ business }: { business: Business }) {
     const { error } = await supabase.from("businesses").update({ ...v, district: v.district || null, latitude: geo.latitude, longitude: geo.longitude, ...(timezone ? { timezone } : {}) }).eq("id", business.id);
     setBusy(false);
     if (error) { toast.error("Couldn't save. You may not have access to this business."); return; }
+    setBaseline({ id: business.id, form: JSON.stringify(form), geo: JSON.stringify(geo) });
     toast.success("Profile saved");
     void invalidateBusinessConfig(qc, business.id, ["profile"]);
   }

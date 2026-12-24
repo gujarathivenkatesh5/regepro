@@ -155,9 +155,9 @@ function AgencyStorefrontPage() {
                   )}
                   <ul className="mt-3 grid gap-2 text-sm">
                     {p.features.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2">
+                      <li key={feat} className="flex min-w-0 items-start gap-2">
                         <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-                        <span>{feat}</span>
+                        <span className="min-w-0 break-words">{feat}</span>
                       </li>
                     ))}
                   </ul>
@@ -216,7 +216,7 @@ function AgencyStorefrontPage() {
                 <Textarea id="ag-msg" rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} />
               </div>
               <label className="flex items-start gap-2 text-sm text-muted-foreground">
-                <Checkbox checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} />
+                <Checkbox className="mt-0.5 shrink-0" checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} />
                 <span>I agree to be contacted by {agency.displayName} about my enquiry.</span>
               </label>
               <Button type="submit" variant="hero" className="w-fit" disabled={busy}>

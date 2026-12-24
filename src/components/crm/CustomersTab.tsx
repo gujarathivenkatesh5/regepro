@@ -148,7 +148,7 @@ function CustomerDialog({ businessId, customer, all, acc, isOwner, onClose, onSa
   const extras: TimelineExtra[] = related ? [
     ...related.leads.map((l) => ({ id: `l${l.id}`, at: l.created_at, label: "Enquiry", text: `${l.interest || "Lead"} — ${stageLabel(l.status)}${l.value ? `, ${formatMoney(l.value, currency)}` : ""}` })),
     ...related.quotes.map((x) => ({ id: `q${x.id}`, at: x.created_at, label: "Quotation", text: `${x.number} ${x.title} — ${formatMoney(x.total, currency)} (${x.status})` })),
-    ...related.feedback.map((x) => ({ id: `f${x.id}`, at: x.created_at, label: x.kind === "private" ? "Feedback" : "Review", text: `${x.rating}★ ${x.comments.slice(0, 160)}` })),
+    ...related.feedback.map((x) => ({ id: `f${x.id}`, at: x.created_at, label: x.kind === "private" ? "Feedback" : "Review", text: `${x.rating}/5 stars — ${x.comments.slice(0, 160)}` })),
     ...related.invites.map((x) => ({ id: `i${x.id}`, at: x.created_at, label: "Review invitation", text: `Sent by ${x.channel}` })),
   ] : [];
   const wonTotal = related?.leads.filter((l) => l.status === "won").reduce((a, l) => a + l.value, 0) ?? 0;

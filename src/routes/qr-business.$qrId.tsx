@@ -17,4 +17,73 @@ function telHref(raw: string): string | null {
   if (digits.length === 10) return `tel:+91${digits}`;
   return `tel:+${digits}`;
 }
-function Page(){const p=Route.useLoaderData(),b=p.business,tel=telHref(b.phone);return <main className="contents"><BusinessPageTheme businessKey={b.bid ?? null} initialTheme={p.businessTheme}/><div className="mx-auto max-w-3xl px-5 py-8"><BulkIdentity brand={p.brand}/><section className="py-10">{b.logo&&<img alt={`${b.name} logo`} src={b.logo} className="mb-5 size-24 object-contain"/>}<h1 className="text-3xl font-semibold">{b.name}</h1><p className="mt-2 text-sm text-muted-foreground">{b.city}, {b.state}</p>{b.description&&<p className="mt-6 leading-relaxed">{b.description}</p>}<div className="mt-7 flex flex-wrap gap-3">{tel&&<Button asChild><a href={tel}><Phone/>Call business</a></Button>}{whatsappHref(b.whatsapp)&&<Button variant="outline" asChild><a href={whatsappHref(b.whatsapp)}><MessageCircle/>Business WhatsApp</a></Button>}{b.maps&&<Button variant="outline" asChild><a href={b.maps} target="_blank" rel="noopener noreferrer"><MapPin/>Google Maps</a></Button>}{b.website&&<Button variant="outline" asChild><a href={b.website} target="_blank" rel="noopener noreferrer"><ExternalLink/>Website</a></Button>}{b.review&&<Button variant="outline" asChild><a href={b.review} target="_blank" rel="noopener noreferrer"><Star/>Google Review</a></Button>}{p.product==="smart"&&<Button asChild><Link to="/r/$businessId" params={{businessId:b.bid}}><Star/>Write a genuine review</Link></Button>}</div><p className="mt-6 text-sm">{b.address}</p></section><PlatformSupportCta/></div></main>;}
+function safeHttpHref(raw: string | null | undefined): string | null {
+  const v = (raw ?? "").trim();
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function Page() {
+  const p = Route.useLoaderData();
+  const b = p.business;
+  const tel = telHref(b.phone);
+  const locationLine = [b.city, b.state].filter(Boolean).join(", ");
+  const waUrl = safeHttpHref(whatsappHref(b.whatsapp));
+  const mapsUrl = safeHttpHref(b.maps);
+  const websiteUrl = safeHttpHref(b.website);
+  const reviewUrl = safeHttpHref(b.review);
+
+  return (
+    <main className="contents">
+      <BusinessPageTheme businessKey={b.bid ?? null} initialTheme={p.businessTheme} />
+      <div className="mx-auto max-w-3xl px-5 py-8">
+        <BulkIdentity brand={p.brand} />
+        <section className="py-10">
+          {b.logo && <img alt={`${b.name} logo`} src={b.logo} className="mb-5 size-24 object-contain" />}
+          <h1 className="text-3xl font-semibold">{b.name}</h1>
+          {locationLine && <p className="mt-2 text-sm text-muted-foreground">{locationLine}</p>}
+          {b.description && <p className="mt-6 leading-relaxed">{b.description}</p>}
+          <div className="mt-7 flex flex-wrap gap-3">
+            {tel && (
+              <Button asChild>
+                <a href={tel}><Phone />Call business</a>
+              </Button>
+            )}
+            {waUrl && (
+              <Button variant="outline" asChild>
+                <a href={waUrl} target="_blank" rel="noopener noreferrer"><MessageCircle />Business WhatsApp</a>
+              </Button>
+            )}
+            {mapsUrl && (
+              <Button variant="outline" asChild>
+                <a href={mapsUrl} target="_blank" rel="noopener noreferrer"><MapPin />Google Maps</a>
+              </Button>
+            )}
+            {websiteUrl && (
+              <Button variant="outline" asChild>
+                <a href={websiteUrl} target="_blank" rel="noopener noreferrer"><ExternalLink />Website</a>
+              </Button>
+            )}
+            {reviewUrl && (
+              <Button variant="outline" asChild>
+                <a href={reviewUrl} target="_blank" rel="noopener noreferrer"><Star />Google Review</a>
+              </Button>
+            )}
+            {p.product === "smart" && (
+              <Button asChild>
+                <Link to="/r/$businessId" params={{ businessId: b.bid }}><Star />Write a genuine review</Link>
+              </Button>
+            )}
+          </div>
+          {b.address && <p className="mt-6 text-sm">{b.address}</p>}
+        </section>
+        <PlatformSupportCta />
+      </div>
+    </main>
+  );
+}

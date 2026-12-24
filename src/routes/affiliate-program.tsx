@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { BadgeIndianRupee, Calculator, GraduationCap, Link2, QrCode, ShieldCheck, Wallet } from "lucide-react";
-import { AppHeader } from "@/components/AppHeader";
+import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { SiteFooter } from "@/components/brand/BrandContact";
 import { canonical } from "@/lib/seo";
 
 const TITLE = "Affiliate programme — earn by referring businesses | ReviewGeniePro";
@@ -47,7 +46,7 @@ function AffiliateProgramPage() {
   const month12 = recurring ? refsPerMonth * 12 * perSale : month1;
 
   return (
-    <div className="min-h-screen"><AppHeader />
+    <div className="min-h-screen"><SiteHeader />
       <main className="mx-auto grid max-w-5xl gap-10 px-4 py-12">
         <section className="grid gap-4 text-center">
           <h1 className="text-4xl font-bold tracking-tight md:text-5xl">Refer local businesses. Earn commission.</h1>
@@ -64,8 +63,8 @@ function AffiliateProgramPage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="ac-refs">New businesses / month ({refsPerMonth})</Label>
-              <Input id="ac-refs" type="range" min={1} max={50} value={refsPerMonth} onChange={(e) => setRefsPerMonth(Number(e.target.value))} />
+              <Label htmlFor="ac-refs">New businesses / month (<span className="tabular-nums">{refsPerMonth}</span>)</Label>
+              <input id="ac-refs" type="range" min={1} max={50} value={refsPerMonth} onChange={(e) => setRefsPerMonth(Number(e.target.value))} className="mt-2 h-2 w-full cursor-pointer accent-primary" />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ac-price">Avg. monthly plan (₹)</Label>

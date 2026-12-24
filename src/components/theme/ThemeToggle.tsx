@@ -14,13 +14,19 @@ const MODES: { id: ThemeMode; label: string; Icon: typeof Sun }[] = [
 ];
 
 /** The one Light / Dark / System switch in each top bar. */
-export function ThemeToggle({ showAppearanceLink = false }: { showAppearanceLink?: boolean }) {
+export function ThemeToggle({
+  showAppearanceLink = false,
+  size = "sm",
+}: {
+  showAppearanceLink?: boolean;
+  size?: "sm" | "icon";
+}) {
   const { appearance, resolved, save } = useTheme();
   const Current = appearance.mode === "system" ? Monitor : resolved === "dark" ? Moon : Sun;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Theme: ${appearance.mode}. Change theme`}>
+        <Button variant="ghost" size={size} aria-label={`Theme: ${appearance.mode}. Change theme`}>
           <Current />
         </Button>
       </DropdownMenuTrigger>

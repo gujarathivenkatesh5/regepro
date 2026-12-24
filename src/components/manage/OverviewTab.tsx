@@ -88,18 +88,27 @@ export function OverviewTab({
       const todayIso = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
       const [
         inboxRes,
+        unansweredCountRes,
         unansweredRes,
         cardsCountRes,
         todayStampsRes,
         recentLoyaltyRes,
-        appreciationRes,
+        appreciationRows,
       ] = await Promise.all([
+        readAllPages<{ id: string; reviewer_name: string; rating: number; review_text: string; reply_status: string; review_date: string; source: string }>((from, to) =>
+          supabase
+            .from("review_inbox")
+            .select("id, reviewer_name, rating, review_text, reply_status, review_date, source")
+            .eq("business_id", business.id)
+            .order("review_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ).catch(() => []),
         supabase
           .from("review_inbox")
-          .select("id, reviewer_name, rating, review_text, reply_status, review_date, source")
+          .select("id", { count: "exact", head: true })
           .eq("business_id", business.id)
-          .order("review_date", { ascending: false })
-          .limit(50),
+          .eq("reply_status", "unanswered"),
         supabase
           .from("review_inbox")
           .select("id, reviewer_name, rating, review_text, review_date, source")
@@ -123,20 +132,26 @@ export function OverviewTab({
           .eq("business_id", business.id)
           .order("created_at", { ascending: false })
           .limit(5),
-        supabase
-          .from("staff_appreciations")
-          .select("id, staff_name")
-          .eq("business_id", business.id)
-          .neq("status", "hidden")
-          .limit(500),
+        readAllPages<{ id: string; staff_name: string }>((from, to) =>
+          supabase
+            .from("staff_appreciations")
+            .select("id, staff_name")
+            .eq("business_id", business.id)
+            .neq("status", "hidden")
+            .order("id")
+            .range(from, to),
+        ).catch(() => []),
       ]);
 
-      const inboxRows = inboxRes.error ? [] : (inboxRes.data ?? []);
+      const inboxRows = inboxRes ?? [];
       const avgRating =
         inboxRows.length > 0
           ? inboxRows.reduce((sum, r) => sum + Number(r.rating ?? 0), 0) / inboxRows.length
           : null;
-      const praiseRows = appreciationRes.error ? [] : (appreciationRes.data ?? []);
+      const praiseRows = appreciationRows ?? [];
+      const unansweredCount = unansweredCountRes.error
+        ? inboxRows.filter((r) => r.reply_status === "unanswered").length
+        : (unansweredCountRes.count ?? 0);
       const topStaff = topCounts(
         praiseRows.map((p) => String(p.staff_name ?? "")),
         1,
@@ -146,6 +161,7 @@ export function OverviewTab({
         totalReviews: inboxRows.length,
         avgRating,
         inboxRows,
+        unansweredCount,
         unanswered: unansweredRes.error ? [] : (unansweredRes.data ?? []),
         activeCards: cardsCountRes.error ? 0 : (cardsCountRes.count ?? 0),
         stampsToday: todayStampsRes.error ? 0 : (todayStampsRes.count ?? 0),
@@ -188,7 +204,7 @@ export function OverviewTab({
       {!business.google_place_id?.trim() && !business.manual_review_url?.trim() && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/45 bg-warning-container p-4 text-sm"
         >
           <div className="min-w-0">
             <p className="font-semibold text-foreground">Add your Google review link to start collecting reviews</p>
@@ -203,7 +219,7 @@ export function OverviewTab({
       )}
 
       {/* Command Center Status & Quick Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-[var(--shadow-card)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-card p-6 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-4">
           <div className="grid justify-items-center gap-1.5">
             {business.logo_url ? (
@@ -213,7 +229,7 @@ export function OverviewTab({
                 className="size-12 rounded-xl border border-border bg-card object-contain p-0.5"
               />
             ) : (
-              <div className="grid size-12 place-items-center rounded-xl border border-primary/30 bg-primary/10 text-primary">
+              <div className="grid size-12 place-items-center rounded-xl border border-primary/25 bg-info-container text-primary">
                 <Sparkles className="size-5" aria-hidden />
               </div>
             )}
@@ -231,7 +247,7 @@ export function OverviewTab({
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
-                variant={business.account_status === "active" ? "default" : "destructive"}
+                variant={business.account_status === "active" ? "success" : "destructive"}
                 className="capitalize"
               >
                 {business.account_status}
@@ -272,7 +288,7 @@ export function OverviewTab({
             <MessageSquarePlus className="size-4" /> Write reply
           </Button>
           <Button asChild variant="hero" size="sm" className="shrink-0">
-            <a href={`/r/${business.id}`} target="_blank" rel="noreferrer">
+            <a href={`/review/${encodeURIComponent(business.bid || business.id)}`} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" /> Live page
             </a>
           </Button>
@@ -316,11 +332,16 @@ export function OverviewTab({
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-3xl font-bold tracking-tight tabular-nums">
+            <span className="inline-flex items-center gap-1.5 font-display text-3xl font-bold tracking-tight tabular-nums">
               {opsQuery.isLoading
                 ? "…"
                 : ops?.avgRating != null
-                  ? `${ops.avgRating.toFixed(1)} ★`
+                  ? (
+                      <>
+                        {ops.avgRating.toFixed(1)}
+                        <Star className="size-5 fill-star text-star" aria-hidden />
+                      </>
+                    )
                   : "—"}
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">
@@ -328,7 +349,7 @@ export function OverviewTab({
             </span>
           </div>
           <span className="w-fit rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground tabular-nums">
-            {ops?.unanswered.length ?? 0} awaiting reply
+            {ops?.unansweredCount ?? 0} awaiting reply
           </span>
         </div>
 
@@ -475,8 +496,9 @@ export function OverviewTab({
                         {rev.source} · {new Date(rev.review_date).toLocaleDateString()}
                       </p>
                     </div>
-                    <Badge variant="outline" className="shrink-0 tabular-nums text-warning">
-                      {rev.rating} ★
+                    <Badge variant="outline" className="inline-flex shrink-0 items-center gap-1 tabular-nums text-warning">
+                      <span>{rev.rating}</span>
+                      <Star className="size-3 fill-star text-star" aria-hidden />
                     </Badge>
                   </div>
                   {rev.review_text && (

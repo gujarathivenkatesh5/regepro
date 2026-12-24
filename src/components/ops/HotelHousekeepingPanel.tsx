@@ -187,6 +187,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                   <Button
                     size="sm"
                     variant="hero"
+                    disabled={setStayStatus.isPending}
                     onClick={() => setStayStatus.mutate({ id: r.id, status: "checked_in" })}
                   >
                     Check in
@@ -207,6 +208,7 @@ export function HousekeepingScreen({ businessId }: ModuleScreenProps) {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={setStayStatus.isPending}
                     onClick={() => {
                       setStayStatus.mutate({ id: r.id, status: "checked_out" });
                       setRoomLabel(`${typeName(r.room_type_id)} — after ${r.guest_name}`);

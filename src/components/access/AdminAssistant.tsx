@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Bot, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ const EXAMPLES = ["Why can't I add an API key?", "How can I increase my AI usage
 /** Read-only help assistant: explains access and points to the right screen; it never changes settings. */
 export function AdminAssistant({ open, onOpenChange, businessId, initial }: { open: boolean; onOpenChange: (o: boolean) => void; businessId: string | null; initial?: string }) {
   const ask = useServerFn(askAdminAssistant);
+  const navigate = useNavigate();
   const [q, setQ] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ answer: string; links: { id: string; title: string; href: string; kind: string }[] } | null>(null);
@@ -21,9 +23,24 @@ export function AdminAssistant({ open, onOpenChange, businessId, initial }: { op
     setBusy(true); setErr(null); setRes(null);
     try { setRes(await ask({ data: { question: question.trim(), businessId } })); } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   };
-  // Opened from search with a question: answer it straight away (once).
-  const asked = useRef(false);
-  useEffect(() => { if (open && initial && !asked.current) { asked.current = true; void run(initial); } }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened from search with a question: reset and answer when reopened with a new initial question.
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      asked.current = null;
+      return;
+    }
+    if (initial && asked.current !== initial) {
+      asked.current = initial;
+      setQ(initial);
+      void run(initial);
+    } else if (!initial && asked.current !== "") {
+      asked.current = "";
+      setQ("");
+      setRes(null);
+      setErr(null);
+    }
+  }, [open, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
@@ -41,7 +58,7 @@ export function AdminAssistant({ open, onOpenChange, businessId, initial }: { op
         {res && (
           <div className="space-y-3">
             <p className="whitespace-pre-line text-sm leading-relaxed">{res.answer}</p>
-            {res.links.length > 0 && <div className="flex flex-wrap gap-2">{res.links.map((l) => <Button key={l.id} size="sm" variant="glass" asChild><a href={l.href}>{l.title}</a></Button>)}</div>}
+            {res.links.length > 0 && <div className="flex flex-wrap gap-2">{res.links.map((l) => <Button key={l.id} size="sm" variant="glass" onClick={() => { onOpenChange(false); void navigate({ href: l.href }); }}>{l.title}</Button>)}</div>}
           </div>
         )}
       </DialogContent>

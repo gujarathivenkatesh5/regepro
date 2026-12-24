@@ -38,8 +38,9 @@ export function ReferralSettingsPanel() {
       return data as unknown as Analytics;
     },
   });
-  const [r, setR] = useState<ReferralSettings | null>(null);
-  useEffect(() => { if (limits.data) setR(limits.data.settings); }, [limits.data]);
+  const [draft, setDraft] = useState<ReferralSettings | null>(null);
+  useEffect(() => { if (limits.data) setDraft(null); }, [limits.data]);
+  const r = draft ?? limits.data?.settings;
 
   const save = useMutation({
     mutationFn: async (v: ReferralSettings) => {
@@ -47,12 +48,18 @@ export function ReferralSettingsPanel() {
       const { error } = await supabase.rpc("admin_save_loyalty_settings", { _s: body as never });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success("Referral settings saved"); void qc.invalidateQueries({ queryKey: LIMITS_KEY }); },
+    onSuccess: () => { toast.success("Referral settings saved"); setDraft(null); void qc.invalidateQueries({ queryKey: LIMITS_KEY }); },
     onError: (e) => toast.error(msg(e)),
   });
 
   if (limits.isLoading) return <div className="glass rounded-2xl p-5 text-sm text-muted-foreground">Loading…</div>;
-  if (limits.error || !limits.data || !r) return <div className="glass rounded-2xl p-5 text-sm text-destructive">Referral settings could not be loaded. You may not have permission to see them.</div>;
+  if (limits.error || !limits.data) return (
+    <div role="alert" className="alert-clear-error glass flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-5 text-sm">
+      <span>Referral settings could not be loaded. You may not have permission to see them.</span>
+      <Button size="sm" variant="outline" onClick={() => void limits.refetch()}>Retry</Button>
+    </div>
+  );
+  if (!r) return null;
   const can = limits.data.can_manage;
   const problems = referralSettingsProblems(r);
   const a = stats.data;
@@ -64,11 +71,11 @@ export function ReferralSettingsPanel() {
         <h2 className="text-lg font-semibold">Referral settings</h2>
         <p className="mt-1 text-sm text-muted-foreground">Limits for stamp-card "Share with a friend" on every business. Businesses choose their own bonuses inside these limits; the server checks them when an owner saves, when a friend joins and when bonuses are given at the counter. Lowering a limit never takes back stamps already given.</p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3 sm:col-span-2"><span className="text-sm font-medium">Share with a friend available</span><Switch checked={r.referrals_enabled} disabled={!can} onCheckedChange={(v) => setR({ ...r, referrals_enabled: v })} /></label>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border p-3 sm:col-span-2"><span className="text-sm font-medium">Share with a friend available</span><Switch checked={r.referrals_enabled} disabled={!can} onCheckedChange={(v) => setDraft({ ...r, referrals_enabled: v })} /></label>
           {REFERRAL_LIMITS.map((l) => (
             <div key={l.key} className="grid gap-1">
               <Label htmlFor={`rs-${l.key}`}>{l.label}</Label>
-              <Input id={`rs-${l.key}`} type="number" min={l.min} max={l.max} disabled={!can} value={r[l.key]} onChange={(e) => setR({ ...r, [l.key]: Math.round(Number(e.target.value)) })} />
+              <Input id={`rs-${l.key}`} type="number" min={l.min} max={l.max} disabled={!can} value={r[l.key]} onChange={(e) => setDraft({ ...r, [l.key]: Math.round(Number(e.target.value)) })} />
             </div>
           ))}
         </div>
@@ -83,7 +90,12 @@ export function ReferralSettingsPanel() {
           <div className="flex flex-wrap gap-1">{PERIODS.map((p) => <Button key={p.v} size="sm" variant={days === p.v ? "default" : "outline"} onClick={() => setDays(p.v)}>{p.l}</Button>)}</div>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Counts only — no customer names or numbers. "Friends joined" counts friends who opened a share link and got a card; shares that nobody opened aren't recorded.</p>
-        {stats.error ? <p className="mt-3 text-sm text-destructive">Analytics could not be loaded.</p> : !a || !t ? <div className="mt-3 h-24 animate-pulse rounded-xl bg-muted" /> : (
+        {stats.error ? (
+          <div role="alert" className="alert-clear-error mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>Analytics could not be loaded.</span>
+            <Button size="sm" variant="outline" onClick={() => void stats.refetch()}>Retry</Button>
+          </div>
+        ) : !a || !t ? <div className="mt-3 h-24 animate-pulse rounded-xl bg-muted" /> : (
           <>
             <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat label="Friends joined" value={t.joined} />
@@ -101,7 +113,7 @@ export function ReferralSettingsPanel() {
             <p className="mt-1 text-sm text-muted-foreground">{a.programs_with_sharing} open stamp cards have sharing switched on.</p>
             {a.businesses.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No referrals in this period.</p> : (
               <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full min-w-[640px] text-sm tabular-nums">
                   <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Business</th><th className="p-2 text-right">Joined</th><th className="p-2 text-right">Rewarded</th><th className="p-2 text-right">Waiting</th><th className="p-2 text-right">Rejected</th><th className="p-2 text-right">Bonus stamps</th></tr></thead>
                   <tbody>{a.businesses.map((b) => (
                     <tr key={b.business_id} className="border-t border-border">
@@ -120,5 +132,5 @@ export function ReferralSettingsPanel() {
 }
 
 function Stat({ label, value }: { label: string; value: number | string }) {
-  return <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{typeof value === "number" ? value.toLocaleString("en-IN") : value}</p></div>;
+  return <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{typeof value === "number" ? value.toLocaleString("en-IN") : value}</p></div>;
 }

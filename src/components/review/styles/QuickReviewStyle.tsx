@@ -1,6 +1,6 @@
 // Style 2: Quick Review — ultra-fast one-screen sprint for busy counters and walk-ins.
 import { useState } from "react";
-import { Check, ChevronDown, ChevronUp, Zap } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Plus, Zap } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { VoiceInput } from "@/components/manage/VoiceInput";
@@ -14,6 +14,7 @@ import type { ReviewWriterState } from "@/components/review/useReviewWriterState
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [expandChecklist, setExpandChecklist] = useState(false);
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setMoreOpen(true));
   const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
@@ -67,6 +68,25 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
           })}
         </div>
       )}
+
+      {s.withItems.map((svc) => (
+        <fieldset key={svc.id} className="grid gap-2 rounded-2xl border border-primary/25 bg-primary/[0.04] p-3">
+          <legend className="px-1 text-xs font-semibold text-primary">
+            Which {svc.name}? (optional)
+          </legend>
+          <div className="flex flex-wrap gap-1.5">
+            {[...new Set(svc.sub_services)].map((x) => {
+              const on = s.subs.includes(x);
+              return (
+                <button key={x} type="button" aria-pressed={on} onClick={() => s.toggleSub(x)} className={cn(chipBase, "min-h-8 px-2.5 text-xs", on ? chipOn : chipOff)}>
+                  {on && <Check className="size-3 text-primary" aria-hidden />}
+                  <span>{x}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
 
       <HighlightsSection s={s} compact initialCount={8} />
 
@@ -122,7 +142,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
           )}
           {s.visibleChecklist.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {s.visibleChecklist.slice(0, 8).map((c) => {
+              {(expandChecklist ? s.visibleChecklist : s.visibleChecklist.slice(0, 8)).map((c) => {
                 const on = s.ticked.includes(c.id);
                 return (
                   <button
@@ -136,6 +156,15 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
                   </button>
                 );
               })}
+              {s.visibleChecklist.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandChecklist((v) => !v)}
+                  className={cn(chipBase, chipOff, "min-h-8 px-2.5 text-xs text-primary")}
+                >
+                  <Plus className="size-3" aria-hidden /> {expandChecklist ? "Show fewer" : `Show all (${s.visibleChecklist.length})`}
+                </button>
+              )}
             </div>
           )}
           {s.hasTeamSection && (

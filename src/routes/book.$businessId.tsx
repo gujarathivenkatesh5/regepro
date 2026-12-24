@@ -136,7 +136,7 @@ function BookPage() {
   if (done) return (
     <PublicShell title={p.name}>
       <div className="glass rounded-2xl p-6 text-center"><CalendarCheck className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 text-lg font-semibold">{p.require_confirmation ? "Request sent" : "You're booked"}</p>
-        <p className="text-sm text-muted-foreground">Booking {done.number} · {date} at {slot}{guestMode ? ` · ${guests} guests` : ""}. {p.require_confirmation ? "The business will confirm with you." : ""}</p>{p.deposit_note && <p className="mt-2 text-sm">{p.deposit_note}</p>}
+        <p className="text-sm text-muted-foreground tabular-nums">Booking {done.number} · {date} at {slot}{guestMode ? ` · ${guests} guests` : ""}. {p.require_confirmation ? "The business will confirm with you." : ""}</p>{p.deposit_note && <p className="mt-2 text-sm">{p.deposit_note}</p>}
         <p className="mt-3 text-sm">Need to cancel? <Link className="underline" to="/booking/$token" params={{ token: done.cancel_token }}>Keep this link</Link> — it lets you cancel and frees the place.</p></div>
       <NextVisitLoopCard businessId={businessId} hideBookLink />
     </PublicShell>
@@ -147,7 +147,7 @@ function BookPage() {
         {p.note && <p className="text-sm text-muted-foreground">{p.note}</p>}
         {p.services.length > 0 && (
           <div className="grid gap-2"><p className="text-sm font-medium">Service</p>
-            <div className="grid gap-2 sm:grid-cols-2">{p.services.map((s) => <button type="button" key={s.name} onClick={() => { setService(s.name); setSlot(""); }} className={`rounded-xl border px-3 py-2 text-left text-sm ${service === s.name ? "border-primary bg-primary/10" : "border-border"}`}><span className="font-medium">{s.name}</span><span className="block text-xs text-muted-foreground">{s.minutes} min{s.price ? ` · ${formatMoney(s.price, p.currency || "INR")}` : ""}</span></button>)}</div></div>
+            <div className="grid gap-2 sm:grid-cols-2">{p.services.map((s) => <button type="button" key={s.name} aria-pressed={service === s.name} onClick={() => { setService(s.name); setSlot(""); }} className={`rounded-xl border px-3 py-2 text-left text-sm ${service === s.name ? "border-primary bg-primary/10" : "border-border"}`}><span className="font-medium">{s.name}</span><span className="block text-xs text-muted-foreground tabular-nums">{s.minutes} min{s.price ? ` · ${formatMoney(s.price, p.currency || "INR")}` : ""}</span></button>)}</div></div>
         )}
         {p.resources.length > 1 && (
           <div className="grid gap-1.5"><Label htmlFor="bk-res">With</Label>
@@ -156,17 +156,17 @@ function BookPage() {
         {guestMode && (
           <div className="grid gap-1.5"><Label htmlFor="bk-guests">Guests</Label>
             <Input id="bk-guests" type="number" min={1} max={p.max_guests} value={guests} onChange={(e) => { setGuests(Math.min(p.max_guests, Math.max(1, Number(e.target.value) || 1))); setSlot(""); }} />
-            <p className="text-xs text-muted-foreground">Up to {p.max_guests} guests per booking.</p></div>
+            <p className="text-xs text-muted-foreground tabular-nums">Up to {p.max_guests} guests per booking.</p></div>
         )}
         <div className="grid gap-1.5"><Label htmlFor="bk-date">Date</Label><Input id="bk-date" type="date" min={todayIn(tz)} max={addDays(todayIn(tz), p.days_ahead)} value={date} onChange={(e) => { setDate(e.target.value); setSlot(""); }} /></div>
         <div className="grid gap-2"><p className="text-sm font-medium">Free times</p>
           {availLoading ? <Loader2 className="animate-spin" /> : availError ? (
-            <div className="flex items-center gap-3 text-sm text-destructive">
+            <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
               <span>Couldn't check available times right now.</span>
               <Button type="button" variant="outline" size="sm" onClick={() => { void busyQ.refetch(); if (guestMode) void loadQ.refetch(); }}>Retry</Button>
             </div>
           ) : slots.length === 0 ? <p className="text-sm text-muted-foreground">No free times on this day. Try another date.</p> : (
-            <div className="flex flex-wrap gap-2">{slots.map((t) => { const l = left(t); return <button type="button" key={t} onClick={() => setSlot(t)} className={`rounded-lg border px-3 py-1.5 text-sm ${slot === t ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>{t}{l !== null && <span className="ml-1 text-xs opacity-80">· {l} left</span>}</button>; })}</div>
+            <div className="flex flex-wrap gap-2">{slots.map((t) => { const l = left(t); return <button type="button" key={t} aria-pressed={slot === t} onClick={() => setSlot(t)} className={`rounded-lg border px-3 py-1.5 text-sm tabular-nums ${slot === t ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>{t}{l !== null && <span className="ml-1 text-xs opacity-80">· {l} left</span>}</button>; })}</div>
           )}</div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5"><Label htmlFor="bk-name">Your name</Label><Input id="bk-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
@@ -174,8 +174,8 @@ function BookPage() {
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="bk-email">Email (optional)</Label><Input id="bk-email" type="email" maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="bk-notes">Anything we should know?</Label><Textarea id="bk-notes" rows={2} maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
         </div>
-        {err && <p className="text-sm text-destructive">{err}</p>}
-        <Button type="submit" variant="hero" disabled={busy || availLoading || availError || !slot}>{busy ? <Loader2 className="animate-spin" /> : <CalendarCheck />} Book {slot && `${date} ${slot}`}</Button>
+        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+        <Button type="submit" variant="hero" disabled={busy || availLoading || availError || !slot} className="tabular-nums">{busy ? <Loader2 className="animate-spin" /> : <CalendarCheck />} Book {slot && `${date} ${slot}`}</Button>
         <p className="text-center text-xs text-muted-foreground">Times are shown in the business's local time.</p>
       </form>
     </PublicShell>

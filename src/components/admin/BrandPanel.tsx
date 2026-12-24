@@ -34,7 +34,7 @@ function Card({ title, desc, children }: { title: string; desc?: string; childre
 /** Admin: our company's own contact numbers, brand QR codes, campaigns, tracking and enquiries. Never touches customer businesses. */
 export function BrandPanel() {
   const qc = useQueryClient();
-  const { data: saved } = useQuery(brandQuery);
+  const { data: saved, error: brandError, refetch: refetchBrand } = useQuery(brandQuery);
   const [f, setF] = useState<BrandSettings | null>(null);
   useEffect(() => { if (saved && !f) setF(saved); }, [saved, f]);
 
@@ -104,17 +104,23 @@ export function BrandPanel() {
 
   const origin = publicOrigin();
   const s = saved;
+  if (brandError) return <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-4 text-sm"><span>Could not load brand settings.</span><Button size="sm" variant="outline" onClick={() => void refetchBrand()}>Retry</Button></div>;
   if (!f || !s) return <div className="glass h-40 animate-pulse rounded-2xl" />;
   const n = brandNumbers(s);
   const signature = `${s.brand_name}\n${s.tagline}\nCall / WhatsApp: ${n.call ? displayPhone(n.call) : ""}\n${origin}`;
-  const social = `🚀 ${s.tagline}!\nMore Google reviews, smarter sales and a happier team — all in one app.\n📞 Call Our Marketing Team: ${n.call ? displayPhone(n.call) : ""}\n💬 WhatsApp: ${n.whatsapp ? waHref(n.whatsapp) : ""}\n👉 ${origin}/contact`;
-  const copy = (t: string) => { void navigator.clipboard.writeText(t); toast.success("Copied"); };
+  const social = `${s.tagline}!\nMore Google reviews, smarter sales and a happier team — all in one app.\nCall Our Marketing Team: ${n.call ? displayPhone(n.call) : ""}\nWhatsApp: ${n.whatsapp ? waHref(n.whatsapp) : ""}\n${origin}/contact`;
+  const copy = (t: string) => {
+    void navigator.clipboard.writeText(t).then(
+      () => toast.success("Copied"),
+      () => toast.error("Could not copy to clipboard"),
+    );
+  };
 
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["QR scans", stats.scans], ["Call clicks", stats.calls], ["WhatsApp clicks", stats.whatsapp], ["Enquiries", stats.enquiries]].map(([l, v]) => (
-          <div key={l} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l} · 30 days</p><p className="text-2xl font-bold">{v}</p></div>
+          <div key={l} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l} · 30 days</p><p className="text-2xl font-bold tabular-nums">{v}</p></div>
         ))}
       </div>
 
@@ -205,7 +211,7 @@ export function BrandPanel() {
         </div>
         {stats.perCampaign.length > 0 && (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[480px] text-sm">
+            <table className="w-full min-w-[480px] text-sm tabular-nums">
               <thead className="text-left text-muted-foreground"><tr><th className="py-2">Source</th><th>QR scans</th><th>Calls</th><th>WhatsApp</th><th>Enquiries</th></tr></thead>
               <tbody>{stats.perCampaign.map(([k, r]) => (
                 <tr key={k} className="border-t border-border"><td className="py-2">{k}</td><td>{r["qr_scan"] ?? 0}</td><td>{r["call_click"] ?? 0}</td><td>{r["whatsapp_click"] ?? 0}</td><td>{r["enquiry"] ?? 0}</td></tr>

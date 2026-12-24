@@ -49,15 +49,15 @@ export function AdminAccessBanner() {
   }
 
   return (
-    <div role="status" className="border-b border-destructive/60 bg-destructive/15 text-sm backdrop-blur">
+    <div role="status" className="alert-clear-error border-b text-sm backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-        <ShieldAlert className="size-4 shrink-0" aria-hidden />
+        <ShieldAlert className="size-4 shrink-0 text-destructive" aria-hidden />
         <span className="font-semibold">Admin Access Mode</span>
         <span>
           Managing <Link className="font-medium underline" to={adminAccessPath({ type: session.target_type, id: session.target_id })}>{session.target_label || session.target_id}</Link>
-          {" "}as Master Admin · {minutesLeft(session.expires_at)} min left · {session.actions} change{session.actions === 1 ? "" : "s"} recorded
+          {" "}as Master Admin · <span className="tabular-nums">{minutesLeft(session.expires_at)}</span> min left · <span className="tabular-nums">{session.actions}</span> change{session.actions === 1 ? "" : "s"} recorded
         </span>
-        <span className="hidden text-muted-foreground md:inline">Reason: {session.reason}</span>
+        <span className="hidden text-foreground/80 md:inline">Reason: {session.reason}</span>
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => void exit()}><LogOut /> Exit Admin Access</Button>
       </div>
     </div>

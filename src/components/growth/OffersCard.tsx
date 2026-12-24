@@ -46,9 +46,9 @@ export function OffersCard({ businessId, onCheckoutCode }: { businessId: string;
   }
   return (
     <section className="glass grid gap-4 rounded-2xl p-5 md:grid-cols-3">
-      <div>
+      <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Wallet className="size-5 text-primary" /> Wallet</h2>
-        <p className="mt-1 text-2xl font-bold">{formatInr(s.wallet_paise)}</p>
+        <p className="mt-1 text-2xl font-bold tabular-nums">{formatInr(s.wallet_paise)}</p>
         <p className="text-xs text-muted-foreground">Credit you can use towards your next plan payment. Not cash.</p>
         {s.tier && <p className="mt-2 text-sm">Loyalty tier: <Badge variant="secondary">{s.tier.name}</Badge>{s.tier.discount_percent > 0 ? ` · ${s.tier.discount_percent}% loyalty benefit` : ""}</p>}
       </div>
@@ -58,7 +58,7 @@ export function OffersCard({ businessId, onCheckoutCode }: { businessId: string;
           <p className="mt-1 text-sm text-muted-foreground">Share your link. When a new business pays for a plan, you get {formatInr(s.referrer_reward_paise)} wallet credit{s.referee_discount_paise ? ` and they get ${formatInr(s.referee_discount_paise)} off` : ""}.</p>
           <div className="mt-2 flex gap-2">
             <Input readOnly aria-label="Your referral link" value={link} className="text-xs" />
-            <Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"))}><Copy /></Button>
+            <Button size="icon" variant="glass" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(link).then(() => toast.success("Link copied"), () => toast.error("Could not copy link"))}><Copy /></Button>
             {waShare && (
               <Button size="icon" variant="hero" aria-label="Share on WhatsApp" asChild>
                 <a href={waShare} target="_blank" rel="noreferrer"><MessageCircle /></a>

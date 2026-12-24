@@ -31,6 +31,7 @@ export function OneClickReviewStyle({ s }: { s: ReviewWriterState }) {
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const btnShape = buttonAppearanceClass(s.props.buttonStyle ?? "rounded");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [expandServices, setExpandServices] = useState(false);
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setDetailsOpen(true));
   const showDetailsToggle = cfg.showOptionalDetails || s.hasTeamSection;
 
@@ -102,7 +103,7 @@ export function OneClickReviewStyle({ s }: { s: ReviewWriterState }) {
             <div className="flex flex-wrap justify-center gap-1.5">
               {cfg.quickVibes.map((vibe, idx) => (
                 <button
-                  key={vibe}
+                  key={`${idx}-${vibe}`}
                   type="button"
                   disabled={busy}
                   onClick={() => s.submitOneClick(vibe)}
@@ -158,7 +159,7 @@ export function OneClickReviewStyle({ s }: { s: ReviewWriterState }) {
                 What did you visit for? (optional)
               </legend>
               <div className="flex flex-wrap gap-1.5">
-                {services.slice(0, 14).map((svc) => {
+                {(expandServices ? services : services.slice(0, 14)).map((svc) => {
                   const on = s.serviceIds.includes(svc.id);
                   return (
                     <button
@@ -173,6 +174,15 @@ export function OneClickReviewStyle({ s }: { s: ReviewWriterState }) {
                     </button>
                   );
                 })}
+                {services.length > 14 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandServices((v) => !v)}
+                    className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}
+                  >
+                    {expandServices ? "Show fewer" : `Show all (${services.length})`}
+                  </button>
+                )}
               </div>
             </fieldset>
           )}

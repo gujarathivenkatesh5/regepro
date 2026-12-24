@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,9 +34,11 @@ const fmtLim = (v: number | null | undefined) => (v == null ? "∞" : String(v))
 export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved }: { initial: PlanInput; isNew: boolean; customBusinessId?: string | null; onClose: () => void; onSaved: () => void }) {
   const save = useServerFn(savePlan);
   const parsedInit = parsePlanDescription(initial.description);
+  const fid = useRef(0);
+  const toItems = (bullets: string[]) => bullets.map((text) => ({ id: `f-${++fid.current}`, text }));
   const [p, setP] = useState<PlanInput>(initial);
   const [tagline, setTagline] = useState(parsedInit.tagline);
-  const [featuresList, setFeaturesList] = useState<string[]>(parsedInit.bullets);
+  const [featuresList, setFeaturesList] = useState<{ id: string; text: string }[]>(() => toItems(parsedInit.bullets));
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const num = (v: string) => (v.trim() === "" ? null : Math.max(0, Number(v) || 0));
@@ -52,14 +55,14 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
     const match = PUBLIC_PLANS.find((x) => x.id === p.id || (x.id === "professional" && p.id === "pro") || (x.id === "free" && p.id === "trial"));
     if (!match) { toast.error("No default suggestions for this custom plan"); return; }
     if (!tagline.trim()) setTagline(match.tagline);
-    setFeaturesList([...match.features]);
+    setFeaturesList(toItems(match.features));
     toast.success("Loaded suggestions — edit, reorder, add, or remove any line before saving.");
   };
   async function submit() {
     if (sending.current) return; // a second click before the first save finishes must not create a second plan
     if (!p.name.trim()) { toast.error("Give the plan a name"); return; }
     sending.current = true; setBusy(true);
-    const description = formatPlanDescription(tagline, featuresList);
+    const description = formatPlanDescription(tagline, featuresList.map((x) => x.text));
     try { await save({ data: { plan: { ...p, description, name: p.name.replace(/\s+/g, " ").trim() }, isNew, customBusinessId: customBusinessId ?? null } }); toast.success("Plan saved"); onSaved(); onClose(); }
     catch (e) { toast.error(errorMessage(e)); }
     sending.current = false; setBusy(false);
@@ -86,7 +89,7 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
           <div className="grid gap-2 rounded-xl border border-border bg-muted/20 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-medium">Custom display feature list <span className="font-normal text-muted-foreground">({featuresList.filter((x) => x.trim()).length} items · unlimited)</span></p>
+                <p className="text-sm font-medium">Custom display feature list <span className="font-normal tabular-nums text-muted-foreground">({featuresList.filter((x) => x.text.trim()).length} items · unlimited)</span></p>
                 <p className="text-xs text-muted-foreground">Add one separate input per bullet shown on /pricing and Plan &amp; billing. Auto-generated limit lines and hardcoded defaults are hidden.</p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -96,7 +99,7 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
                 {featuresList.length > 0 && (
                   <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setFeaturesList([])}>Clear all</Button>
                 )}
-                <Button type="button" size="sm" variant="hero" onClick={() => setFeaturesList((prev) => [...prev, ""])}><Plus className="size-3.5" /> Add feature</Button>
+                <Button type="button" size="sm" variant="hero" onClick={() => setFeaturesList((prev) => [...prev, { id: `f-${++fid.current}`, text: "" }])}><Plus className="size-3.5" /> Add feature</Button>
               </div>
             </div>
             {featuresList.length === 0 ? (
@@ -104,17 +107,17 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
             ) : (
               <div className="grid max-h-64 gap-2 overflow-y-auto pr-1">
                 {featuresList.map((item, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5">
-                    <span className="w-6 shrink-0 text-right font-mono text-xs text-muted-foreground">{idx + 1}.</span>
+                  <div key={item.id} className="flex items-center gap-1.5">
+                    <span className="w-6 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{idx + 1}.</span>
                     <Input
                       aria-label={`Feature ${idx + 1}`}
                       placeholder="e.g. Unlimited Google review QR posters"
-                      value={item}
-                      onChange={(e) => setFeaturesList((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                      value={item.text}
+                      onChange={(e) => setFeaturesList((prev) => prev.map((v) => (v.id === item.id ? { ...v, text: e.target.value } : v)))}
                     />
                     <Button type="button" size="icon" variant="ghost" aria-label={`Move feature ${idx + 1} up`} disabled={idx === 0} onClick={() => moveFeature(idx, -1)}><ArrowUp className="size-3.5" /></Button>
                     <Button type="button" size="icon" variant="ghost" aria-label={`Move feature ${idx + 1} down`} disabled={idx === featuresList.length - 1} onClick={() => moveFeature(idx, 1)}><ArrowDown className="size-3.5" /></Button>
-                    <Button type="button" size="icon" variant="ghost" className="text-destructive" aria-label={`Remove feature ${idx + 1}`} onClick={() => setFeaturesList((prev) => prev.filter((_, i) => i !== idx))}><Trash2 className="size-3.5" /></Button>
+                    <Button type="button" size="icon" variant="ghost" className="text-destructive" aria-label={`Remove feature ${idx + 1}`} onClick={() => setFeaturesList((prev) => prev.filter((v) => v.id !== item.id))}><Trash2 className="size-3.5" /></Button>
                   </div>
                 ))}
               </div>
@@ -131,11 +134,11 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
             <div className="grid gap-1.5"><Label htmlFor="pl-pos">Order</Label><Input id="pl-pos" inputMode="numeric" value={p.position} onChange={(e) => setP({ ...p, position: Math.max(0, Number(e.target.value) || 0) })} /></div>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={p.is_public ?? true} onChange={(e) => setP({ ...p, is_public: e.target.checked })} /> Shown on public pricing</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={p.tax_included ?? true} onChange={(e) => setP({ ...p, tax_included: e.target.checked })} /> GST included</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={p.api_access ?? false} onChange={(e) => setP({ ...p, api_access: e.target.checked })} /> API access</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={p.white_label ?? false} onChange={(e) => setP({ ...p, white_label: e.target.checked })} /> White-label</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={p.grandfather_existing ?? true} onChange={(e) => setP({ ...p, grandfather_existing: e.target.checked })} /> Grandfather existing buyers</label>
+            <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={p.is_public ?? true} onCheckedChange={(c) => setP({ ...p, is_public: c === true })} /> Shown on public pricing</label>
+            <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={p.tax_included ?? true} onCheckedChange={(c) => setP({ ...p, tax_included: c === true })} /> GST included</label>
+            <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={p.api_access ?? false} onCheckedChange={(c) => setP({ ...p, api_access: c === true })} /> API access</label>
+            <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={p.white_label ?? false} onCheckedChange={(c) => setP({ ...p, white_label: c === true })} /> White-label</label>
+            <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={p.grandfather_existing ?? true} onCheckedChange={(c) => setP({ ...p, grandfather_existing: c === true })} /> Grandfather existing buyers</label>
           </div>
           <div>
             <p className="mb-1 text-sm font-medium">Limits <span className="font-normal text-muted-foreground">(leave empty for unlimited)</span></p>
@@ -151,10 +154,10 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
             </div>
           </div>
           <div>
-            <label className="mb-1 flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={allFeatures} onChange={(e) => setP({ ...p, features: e.target.checked ? null : FEATURE_KEYS.map((f) => f.key) })} /> Includes every feature</label>
+            <label className="mb-1 flex cursor-pointer items-center gap-2 text-sm font-medium"><Checkbox checked={allFeatures} onCheckedChange={(c) => setP({ ...p, features: c === true ? null : FEATURE_KEYS.map((f) => f.key) })} /> Includes every feature</label>
             {!allFeatures && <div className="grid gap-1 sm:grid-cols-3">{FEATURE_KEYS.map((f) => (
-              <label key={f.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={p.features?.includes(f.key) ?? false}
-                onChange={(e) => setP({ ...p, features: e.target.checked ? [...(p.features ?? []), f.key] : (p.features ?? []).filter((x) => x !== f.key) })} />{f.label}</label>))}</div>}
+              <label key={f.key} className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={p.features?.includes(f.key) ?? false}
+                onCheckedChange={(c) => setP({ ...p, features: c === true ? [...(p.features ?? []), f.key] : (p.features ?? []).filter((x) => x !== f.key) })} />{f.label}</label>))}</div>}
           </div>
         </div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="hero" disabled={busy} onClick={() => void submit()}>{busy && <Loader2 className="animate-spin" />} Save plan</Button></DialogFooter>
@@ -166,7 +169,7 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
 export function PlansAdminPanel() {
   const qc = useQueryClient();
   const list = useServerFn(listPlansAdmin); const save = useServerFn(savePlan); const del = useServerFn(deletePlan); const canDel = useServerFn(canDeletePlans);
-  const { data, isLoading, error } = useQuery({ queryKey: ["admin-plans"], queryFn: () => list() });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["admin-plans"], queryFn: () => list() });
   const { data: perms } = useQuery({ queryKey: ["admin-plans-can-delete"], queryFn: () => canDel() });
   const [edit, setEdit] = useState<{ plan: PlanInput; isNew: boolean } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -217,7 +220,12 @@ export function PlansAdminPanel() {
     setPending(null);
   }
   if (isLoading) return <Loader2 className="animate-spin" />;
-  if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (error || !data) return (
+    <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+      <span>{errorMessage(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   const canDelete = perms?.canDelete === true;
   const live = data.filter((p) => p.status !== "archived");
   const standard = live.filter((p) => !p.is_custom);
@@ -241,7 +249,7 @@ export function PlansAdminPanel() {
     );
   };
   const Table = ({ rows }: { rows: PlanRow[] }) => (
-    <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-sm">
+    <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-sm tabular-nums">
       <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan &amp; description</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Limits summary</th><th>Features</th><th>Used by</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
@@ -260,12 +268,12 @@ export function PlansAdminPanel() {
     <div className="grid grid-cols-1 gap-4">
       <SectionCard title="Subscription plans" description="Prices, trials, limits and features for each plan. Checkout and limits read from here. Changing a plan never deletes a business's data or staff. Two plans of the same type and currency can't share a name."
         actions={<Button size="sm" variant="hero" onClick={() => setEdit({ plan: blank(), isNew: true })}><Plus /> New plan</Button>}>
-        <Table rows={standard} />
+        {standard.length ? <Table rows={standard} /> : <p className="text-sm text-muted-foreground">No subscription plans yet.</p>}
       </SectionCard>
       {dupGroups.length > 0 && (
         <SectionCard title="Possible duplicate plans" description="Plans with the same name (copies included). Nothing is removed automatically: keep, archive or delete each one yourself. Plans with subscriptions or payments can only be archived.">
           <div className="grid gap-4">{dupGroups.map((g) => (
-            <div key={g.map((r) => r.id).join()} className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm">
+            <div key={g.map((r) => r.id).join()} className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan ID</th><th>Name</th><th>Billing</th><th>Price</th><th>Currency</th><th>Status</th><th>Created</th><th>Subscriptions</th><th /></tr></thead>
               <tbody>{g.map((r) => (
                 <tr key={r.id} className="border-t border-border">

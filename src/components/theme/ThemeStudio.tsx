@@ -22,6 +22,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
+  contrastRatio,
+} from "@/lib/theme";
+import {
+  ConfirmActionDialog,
+} from "@/components/ui/confirm-dialog";
+import {
   exportThemeJson,
   SAFE_FONTS,
   THEME_CATALOG,
@@ -74,6 +80,7 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
   });
   const [importText, setImportText] = useState("");
   const [showImport, setShowImport] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const filtered = useMemo(() => {
@@ -158,8 +165,9 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
 
       {showImport && (
         <div className="grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4">
-          <Label>Paste Theme JSON (strictly validated — unsafe CSS/scripts rejected)</Label>
+          <Label htmlFor="theme-import-json">Paste Theme JSON (strictly validated — unsafe CSS/scripts rejected)</Label>
           <Textarea
+            id="theme-import-json"
             rows={4}
             placeholder='{"name":"My Theme","mode":"dark","tokens":{"colors":{...}}}'
             value={importText}
@@ -213,6 +221,11 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        {filtered.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+            No preset themes match your filter.
+          </p>
+        ) : (
         <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-5">
           {filtered.map((t) => (
             <button
@@ -242,6 +255,7 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {/* Live Editor + Device Preview */}
@@ -502,7 +516,7 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                     className="mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold"
                     style={{
                       background: tokens.colors.primary,
-                      color: mode === "dark" ? "#0b1120" : "#ffffff",
+                      color: contrastRatio(tokens.colors.primary, "#ffffff") >= 4.5 ? "#ffffff" : "#0b1120",
                     }}
                   >
                     Primary Action
@@ -520,7 +534,13 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                         className="grid aspect-square place-items-center rounded-full text-[10px]"
                         style={
                           i <= 3
-                            ? { background: tokens.colors.primary, color: "#0b1120" }
+                            ? {
+                                background: tokens.colors.primary,
+                                color:
+                                  contrastRatio(tokens.colors.primary, "#ffffff") >= 4.5
+                                    ? "#ffffff"
+                                    : "#0b1120",
+                              }
                             : { border: `1px solid ${tokens.colors.border}` }
                         }
                       >
@@ -537,6 +557,14 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
 
       {/* Saved Custom Themes & Version History */}
       {q.isLoading && <Loader2 className="size-4 animate-spin text-primary" />}
+      {q.isError && (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs">
+          <span>Saved themes could not be loaded.</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
       {(q.data?.themes ?? []).length > 0 && (
         <div className="grid gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -587,14 +615,9 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                     <Button
                       size="icon"
                       variant="ghost"
+                      disabled={busy}
                       aria-label={`Delete ${t.name}`}
-                      onClick={() =>
-                        void run(
-                          () =>
-                            delFn({ data: { businessId, themeId: t.id } }).then(() => undefined),
-                          "Deleted",
-                        )
-                      }
+                      onClick={() => setConfirmDeleteId(t.id)}
                     >
                       <Trash2 className="size-3.5 text-destructive" />
                     </Button>
@@ -632,6 +655,22 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
           </div>
         </div>
       )}
+
+      <ConfirmActionDialog
+        open={confirmDeleteId !== null}
+        onOpenChange={(next) => !next && setConfirmDeleteId(null)}
+        title="Delete saved theme?"
+        description="This removes the draft theme from this business. You can still restore published versions below."
+        confirmLabel="Delete theme"
+        destructive
+        busy={busy}
+        onConfirm={async () => {
+          const id = confirmDeleteId;
+          if (!id) return;
+          await run(() => delFn({ data: { businessId, themeId: id } }).then(() => undefined), "Deleted");
+          setConfirmDeleteId(null);
+        }}
+      />
     </div>
   );
 }

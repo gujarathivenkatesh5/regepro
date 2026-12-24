@@ -113,8 +113,8 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
     tagUid: "",
     tagSecret: "",
     challengeNonce: "",
-    lat: "17.3850",
-    lng: "78.4867",
+    lat: "",
+    lng: "",
     accuracy: "12",
     gpsGranted: true,
   });
@@ -231,6 +231,12 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
       title="Smart NFC + GPS Attendance & Anti-Fraud Control Center"
       description="Two-factor physical workplace verification: registered NFC tag + one-time challenge token AND fresh, accurate GPS inside the authorized branch geofence."
     >
+      {q.error && (
+        <div role="alert" className="alert-clear-destructive mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+          <span>{q.error instanceof Error ? q.error.message : "Could not load NFC attendance data."}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="alert-clear-info mb-4 rounded-xl border p-3.5 text-xs">
         <strong className="font-semibold">Platform honesty:</strong> Standard browsers support
         foreground GPS verification. Full native NFC reading uses Android NFC Reader Mode or iOS
@@ -326,23 +332,26 @@ export function SmartNfcAttendancePanel({ businessId }: { businessId: string }) 
               }
             />
           </div>
-          <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
             <span>Require NFC tag</span>
             <Switch
+              className="shrink-0"
               checked={ruleForm.requireNfc}
               onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireNfc: c })}
             />
           </label>
-          <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
             <span>Require GPS geofence</span>
             <Switch
+              className="shrink-0"
               checked={ruleForm.requireGps}
               onCheckedChange={(c) => setRuleForm({ ...ruleForm, requireGps: c })}
             />
           </label>
-          <label className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-xs">
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
             <span>Approved field zone</span>
             <Switch
+              className="shrink-0"
               checked={ruleForm.isFieldZone}
               onCheckedChange={(c) => setRuleForm({ ...ruleForm, isFieldZone: c })}
             />

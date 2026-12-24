@@ -7,11 +7,15 @@ export function usePeopleRefs(businessId: string) {
     queryKey: ["people-refs", businessId],
     queryFn: async () => {
       const [branches, departments, roles, shifts] = await Promise.all([
-        supabase.from("branches").select("id, name, latitude, longitude, geofence_m, is_active").eq("business_id", businessId).order("position"),
+        supabase.from("branches").select("id, name, latitude, longitude, geofence_m, is_active").eq("business_id", businessId).is("deleted_at", null).is("archived_at", null).order("position"),
         supabase.from("departments").select("id, name, branch_id").eq("business_id", businessId).order("position"),
         supabase.from("business_roles").select("*").eq("business_id", businessId).order("created_at"),
         supabase.from("shifts").select("*").eq("business_id", businessId).order("start_time"),
       ]);
+      if (branches.error) throw branches.error;
+      if (departments.error) throw departments.error;
+      if (roles.error) throw roles.error;
+      if (shifts.error) throw shifts.error;
       return {
         branches: branches.data ?? [],
         departments: departments.data ?? [],

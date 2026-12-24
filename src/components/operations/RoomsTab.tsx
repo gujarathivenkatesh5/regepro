@@ -37,7 +37,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<"open" | "all">("open");
   const from = today();
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["ops", "rooms", businessId],
     queryFn: async () => {
       const [t, r] = await Promise.all([
@@ -72,6 +72,7 @@ export function RoomsTab({ businessId }: { businessId: string }) {
     onSuccess: invalidate,
     onError: (e) => toast.error(errMsg(e)),
   });
+  if (error) return <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm"><span>Could not load rooms and reservations.</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <p className="text-muted-foreground">Loading…</p>;
   const days = Array.from({ length: 14 }, (_, i) =>
     new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10),
@@ -378,8 +379,9 @@ function RoomTypes({
                 </span>
                 <span className="flex items-center gap-2">
                   <Input
+                    key={`rooms-${t.id}-${t.rooms_count}`}
                     type="number"
-                    className="h-8 w-20"
+                    className="h-8 w-20 tabular-nums"
                     defaultValue={t.rooms_count}
                     aria-label="Rooms"
                     onBlur={(e) =>
@@ -392,8 +394,9 @@ function RoomTypes({
                   />{" "}
                   rooms
                   <Input
+                    key={`rate-${t.id}-${t.base_rate}`}
                     type="number"
-                    className="h-8 w-24"
+                    className="h-8 w-24 tabular-nums"
                     defaultValue={Number(t.base_rate)}
                     aria-label="Rate per night"
                     onBlur={(e) =>
@@ -406,6 +409,7 @@ function RoomTypes({
                   />{" "}
                   {bizLocale.symbol}
                   <Switch
+                    className="shrink-0"
                     checked={t.is_active}
                     onCheckedChange={(v) => upd.mutate({ id: t.id, patch: { is_active: v } })}
                     aria-label={`${t.name} bookable`}

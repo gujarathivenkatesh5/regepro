@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney, type QuoteItem } from "@/lib/crm-rules";
 
@@ -23,20 +24,30 @@ export const Route = createFileRoute("/_authenticated/quote/$quoteId")({
 
 function QuotePrint() {
   const { quoteId } = Route.useParams();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["quote-print", quoteId],
     queryFn: async () => {
-      const { data: q } = await supabase.from("quotations").select("*").eq("id", quoteId).maybeSingle();
+      const { data: q, error: qErr } = await supabase.from("quotations").select("*").eq("id", quoteId).maybeSingle();
+      if (qErr) throw qErr;
       if (!q) return null;
       const [b, c, l] = await Promise.all([
         supabase.from("businesses").select("name, location, phone, logo_url, business_email").eq("id", q.business_id).maybeSingle(),
-        q.customer_id ? supabase.from("customers").select("name, phone, email, company, address").eq("id", q.customer_id).maybeSingle() : Promise.resolve({ data: null }),
-        q.lead_id ? supabase.from("leads").select("name, phone, email").eq("id", q.lead_id).maybeSingle() : Promise.resolve({ data: null }),
+        q.customer_id ? supabase.from("customers").select("name, phone, email, company, address").eq("id", q.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+        q.lead_id ? supabase.from("leads").select("name, phone, email").eq("id", q.lead_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       ]);
+      if (b.error) throw b.error;
+      if (c.error) throw c.error;
+      if (l.error) throw l.error;
       return { q, b: b.data, to: c.data ?? (l.data ? { ...l.data, company: "", address: "" } : null) };
     },
   });
   if (isLoading) return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
+  if (error) return (
+    <div className="space-y-3 p-10 text-center">
+      <p className="text-sm text-destructive">{errorMessage(error)}</p>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   if (!data) return <div className="p-10 text-center">This quotation isn't available to you.</div>;
   const { q, b, to } = data;
   const items = (q.items as QuoteItem[]) ?? [];
@@ -46,8 +57,8 @@ function QuotePrint() {
         <Button variant="hero" onClick={() => window.print()}><Printer /> Print or save as PDF</Button>
       </div>
       <article className="mx-auto max-w-3xl rounded-2xl border border-border bg-card p-8 text-card-foreground print:rounded-none print:border-0">
-        <header className="flex items-start justify-between gap-4">
-          <div>
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
             {b?.logo_url && <img src={b.logo_url} alt="" className="mb-2 h-12 w-auto" />}
             <h1 className="text-xl font-bold">{b?.name}</h1>
             <p className="text-sm text-muted-foreground">{[b?.location, b?.phone, b?.business_email].filter(Boolean).join(" · ")}</p>
@@ -67,7 +78,7 @@ function QuotePrint() {
           </section>
         )}
         {q.title && <h2 className="mt-6 font-semibold">{q.title}</h2>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full text-sm">
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[540px] tabular-nums text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Price</th><th className="py-2 text-right">Tax</th><th className="py-2 text-right">Amount</th></tr></thead>
           <tbody>
             {items.map((i, n) => (
@@ -81,7 +92,7 @@ function QuotePrint() {
             ))}
           </tbody>
         </table></div>
-        <dl className="ml-auto mt-4 grid w-64 grid-cols-2 gap-1 text-sm">
+        <dl className="ml-auto mt-4 grid w-64 grid-cols-2 gap-1 tabular-nums text-sm">
           <dt>Subtotal</dt><dd className="text-right">{formatMoney(Number(q.subtotal), q.currency)}</dd>
           {Number(q.discount) > 0 && <><dt>Discount</dt><dd className="text-right">− {formatMoney(Number(q.discount), q.currency)}</dd></>}
           <dt>Tax</dt><dd className="text-right">{formatMoney(Number(q.tax_total), q.currency)}</dd>

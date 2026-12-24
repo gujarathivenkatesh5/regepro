@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Globe, Image as ImageIcon, LayoutGrid, Save, Sparkles, TrendingUp } from "lucide-react";
+import { Globe, Image as ImageIcon, LayoutGrid, Save, Sparkles, Star, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,6 +94,12 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
 
   return (
     <div className="space-y-4">
+      {q.error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{q.error instanceof Error ? q.error.message : "Could not load growth studio."}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Customers</p>
@@ -113,7 +119,7 @@ export function GrowthExpansionHub({ businessId }: { businessId: string }) {
         </div>
         <div className="rounded-xl border border-border bg-card p-3">
           <p className="text-xs text-muted-foreground">Avg Rating</p>
-          <p className="text-2xl font-bold tabular-nums">{m?.avgRating ?? 0} ★</p>
+          <p className="flex items-center gap-1.5 text-2xl font-bold tabular-nums">{m?.avgRating ?? 0} <Star className="size-4 fill-primary text-primary" aria-hidden="true" /></p>
         </div>
       </div>
 

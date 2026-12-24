@@ -168,11 +168,11 @@ function StayPage() {
           </div>
         </div>
         {n <= 0 ? (
-          <p className="text-destructive">Check-out must be after check-in.</p>
+          <p role="alert" className="text-destructive">Check-out must be after check-in.</p>
         ) : isFetching ? (
           <p className="text-muted-foreground">Checking rooms…</p>
         ) : error ? (
-          <p className="text-destructive">{(error as Error).message}</p>
+          <p role="alert" className="text-destructive">{(error as Error).message}</p>
         ) : avail.length === 0 ? (
           <p className="text-muted-foreground">No rooms are listed yet.</p>
         ) : (
@@ -183,6 +183,7 @@ function StayPage() {
                 <li key={a.room_type_id}>
                   <button
                     type="button"
+                    aria-pressed={pick === a.room_type_id}
                     disabled={!fits}
                     onClick={() => setPick(a.room_type_id)}
                     className={`glass w-full overflow-hidden rounded-2xl p-3 text-left disabled:opacity-50 ${pick === a.room_type_id ? "ring-2 ring-primary" : ""}`}
@@ -198,17 +199,17 @@ function StayPage() {
                     <p className="flex items-center gap-2 font-medium">
                       <BedDouble className="size-4" /> {a.name}
                     </p>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground tabular-nums">
                       Up to {a.capacity} guests · {money(a.base_rate)} / night
                     </p>
-                    <p className="text-sm">
+                    <p className="text-sm tabular-nums">
                       {a.free > 0 ? `${a.free} free for these dates` : "Fully booked"}
                     </p>
                     {a.description && (
                       <p className="mt-1 text-xs text-muted-foreground">{a.description}</p>
                     )}
                     {fits && (
-                      <p className="mt-1 text-sm font-semibold">
+                      <p className="mt-1 text-sm font-semibold tabular-nums">
                         {money(stayTotal(a.base_rate, rooms, checkIn, checkOut))} for {n} night
                         {n > 1 ? "s" : ""}
                       </p>

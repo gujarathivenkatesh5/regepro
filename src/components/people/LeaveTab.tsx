@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { SectionCard, SimpleSelect, downloadCsv } from "@/components/manage/shared";
 import { supabase } from "@/integrations/supabase/client";
 import { can, LEAVE_TYPES, leaveDays, type PermissionSet } from "@/lib/people-rules";
@@ -14,8 +15,10 @@ const TYPE = Object.fromEntries(LEAVE_TYPES.map((t) => [t.value, t.label])) as R
 export function LeaveTab({ businessId, perms }: { businessId: string; perms: PermissionSet }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState("pending");
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const key = ["leave", businessId, status];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       let q = supabase.from("leave_requests").select("*").eq("business_id", businessId).order("start_date", { ascending: false }).limit(300);
@@ -28,12 +31,19 @@ export function LeaveTab({ businessId, perms }: { businessId: string; perms: Per
   });
   const approve = can(perms, "leave.approve");
 
-  async function decide(id: string, ok: boolean) {
-    const note = ok ? "" : prompt("Reason (optional)") ?? "";
+  async function decide(id: string, ok: boolean, note = "") {
+    setBusy(true);
     const { error } = await supabase.rpc("decide_leave", { _id: id, _approve: ok, _note: note });
-    if (error) toast.error(errorText(error)); else { toast.success(ok ? "Leave approved" : "Leave rejected"); qc.invalidateQueries({ queryKey: ["leave", businessId] }); qc.invalidateQueries({ queryKey: ["attendance", businessId] }); }
+    setBusy(false);
+    if (error) toast.error(errorText(error)); else { setRejectId(null); toast.success(ok ? "Leave approved" : "Leave rejected"); qc.invalidateQueries({ queryKey: ["leave", businessId] }); qc.invalidateQueries({ queryKey: ["attendance", businessId] }); }
   }
 
+  if (error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{errorText(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const name = (id: string) => data.staff.find((s) => s.id === id)?.full_name ?? "Former staff";
 
@@ -59,14 +69,28 @@ export function LeaveTab({ businessId, perms }: { businessId: string; perms: Per
               </div>
               {l.status === "pending" && approve ? (
                 <div className="flex gap-1">
-                  <Button size="sm" variant="glass" onClick={() => decide(l.id, true)}><Check /> Approve</Button>
-                  <Button size="sm" variant="ghost" onClick={() => decide(l.id, false)}><X /> Reject</Button>
+                  <Button size="sm" variant="glass" disabled={busy} onClick={() => decide(l.id, true)}><Check /> Approve</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRejectId(l.id)}><X /> Reject</Button>
                 </div>
               ) : <Badge variant={l.status === "approved" ? "default" : "secondary"}>{l.status}</Badge>}
             </li>
           ))}
         </ul>
       )}
+      <ConfirmActionDialog
+        open={!!rejectId}
+        onOpenChange={(open) => { if (!open) setRejectId(null); }}
+        title="Reject leave request?"
+        description="Add an optional note so the staff member knows why."
+        confirmLabel="Reject leave"
+        destructive
+        busy={busy}
+        requireReason
+        minReasonLength={0}
+        reasonLabel="Reason (optional)"
+        reasonPlaceholder="Schedule coverage unavailable…"
+        onConfirm={async (note) => { if (rejectId) await decide(rejectId, false, note); }}
+      />
     </SectionCard>
   );
 }

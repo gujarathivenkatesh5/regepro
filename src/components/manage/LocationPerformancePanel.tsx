@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -26,12 +26,32 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
   });
   // Platform choices come from what was actually recorded, so new platforms appear without a code change.
   const [seen, setSeen] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setSeen({});
+  }, [businessId]);
+  useEffect(() => {
+    const locs = report.data?.locations;
+    if (!locs?.length) return;
+    setSeen((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const l of locs) {
+        for (const p of l.platforms) {
+          const label = p.platform_name || p.platform_key;
+          if (next[p.platform_key] !== label) {
+            next[p.platform_key] = label;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [report.data]);
   const platformsNow = useMemo(() => {
     const map: Record<string, string> = { ...seen };
     for (const l of report.data?.locations ?? []) for (const p of l.platforms) map[p.platform_key] = p.platform_name || p.platform_key;
     return map;
   }, [report.data, seen]);
-  if (Object.keys(platformsNow).length > Object.keys(seen).length) setSeen(platformsNow);
 
   if (report.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading location performance…</p>;
   if (report.isError) return <div role="alert" className="grid gap-2"><p>{report.error.message}</p><Button className="w-fit" variant="tile" onClick={() => void report.refetch()}>Retry location performance</Button></div>;
@@ -60,7 +80,7 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         <div className="grid gap-1.5"><Label htmlFor="locrep-to">To</Label><Input id="locrep-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full min-w-[720px] tabular-nums text-sm">
           <caption className="sr-only">Review sessions by location</caption>
           <thead><tr className="text-left text-muted-foreground"><th className="py-2">Location</th>{!businessId && <th>Business</th>}<th>Sessions</th><th>Generated</th><th>Copied</th><th>Platform opens</th><th>Reported submitted</th><th>Session conversion</th><th><span className="sr-only">Platforms</span></th></tr></thead>
           <tbody>
@@ -85,7 +105,7 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         {!rows.length && <p className="py-3 text-sm text-muted-foreground">No review sessions recorded for this selection yet.</p>}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Session conversion = sessions where the customer reported submitting ÷ all sessions for that location. Sessions from before locations were set up appear under “No location recorded”.</p>
-      {!businessId && businesses.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] text-sm"><caption className="mb-2 text-left font-semibold">Location use by business</caption><thead><tr className="text-left text-muted-foreground"><th>Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
+      {!businessId && businesses.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] tabular-nums text-sm"><caption className="mb-2 text-left font-semibold">Location use by business</caption><thead><tr className="text-left text-muted-foreground"><th>Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
     </SectionCard>
   );
 }

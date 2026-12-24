@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { downloadCsv, SectionCard, SimpleSelect, Stat } from "@/components/manage/shared";
+import { readAllPages } from "@/lib/complete-read";
 import { opts, type Row } from "@/components/module/RecordTable";
 import { has, StatusBadge, useCurrency, useStaffOptions, useStaffNames, type ModuleProps } from "./common";
 import { db, errorMessage } from "@/lib/db";
@@ -157,11 +158,11 @@ export function AutomationsScreen({ businessId, perms }: ModuleProps) {
     <div className="grid gap-4">
       <SectionCard title="Automations" description="When something happens, check conditions, then run actions — now or after a delay. Each event runs an automation only once. Delayed steps and webhooks run every 15 minutes."
         actions={write ? <Button size="sm" variant="hero" onClick={() => setEdit("new")}><Plus /> New automation</Button> : undefined}>
-        {(data?.autos ?? []).length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No automations yet. Example: “New 1–2★ review → notify the owner and create a task”.</p> : (
+        {(data?.autos ?? []).length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No automations yet. Example: “New 1–2 star review → notify the owner and create a task”.</p> : (
           <ul className="divide-y divide-border rounded-xl border border-border">{data!.autos.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEdit(a)}><p className="font-medium">{String(a["name"])}</p><p className="text-xs text-muted-foreground">When: {TRIGGERS.find((t) => t.value === a["trigger_event"])?.label} · {(a["actions"] as Act[]).length} action(s) · ran {String(a["run_count"])} times</p></button>
-              <Switch aria-label={`Turn ${String(a["name"])} on or off`} disabled={!write} checked={!!a["active"]} onCheckedChange={(c) => toggle(a, c)} />
+              <Switch className="shrink-0" aria-label={`Turn ${String(a["name"])} on or off`} disabled={!write} checked={!!a["active"]} onCheckedChange={(c) => toggle(a, c)} />
             </li>))}</ul>
         )}
       </SectionCard>
@@ -230,10 +231,20 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient(); const currency = useCurrency(businessId);
   const [cfg, setCfg] = useState<ReportConfig>({ dataset: "invoices", from: new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10), groupBy: "status", metric: "count" });
   const ds = REPORT_DATASETS.find((d) => d.id === cfg.dataset)!;
-  const { data: rows, isLoading, error } = useQuery({ queryKey: ["report", businessId, cfg.dataset, cfg.from, cfg.to], queryFn: async () => {
-    const { data, error: e } = await db.from(ds.table).select(ds.select).eq("business_id", businessId).gte(ds.date, cfg.from).lte(ds.date, ds.dateIsTimestamp ? `${cfg.to}T23:59:59` : cfg.to).limit(10000);
-    if (e) throw e; return (data ?? []) as Record<string, unknown>[];
-  } });
+  const { data: rows, isLoading, error } = useQuery({
+    queryKey: ["report", businessId, cfg.dataset, cfg.from, cfg.to],
+    queryFn: () =>
+      readAllPages<Record<string, unknown>>((from, to) =>
+        db
+          .from(ds.table)
+          .select(ds.select)
+          .eq("business_id", businessId)
+          .gte(ds.date, cfg.from)
+          .lte(ds.date, ds.dateIsTimestamp ? `${cfg.to}T23:59:59` : cfg.to)
+          .order("id")
+          .range(from, to),
+      ),
+  });
   const result = useMemo(() => runReport(rows ?? [], cfg), [rows, cfg]);
   const saved = useQuery({ queryKey: ["saved-reports", businessId], queryFn: async () => {
     const { data: rows, error: e } = await db.from("saved_reports").select("*").eq("business_id", businessId).order("name");
@@ -261,7 +272,7 @@ export function ReportsScreen({ businessId, perms }: ModuleProps) {
         {error ? <p className="text-sm text-destructive">You can't see this data.</p> : isLoading ? <Loader2 className="animate-spin" /> : result.rows.length === 0 ? <p className="text-sm text-muted-foreground">No records in this period.</p> : (
           <div className="grid gap-2">
             <Stat label="Total" value={fmt(result.total)} />
-            {result.rows.map((r) => <div key={r.key} className="grid grid-cols-[180px_1fr_120px] items-center gap-2 text-sm"><span className="truncate">{r.key}</span><div className="h-3 rounded-full bg-secondary"><div className="h-3 rounded-full bg-primary" style={{ width: `${result.max ? (r.value / result.max) * 100 : 0}%` }} /></div><span className="text-right">{fmt(r.value)}</span></div>)}
+            {result.rows.map((r) => <div key={r.key} className="grid grid-cols-1 items-center gap-1 text-sm sm:grid-cols-[180px_1fr_120px] sm:gap-2"><span className="truncate">{r.key}</span><div className="h-3 rounded-full bg-secondary"><div className="h-3 rounded-full bg-primary" style={{ width: `${result.max ? (r.value / result.max) * 100 : 0}%` }} /></div><span className="text-right tabular-nums">{fmt(r.value)}</span></div>)}
           </div>
         )}
       </SectionCard>

@@ -54,8 +54,8 @@ function Board() {
           {data.counters.map((c) => (
             <div key={c.id} className="glass rounded-3xl p-8 text-center">
               <p className="text-2xl font-semibold">{c.name}</p>
-              <p className="my-4 font-mono text-8xl font-bold text-primary">{c.now ?? "—"}</p>
-              <p className="text-lg text-muted-foreground">{c.waiting} waiting</p>
+              <p className="my-4 break-words font-mono text-8xl font-bold tabular-nums text-primary">{c.now ?? "—"}</p>
+              <p className="text-lg text-muted-foreground tabular-nums">{c.waiting} waiting</p>
             </div>
           ))}
         </div>

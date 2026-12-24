@@ -19,7 +19,7 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
   const month = new Date().toISOString().slice(0, 7);
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["crm-followups", businessId],
     queryFn: async () => {
       const [acts, leads, customers, quotes, targets] = await Promise.all([
@@ -29,6 +29,11 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         supabase.from("quotations").select("id, status, total").eq("business_id", businessId).eq("status", "sent"),
         supabase.from("sales_targets").select("staff_id, amount").eq("business_id", businessId).eq("month", month),
       ]);
+      if (acts.error) throw acts.error;
+      if (leads.error) throw leads.error;
+      if (customers.error) throw customers.error;
+      if (quotes.error) throw quotes.error;
+      if (targets.error) throw targets.error;
       return {
         acts: acts.data ?? [], leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })), customers: customers.data ?? [],
         quotes: quotes.data ?? [], targets: targets.data ?? [],
@@ -48,6 +53,12 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
     if (error) toast.error(error.message); else { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["crm-refs", businessId] }); }
   }
 
+  if (error || refs.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load CRM overview."}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const { team, currency } = refs.data;
   const now = new Date();
@@ -116,8 +127,8 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         <SectionCard title="Sales settings">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="flex items-start gap-3 text-sm">
-              <Switch checked={refs.data.autoAssign} onCheckedChange={(v) => saveSettings({ auto_assign: v })} aria-label="Auto-assign new leads" />
-              <span><span className="font-medium">Auto-assign new leads (round robin)</span><br /><span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span></span>
+              <Switch className="mt-0.5 shrink-0" checked={refs.data.autoAssign} onCheckedChange={(v) => saveSettings({ auto_assign: v })} aria-label="Auto-assign new leads" />
+              <span className="min-w-0"><span className="font-medium">Auto-assign new leads (round robin)</span><br /><span className="text-muted-foreground">Unassigned leads go in turn to active team members whose role can “work on leads assigned to them” (same branch when set).</span></span>
             </label>
             <CustomerDeletePolicySetting businessId={businessId} />
             <SimpleSelect id="crm-cur" label="Currency" value={currency} onChange={(v) => saveSettings({ currency: v })} className="max-w-[200px]" options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />

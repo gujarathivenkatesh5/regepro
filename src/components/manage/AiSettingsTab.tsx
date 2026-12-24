@@ -287,9 +287,9 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
               ))}
             </div>
           </div>
-          <label className="mt-1 flex items-center justify-between rounded-xl border border-border p-3 text-sm">
+          <label className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Allow mixed languages & English-letter styles (e.g. Tenglish, Hinglish)
-            <Switch checked={f.allowMixed} onCheckedChange={(v) => setF({ ...f, allowMixed: v })} />
+            <Switch className="shrink-0" checked={f.allowMixed} onCheckedChange={(v) => setF({ ...f, allowMixed: v })} />
           </label>
         </fieldset>
 
@@ -347,6 +347,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Customers may change language{" "}
             <Switch
+              className="shrink-0"
               checked={allowLangChoice}
               onCheckedChange={setAllowLangChoice}
             />
@@ -354,6 +355,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Customers may change the style{" "}
             <Switch
+              className="shrink-0"
               checked={f.allowToneChoice}
               onCheckedChange={(v) => setF({ ...f, allowToneChoice: v })}
             />
@@ -361,6 +363,7 @@ export function AiSettingsTab({ businessId }: { businessId: string }) {
           <label className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
             Customers may change the length{" "}
             <Switch
+              className="shrink-0"
               checked={f.allowLengthChoice}
               onCheckedChange={(v) => setF({ ...f, allowLengthChoice: v })}
             />

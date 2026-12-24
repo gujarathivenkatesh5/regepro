@@ -227,9 +227,10 @@ export function AdTrackingAdminPanel() {
   if (q.error || !data) {
     return (
       <SectionCard title="Ad Pixels & Tracking">
-        <p className="text-sm text-destructive">
-          {q.error instanceof Error ? q.error.message : "Master Admin access required."}
-        </p>
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{q.error instanceof Error ? q.error.message : "Master Admin access required."}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
       </SectionCard>
     );
   }
@@ -333,7 +334,7 @@ export function AdTrackingAdminPanel() {
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionCard title="Revenue & Conversions by Platform">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[420px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Platform</th><th>Events</th><th>Purchases</th><th>Verified Revenue</th></tr>
                   </thead>
@@ -356,7 +357,7 @@ export function AdTrackingAdminPanel() {
 
             <SectionCard title="Traffic Channels">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[360px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Channel</th><th>Events</th><th>Verified Revenue</th></tr>
                   </thead>
@@ -508,7 +509,7 @@ export function AdTrackingAdminPanel() {
         <TabsContent value="attribution" className="grid gap-4">
           <SectionCard title="Campaign Attribution Breakdown">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
+              <table className="w-full min-w-[640px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr><th className="py-2">UTM Source</th><th>Campaign</th><th>Events</th><th>Leads</th><th>Registrations</th><th>Paid</th><th>Revenue</th></tr>
                 </thead>
@@ -561,7 +562,7 @@ export function AdTrackingAdminPanel() {
             }
           >
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left text-xs">
+              <table className="w-full min-w-[780px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr>
                     <th className="py-2">Date</th><th>Platform</th><th>Campaign</th><th>Impr.</th><th>Clicks</th>
@@ -606,9 +607,9 @@ export function AdTrackingAdminPanel() {
                   key={`${issue.code}-${idx}`}
                   className={`flex items-start gap-2 rounded-xl border p-3 ${
                     issue.severity === "critical"
-                      ? "border-destructive/40 bg-destructive/10 text-destructive"
+                      ? "alert-clear-error"
                       : issue.severity === "warning"
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                        ? "alert-clear-warning"
                         : "border-border bg-secondary/20 text-foreground"
                   }`}
                 >
@@ -679,7 +680,7 @@ export function AdTrackingAdminPanel() {
             }
           >
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] text-left text-xs">
+              <table className="w-full min-w-[700px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr><th className="py-2">Time</th><th>Platform</th><th>Event</th><th>Status</th><th>HTTP</th><th>Error</th><th /></tr>
                 </thead>

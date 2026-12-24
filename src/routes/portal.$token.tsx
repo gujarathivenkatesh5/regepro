@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { CheckCircle2, FileSignature, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,14 @@ function ClientPortalPage() {
   const [signerEmail, setSignerEmail] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setDoc(initial);
+    setSignerName(initial?.customer_name ?? "");
+    setSignerEmail("");
+    setAgreed(false);
+    setBusy(false);
+  }, [initial, token]);
 
   if (!doc) {
     return (
@@ -126,7 +135,7 @@ function ClientPortalPage() {
           </p>
         )}
         {doc.expires_at && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             Valid until {new Date(doc.expires_at).toLocaleDateString()}
           </p>
         )}
@@ -138,7 +147,7 @@ function ClientPortalPage() {
             <CheckCircle2 className="size-5" /> Electronically signed by {doc.signer_name}
           </p>
           {doc.signed_at && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground tabular-nums">
               Timestamp: {new Date(doc.signed_at).toUTCString()}
             </p>
           )}
@@ -182,14 +191,16 @@ function ClientPortalPage() {
             </div>
           )}
           <label className="flex items-start gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              className="mt-0.5"
+            <Checkbox
+              className="mt-0.5 shrink-0"
               checked={agreed}
-              onChange={(e) => setAgreed(e.target.checked)}
+              onCheckedChange={(v) => setAgreed(v === true)}
+              aria-label="Agree to electronic signature"
             />
-            I agree that my typed name constitutes my legally binding electronic signature and will
-            be sealed with a SHA-256 audit hash.
+            <span>
+              I agree that my typed name constitutes my legally binding electronic signature and will
+              be sealed with a SHA-256 audit hash.
+            </span>
           </label>
           <Button type="submit" variant="hero" disabled={busy || !signerName.trim()}>
             {busy && <Loader2 className="animate-spin" />} Sign &amp; seal document

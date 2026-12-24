@@ -48,7 +48,7 @@ export function FinancePanel() {
       return renewalsDue(all, 15);
     },
   });
-  const rows = payments.data ?? [];
+  const rows = useMemo(() => payments.data ?? [], [payments.data]);
   const totals = useMemo(() => ({
     paid: rows.filter((r) => r.status === "paid").reduce((a, r) => a + r.amount_paise, 0),
     failed: rows.filter((r) => r.status === "failed").length,
@@ -59,24 +59,43 @@ export function FinancePanel() {
     const header = ["Date", "Business", "Plan", "Months", "Amount (INR)", "Status", "Razorpay payment", "Paid until"];
     const esc = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
     const lines = rows.map((r) => [r.created_at, r.business_name, r.plan_id, r.months, (r.amount_paise / 100).toFixed(2), r.status, r.rzp_payment_id ?? "", r.period_end ?? ""].map(esc).join(","));
+    const url = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[header.map(esc).join(","), ...lines].join("\n")], { type: "text/csv" }));
+    a.href = url;
     a.download = `plan-payments-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
+    URL.revokeObjectURL(url);
   }
 
+  const anyError = payments.error || bills.error || renewals.error;
   return (
     <div className="space-y-4">
+      {anyError && (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>{anyError instanceof Error ? anyError.message : "Some finance data could not be loaded."}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (payments.error) void payments.refetch();
+              if (bills.error) void bills.refetch();
+              if (renewals.error) void renewals.refetch();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Collected (last 500)", formatInr(totals.paid)], ["Waiting for payment", totals.pending], ["Failed", totals.failed],
           ["Bills outstanding", formatInr(Math.round((bills.data ?? []).reduce((a, b) => a + Number(b.amount) + Number(b.tax), 0) * 100))]].map(([l, v]) => (
-          <div key={String(l)} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 font-display text-2xl font-bold">{v}</p></div>
+          <div key={String(l)} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 font-display text-2xl font-bold tabular-nums">{v}</p></div>
         ))}
       </div>
       <section className="glass rounded-2xl p-4">
         <h3 className="font-semibold">Renewals due in the next 15 days</h3>
         {(renewals.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
-          <ul className="mt-2 grid gap-1 text-sm">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
+          <ul className="mt-2 grid gap-1 text-sm tabular-nums">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
         )}
       </section>
       <div className="flex items-center justify-between">
@@ -84,7 +103,7 @@ export function FinancePanel() {
         <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
       </div>
       <div className="glass overflow-x-auto rounded-2xl">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full min-w-[760px] text-sm tabular-nums">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Business</th><th className="p-3">Plan</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Paid until</th></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No plan payments yet.</td></tr>}

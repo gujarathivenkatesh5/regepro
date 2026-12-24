@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, Lightbulb, Loader2, Printer, Sparkles } from "lucide-react";
+import { Copy, Lightbulb, Loader2, Printer, Sparkles, Star } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -21,7 +21,7 @@ export function InsightsTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const analyze = useServerFn(analyzeReviews);
   const [busy, setBusy] = useState(false);
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["insights-data", businessId],
     queryFn: async () => {
       const [inbox, feedback, drafts, saved] = await Promise.all([
@@ -115,12 +115,23 @@ export function InsightsTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/60 px-4 py-3 print:hidden">
+      {isError && (
+        <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+          <span>Review insights data could not be loaded cleanly.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card px-5 py-3.5 shadow-[var(--shadow-card)] print:hidden">
         <div className="min-w-0">
           <p className="text-sm font-semibold">Shareable reputation report</p>
-          <p className="text-xs text-muted-foreground">
-            Reply rate: <span className="font-semibold text-foreground">{replyRate}%</span>
-            {avgRating !== null ? ` · Average rating: ${avgRating}★` : ""}
+          <p className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <span>Reply rate: <span className="font-semibold text-foreground">{replyRate}%</span></span>
+            {avgRating !== null && (
+              <span className="inline-flex items-center gap-1">
+                · Average rating: <span className="font-semibold text-foreground">{avgRating}</span>
+                <Star className="size-3.5 fill-star text-star" aria-hidden />
+              </span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -141,7 +152,10 @@ export function InsightsTab({ businessId }: { businessId: string }) {
 
       <SectionCard title="Rating trend" description="Reviews per month and average rating, from your reviews inbox.">
         {trend.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No reviews in the inbox yet.</p>
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-alt/50 px-4 py-10 text-center">
+            <p className="text-sm font-medium text-foreground">No reviews in the inbox yet</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">Sync Google reviews or import a CSV under Review platforms to visualize monthly rating trends.</p>
+          </div>
         ) : (
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -159,14 +173,31 @@ export function InsightsTab({ businessId }: { businessId: string }) {
       </SectionCard>
 
       <div className="grid gap-3 md:grid-cols-3">
-        {lists.map(([title, items]) => (
-          <div key={title} className="glass rounded-2xl p-4">
-            <h3 className="text-sm font-semibold">{title}</h3>
-            {items.length === 0 ? <p className="mt-2 text-xs text-muted-foreground">No data yet.</p> : (
-              <ul className="mt-2 grid gap-1 text-sm">{items.map(([k, v]) => <li key={k} className="flex justify-between gap-2"><span className="truncate">{k}</span><span className="text-muted-foreground">{v}</span></li>)}</ul>
-            )}
-          </div>
-        ))}
+        {lists.map(([title, items]) => {
+          const maxCount = Math.max(1, ...items.map(([, v]) => v));
+          return (
+            <div key={title} className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+              <h3 className="text-sm font-semibold">{title}</h3>
+              {items.length === 0 ? (
+                <p className="mt-3 text-xs text-muted-foreground">No data yet.</p>
+              ) : (
+                <ul className="mt-3 grid gap-2.5 text-sm">
+                  {items.map(([k, v]) => (
+                    <li key={k} className="space-y-1">
+                      <div className="flex justify-between gap-2 text-xs sm:text-sm">
+                        <span className="truncate font-medium">{k}</span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{v}</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
+                        <div className="h-full rounded-full bg-primary/80" style={{ width: `${Math.max(8, Math.round((v / maxCount) * 100))}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <SectionCard
@@ -178,16 +209,16 @@ export function InsightsTab({ businessId }: { businessId: string }) {
           <p className="text-sm text-muted-foreground">Run an analysis to see themes and improvement ideas.</p>
         ) : (
           <div className="grid gap-4">
-            <p className="text-sm">{insights.summary}</p>
+            <p className="text-sm leading-relaxed">{insights.summary}</p>
             <div className="grid gap-3 md:grid-cols-2">
               {([["What customers appreciate", insights.positiveThemes], ["What customers complain about", insights.negativeThemes], ["Often mentioned", insights.frequentlyMentioned], ["Improvement ideas", insights.opportunities]] as const).map(([t, list]) => (
-                <div key={t} className="rounded-xl border border-border p-3">
+                <div key={t} className="rounded-xl border border-border/70 bg-surface-alt/40 p-3.5">
                   <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Lightbulb className="size-4 text-primary" /> {t}</h4>
                   {list.length ? <ul className="mt-2 grid gap-1 text-sm">{list.map((x) => <li key={x}>• {x}</li>)}</ul> : <p className="mt-2 text-xs text-muted-foreground">Nothing clear yet.</p>}
                 </div>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">Based on {insights.basedOn} reviews/feedback · {new Date(insights.createdAt).toLocaleString()}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">Based on {insights.basedOn} reviews/feedback · {new Date(insights.createdAt).toLocaleString()}</p>
           </div>
         )}
       </SectionCard>

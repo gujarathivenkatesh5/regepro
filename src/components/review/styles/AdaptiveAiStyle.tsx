@@ -1,6 +1,6 @@
 // Style 9: Adaptive AI Journey — dynamically chooses the cleanest flow blend from business category,
 // catalog size, rating, and customer responses using adaptiveFlowPlan() in src/lib/review-page-styles.ts.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { adaptiveFlowPlan } from "@/lib/review-page-styles";
 import { QuickReviewStyle } from "@/components/review/styles/QuickReviewStyle";
@@ -11,11 +11,11 @@ import { VoiceReviewStyle } from "@/components/review/styles/VoiceReviewStyle";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function AdaptiveAiStyle({ s }: { s: ReviewWriterState }) {
-  const [voiceSupported] = useState(() => {
-    if (typeof window === "undefined") return false;
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  useEffect(() => {
     const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
-    return Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition);
-  });
+    setVoiceSupported(Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition));
+  }, []);
 
   const plan = useMemo(
     () =>

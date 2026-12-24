@@ -435,7 +435,7 @@ function MovementDialog({
 }
 
 export function StockScreen({ businessId }: ModuleProps) {
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["stock", businessId],
     queryFn: async () => {
       const [m, p, w, lv] = await Promise.all([
@@ -452,6 +452,10 @@ export function StockScreen({ businessId }: ModuleProps) {
         db.from("warehouses").select("id, name").eq("business_id", businessId),
         db.from("stock_levels").select("*").eq("business_id", businessId),
       ]);
+      if (m.error) throw m.error;
+      if (p.error) throw p.error;
+      if (w.error) throw w.error;
+      if (lv.error) throw lv.error;
       return {
         moves: (m.data ?? []) as Row[],
         products: (p.data ?? []) as Row[],
@@ -460,6 +464,7 @@ export function StockScreen({ businessId }: ModuleProps) {
       };
     },
   });
+  if (error) return <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const pn = new Map(data.products.map((p) => [p.id, p]));
   const wn = new Map(data.wh.map((w) => [w.id, String(w["name"])]));
@@ -651,7 +656,7 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
   const write = has(perms, "purchasing.manage");
   const currency = useCurrency(businessId);
   const key = ["purchase_orders", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [po, sup, wh] = await Promise.all([
@@ -664,6 +669,9 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
         db.from("suppliers").select("id, name").eq("business_id", businessId).order("name"),
         db.from("warehouses").select("id, name").eq("business_id", businessId).order("name"),
       ]);
+      if (po.error) throw po.error;
+      if (sup.error) throw sup.error;
+      if (wh.error) throw wh.error;
       return {
         po: (po.data ?? []) as Po[],
         sup: (sup.data ?? []) as { id: string; name: string }[],
@@ -679,6 +687,7 @@ export function PurchaseOrdersScreen({ businessId, perms }: ModuleProps) {
     void qc.invalidateQueries({ queryKey: ["product-options", businessId] });
     void qc.invalidateQueries({ queryKey: ["finance-dash", businessId] });
   };
+  if (error) return <div role="alert" className="glass flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const sn = new Map(data.sup.map((s) => [s.id, s.name]));
   return (
@@ -847,8 +856,10 @@ function PoEditor({
     onClose();
   }
   async function requestApproval() {
-    if (!po) return;
+    if (!po || busy) return;
+    setBusy(true);
     const { error } = await db.rpc("request_po_approval", { _id: po.id });
+    setBusy(false);
     if (error) toast.error(errorMessage(error));
     else {
       toast.success("Sent for approval");
@@ -857,11 +868,13 @@ function PoEditor({
     }
   }
   async function cancel() {
-    if (!po || !confirm(`Cancel ${po.number}?`)) return;
+    if (!po || busy || !confirm(`Cancel ${po.number}?`)) return;
+    setBusy(true);
     const { error } = await db
       .from("purchase_orders")
       .update({ status: "cancelled" })
       .eq("id", po.id);
+    setBusy(false);
     if (error) toast.error(errorMessage(error));
     else {
       onSaved();
@@ -980,7 +993,7 @@ function PoEditor({
           {po &&
             canWrite &&
             ["draft", "approved", "pending_approval", "ordered"].includes(po.status) && (
-              <Button variant="ghost" className="mr-auto text-destructive" onClick={cancel}>
+              <Button variant="ghost" className="mr-auto text-destructive" disabled={busy} onClick={cancel}>
                 Cancel order
               </Button>
             )}

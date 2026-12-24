@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Building2, Layers, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -56,6 +57,7 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
   const [deptHead, setDeptHead] = useState("");
   const [deptBranch, setDeptBranch] = useState(WHOLE);
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ kind: "branch"; item: Branch } | { kind: "department"; item: Department } | null>(null);
 
   async function saveBranch(e: FormEvent) {
     e.preventDefault();
@@ -88,11 +90,8 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
     if (error) toast.error(error.message); else refresh();
   }
 
-  async function removeBranch(b: Branch) {
-    if (!confirm(`Move branch "${b.name}" to the Archive & Recycle Center? QR codes that belong only to this branch are removed with it.`)) return;
-    const now = new Date().toISOString();
-    const { error } = await supabase.from("branches").update({ is_active: false, deleted_at: now, deletion_reason: "Removed from Organisation" }).eq("id", b.id);
-    if (error) toast.error(error.message); else { toast.success("Branch moved to Archive & Recycle Center"); refresh(); }
+  function removeBranch(b: Branch) {
+    setPendingDelete({ kind: "branch", item: b });
   }
 
   async function addDepartment(e: FormEvent) {
@@ -119,10 +118,25 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
     if (error) toast.error(error.message); else refresh();
   }
 
-  async function removeDepartment(d: Department) {
-    if (!confirm(`Remove the department "${d.name}"?`)) return;
-    const { error } = await supabase.from("departments").delete().eq("id", d.id);
-    if (error) toast.error(error.message); else { toast.success("Department removed"); refresh(); }
+  function removeDepartment(d: Department) {
+    setPendingDelete({ kind: "department", item: d });
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setBusy(true);
+    if (pendingDelete.kind === "branch") {
+      const now = new Date().toISOString();
+      const { error } = await supabase.from("branches").update({ is_active: false, deleted_at: now, deletion_reason: "Removed from Organisation" }).eq("id", pendingDelete.item.id);
+      setBusy(false);
+      if (error) toast.error(error.message);
+      else { toast.success("Branch moved to Archive & Recycle Center"); setPendingDelete(null); refresh(); }
+    } else {
+      const { error } = await supabase.from("departments").delete().eq("id", pendingDelete.item.id);
+      setBusy(false);
+      if (error) toast.error(error.message);
+      else { toast.success("Department removed"); setPendingDelete(null); refresh(); }
+    }
   }
 
   async function changePlan(planId: string) {
@@ -224,13 +238,13 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
             {data.branches.map((b) => (
               <li key={b.id} className="rounded-xl border border-border p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold">{b.name}</p>
                     <p className="text-sm text-muted-foreground">{[b.location_type === "branch" ? "" : locationTypeLabel(b.location_type, b.custom_type), b.city, b.phone].filter(Boolean).join(" · ") || "No details yet"}</p>
                     {b.opening_hours && <p className="text-xs text-muted-foreground">{b.opening_hours}</p>}
                     <p className="text-xs text-muted-foreground">{b.latitude != null ? `Attendance area: ${b.geofence_m} m radius` : "Attendance area not set"}</p>
                   </div>
-                  <Switch checked={b.is_active} onCheckedChange={() => toggleBranch(b)} aria-label={`${b.name} active`} />
+                  <Switch className="shrink-0" checked={b.is_active} onCheckedChange={() => toggleBranch(b)} aria-label={`${b.name} active`} />
                 </div>
                 <div className="mt-3 flex gap-1">
                   <Button size="sm" variant="ghost" onClick={() => {
@@ -274,12 +288,12 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
           <ul className="mt-4 divide-y divide-border rounded-xl border border-border">
             {data.departments.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-medium">{d.name}</p>
                   <p className="text-xs text-muted-foreground">{branchName(d.branch_id)}{d.head_name ? ` · Head: ${d.head_name}` : ""}</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={d.is_active} onCheckedChange={() => toggleDepartment(d)} aria-label={`${d.name} active`} />
+                <div className="flex shrink-0 items-center gap-2">
+                  <Switch className="shrink-0" checked={d.is_active} onCheckedChange={() => toggleDepartment(d)} aria-label={`${d.name} active`} />
                   <Button size="icon" variant="ghost" onClick={() => removeDepartment(d)} aria-label={`Remove ${d.name}`}><Trash2 /></Button>
                 </div>
               </li>
@@ -287,6 +301,22 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
           </ul>
         )}
       </section>
+      <ConfirmActionDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title={pendingDelete?.kind === "branch" ? "Move branch to Archive?" : "Remove department?"}
+        description={
+          pendingDelete?.kind === "branch"
+            ? `Move branch "${pendingDelete.item.name}" to the Archive & Recycle Center? QR codes that belong only to this branch are removed with it.`
+            : pendingDelete
+              ? `Remove the department "${pendingDelete.item.name}"?`
+              : ""
+        }
+        confirmLabel={pendingDelete?.kind === "branch" ? "Archive branch" : "Remove"}
+        destructive
+        busy={busy}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

@@ -88,7 +88,7 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
   const openRecord = (h: { public_id: string; entity_type: string; label: string }) => {
     remember(h);
     setOpen(false);
-    window.location.assign(recordPath(h.entity_type as EntityType, h.public_id));
+    void navigate({ href: recordPath(h.entity_type as EntityType, h.public_id) });
   };
 
   const frequent = [...recent].sort((a, b) => (b.hits ?? 0) - (a.hits ?? 0)).slice(0, 4);
@@ -113,8 +113,15 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)} aria-label="Quick navigation (Ctrl+K)" title="Search records, IDs and shortcuts (Ctrl+K)">
-        <Search /> <span className="hidden lg:inline">Search</span> <kbd className="ml-1 hidden rounded border border-border px-1 text-[10px] text-muted-foreground lg:inline">Ctrl K</kbd>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 rounded-lg border-border bg-surface-alt px-2.5 text-muted-foreground hover:bg-surface-high/70 hover:text-foreground"
+        onClick={() => setOpen(true)}
+        aria-label="Quick navigation (Ctrl+K)"
+        title="Search records, IDs and shortcuts (Ctrl+K)"
+      >
+        <Search className="size-4" /> <span className="hidden md:inline">Search…</span> <kbd className="ml-1 hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline">Ctrl K</kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl overflow-hidden p-0">

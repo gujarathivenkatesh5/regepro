@@ -40,17 +40,18 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
         )?.website ?? "",
       ),
   });
-  const { data: audits } = useQuery({
+  const { data: audits, error: auditsErr, refetch: refetchAudits } = useQuery({
     queryKey: ["seo-audits", businessId],
-    queryFn: async () =>
-      ((
-        await db
-          .from("seo_audits")
-          .select("*")
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false })
-          .limit(20)
-      ).data ?? []) as Row[],
+    queryFn: async () => {
+      const { data: rows, error } = await db
+        .from("seo_audits")
+        .select("*")
+        .eq("business_id", businessId)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      return (rows ?? []) as Row[];
+    },
   });
   const [url, setUrl] = useState("");
   const [pages, setPages] = useState("10");
@@ -113,6 +114,12 @@ export function SeoAuditScreen({ businessId, perms }: ModuleProps) {
           </p>
         )}
       </SectionCard>
+      {auditsErr && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{errorMessage(auditsErr)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetchAudits()}>Retry</Button>
+        </div>
+      )}
       {cur && (
         <SectionCard
           title={`Result — ${String(cur["url"])}`}
@@ -656,13 +663,13 @@ export function ListingsScreen({ businessId, perms }: ModuleProps) {
   const { data: master } = useQuery({
     queryKey: ["biz-master", businessId],
     queryFn: async () => {
-      const d = (
-        await db
-          .from("businesses")
-          .select("name, phone, address, city, website")
-          .eq("id", businessId)
-          .maybeSingle()
-      ).data as Record<string, string> | null;
+      const { data, error } = await db
+        .from("businesses")
+        .select("name, phone, address, city, website")
+        .eq("id", businessId)
+        .maybeSingle();
+      if (error) throw error;
+      const d = data as Record<string, string> | null;
       return {
         name: d?.["name"] ?? "",
         phone: d?.["phone"] ?? "",

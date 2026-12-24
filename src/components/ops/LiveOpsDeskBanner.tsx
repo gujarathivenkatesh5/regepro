@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   AlertTriangle,
+  ArrowUpRight,
   BedDouble,
   BellRing,
   Boxes,
@@ -178,27 +179,29 @@ export function LiveOpsDeskBanner({
               key={c.id}
               type="button"
               onClick={() => onJump(c.target)}
-              className={`group flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-colors hover:bg-accent/40 ${
-                c.alert ? "border-warning/60 bg-warning/5" : "border-border bg-card"
+              className={`group flex h-full cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-150 hover:border-primary/50 hover:bg-surface-alt/80 ${
+                c.alert ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <Icon className="size-3.5 text-primary" />
+                <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <Icon className="size-3.5" aria-hidden />
+                  </span>
                   {c.label}
                 </span>
                 {c.alert && c.value > 0 && (
-                  <Badge variant="outline" className="border-warning/60 text-[10px] text-warning">
+                  <Badge variant="warning" className="text-[10px]">
                     <AlertTriangle className="mr-0.5 size-2.5" /> Live
                   </Badge>
                 )}
               </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums">{c.value}</p>
-              <div className="mt-1 flex items-center justify-between gap-2">
+              <p className="mt-3 font-display text-2xl font-bold tabular-nums">{c.value}</p>
+              <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="truncate text-xs text-muted-foreground">{c.hint}</span>
-                <Button asChild size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]">
-                  <span>Open</span>
-                </Button>
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-primary opacity-80 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100">
+                  Open <ArrowUpRight className="size-3" aria-hidden />
+                </span>
               </div>
             </button>
           );

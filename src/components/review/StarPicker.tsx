@@ -68,7 +68,7 @@ export function StarPicker({ value, onChange }: { value: number; onChange: (v: n
           shown > 0 ? "bg-star/12 text-foreground" : "text-muted-foreground",
         )}
       >
-        {shown > 0 && <span className="font-semibold text-star">{shown}/5</span>}
+        {shown > 0 && <span className="font-semibold text-star tabular-nums">{shown}/5</span>}
         <span>{caption}</span>
       </p>
     </div>

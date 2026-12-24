@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, Copy, ExternalLink, MapPinned, Phone } from "lucide-react";
+import { Check, Copy, MapPinned, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mapsListingUrl, primaryPhone } from "@/lib/public-review-links";
 
@@ -27,6 +27,8 @@ export function PhoneAndMaps({ b, onPhone, onMaps }: { b: Biz; onPhone: () => vo
   const phone = primaryPhone(b.phone, b.phone2, b.phone3);
   const listing = b.suggest_edit_enabled ? mapsListingUrl(b.maps_direction_link, b.google_place_id) : null;
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); }, []);
   if (!phone && !listing) return null;
 
   async function copyPhone() {
@@ -34,7 +36,8 @@ export function PhoneAndMaps({ b, onPhone, onMaps }: { b: Biz; onPhone: () => vo
     if (await copyText(phone.tel)) {
       setCopied(true);
       toast.success("Phone number copied!");
-      setTimeout(() => setCopied(false), 2000);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 2000);
     } else toast.error("Couldn't copy. Please note the number down.");
   }
 

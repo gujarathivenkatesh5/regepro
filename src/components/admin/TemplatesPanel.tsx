@@ -26,7 +26,7 @@ export function TemplatesPanel() {
   const [librarySearch, setLibrarySearch] = useState("");
 
   const key = ["templates", type];
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, error, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase.from("checklist_templates").select("id, section, label, enabled, position").eq("business_type", type).order("position");
@@ -86,7 +86,12 @@ export function TemplatesPanel() {
           <div className="grid gap-1.5"><Label htmlFor="tp-sec">Section</Label><Input id="tp-sec" maxLength={60} value={section} onChange={(e) => setSection(e.target.value)} /></div>
           <Button variant="hero" onClick={() => add([label])}><Plus /> Add</Button>
         </div>
-        {data.length === 0 && !isLoading && (
+        {error ? (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>{error instanceof Error ? error.message : "Templates could not be loaded."}</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
+        ) : data.length === 0 && !isLoading && (
           <Button variant="glass" className="justify-self-start" onClick={() => add(defaultChecklist(type))}><Sparkles /> Fill with suggested options</Button>
         )}
         <ul className="grid gap-1.5">
@@ -142,8 +147,8 @@ export function TemplatesPanel() {
           </div>
         </div>
         {duplicates.length > 0 && (
-          <p role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+          <p role="alert" className="alert-clear-error flex items-center gap-2 rounded-lg border px-3 py-2 text-xs">
+            <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
             Duplicate labels found: {duplicates.join(", ")}
           </p>
         )}

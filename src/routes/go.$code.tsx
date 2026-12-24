@@ -27,7 +27,11 @@ export const Route = createFileRoute("/go/$code")({
 function downloadVcard(s: BrandSettings) {
   const blob = new Blob([brandVcard(s, window.location.origin)], { type: "text/vcard" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob); a.download = `${s.brand_name}.vcf`; a.click();
+  const url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = `${s.brand_name}.vcf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 function GoPage() {
@@ -35,16 +39,21 @@ function GoPage() {
   const navigate = useNavigate();
   const [vcard, setVcard] = useState<BrandSettings | null>(null);
   const [missing, setMissing] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setVcard(null);
+    setMissing(false);
+    setLoadErr(false);
     (async () => {
       const code = cleanCampaignCode(raw);
       const settings = await brandQuery.queryFn();
       let dest: string | null = BUILT_IN_QR.some((b) => b.code === code) ? code : null;
       let campaign = "";
       if (!dest) {
-        const { data } = await supabase.from("brand_campaigns").select("code, destination").eq("code", code).eq("active", true).maybeSingle();
+        const { data, error } = await supabase.from("brand_campaigns").select("code, destination").eq("code", code).eq("active", true).maybeSingle();
+        if (error) throw error;
         if (data) { dest = data.destination; campaign = data.code; }
       }
       if (cancelled) return;
@@ -53,10 +62,12 @@ function GoPage() {
       const r = resolveBrandDestination(dest, settings, campaign);
       if (r.kind === "external") window.location.replace(r.href);
       else if (r.kind === "vcard") { setVcard(settings); downloadVcard(settings); }
-      else if (r.href.startsWith("/contact")) navigate({ to: "/contact", search: campaign ? { src: campaign } : {}, replace: true });
-      else if (r.href.startsWith("/register")) navigate({ to: "/register", search: campaign ? { src: campaign } : {}, replace: true });
-      else navigate({ to: "/register", search: campaign ? { src: campaign } : {}, replace: true });
-    })();
+      else if (r.href.startsWith("/contact")) void navigate({ to: "/contact", search: campaign ? { src: campaign } : {}, replace: true });
+      else if (r.href.startsWith("/register")) void navigate({ to: "/register", search: campaign ? { src: campaign } : {}, replace: true });
+      else void navigate({ to: "/", replace: true });
+    })().catch(() => {
+      if (!cancelled) setLoadErr(true);
+    });
     return () => { cancelled = true; };
   }, [raw, navigate]);
 
@@ -68,6 +79,11 @@ function GoPage() {
           <>
             <p className="mt-4 text-muted-foreground">Save our contact to your phone.</p>
             <Button className="mt-4" variant="hero" onClick={() => downloadVcard(vcard)}><Download /> Save Our Contact</Button>
+          </>
+        ) : loadErr ? (
+          <>
+            <p role="alert" className="mt-4 text-sm text-destructive">Couldn&apos;t open this link right now.</p>
+            <Button asChild className="mt-4" variant="hero"><Link to="/contact">Contact Our Team</Link></Button>
           </>
         ) : missing ? (
           <>

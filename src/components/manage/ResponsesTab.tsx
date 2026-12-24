@@ -56,7 +56,7 @@ function Stars({ n }: { n: number }) {
 export function ResponsesTab({ businessId, team, services, initialSource }: { businessId: string; team: Named[]; services: Named[]; initialSource?: string | undefined }) {
   const qc = useQueryClient();
   const key = ["review-inbox", businessId];
-  const { data: rows = [], isLoading } = useQuery({
+  const { data: rows = [], isLoading, error: rowsError, refetch: refetchRows } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase.from("review_inbox").select("*").eq("business_id", businessId).order("review_date", { ascending: false }).order("created_at", { ascending: false }).limit(2000);
@@ -67,7 +67,8 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
   const { data: generatedCount = 0 } = useQuery({
     queryKey: ["reply-history-count", businessId],
     queryFn: async () => {
-      const { count } = await supabase.from("review_response_history").select("id", { count: "exact", head: true }).eq("business_id", businessId).eq("kind", "generated");
+      const { count, error } = await supabase.from("review_response_history").select("id", { count: "exact", head: true }).eq("business_id", businessId).eq("kind", "generated");
+      if (error) throw error;
       return count ?? 0;
     },
   });
@@ -121,9 +122,9 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
         <Stat label="Answered" value={answered} />
         <Stat label="Average rating" value={avg} />
         <Stat label="Avg. reply time" value={avgHours === null ? "–" : avgHours < 48 ? `${avgHours} h` : `${Math.round(avgHours / 24)} d`} hint="From review date to approval" />
-        <Stat label="Positive (4–5★)" value={rows.filter((r) => r.rating >= 4).length} />
-        <Stat label="Neutral (3★)" value={rows.filter((r) => r.rating === 3).length} />
-        <Stat label="Negative (1–2★)" value={rows.filter((r) => r.rating <= 2).length} />
+        <Stat label="Positive (4–5 stars)" value={rows.filter((r) => r.rating >= 4).length} />
+        <Stat label="Neutral (3 stars)" value={rows.filter((r) => r.rating === 3).length} />
+        <Stat label="Negative (1–2 stars)" value={rows.filter((r) => r.rating <= 2).length} />
         <Stat label="Replies generated" value={generatedCount} />
         <Stat label="Replies approved / posted" value={`${rows.filter((r) => r.reply_status === "approved").length} / ${rows.filter((r) => r.reply_status === "posted").length}`} />
       </div>
@@ -156,7 +157,12 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
           </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {rowsError ? (
+          <div role="alert" className="space-y-2 py-4 text-sm text-destructive">
+            <p>Reviews could not be loaded.</p>
+            <Button size="sm" variant="outline" onClick={() => void refetchRows()}>Retry</Button>
+          </div>
+        ) : filtered.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">{rows.length ? "No reviews match these filters." : "No reviews yet. Add your latest Google reviews to start replying."}</p>
         ) : (
           <ul className="grid gap-2">
@@ -306,10 +312,21 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
   const [escalated, setEscalated] = useState(review.escalated);
   const sensitive = needsEscalation(review.rating, review.review_text);
 
+  useEffect(() => {
+    setTone(review.rating <= 2 ? "empathetic" : "warm");
+    setLength("short");
+    setLanguage("match");
+    setText(review.reply_text);
+    setAlts([]);
+    setNotes(review.notes);
+    setEscalated(review.escalated);
+  }, [review.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const history = useQuery({
     queryKey: ["reply-history", review.id],
     queryFn: async () => {
-      const { data } = await supabase.from("review_response_history").select("id, kind, response_text, tone, language, created_at").eq("review_id", review.id).order("created_at", { ascending: false }).limit(30);
+      const { data, error } = await supabase.from("review_response_history").select("id, kind, response_text, tone, language, created_at").eq("review_id", review.id).order("created_at", { ascending: false }).limit(30);
+      if (error) throw error;
       return data ?? [];
     },
   });
@@ -438,7 +455,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="flex items-center gap-2">Live writing <Switch checked={liveOn} onCheckedChange={setLiveOn} disabled={live.running} /></label>
+          <label className="flex items-center gap-2">Live writing <Switch className="shrink-0" checked={liveOn} onCheckedChange={setLiveOn} disabled={live.running} /></label>
           <LiveWritingSettings prefs={livePrefs} />
         </div>
 
@@ -475,7 +492,7 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
             <Label htmlFor="rp-notes">Private notes</Label>
             <Input id="rp-notes" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Called the customer on 12 Nov" />
           </div>
-          <label className="flex items-center gap-2 self-end rounded-xl border border-border p-2.5 text-sm">Escalate <Switch checked={escalated} onCheckedChange={setEscalated} /></label>
+          <label className="flex items-center gap-2 self-end rounded-xl border border-border p-2.5 text-sm">Escalate <Switch className="shrink-0" checked={escalated} onCheckedChange={setEscalated} /></label>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -488,18 +505,26 @@ function ReplyDialog({ review, onClose, onChanged }: { review: Review; onClose: 
           <Button variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 /> Delete</Button>
         </div>
         {review.publish_error && <p className="rounded-lg bg-destructive/15 p-2 text-xs text-destructive">Last publish attempt failed: {review.publish_error}</p>}
+        {googleStatusQ.isError && <p role="alert" className="text-xs text-destructive">Couldn't check Google connection status.</p>}
         <p className="text-xs text-muted-foreground">{canPublishOnGoogle ? "This review was synced from Google: “Publish on Google” posts your approved reply there and records it." : "“I posted it” is recorded as marked by you — automatic Google publishing isn't connected right now, so ReviewGeniePro can't post or confirm it."}</p>
 
         <details className="rounded-xl border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">Reply history ({history.data?.length ?? 0})</summary>
-          <ul className="mt-2 grid gap-2 text-sm">
-            {(history.data ?? []).map((h) => (
-              <li key={h.id} className="rounded-lg bg-secondary/30 p-2">
-                <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language === "match" ? "Same as the review" : languageLabel(h.language)}</p>
-                <p className="mt-1 whitespace-pre-wrap" dir="auto">{h.response_text}</p>
-              </li>
-            ))}
-          </ul>
+          {history.isError ? (
+            <div className="mt-2 flex items-center gap-2 text-xs text-destructive">
+              <span>Couldn't load reply history.</span>
+              <Button size="sm" variant="outline" onClick={() => void history.refetch()}>Retry</Button>
+            </div>
+          ) : (
+            <ul className="mt-2 grid gap-2 text-sm">
+              {(history.data ?? []).map((h) => (
+                <li key={h.id} className="rounded-lg bg-secondary/30 p-2">
+                  <p className="text-xs text-muted-foreground">{new Date(h.created_at).toLocaleString()} · {h.kind} · {h.tone} · {h.language === "match" ? "Same as the review" : languageLabel(h.language)}</p>
+                  <p className="mt-1 whitespace-pre-wrap" dir="auto">{h.response_text}</p>
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
       </DialogContent>
     </Dialog>

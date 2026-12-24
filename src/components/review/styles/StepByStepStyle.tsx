@@ -127,7 +127,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               <Sparkles className="size-4" aria-hidden />
             </span>
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-primary">
+              <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-primary tabular-nums">
                 Step {stepIndex + 1} of {totalSteps}
               </p>
               <p className="hidden truncate text-xs text-muted-foreground sm:block">{s.copy.writerTitle}</p>
@@ -146,7 +146,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                 Write now
               </button>
             ) : (
-              <span className="shrink-0 rounded-full border border-border/70 bg-secondary/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+              <span className="shrink-0 rounded-full border border-border/70 bg-secondary/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground tabular-nums">
                 {progressPct}%
               </span>
             )}
@@ -250,6 +250,9 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                   </button>
                 );
               })}
+              {!visibleServiceCards.length && (
+                <p className="col-span-full py-2 text-xs text-muted-foreground">No services match &ldquo;{s.serviceQuery.trim()}&rdquo;.</p>
+              )}
             </div>
 
             {hiddenServicesCount > 0 || (showAllServices && services.length > 8 && !s.serviceQuery.trim()) ? (
@@ -444,11 +447,11 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                     );
                   })}
                 </div>
-                <span className="text-[11px] text-muted-foreground">{s.experience.length}/1000</span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">{s.experience.length}/1000</span>
               </div>
             </div>
 
-            {(s.chosen.length > 0 || s.highlightCount > 0 || s.selectedStaff.length > 0 || s.hasWords) && (
+            {(s.chosen.length > 0 || s.highlightCount > 0 || s.visibleSelectedStaff.length > 0 || s.hasWords) && (
               <div className="grid gap-2 rounded-2xl border border-border/70 bg-card/70 p-3">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Ready in your review</p>
                 <div className="flex flex-wrap gap-1.5">
@@ -462,7 +465,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
                       <Check className="size-3 text-primary" aria-hidden /> {s.highlightCount} highlight{s.highlightCount > 1 ? "s" : ""}
                     </button>
                   )}
-                  {s.selectedStaff.map((name) => {
+                  {s.visibleSelectedStaff.map((name) => {
                     const note = (s.staffNotes[name] ?? "").trim();
                     return (
                       <button key={name} type="button" onClick={() => goToStep("team")} className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-foreground">

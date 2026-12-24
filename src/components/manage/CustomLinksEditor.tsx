@@ -143,9 +143,9 @@ export function CustomLinksEditor({
                 </div>
 
                 <div className="flex flex-wrap gap-4 pt-1 text-xs">
-                  <label className="flex items-center gap-2"><Switch checked={link.is_active} onCheckedChange={(v) => update(i, { is_active: v })} /> Active</label>
-                  <label className="flex items-center gap-2"><Switch checked={link.is_public} onCheckedChange={(v) => update(i, { is_public: v })} /> Public</label>
-                  <label className="flex items-center gap-2"><Switch checked={link.open_in_new_tab} onCheckedChange={(v) => update(i, { open_in_new_tab: v })} /> Open in new tab</label>
+                  <label className="flex items-center gap-2"><Switch className="shrink-0" checked={link.is_active} onCheckedChange={(v) => update(i, { is_active: v })} /> Active</label>
+                  <label className="flex items-center gap-2"><Switch className="shrink-0" checked={link.is_public} onCheckedChange={(v) => update(i, { is_public: v })} /> Public</label>
+                  <label className="flex items-center gap-2"><Switch className="shrink-0" checked={link.open_in_new_tab} onCheckedChange={(v) => update(i, { open_in_new_tab: v })} /> Open in new tab</label>
                 </div>
               </div>
             );

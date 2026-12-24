@@ -80,6 +80,15 @@ function PayDetailsDialog({ businessId, staff, profile, onClose }: {
   const [std, setStd] = useState(String(profile?.standard_hours ?? 8));
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setPayType((profile?.pay_type as PayType) ?? "monthly");
+    setBase(String(profile?.base_amount ?? 0));
+    setAllow(parsePayLines(profile?.allowances));
+    setDed(parsePayLines(profile?.deductions));
+    setOtRate(String(profile?.overtime_rate ?? 0));
+    setStd(String(profile?.standard_hours ?? 8));
+  }, [staff.id, profile]);
+
   async function save() {
     setSaving(true);
     const clean = (l: PayLine[]) => l.filter((x) => x.label.trim()).map((x) => ({ label: x.label.trim(), amount: x.amount }));
@@ -246,7 +255,12 @@ export function PayrollTab({ businessId }: { businessId: string }) {
               items.map((i) => [i.staff_name, i.employee_code, i.days_present, i.hours_worked, i.overtime_hours, i.basic, sumLines(parsePayLines(i.allowances)), i.incentives, i.commission, i.overtime_pay, i.reimbursements, i.gross, i.total_deductions, i.net, i.note]))}>CSV</Button>}
           </div>
         }>
-        {runQ.isLoading ? <div className="h-24 animate-pulse rounded-xl bg-muted" /> : !run ? (
+        {staffQ.error || profilesQ.error || runQ.error ? (
+          <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+            <span>{errorText(staffQ.error ?? profilesQ.error ?? runQ.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => { void staffQ.refetch(); void profilesQ.refetch(); void runQ.refetch(); }}>Retry</Button>
+          </div>
+        ) : runQ.isLoading ? <div className="h-24 animate-pulse rounded-xl bg-muted" /> : !run ? (
           <p className="text-sm text-muted-foreground">No payroll for {period ? periodLabel(period) : "this month"} yet. Set pay details below, then press “Prepare payroll”.</p>
         ) : (
           <>
@@ -258,7 +272,7 @@ export function PayrollTab({ businessId }: { businessId: string }) {
             </div>
             {items.length === 0 ? <p className="text-sm text-muted-foreground">Nobody has pay details yet.</p> : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[760px] text-sm tabular-nums">
                   <thead><tr className="border-b border-border text-left text-xs text-muted-foreground">
                     <th className="py-2">Person</th><th>Basic + allowances</th><th>Incentives</th><th>Commission</th><th>Reimbursements</th><th>Deductions</th><th>Net</th><th />
                   </tr></thead>
@@ -305,7 +319,12 @@ export function MyPayslipsTab({ staffId, businessName }: { staffId: string; busi
   });
   return (
     <SectionCard title="My payslips" description="Payslips appear here once your manager approves the month.">
-      {q.isLoading ? <div className="h-20 animate-pulse rounded-xl bg-muted" /> : (q.data ?? []).length === 0 ? (
+      {q.error ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+          <span>{errorText(q.error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+        </div>
+      ) : q.isLoading ? <div className="h-20 animate-pulse rounded-xl bg-muted" /> : (q.data ?? []).length === 0 ? (
         <p className="text-sm text-muted-foreground">No payslips yet.</p>
       ) : (
         <ul className="divide-y divide-border/50">

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck, Settings2, Trash2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,8 +12,10 @@ import { NOTIFICATION_KINDS, notificationHref, type NotificationRow } from "@/li
 // In-app notifications are written only by database triggers; each person sees and clears only their own.
 export function NotificationBell({ userId }: { userId: string }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const key = ["notifications", userId];
   const { data = [], error, isLoading, refetch } = useQuery({
     queryKey: key,
@@ -31,41 +34,49 @@ export function NotificationBell({ userId }: { userId: string }) {
     if (ok) toast.success("Cleared read notifications");
   }
   async function clearAll() {
-    if (!window.confirm("Clear all your notifications?")) return;
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
     const ok = await action(() => db.from("notifications").delete().eq("user_id", userId), reload);
+    setConfirmClear(false);
     if (ok) toast.success("Cleared all notifications");
   }
   async function setPref(kind: string, enabled: boolean) { await action(() => db.from("notification_prefs").upsert({ user_id: userId, kind, enabled }), () => qc.invalidateQueries({ queryKey: ["notification-prefs", userId] })); }
   return (
-    <Popover open={open} onOpenChange={(value) => { setOpen(value); if (value) void reload(); }}>
+    <Popover open={open} onOpenChange={(value) => { setOpen(value); setConfirmClear(false); if (value) void reload(); }}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative">
-          <Bell />
-          {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">{unread > 99 ? "99+" : unread}</span>}
+        <Button variant="outline" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative h-8 w-8 rounded-lg">
+          <Bell className="size-4" />
+          {unread > 0 && <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground tabular-nums">{unread > 99 ? "99+" : unread}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <p className="text-sm font-medium">{settings ? "Notification settings" : "Notifications"}</p>
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
             {!settings && <Button size="icon" variant="ghost" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
             {!settings && <Button size="icon" variant="ghost" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
             {!settings && <Button size="icon" variant="ghost" title="Clear read notifications" aria-label="Clear read notifications" onClick={clearRead}><Trash2 /></Button>}
-            {!settings && data.length > 0 && <Button size="sm" variant="ghost" className="h-8 px-2 text-xs text-destructive hover:text-destructive" onClick={clearAll}>Clear all</Button>}
+            {!settings && data.length > 0 && (
+              <Button size="sm" variant={confirmClear ? "destructive" : "ghost"} className="h-8 px-2 text-xs" onClick={clearAll}>
+                {confirmClear ? "Confirm?" : "Clear all"}
+              </Button>
+            )}
             <Button size="icon" variant="ghost" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
           </div>
         </div>
         {(settings ? prefs.error : error || unreadQuery.error) ? <div role="alert" className="space-y-2 p-4"><p className="text-sm text-destructive">Notifications could not be loaded.</p><Button variant="outline" size="sm" onClick={() => void (settings ? prefs.refetch() : Promise.all([refetch(), unreadQuery.refetch()]))}>Retry</Button></div> : (settings ? prefs.isLoading : isLoading) ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : settings ? (
           <ul className="grid gap-2 p-3">{NOTIFICATION_KINDS.map((k) => {
             const on = prefs.data?.find((p) => p.kind === k.kind)?.enabled ?? true;
-            return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
+            return <li key={k.kind} className="flex items-center justify-between gap-2 text-sm"><span>{k.label}</span><Switch aria-label={k.label} className="shrink-0" checked={on} onCheckedChange={(c) => setPref(k.kind, c)} /></li>;
           })}</ul>
         ) : data.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">You're all caught up.</p> : (
           <ul className="max-h-96 overflow-y-auto">{data.map((n) => {
             const href = notificationHref(n.link);
             const body = <><p className={`text-sm ${n.read_at ? "" : "font-medium"}`}>{n.title}</p>{n.body ? <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p> : null}<p className="text-[11px] text-muted-foreground">{new Date(n.created_at).toLocaleString()}</p></>;
             return <li key={n.id} className={`border-b border-border/60 px-3 py-2 ${n.read_at ? "" : "bg-primary/5"}`}>
-              {href ? <a href={href} className="block" onClick={(event) => { event.preventDefault(); void markOne(n.id).then((ok) => { if (ok) { setOpen(false); window.location.assign(href); } }); }}>{body}</a> : <Button variant="ghost" className="block h-auto w-full whitespace-normal p-0 text-left" onClick={() => void markOne(n.id)}>{body}</Button>}
+              {href ? <a href={href} className="block" onClick={(event) => { event.preventDefault(); void markOne(n.id).then((ok) => { if (ok) { setOpen(false); void navigate({ href }); } }); }}>{body}</a> : <Button variant="ghost" className="block h-auto w-full whitespace-normal p-0 text-left" onClick={() => void markOne(n.id)}>{body}</Button>}
             </li>;
           })}</ul>
         )}

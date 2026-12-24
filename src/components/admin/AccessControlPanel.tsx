@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Building2, History, Loader2, Search, ShieldCheck, UserX, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SectionCard } from "@/components/manage/shared";
@@ -44,17 +45,23 @@ function TargetEditor({ target }: { target: Target }) {
   const qc = useQueryClient();
   const profile = useServerFn(accessProfile); const save = useServerFn(setAccess); const saveUser = useServerFn(setUserRestriction); const orgStatus = useServerFn(setOrganizationStatus);
   const key = ["access-profile", target.type, target.id];
-  const { data, isLoading, error } = useQuery({ queryKey: key, queryFn: () => profile({ data: { type: target.type, id: target.id } }) });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: key, queryFn: () => profile({ data: { type: target.type, id: target.id } }) });
   const [reason, setReason] = useState(""); const [until, setUntil] = useState(""); const [busy, setBusy] = useState(false);
-  const [person, setPerson] = useState(""); const [includeCustom, setIncludeCustom] = useState(false);
+  const [person, setPerson] = useState(""); const [userKey, setUserKey] = useState(""); const [includeCustom, setIncludeCustom] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
   const expiresAt = until ? new Date(`${until}T23:59:59+05:30`).toISOString() : null;
 
-  const catalogue = (data?.catalogue ?? []) as CatalogueEntry[];
+  const catalogue = useMemo(() => (data?.catalogue ?? []) as CatalogueEntry[], [data?.catalogue]);
+  const selectedUserKey = userKey || catalogue[0]?.key || "";
   const byCat = useMemo(() => ACCESS_CATEGORIES.map((c) => ({ ...c, items: catalogue.filter((e) => e.category === c.id) })), [catalogue]);
 
   if (isLoading) return <Loader2 className="animate-spin" />;
-  if (error || !data) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (error || !data) return (
+    <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+      <span>{errorMessage(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
 
   async function apply(keys: string[], mode: PickMode): Promise<void> {
     if (!keys.length) { toast.message("Nothing to change — every item here already has its own setting"); return; }
@@ -86,7 +93,7 @@ function TargetEditor({ target }: { target: Target }) {
           <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="ac-reason">Reason (kept in history)</Label><Input id="ac-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Agreed in sales call, trial of CRM" /></div>
           <div className="grid gap-1.5"><Label htmlFor="ac-until">Until (optional)</Label><Input id="ac-until" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></div>
         </div>
-        <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={includeCustom} onChange={(e) => setIncludeCustom(e.target.checked)} />Category buttons also replace items that already have their own setting</label>
+        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={includeCustom} onCheckedChange={(v) => setIncludeCustom(v === true)} />Category buttons also replace items that already have their own setting</label>
         {!isBiz && orgSelf.length > 0 && <p className="mt-2 text-xs text-muted-foreground">The organization itself has switched off: {orgSelf.map((p) => catalogue.find((c) => c.key === p.key)?.label ?? p.key).join(", ")}.</p>}
       </SectionCard>
 
@@ -120,13 +127,12 @@ function TargetEditor({ target }: { target: Target }) {
           <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
             <select aria-label="Person" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={person} onChange={(e) => setPerson(e.target.value)}>
               <option value="">Choose a person…</option>{data.people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name} ({p.role})</option>)}</select>
-            <select id="ac-user-key" aria-label="Permission" className="h-9 rounded-md border border-input bg-background px-2 text-sm">{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
-            <Button variant="glass" disabled={!person || busy} onClick={() => {
-              const k = (document.getElementById("ac-user-key") as HTMLSelectElement | null)?.value ?? "";
-              void saveUser({ data: { businessId: data.business.id, userId: person, key: k, restricted: true, reason, expiresAt } }).then(() => { toast.success("Restricted"); return refresh(); }).catch((e) => toast.error(errorMessage(e)));
+            <select aria-label="Permission" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={selectedUserKey} onChange={(e) => setUserKey(e.target.value)}>{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
+            <Button variant="glass" disabled={!person || !selectedUserKey || busy} onClick={() => {
+              void saveUser({ data: { businessId: data.business.id, userId: person, key: selectedUserKey, restricted: true, reason, expiresAt } }).then(() => { toast.success("Restricted"); return refresh(); }).catch((e) => toast.error(errorMessage(e)));
             }}><UserX /> Restrict</Button>
           </div>
-          {data.userRules.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><tbody>{data.userRules.map((r) => (
+          {data.userRules.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-sm"><tbody>{data.userRules.map((r) => (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5">{data.people.find((p) => p.user_id === r.user_id)?.name ?? r.user_id.slice(0, 8)}</td><td>{catalogue.find((c) => c.key === r.key)?.label ?? r.key}</td>
               <td className="text-xs text-muted-foreground">{r.reason}{r.expires_at ? ` · until ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td>
               <td className="text-right"><Button size="sm" variant="ghost" onClick={() => void saveUser({ data: { businessId: data.business.id, userId: r.user_id, key: r.key, restricted: false } }).then(refresh).catch((e) => toast.error(errorMessage(e)))}>Remove</Button></td></tr>))}</tbody></table></div>}

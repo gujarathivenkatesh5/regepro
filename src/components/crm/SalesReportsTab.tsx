@@ -16,17 +16,25 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
   const acc = crmAccess(perms);
   const refs = useCrmRefs(businessId);
   const months = lastMonths(6);
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["sales-report", businessId],
     queryFn: async () => {
       const [leads, targets] = await Promise.all([
         supabase.from("leads").select("status, value, source, created_at, won_at, expected_close, assigned_staff_id, branch_id, lost_reason").eq("business_id", businessId).limit(10000),
         supabase.from("sales_targets").select("*").eq("business_id", businessId).in("month", months),
       ]);
+      if (leads.error) throw leads.error;
+      if (targets.error) throw targets.error;
       return { leads: (leads.data ?? []).map((l) => ({ ...l, value: Number(l.value) })), targets: targets.data ?? [] };
     },
   });
   const [edit, setEdit] = useState<Record<string, string>>({});
+  if (error || refs.error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{(error ?? refs.error) instanceof Error ? (error ?? refs.error)!.message : "Couldn't load sales reports."}</span>
+      <Button size="sm" variant="outline" onClick={() => { void refetch(); void refs.refetch(); }}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data || !refs.data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const { team, branches, currency } = refs.data;
   const leads = data.leads;
@@ -55,7 +63,7 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
   const table = (title: string, rows: GroupRow[], label: (k: string) => string) => (
     <SectionCard title={title} actions={<Button size="sm" variant="ghost" onClick={() => downloadCsv(`${title.toLowerCase().replace(/\W+/g, "-")}.csv`, ["Group", "Leads", "Won", "Lost", "Won value", "Conversion %"], rows.map((r) => [label(r.key), r.leads, r.won, r.lost, r.wonValue, r.conversion]))}><Download /> CSV</Button>}>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No data yet.</p> : (
-        <div className="overflow-x-auto"><table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">Group</th><th>Leads</th><th>Won</th><th>Lost</th><th>Won value</th><th>Conversion</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((r) => <tr key={r.key}><td className="py-1.5">{label(r.key)}</td><td>{r.leads}</td><td>{r.won}</td><td>{r.lost}</td><td>{formatMoney(r.wonValue, currency)}</td><td>{r.conversion}%</td></tr>)}</tbody>
         </table></div>
@@ -96,7 +104,7 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
         </SectionCard>
       </div>
       <SectionCard title={`Targets for ${thisMonth}`} description={acc.manage ? "Set a monthly target for the business and for each person." : "Monthly targets set by your manager."}>
-        <div className="overflow-x-auto"><table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">Who</th><th>Won</th><th>Target</th><th>Progress</th>{acc.manage && <th />}</tr></thead>
           <tbody className="divide-y divide-border">
             {[{ id: null as string | null, full_name: "Whole business" }, ...team.filter((t) => t.can_own)].map((t) => {

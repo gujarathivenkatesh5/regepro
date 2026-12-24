@@ -7,11 +7,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Award,
+  Check,
   ExternalLink,
   Gift,
   LayoutGrid,
   Loader2,
   MapPin,
+  Minus,
   Plus,
   QrCode,
   RefreshCw,
@@ -84,7 +86,7 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
   const access = loyaltyAccess(perms);
   const write = access.manage;
   const currency = useCurrency(businessId);
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["loyalty", businessId],
     queryFn: async () => {
       const [s, pts, cust, led] = await Promise.all([
@@ -113,7 +115,11 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     },
   });
   const [edit, setEdit] = useState<Loyalty | null>(null);
+  const [saving, setSaving] = useState(false);
   const [adjust, setAdjust] = useState(false);
+  useEffect(() => {
+    setEdit(null);
+  }, [businessId]);
   const [tab, setTab] = useState("overview");
   const [syncing, setSyncing] = useState(false);
   const { hash: routerHash } = useLocation();
@@ -158,20 +164,34 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
     }
   }
 
+  if (error) {
+    return (
+      <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+        <span>{errorMessage(error)}</span>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+      </div>
+    );
+  }
   if (!data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const s = edit ?? data.s;
   const cn = new Map(data.cust.map((c) => [c.id, c.name]));
   async function save() {
-    const { error } = await db.from("loyalty_settings").upsert({
-      business_id: businessId,
-      ...s,
-      tiers: s.tiers.filter((t) => t.name.trim()).sort((a, b) => a.min - b.min),
-    });
-    if (error) toast.error(errorMessage(error));
-    else {
-      toast.success("Programme settings saved");
-      setEdit(null);
-      await qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
+    if (saving) return;
+    setSaving(true);
+    try {
+      const { error } = await db.from("loyalty_settings").upsert({
+        business_id: businessId,
+        ...s,
+        tiers: s.tiers.filter((t) => t.name.trim()).sort((a, b) => a.min - b.min),
+      });
+      if (error) toast.error(errorMessage(error));
+      else {
+        toast.success("Programme settings saved");
+        setEdit(null);
+        await qc.invalidateQueries({ queryKey: ["loyalty", businessId] });
+      }
+    } finally {
+      setSaving(false);
     }
   }
   const canAdjustPoints = access.manage || access.correct || access.earn || access.redeem;
@@ -365,9 +385,9 @@ export function LoyaltyScreen({ businessId, perms }: ModuleProps) {
                 <Badge
                   key={a.label}
                   variant={a.ok ? "default" : "outline"}
-                  className={a.ok ? "" : "opacity-50"}
+                  className={a.ok ? "gap-1" : "gap-1 opacity-50"}
                 >
-                  {a.ok ? "✓ " : "— "}
+                  {a.ok ? <Check className="size-3" aria-hidden="true" /> : <Minus className="size-3" aria-hidden="true" />}
                   {a.label}
                 </Badge>
               ))}
@@ -855,30 +875,48 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
   const currency = useCurrency(businessId);
   const write = has(perms, "shop.manage");
-  const { data } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["shop-settings", businessId],
-    queryFn: async () =>
-      ((await db.from("shop_settings").select("*").eq("business_id", businessId).maybeSingle())
-        .data as Shop | null) ?? SHOP_DEFAULTS,
+    queryFn: async () => {
+      const { data: row, error: e } = await db.from("shop_settings").select("*").eq("business_id", businessId).maybeSingle();
+      if (e) throw e;
+      return (row as Shop | null) ?? SHOP_DEFAULTS;
+    },
   });
   const [edit, setEdit] = useState<Shop | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setEdit(null);
+  }, [businessId]);
   const s = edit ?? data;
   async function save() {
-    if (!s) return;
+    if (!s || saving) return;
     if (s.cover_url.trim() && !isImageUrl(s.cover_url)) {
       toast.error(IMAGE_URL_ERROR);
       return;
     }
-    const { error } = await db.from("shop_settings").upsert({ business_id: businessId, ...s });
-    if (error) toast.error(errorMessage(error));
-    else {
-      toast.success("Saved");
-      setEdit(null);
-      qc.invalidateQueries({ queryKey: ["shop-settings", businessId] });
+    setSaving(true);
+    try {
+      const { error } = await db.from("shop_settings").upsert({ business_id: businessId, ...s });
+      if (error) toast.error(errorMessage(error));
+      else {
+        toast.success("Saved");
+        setEdit(null);
+        await qc.invalidateQueries({ queryKey: ["shop-settings", businessId] });
+      }
+    } finally {
+      setSaving(false);
     }
   }
   return (
     <div className="grid gap-4">
+      {error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
+      {isLoading && !s && <div className="glass h-48 animate-pulse rounded-2xl" />}
       {s && (
         <SectionCard
           title="Digital Shop"
@@ -892,25 +930,28 @@ export function ShopScreen({ businessId, perms }: ModuleProps) {
           }
         >
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               Shop is open
               <Switch
+                className="shrink-0"
                 disabled={!perms.all}
                 checked={s.enabled}
                 onCheckedChange={(c) => setEdit({ ...s, enabled: c })}
               />
             </label>
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               Delivery (cash)
               <Switch
+                className="shrink-0"
                 disabled={!perms.all}
                 checked={s.accept_cod}
                 onCheckedChange={(c) => setEdit({ ...s, accept_cod: c })}
               />
             </label>
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm">
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               Pickup
               <Switch
+                className="shrink-0"
                 disabled={!perms.all}
                 checked={s.allow_pickup}
                 onCheckedChange={(c) => setEdit({ ...s, allow_pickup: c })}

@@ -254,17 +254,26 @@ export function SetupTab({
       lookup({ data: { mode: "reverse", latitude, longitude } }),
     [lookup],
   );
+  const ownerRoleFor = useCallback((biz: Business, list: Team[]) => {
+    const ownerKey = biz.owner_name.trim().toLowerCase();
+    return ownerKey
+      ? (list.find((m) => m.name.trim().toLowerCase() === ownerKey)?.role ?? "")
+      : "";
+  }, []);
   const [b, setB] = useState<Business>(() => ({
     ...business,
     whatsapp: whatsappFieldValue(business.whatsapp),
   }));
   const [team, setTeam] = useState<Team[]>(initialTeam);
-  const [ownerRole, setOwnerRole] = useState<string>(() => {
-    const ownerKey = business.owner_name.trim().toLowerCase();
-    if (!ownerKey) return "";
-    return initialTeam.find((m) => m.name.trim().toLowerCase() === ownerKey)?.role ?? "";
-  });
+  const [ownerRole, setOwnerRole] = useState<string>(() => ownerRoleFor(business, initialTeam));
   const [services, setServices] = useState<Service[]>(initialServices);
+  const initIdRef = useRef<string>(business.id);
+  const [baselines, setBaselines] = useState(() => ({
+    b: JSON.stringify({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) }),
+    team: JSON.stringify(initialTeam),
+    services: JSON.stringify(initialServices),
+    ownerRole: ownerRoleFor(business, initialTeam),
+  }));
   const [description, setDescription] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiFilled, setAiFilled] = useState(false);
@@ -304,9 +313,14 @@ export function SetupTab({
       .eq("business_id", business.id)
       .limit(1)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (error) {
+          toast.error(`Couldn't load owner mobile: ${error.message}`);
+          return;
+        }
         const mobile = data?.mobile?.trim();
-        if (live && mobile && cleanPhone(mobile))
+        if (mobile && cleanPhone(mobile))
           setB((x) => (x.phone.trim() ? x : { ...x, phone: mobile }));
       });
     return () => {
@@ -338,26 +352,58 @@ export function SetupTab({
   }, [customLinksQuery.data, linksLoaded]);
 
   useEffect(() => {
-    setB({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) });
-    setTeam(initialTeam);
-    setServices(initialServices);
-    const ownerKey = business.owner_name.trim().toLowerCase();
-    setOwnerRole(
-      ownerKey
-        ? (initialTeam.find((m) => m.name.trim().toLowerCase() === ownerKey)?.role ?? "")
-        : "",
-    );
-    setAiFilled(false);
-    setAiSummary([]);
-    setProfileDraft(null);
-    setDraftLocations([]);
-    setLinksLoaded(false);
-  }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const nextB = { ...business, whatsapp: whatsappFieldValue(business.whatsapp) };
+    const nextBSnap = JSON.stringify(nextB);
+    const nextTeamSnap = JSON.stringify(initialTeam);
+    const nextServicesSnap = JSON.stringify(initialServices);
+    const nextOwnerRole = ownerRoleFor(business, initialTeam);
 
-  useEffect(
-    () => setB({ ...business, whatsapp: whatsappFieldValue(business.whatsapp) }),
-    [business],
-  );
+    if (initIdRef.current !== business.id) {
+      initIdRef.current = business.id;
+      setB(nextB);
+      setTeam(initialTeam);
+      setServices(initialServices);
+      setOwnerRole(nextOwnerRole);
+      setBaselines({
+        b: nextBSnap,
+        team: nextTeamSnap,
+        services: nextServicesSnap,
+        ownerRole: nextOwnerRole,
+      });
+      setAiFilled(false);
+      setAiSummary([]);
+      setProfileDraft(null);
+      setDraftLocations([]);
+      setLinksLoaded(false);
+      return;
+    }
+
+    setBaselines((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      if (JSON.stringify(b) === prev.b && prev.b !== nextBSnap) {
+        setB(nextB);
+        next.b = nextBSnap;
+        changed = true;
+      }
+      if (JSON.stringify(team) === prev.team && prev.team !== nextTeamSnap) {
+        setTeam(initialTeam);
+        next.team = nextTeamSnap;
+        changed = true;
+      }
+      if (JSON.stringify(services) === prev.services && prev.services !== nextServicesSnap) {
+        setServices(initialServices);
+        next.services = nextServicesSnap;
+        changed = true;
+      }
+      if (ownerRole === prev.ownerRole && prev.ownerRole !== nextOwnerRole) {
+        setOwnerRole(nextOwnerRole);
+        next.ownerRole = nextOwnerRole;
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [business, initialTeam, initialServices, ownerRoleFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = <K extends keyof Business>(k: K, v: Business[K]) => setB((x) => ({ ...x, [k]: v }));
   const [presetOpen, setPresetOpen] = useState(false);
@@ -707,6 +753,12 @@ export function SetupTab({
         setCustomLinks(checkedLinks.cleaned);
         await qc.invalidateQueries({ queryKey: ["business-custom-links", b.id] });
       }
+      setBaselines({
+        b: JSON.stringify(b),
+        team: JSON.stringify(team),
+        services: JSON.stringify(services),
+        ownerRole,
+      });
       setAiFilled(false);
       setAiSummary([]);
       setProfileDraft(null);
@@ -1231,6 +1283,7 @@ export function SetupTab({
                   </p>
                 </div>
                 <Switch
+                  className="shrink-0"
                   checked={b.is_gender_specific}
                   onCheckedChange={(v) => set("is_gender_specific", v)}
                 />

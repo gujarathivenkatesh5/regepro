@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, Download, Gift, Loader2, Plus, Share2, Trash2, Upload, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -30,7 +31,9 @@ const iso = (d: string) => (d ? new Date(`${d}T00:00:00+05:30`).toISOString() : 
 const isoEnd = (d: string) => (d ? new Date(`${d}T23:59:59+05:30`).toISOString() : null);
 function downloadCsv(name: string, rows: (string | number)[][]) {
   const csv = rows.map((r) => r.map((c) => { let v = String(c); if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; return `"${v.replace(/"/g, '""')}"`; }).join(",")).join("\n");
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** Growth & Revenue: campaigns, coupons, referrals, wallet credits, affiliates, payouts and fraud review. Real payments only. */
@@ -38,6 +41,7 @@ const STANDALONE_SECTIONS = new Set(["attribution", "disputes", "commission-rule
 export function GrowthRevenuePanel({ section }: { section?: "overview" | "campaigns" | "coupons" | "vouchers" | "wallet" | "referrals" | "affiliates" | "fraud" | "disputes" | "attribution" | "commission-rules" | "affiliate-leads" | "coupon-report" } = {}) {
   const qc = useQueryClient();
   const load = useServerFn(growthAdminData);
+  const [tab, setTab] = useState<string>(section ?? "overview");
   const [range, setRange] = useState({ from: "", to: "" });
   const isStandalone = section ? STANDALONE_SECTIONS.has(section) : false;
   const { data, isLoading, error, refetch } = useQuery({
@@ -53,14 +57,14 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   if (section === "coupon-report") return <CouponReport />;
   if (isLoading) return <Loader2 className="animate-spin" aria-label="Loading Growth & Revenue" />;
   if (error || !data) return (
-    <div role="alert" className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+    <div role="alert" className="alert-clear-error space-y-2 rounded-xl border p-4 text-sm">
       <p>{errorMessage(error)}</p>
       <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
     </div>
   );
   const o = data.overview;
   return (
-    <Tabs {...(section ? { value: section } : { defaultValue: "overview" })} className="grid gap-4">
+    <Tabs value={section ?? tab} onValueChange={(v) => { if (!section) setTab(v); }} className="grid gap-4">
       <div className={section ? "hidden" : "overflow-x-auto pb-1"}>
         <TabsList className="min-w-full sm:min-w-0">
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -90,8 +94,8 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
           <Stat label="Revenue from referred businesses" value={inr(o.referral_revenue_paise)} /><Stat label="Affiliate commissions due" value={inr(o.commissions_approved_paise)} hint={`${inr(o.commissions_pending_paise)} waiting for review`} />
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
-          <SectionCard title="Top campaigns">{o.top_campaigns.length ? <ul className="grid gap-1 text-sm">{o.top_campaigns.map((c) => <li key={c.code} className="flex justify-between border-t border-border py-1"><span>{c.name}</span><span className="text-muted-foreground">{c.redemptions} uses · {inr(c.revenue_paise)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No campaign uses yet.</p>}</SectionCard>
-          <SectionCard title="Referral leaderboard">{o.referral_leaders.length ? <ul className="grid gap-1 text-sm">{o.referral_leaders.map((c) => <li key={c.code} className="flex justify-between border-t border-border py-1"><span>{c.name ?? c.code}</span><span className="text-muted-foreground">{c.successful} of {c.total}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No referrals yet.</p>}</SectionCard>
+          <SectionCard title="Top campaigns">{o.top_campaigns.length ? <ul className="grid gap-1 text-sm tabular-nums">{o.top_campaigns.map((c) => <li key={c.code} className="flex justify-between border-t border-border py-1"><span>{c.name}</span><span className="text-muted-foreground">{c.redemptions} uses · {inr(c.revenue_paise)}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No campaign uses yet.</p>}</SectionCard>
+          <SectionCard title="Referral leaderboard">{o.referral_leaders.length ? <ul className="grid gap-1 text-sm tabular-nums">{o.referral_leaders.map((c) => <li key={c.code} className="flex justify-between border-t border-border py-1"><span>{c.name ?? c.code}</span><span className="text-muted-foreground">{c.successful} of {c.total}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">No referrals yet.</p>}</SectionCard>
         </div>
       </TabsContent>
 
@@ -143,7 +147,7 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
           {edit && <Button variant="ghost" onClick={() => { setEdit(null); setF(blank); }}>Cancel</Button>}
         </div>
       </div>
-      <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map((c) => (
+      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((c) => (
         <tr key={c.id} className="border-t border-border"><td className="py-1.5 font-medium">{c.name}</td><td className="font-mono text-xs">{c.code}</td><td className="capitalize">{c.purpose}</td><td><StatusBadge value={c.status === "active" ? "active" : "inactive"} label={c.status} /></td>
           <td className="text-xs text-muted-foreground">{c.starts_at ? new Date(c.starts_at).toLocaleDateString("en-IN") : "—"} → {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN") : "—"}</td>
           <td className="text-right space-x-1 whitespace-nowrap">
@@ -256,9 +260,9 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
         <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>
         <Button size="sm" variant="destructive" disabled={!picked.length} onClick={() => removeIds(picked)}>Delete</Button>
         <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
-        <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[740px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
+        <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[740px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
           <tbody>{shown.slice(0, 500).map((r) => (
-            <tr key={r.id} className="border-t border-border"><td><input type="checkbox" aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
+            <tr key={r.id} className="border-t border-border"><td><Checkbox aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onCheckedChange={(c) => setPicked(c === true ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
               <td className="py-1 font-mono">{r.code}</td><td>{r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`}</td>
               <td>{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td><StatusBadge value={r.status === "active" ? "active" : "inactive"} label={r.status} /></td>
               <td className="text-right space-x-1 whitespace-nowrap">
@@ -313,7 +317,7 @@ function Referrals({ isMasterAdmin, settings, rows, onDone }: { isMasterAdmin: b
         <Button className="mt-3" variant="hero" onClick={() => void submit()}>Save settings</Button>
       </SectionCard>
       <SectionCard title={`Referrals (${rows.length})`}>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{rows.map((r) => {
+        <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((r) => {
           const code = (r.referral_codes as { code?: string } | null)?.code ?? "";
           return (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5 font-mono text-xs">{code}</td><td>Business #{r.referred_business_id}</td><td><StatusBadge value={r.status === "rewarded" ? "active" : r.status === "rejected" || r.status === "reversed" ? "inactive" : "pending"} label={r.status} /></td>
@@ -353,7 +357,7 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
           <Input aria-label="Reason" placeholder="Reason" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </div>
         <Button variant="hero" className="w-fit" disabled={!f.amount || f.note.trim().length < 3} onClick={() => void submit()}>Save</Button>
-        <div className="overflow-x-auto"><table className="w-full text-sm"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table></div>
       </div>}
     </SectionCard>
   );

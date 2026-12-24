@@ -48,29 +48,29 @@ export function AppHeader() {
     <div className="sticky top-0 z-30">
       <ViewAsBanner />
       <AdminAccessBanner />
-      <header className="border-b border-border/70 bg-surface-alt/90 backdrop-blur-xl shadow-xs">
+      <header className="border-b border-border bg-card/95 backdrop-blur-xl">
         <div className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-0">
           <div className="flex items-center gap-3">
             <Brand small home={home} />
-            <span className="hidden h-5 w-px bg-border/80 sm:inline-block" aria-hidden />
+            <span className="hidden h-5 w-px bg-border sm:inline-block" aria-hidden />
             {user && (
-              <div className="hidden items-center sm:flex">
-                <QuickNav isAdmin={!!access?.master} />
+              <div className="flex items-center">
+                <QuickNav isAdmin={showAdmin} />
               </div>
             )}
           </div>
-          <nav className="flex items-center gap-1 rounded-xl border border-border/50 bg-background/50 p-1 backdrop-blur-sm">
+          <nav aria-label="Workspace switcher" className="flex items-center gap-1 rounded-full border border-border bg-surface-alt p-1">
             <Button
               asChild
               variant="ghost"
               size="sm"
-              className="h-8 rounded-lg px-2.5 text-xs sm:text-sm"
+              className="h-8 rounded-full px-3 text-xs sm:text-sm"
             >
               <Link
                 to="/dashboard"
                 activeProps={{
                   className:
-                    "bg-primary/15 text-primary font-semibold border border-primary/25 shadow-xs",
+                    "bg-card text-primary font-semibold border border-border shadow-xs",
                 }}
               >
                 <Store className="size-4" /> <span className="hidden sm:inline">Businesses</span>
@@ -81,13 +81,13 @@ export function AppHeader() {
                 asChild
                 variant="ghost"
                 size="sm"
-                className="h-8 rounded-lg px-2.5 text-xs sm:text-sm"
+                className="h-8 rounded-full px-3 text-xs sm:text-sm"
               >
                 <Link
                   to="/work"
                   activeProps={{
                     className:
-                      "bg-primary/15 text-primary font-semibold border border-primary/25 shadow-xs",
+                      "bg-card text-primary font-semibold border border-border shadow-xs",
                   }}
                 >
                   <Briefcase className="size-4" /> <span className="hidden sm:inline">My work</span>
@@ -98,17 +98,18 @@ export function AppHeader() {
               asChild
               variant="ghost"
               size="sm"
-              className="h-8 rounded-lg px-2.5 text-xs sm:text-sm"
+              className="h-8 rounded-full px-3 text-xs sm:text-sm"
             >
               <Link
                 to="/api-center"
+                aria-label="API & Integrations"
                 activeProps={{
                   className:
-                    "bg-primary/15 text-primary font-semibold border border-primary/25 shadow-xs",
+                    "bg-card text-primary font-semibold border border-border shadow-xs",
                 }}
                 title="API & Integrations"
               >
-                <Cable className="size-4" /> <span className="hidden xl:inline">API</span>
+                <Cable className="size-4" /> <span className="hidden sm:inline">API</span>
               </Link>
             </Button>
             {showAdmin && (
@@ -116,13 +117,13 @@ export function AppHeader() {
                 asChild
                 variant="ghost"
                 size="sm"
-                className="h-8 rounded-lg px-2.5 text-xs sm:text-sm"
+                className="h-8 rounded-full px-3 text-xs sm:text-sm"
               >
                 <Link
                   to="/admin"
                   activeProps={{
                     className:
-                      "bg-primary/15 text-primary font-semibold border border-primary/25 shadow-xs",
+                      "bg-card text-primary font-semibold border border-border shadow-xs",
                   }}
                 >
                   <Shield className="size-4" /> <span className="hidden sm:inline">Admin</span>
@@ -133,13 +134,13 @@ export function AppHeader() {
               asChild
               variant="ghost"
               size="sm"
-              className="h-8 rounded-lg px-2.5 text-xs sm:text-sm"
+              className="h-8 rounded-full px-3 text-xs sm:text-sm"
             >
               <Link
                 to="/account"
                 activeProps={{
                   className:
-                    "bg-primary/15 text-primary font-semibold border border-primary/25 shadow-xs",
+                    "bg-card text-primary font-semibold border border-border shadow-xs",
                 }}
               >
                 <UserCog className="size-4" /> <span className="hidden sm:inline">Account</span>
@@ -150,8 +151,8 @@ export function AppHeader() {
             {user && <NotificationBell userId={user.id} />}
             <ThemeToggle showAppearanceLink />
             <InstallApp compact />
-            <span className="hidden items-center gap-2 rounded-full border border-border/70 bg-card/80 py-1 pl-1 pr-3 text-xs text-muted-foreground md:inline-flex">
-              <span className="grid size-6 place-items-center rounded-full bg-primary/15 text-[11px] font-bold uppercase text-primary">
+            <span className="hidden items-center gap-2 rounded-full border border-border bg-surface-alt py-1 pl-1 pr-3 text-xs text-muted-foreground lg:inline-flex">
+              <span className="grid size-6 place-items-center rounded-full bg-primary text-[11px] font-bold uppercase text-primary-foreground">
                 {(user?.email ?? "U").slice(0, 1)}
               </span>
               <span className="max-w-36 truncate font-medium text-foreground">

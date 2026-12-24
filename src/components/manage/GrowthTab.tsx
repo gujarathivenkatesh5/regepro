@@ -120,7 +120,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
     });
   }
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["growth", businessId, startIso, endIso],
     queryFn: async () => {
       const [events, leads, inbox, drafts, feedback, pages] = await Promise.all([
@@ -184,6 +184,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
           .is("archived_at", null)
           .neq("status", "archived"),
       ]);
+      if (pages.error) throw pages.error;
       return {
         events,
         leads,
@@ -350,6 +351,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
                 >
                   <span>{WIDGET_LABELS[k]}</span>
                   <Switch
+                    className="shrink-0"
                     checked={widgets[k]}
                     onCheckedChange={(checked) => toggleWidget(k, checked)}
                   />
@@ -374,6 +376,13 @@ export function GrowthTab({ businessId }: { businessId: string }) {
           visits weren't recorded.
         </p>
       </div>
+
+      {error && (
+        <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>Growth analytics could not be loaded.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
 
       <Tabs defaultValue="overview" className="grid gap-4">
         <div className="overflow-x-auto pb-1">
@@ -521,7 +530,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
                 <p className="text-sm text-muted-foreground">No landing pages yet.</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-sm">
+                  <table className="w-full min-w-[520px] text-sm tabular-nums">
                     <thead className="text-left text-xs text-muted-foreground">
                       <tr>
                         <th className="py-1.5">Page</th>

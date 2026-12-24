@@ -20,6 +20,7 @@ import { invitationBlockMessage, reviewInvitationBlock } from "@/lib/review-invi
 import { prepareReviewInvitation, recordReviewInvitationHandoff, sendReviewInvitationEmail } from "@/lib/review-invitations.functions";
 import { copyText } from "@/components/review/copy-text";
 import { SectionCard, SimpleSelect } from "./shared";
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog";
 import { invitationOrigin } from "@/lib/public-origin";
 import { getDefaultDepartments } from "@/lib/business-types";
 import { buildWhatsAppShareUrl, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
@@ -79,6 +80,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
   const [purpose, setPurpose] = useState("");
   const [creating, setCreating] = useState(false);
   const [manage, setManage] = useState<Tables<"review_qr_codes"> | null>(null);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
   const [previewItem, setPreviewItem] = useState<{ label: string; code: string; url: string } | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -131,7 +133,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
   }
 
   async function deleteCodes(ids: string[]) {
-    if (!ids.length || !window.confirm(`Delete ${ids.length} QR code(s)? Printed links will be disabled and history will be kept.`)) return;
+    if (!ids.length) return;
     setBusyQr(true);
     try {
       let done = 0;
@@ -142,6 +144,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
       }
       toast.success(`${done} QR codes moved to Deleted QR Codes`);
       setSelected(new Set());
+      setConfirmDeleteIds(null);
       setPreviewItem(null);
       await invalidateBusinessConfig(qc, businessId, ["locations"]);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete QR codes"); }
@@ -228,7 +231,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
           <span className="text-xs font-medium text-foreground">{selected.size} QR code{selected.size === 1 ? "" : "s"} selected</span>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
-            <Button size="sm" variant="destructive" disabled={busyQr} onClick={() => void deleteCodes([...selected])}><Trash2 /> Delete selected</Button>
+            <Button size="sm" variant="destructive" disabled={busyQr} onClick={() => setConfirmDeleteIds([...selected])}><Trash2 /> Delete selected</Button>
           </div>
         </div>
       )}
@@ -304,7 +307,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                         <Button variant="ghost" size="icon" className="size-8" title="Copy link" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy className="size-4" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" title="Download PNG" aria-label="Download QR" onClick={() => void download(c.label, link).catch(() => toast.error("Couldn't download PNG"))}><Download className="size-4" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" aria-label={`More downloads or replace QR ${c.code}`} title="SVG, print PDF or replace" onClick={() => setManage(c)}><Replace className="size-4" /></Button>
-                        <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="Delete QR" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => void deleteCodes([c.id])}><Trash2 className="size-4" /></Button>
+                        <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="Delete QR" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => setConfirmDeleteIds([c.id])}><Trash2 className="size-4" /></Button>
                       </div>
                     </td>
                   </tr>
@@ -315,6 +318,16 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
         </div>
       )}
       <QrCodeDialog qr={manage} businessName={businessName} onClose={() => setManage(null)} onChanged={() => void qc.invalidateQueries({ queryKey: key })} />
+      <ConfirmActionDialog
+        open={confirmDeleteIds !== null}
+        onOpenChange={(next) => !next && setConfirmDeleteIds(null)}
+        title={`Delete ${confirmDeleteIds?.length ?? 0} QR code${confirmDeleteIds?.length === 1 ? "" : "s"}?`}
+        description="Printed links will be disabled immediately and moved to Deleted QR Codes; scan history is preserved."
+        confirmLabel="Delete QR code"
+        destructive
+        busy={busyQr}
+        onConfirm={() => (confirmDeleteIds ? deleteCodes(confirmDeleteIds) : undefined)}
+      />
     </SectionCard>
   );
 }

@@ -64,7 +64,7 @@ function AttendanceRecords({
   const [month, setMonth] = useState(today.slice(0, 7));
   const { first, last } = monthBounds(month);
   const key = ["attendance", businessId, month];
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [staff, records, leaves, corrections] = await Promise.all([
@@ -95,7 +95,10 @@ function AttendanceRecords({
           .eq("status", "pending")
           .order("created_at"),
       ]);
+      if (staff.error) throw staff.error;
       if (records.error) throw records.error;
+      if (leaves.error) throw leaves.error;
+      if (corrections.error) throw corrections.error;
       return {
         staff: staff.data ?? [],
         records: records.data,
@@ -134,6 +137,12 @@ function AttendanceRecords({
     }
   }
 
+  if (error) return (
+    <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-4 text-sm">
+      <span>{errorText(error)}</span>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   if (isLoading || !data) return <div className="glass h-48 animate-pulse rounded-2xl" />;
   const name = (id: string) => data.staff.find((s) => s.id === id)?.full_name ?? "Former staff";
   const todays = data.records.filter((r) => r.work_date === today);
@@ -307,7 +316,7 @@ function AttendanceRecords({
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[520px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-3">Name</th>

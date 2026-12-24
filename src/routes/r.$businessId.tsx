@@ -376,16 +376,26 @@ function ReviewPage() {
     let live = true;
     const stored: unknown = safeSessionJson<unknown>(historyKey, []);
     if (Array.isArray(stored)) {
-      void Promise.all(stored.filter((id): id is string => typeof id === "string").slice(0, 20).map(requestId => checkJob({ data: { businessId: business.id, requestId } }))).then(jobs => {
-        if (!live) return;
-        setHistory(jobs.flatMap(job => job.result ? [{ review: job.result.generated_review, draftId: job.result.review_id, token: job.result.token, canRetry: true }] : []));
-      }).catch(() => {
-        if (live) setError("Couldn't load your review history. Please check your connection.");
-      });
+      const ids = stored.filter((id): id is string => typeof id === "string").slice(0, 20);
+      if (ids.length > 0) {
+        void Promise.allSettled(ids.map((requestId) => checkJob({ data: { businessId: business.id, requestId } }))).then((results) => {
+          if (!live) return;
+          const loaded = results.flatMap((res) =>
+            res.status === "fulfilled" && res.value.result
+              ? [{ review: res.value.result.generated_review, draftId: res.value.result.review_id, token: res.value.result.token, canRetry: true }]
+              : [],
+          );
+          setHistory(loaded);
+          if (results.every((res) => res.status === "rejected")) {
+            setError("Couldn't load your review history. Please check your connection.");
+          }
+        });
+      }
     }
     const pending = safeSessionGet(pendingKey);
     if (pending) void settlePending(pending, () => live);
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business.id]); // Read-only and silent: opening or reloading the page never opens the writer or starts generation.
 
 
@@ -847,14 +857,14 @@ function ReviewPage() {
       <div className="mt-8">
         <BusinessContact b={applySocial(business, chosenLocation(locations, place)?.social)} hidePhone />
       </div>
-      <p className="mt-6 text-center text-xs text-muted-foreground">
-        <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay} · Team of {staffList.length}
+      <p className="mt-6 text-center text-xs text-muted-foreground tabular-nums">
+        <CategoryIcon id={typeInfo.id} className="mr-1 inline size-4 align-[-2px]" />{categoryDisplay}{staffList.length > 0 ? ` · Team of ${staffList.length}` : ""}
       </p>
 
       {history.length > 0 && (
         <section className="mt-6 grid gap-3" aria-label="Review history">
           <h2 className="text-lg font-semibold">Review history</h2>
-          {history.map(item => <Button key={item.draftId} variant="outline" className="h-auto justify-start whitespace-normal text-left" onClick={() => { setReview(item); setDialogOpen(true); }}>{item.review}</Button>)}
+          {history.map(item => <Button key={item.draftId} variant="outline" className="h-auto min-w-0 max-w-full justify-start whitespace-normal break-words text-left" onClick={() => { setReview(item); setDialogOpen(true); }}>{item.review}</Button>)}
         </section>
       )}
       <ReviewDialog

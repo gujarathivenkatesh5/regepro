@@ -747,7 +747,7 @@ function ManagePage() {
               </Button>
             </div>
             <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
-              <nav aria-label="Business sections" className="lg:sticky lg:top-20 lg:self-start">
+              <nav aria-label="Business sections" className="print:hidden lg:sticky lg:top-20 lg:self-start">
                 <div className="lg:hidden">
                   <Select value={current} onValueChange={(v) => go(v as Tab)}>
                     <SelectTrigger aria-label="Section">
@@ -775,15 +775,25 @@ function ManagePage() {
                     onChange={(e) => setMenuQuery(e.target.value)}
                     className="h-9 rounded-xl border-sidebar-border bg-background/60 text-xs"
                   />
-                  {nav.map((g) => {
+                  {(() => {
                     const q = menuQuery.trim().toLowerCase();
-                    const items = q
-                      ? g.items.filter(
-                          (i) =>
-                            i.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q),
-                        )
-                      : g.items;
-                    if (!items.length) return null;
+                    const groups = nav.map((g) => ({
+                      g,
+                      items: q
+                        ? g.items.filter(
+                            (i) =>
+                              i.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q),
+                          )
+                        : g.items,
+                    })).filter((x) => x.items.length > 0);
+                    if (groups.length === 0) {
+                      return (
+                        <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                          No sections match &ldquo;{menuQuery.trim()}&rdquo;.
+                        </p>
+                      );
+                    }
+                    return groups.map(({ g, items }) => {
                     const openGroup =
                       !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
                     return (
@@ -806,10 +816,10 @@ function ManagePage() {
                                   onClick={() => go(i.id as Tab)}
                                   aria-current={current === i.id ? "page" : undefined}
                                   className={cn(
-                                    "w-full rounded-xl px-3 py-2 text-left text-[13px] transition-all duration-150",
+                                    "w-full rounded-lg px-3 py-2 text-left text-[13px] transition-colors duration-150",
                                     current === i.id
-                                      ? "border-l-2 border-primary bg-primary/12 font-semibold text-primary shadow-xs"
-                                      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
+                                      ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
+                                      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
                                   )}
                                 >
                                   {i.label}
@@ -820,7 +830,8 @@ function ManagePage() {
                         )}
                       </div>
                     );
-                  })}
+                  });
+                  })()}
                   <Button
                     type="button"
                     variant="ghost"

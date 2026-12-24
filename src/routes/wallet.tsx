@@ -230,7 +230,7 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
             >
               <InputOTPGroup>
                 {[0, 1, 2, 3, 4, 5].map((idx) => (
-                  <InputOTPSlot key={idx} index={idx} className="h-11 w-10 text-base font-semibold" />
+                  <InputOTPSlot key={idx} index={idx} className="h-11 w-10 text-base font-semibold tabular-nums" />
                 ))}
               </InputOTPGroup>
             </InputOTP>
@@ -241,7 +241,7 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <button
               type="button"
-              className="text-primary hover:underline disabled:opacity-50"
+              className="text-primary hover:underline disabled:opacity-50 tabular-nums"
               disabled={busy || cooldown > 0}
               onClick={() => void sendEmailOtp()}
             >
@@ -316,7 +316,7 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
       <InstallApp />
       <div className="grid grid-cols-3 gap-2 text-center">
         {[["Cards", cards.length], ["Rewards ready", sum("rewards_available")], ["Rewards used", sum("rewards_redeemed")]].map(([l, v]) => (
-          <div key={l} className="glass rounded-2xl p-3"><p className="font-display text-2xl font-bold">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>
+          <div key={l} className="glass rounded-2xl p-3"><p className="font-display text-2xl font-bold tabular-nums">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>
         ))}
       </div>
       {error ? <p className="glass rounded-2xl p-4 text-sm text-destructive">Couldn't load your cards. Please refresh.</p>
@@ -351,11 +351,11 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="rounded-2xl border border-primary/35 bg-card p-5 text-left shadow-[var(--shadow-card)] transition-colors hover:border-primary/60" style={accent?.frame}>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
           {card.logo_url ? <img src={card.logo_url} alt="" className="size-11 rounded-xl border border-border bg-surface-alt object-contain p-1" /> : <span className="grid size-11 place-items-center rounded-xl border border-border bg-surface-alt text-primary"><Stamp className="size-5" /></span>}
-          <div className="min-w-0"><p className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground">{card.business_name}</p><p className="truncate text-base font-semibold">{card.program_name}</p><p className="truncate text-[13px] text-muted-foreground tabular-nums">{card.stamps} of {card.stamps_required} · {card.stamps_required - card.stamps} to go for {card.reward}</p></div>
+          <div className="min-w-0"><p className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground">{card.business_name}</p><p className="truncate text-base font-semibold">{card.program_name}</p><p className="truncate text-[13px] text-muted-foreground tabular-nums">{card.stamps} of {card.stamps_required} · {Math.max(0, card.stamps_required - card.stamps)} to go for {card.reward}</p></div>
           <ChevronDown className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-alt"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100))}%`, ...accent?.bar }} /></div>
-        {card.rewards_available > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-success"><Gift className="size-4" /> {card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready</p>}
+        {card.rewards_available > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-success tabular-nums"><Gift className="size-4" /> {card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready</p>}
         {!card.active && <p className="mt-2 text-xs text-muted-foreground">Paused by the business. Your stamps are kept.</p>}
         {card.frozen && <p className="mt-2 text-xs text-muted-foreground">On hold — stamps and rewards are paused for now. Your stamps are kept.</p>}
       </button>
@@ -369,7 +369,7 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
             <h3 className="mb-2 text-sm font-semibold">History</h3>
             {card.history.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
               <ul className="divide-y divide-border text-sm">{card.history.map((h, i) => (
-                <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"><span className="min-w-0 truncate">{KIND_LABEL[h.kind] ?? h.kind}{h.amount !== 0 && h.kind !== "enroll" ? ` · ${h.amount > 0 ? h.amount : `−${-h.amount}`}` : ""}{h.note ? ` · ${h.note}` : ""}</span><span className="text-xs text-muted-foreground">{new Date(h.at).toLocaleDateString()}</span></li>
+                <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"><span className="min-w-0 truncate tabular-nums">{KIND_LABEL[h.kind] ?? h.kind}{h.amount !== 0 && h.kind !== "enroll" ? ` · ${h.amount > 0 ? h.amount : `−${-h.amount}`}` : ""}{h.note ? ` · ${h.note}` : ""}</span><span className="text-xs text-muted-foreground tabular-nums">{new Date(h.at).toLocaleDateString()}</span></li>
               ))}</ul>
             )}
           </section>

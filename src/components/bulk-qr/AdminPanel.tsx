@@ -446,7 +446,7 @@ export function BulkQrAdmin({
                 value: availableCount,
                 sub: "Ready for handoff or claiming",
                 icon: Layers,
-                tone: "text-secondary bg-secondary/10 border-secondary/25",
+                tone: "text-info bg-info/10 border-info/25",
               },
               {
                 label: "Manual handoffs",
@@ -1258,6 +1258,7 @@ function Field({
   error,
   hint,
   required,
+  maxLength = 100,
 }: {
   label: string;
   value: string;
@@ -1265,6 +1266,7 @@ function Field({
   error?: string | undefined;
   hint?: string;
   required?: boolean;
+  maxLength?: number;
 }) {
   const id = `bulk-${label.replace(/\W+/g, "-").toLowerCase()}`;
   return (
@@ -1275,7 +1277,7 @@ function Field({
         className="mt-1"
         value={value}
         required={required}
-        maxLength={100}
+        maxLength={maxLength}
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-err` : undefined}
         onChange={(e) => onChange(e.target.value)}
@@ -1306,6 +1308,14 @@ function BrandSettings({
     trialDays: brand.trialDays,
     manageDays,
   });
+  useEffect(() => {
+    setB({
+      kind: "settings",
+      logo: brand.logo,
+      trialDays: brand.trialDays,
+      manageDays,
+    });
+  }, [brand.logo, brand.trialDays, manageDays]);
   return (
     <form
       className="grid gap-4 sm:grid-cols-2"
@@ -1319,7 +1329,7 @@ function BrandSettings({
         {brand.attribution} <Badge variant="outline">v{brand.version}</Badge>
       </div>
       <div className="sm:col-span-2">
-        <Field label="Logo URL (https://)" value={b.logo} onChange={(v) => setB({ ...b, logo: v })} />
+        <Field label="Logo URL (https://)" value={b.logo} maxLength={2000} onChange={(v) => setB({ ...b, logo: v })} />
       </div>
       <div>
         <Label htmlFor="bulk-trial">Eligible trial days (0 disables trials)</Label>

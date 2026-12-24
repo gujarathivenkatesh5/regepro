@@ -7,7 +7,27 @@ import { getLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
 import { accountState } from "@/lib/loyalty-accounts";
 import { CARD,CardActivity,CardFace,CardFigure,CounterCode } from "@/components/loyalty/CustomerCardParts";
 export const Route=createFileRoute("/loyalty-card/$code")({staticData:{sitemap:false},loader:({params})=>/^[A-Za-z0-9]{6,12}$/.test(params.code)?getLoyaltyAccount({data:{code:params.code}}):null,head:({loaderData})=>publicHead(loaderData?`${loaderData.program_name} — ${loaderData.business_name}`:"My loyalty card","Your customer loyalty balance and membership."),errorComponent:()=> <Unavailable what="This card"/>,notFoundComponent:()=> <Unavailable what="This card"/>,component:CustomerCard});
-function CustomerCard(){const a=Route.useLoaderData();const [qr,setQr]=useState("");useEffect(()=>{if(a)void QRCode.toDataURL(a.code,{width:360,margin:2}).then(setQr);},[a]);if(!a)return <Unavailable what="This card"/>;const state=accountState(a);const stateLabel=state==="active"?"Ready to use":state==="revoked"?"This card has been cancelled":state==="expired"?"This card has expired":"This programme is paused";
+function CustomerCard() {
+  const a = Route.useLoaderData();
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    if (!a) {
+      setQr("");
+      return;
+    }
+    let cancelled = false;
+    void QRCode.toDataURL(a.code, { width: 360, margin: 2 })
+      .then((url) => {
+        if (!cancelled) setQr(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQr("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [a]);
+  if (!a) return <Unavailable what="This card" />;const state=accountState(a);const stateLabel=state==="active"?"Ready to use":state==="revoked"?"This card has been cancelled":state==="expired"?"This card has expired":"This programme is paused";
  return (
   <PublicShell title={a.business_name} subtitle={`Hi ${a.first_name}, here is your card`}>
    <CardFace label="Loyalty card" title={a.program_name} color={a.color} pill={stateLabel}>

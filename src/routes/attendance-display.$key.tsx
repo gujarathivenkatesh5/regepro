@@ -61,9 +61,11 @@ function DisplayPage() {
 
   useEffect(() => {
     if (!code) { setQr(""); return; }
-    let live = true;
-    void QRCode.toDataURL(code, { width: 720, margin: 2, errorCorrectionLevel: "M" }).then((u) => { if (live) setQr(u); });
-    return () => { live = false; };
+    let cancelled = false;
+    void QRCode.toDataURL(code, { width: 720, margin: 2, errorCorrectionLevel: "M" })
+      .then((u) => { if (!cancelled) setQr(u); })
+      .catch(() => { if (!cancelled) setQr(""); });
+    return () => { cancelled = true; };
   }, [code]);
 
   const info = state.info;
@@ -85,7 +87,7 @@ function DisplayPage() {
             <header className="grid gap-1">
               <h1 className="font-display text-3xl font-bold">{info.business}</h1>
               <p className="text-muted-foreground">{[info.location, info.terminal].filter(Boolean).join(" · ")}</p>
-              <p className="font-mono text-sm" suppressHydrationWarning>{clock}</p>
+              <p className="font-mono text-sm tabular-nums" suppressHydrationWarning>{clock}</p>
             </header>
             {!info.active ? (
               <div className="rounded-2xl border border-border bg-card p-8"><p className="text-lg font-medium">This attendance screen is switched off</p><p className="mt-1 text-sm text-muted-foreground">It comes back by itself when a manager switches it on.</p></div>
@@ -100,7 +102,7 @@ function DisplayPage() {
             )}
             <footer className="flex flex-wrap items-center justify-center gap-3 text-sm">
               <span className={`flex items-center gap-1 ${online ? "text-muted-foreground" : "text-destructive"}`} role="status">{online ? <Wifi className="size-4" /> : <WifiOff className="size-4" />}{online ? "Connected" : "Reconnecting…"}</span>
-              <Button size="sm" variant="outline" onClick={() => void document.documentElement.requestFullscreen?.()}><Maximize /> Full screen</Button>
+              <Button size="sm" variant="outline" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}><Maximize /> Full screen</Button>
             </footer>
           </>
         )}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -59,7 +60,7 @@ export function AccessCenterTab({ businessId }: { businessId: string }) {
                     </div>
                     {!r.allowed && (
                       <div className="flex flex-wrap gap-2">
-                        {r.explanation.fix && r.explanation.fix.tab !== "access" && <Button size="sm" variant="glass" asChild><a href={`/manage/${businessId}?tab=${r.explanation.fix.tab}`}>{r.explanation.fix.label}</a></Button>}
+                        {r.explanation.fix && r.explanation.fix.tab !== "access" && <Button size="sm" variant="glass" asChild><Link to="/manage/$businessId" params={{ businessId }} search={{ tab: r.explanation.fix.tab }}>{r.explanation.fix.label}</Link></Button>}
                         {r.explanation.canRequest && (r.pending ? <Badge variant="secondary">Request waiting</Badge> : <Button size="sm" variant="hero" onClick={() => setAsking(r)}><Send /> Request</Button>)}
                       </div>
                     )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -64,9 +64,14 @@ export function MenuToolsDialog({
       reason: suggestedEval.reason,
     };
   });
+  const currentSnapshot = JSON.stringify(tools.map((tool) => [tool.id, tool.current]));
   const [shown, setShown] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(tools.map((tool) => [tool.id, tool.current])),
   );
+  useEffect(() => {
+    setShown(Object.fromEntries(tools.map((tool) => [tool.id, tool.current])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSnapshot, open]);
   const [busy, setBusy] = useState(false);
   const type = getBusinessType(businessType);
 
@@ -102,18 +107,19 @@ export function MenuToolsDialog({
           {tools.map((t) => (
             <li
               key={t.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border/60 px-3.5 py-2.5 transition-colors hover:bg-muted/20"
             >
-              <label htmlFor={`tool-${t.id}`} className="text-sm">
-                {t.label}
+              <label htmlFor={`tool-${t.id}`} className="min-w-0 flex-1 cursor-pointer text-sm leading-snug">
+                <span className="font-medium">{t.label}</span>
                 {!t.suggested && (
-                  <span className="block text-xs text-muted-foreground">
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
                     Not usually needed for this business type
                   </span>
                 )}
               </label>
               <Switch
                 id={`tool-${t.id}`}
+                className="shrink-0"
                 checked={!!shown[t.id]}
                 onCheckedChange={(v) => setShown({ ...shown, [t.id]: v })}
               />

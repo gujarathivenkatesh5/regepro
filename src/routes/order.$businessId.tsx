@@ -264,7 +264,7 @@ function OrderPage() {
                         {i.description && (
                           <p className="text-sm text-muted-foreground">{i.description}</p>
                         )}
-                        <p className="mt-1 text-sm font-semibold">{money(i.price)}</p>
+                        <p className="mt-1 text-sm font-semibold tabular-nums">{money(i.price)}</p>
                       </div>
                     </div>
                     {!i.is_available ? (
@@ -283,7 +283,7 @@ function OrderPage() {
                         >
                           <Minus />
                         </Button>
-                        <span className="w-6 text-center font-semibold">{qty(i.id)}</span>
+                        <span className="w-6 text-center font-semibold tabular-nums">{qty(i.id)}</span>
                         <Button
                           size="icon"
                           variant="glass"
@@ -312,6 +312,7 @@ function OrderPage() {
                       key={m}
                       size="sm"
                       variant={mode === m ? "hero" : "glass"}
+                      aria-pressed={mode === m}
                       onClick={() => setMode(m)}
                     >
                       {ORDER_MODES[m]}
@@ -371,9 +372,9 @@ function OrderPage() {
         </div>
       )}
       {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-            <p className="font-semibold">
+            <p className="font-semibold tabular-nums">
               {count} item{count > 1 ? "s" : ""} · {money(total)}
             </p>
             <Button variant="hero" disabled={busy} onClick={submit}>
@@ -424,14 +425,14 @@ function OrderStatusView({
       ) : (
         <div className="space-y-4">
           <div className="glass space-y-3 rounded-2xl p-5">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground tabular-nums">
               Order #{data.orderNo}
               {data.table ? ` · Table ${data.table}` : ""}
             </p>
             <p className="font-display text-3xl font-bold">
               {ORDER_LABELS[data.status as OrderStatus] ?? data.status}
             </p>
-            <ul className="text-sm">
+            <ul className="text-sm tabular-nums">
               {data.items.map((i, n) => (
                 <li key={n} className="flex justify-between">
                   <span>
@@ -441,7 +442,7 @@ function OrderStatusView({
                 </li>
               ))}
             </ul>
-            <p className="flex justify-between border-t border-border pt-2 font-semibold">
+            <p className="flex justify-between border-t border-border pt-2 font-semibold tabular-nums">
               <span>Total</span>
               <span>{money(data.subtotal)}</span>
             </p>

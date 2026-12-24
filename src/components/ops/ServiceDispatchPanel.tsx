@@ -117,6 +117,12 @@ export function ServiceJobsScreen({ businessId }: ModuleScreenProps) {
           </Button>
         }
       >
+        {q.error && (
+          <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
+            <span>{q.error instanceof Error ? q.error.message : "Could not load service dispatch board."}</span>
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          </div>
+        )}
         <div className="mb-3 grid gap-2 rounded-xl border border-border bg-muted/20 p-3 md:grid-cols-6">
           <select
             className="h-9 rounded-md border border-border bg-background px-2 text-xs"

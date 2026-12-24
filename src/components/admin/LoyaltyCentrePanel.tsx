@@ -33,7 +33,7 @@ const esc = (v: unknown) => { const s = String(v ?? ""); return /^[=+\-@]/.test(
 export function LoyaltyCentrePanel() {
   const [days, setDays] = useState("30");
   const [q, setQ] = useState("");
-  const { data, isLoading, isFetching, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["admin-loyalty-overview", days],
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -79,14 +79,19 @@ export function LoyaltyCentrePanel() {
             <SelectContent>{PERIODS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        {error ? <p className="mt-4 text-sm text-destructive">Loyalty totals could not be loaded. You may not have permission to see them.</p> : null}
+        {error ? (
+          <div role="alert" className="alert-clear-error mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>Loyalty totals could not be loaded. You may not have permission to see them.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
+        ) : null}
         {isLoading ? <p className="mt-4 text-sm text-muted-foreground">Loading…</p> : null}
         {t ? (
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
             {stats.map(([label, value, hint]) => (
               <div key={label} className="rounded-xl border border-border bg-card p-3">
                 <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-1 text-xl font-semibold">{value}</p>
+                <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
                 {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
               </div>
             ))}
@@ -105,7 +110,7 @@ export function LoyaltyCentrePanel() {
         {data && !rows.length ? <p className="mt-4 text-sm text-muted-foreground">No business has started a loyalty programme yet.</p> : null}
         {rows.length ? (
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="w-full min-w-[820px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr>
                 <th className="p-2">Business</th><th className="p-2">Programmes</th><th className="p-2">Cards</th><th className="p-2">Stamps</th><th className="p-2">Rewards earned / used</th><th className="p-2">Points earned / used</th><th className="p-2">Last activity</th>
               </tr></thead>

@@ -163,7 +163,7 @@ function PartnersPage() {
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label htmlFor="pt-clients">Active clients ({clients})</Label>
+                <Label htmlFor="pt-clients">Active clients (<span className="tabular-nums">{clients}</span>)</Label>
                 <Input
                   id="pt-clients"
                   type="range"
@@ -171,6 +171,7 @@ function PartnersPage() {
                   max={250}
                   value={clients}
                   onChange={(e) => setClients(Number(e.target.value))}
+                  className="border-0 bg-transparent px-0 shadow-none accent-primary focus-visible:ring-0"
                 />
               </div>
               <div className="grid gap-1.5">
@@ -234,22 +235,32 @@ function PartnersPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  if (!navigator.clipboard?.writeText) {
+                    toast.error("Copy is unavailable in this browser");
+                    return;
+                  }
                   void navigator.clipboard
                     .writeText(samplePitch.whatsappText)
                     .then(() => toast.success("WhatsApp pitch copied"))
-                }
+                    .catch(() => toast.error("Could not copy WhatsApp pitch"));
+                }}
               >
                 <Copy className="size-3.5" /> Copy WhatsApp pitch
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  if (!navigator.clipboard?.writeText) {
+                    toast.error("Copy is unavailable in this browser");
+                    return;
+                  }
                   void navigator.clipboard
                     .writeText(`Subject: ${samplePitch.subject}\n\n${samplePitch.body}`)
                     .then(() => toast.success("Email pitch copied"))
-                }
+                    .catch(() => toast.error("Could not copy email pitch"));
+                }}
               >
                 <Copy className="size-3.5" /> Copy email pitch
               </Button>
@@ -297,7 +308,7 @@ function PartnersPage() {
                 <Textarea id="pe-msg" rows={3} placeholder="Cities served, client niches, and expected rollout timeline…" value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} />
               </div>
               <label className="flex items-start gap-2 text-sm text-muted-foreground">
-                <Checkbox checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} />
+                <Checkbox className="mt-0.5 shrink-0" checked={f.consent} onCheckedChange={(v) => setF({ ...f, consent: v === true })} />
                 <span>I agree to be contacted by {settings.brand_name} regarding agency partnership pricing.</span>
               </label>
               <Button type="submit" variant="hero" className="w-fit" disabled={busy}>

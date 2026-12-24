@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { businessThemeHeadScripts } from "@/lib/theme";
@@ -58,6 +58,24 @@ function ShopPage() {
   const [err, setErr] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const allowOrders = shop?.allow_orders !== false;
+  const prevBusinessIdRef = useRef(businessId);
+  useEffect(() => {
+    if (prevBusinessIdRef.current !== businessId) {
+      prevBusinessIdRef.current = businessId;
+      setCart({});
+      setFilter({ sort: "featured" });
+      setF({ name: "", phone: "", email: "", address: "", notes: "", fulfilment: shop?.accept_cod ? "delivery" : "pickup" });
+      setBusy(false);
+      setErr("");
+      setDone(null);
+    } else if (shop) {
+      setF((prev) => {
+        if (prev.fulfilment === "delivery" && !shop.accept_cod && shop.allow_pickup) return { ...prev, fulfilment: "pickup" };
+        if (prev.fulfilment === "pickup" && !shop.allow_pickup && shop.accept_cod) return { ...prev, fulfilment: "delivery" };
+        return prev;
+      });
+    }
+  }, [businessId, shop]);
   useEffect(() => {
     const item = add ? shop?.products.find((p) => p.id === add) : undefined;
     if (item && isOrderable(item, allowOrders)) setCart((c) => (c[item.id] ? c : { ...c, [item.id]: 1 }));
@@ -101,9 +119,9 @@ function ShopPage() {
           </div>
           {(categories.length > 1 || kinds.length > 1) && (
             <div className="flex flex-wrap gap-1.5">
-              <button type="button" className={chip(!filter.category && !filter.kind)} onClick={() => { const { category: _c, kind: _k, ...rest } = filter; setFilter(rest); }}>All</button>
-              {kinds.length > 1 && kinds.map((k) => <button key={k.value} type="button" className={chip(filter.kind === k.value)} onClick={() => setFilter({ ...filter, kind: k.value })}>{k.label}s</button>)}
-              {categories.length > 1 && categories.map((c) => <button key={c} type="button" className={chip(filter.category === c)} onClick={() => setFilter({ ...filter, category: c })}>{c}</button>)}
+              <button type="button" aria-pressed={!filter.category && !filter.kind} className={chip(!filter.category && !filter.kind)} onClick={() => { const { category: _c, kind: _k, ...rest } = filter; setFilter(rest); }}>All</button>
+              {kinds.length > 1 && kinds.map((k) => <button key={k.value} type="button" aria-pressed={filter.kind === k.value} className={chip(filter.kind === k.value)} onClick={() => setFilter({ ...filter, kind: k.value })}>{k.label}s</button>)}
+              {categories.length > 1 && categories.map((c) => <button key={c} type="button" aria-pressed={filter.category === c} className={chip(filter.category === c)} onClick={() => setFilter({ ...filter, category: c })}>{c}</button>)}
             </div>
           )}
           {shop.products.length === 0 && <p className="text-sm text-muted-foreground">Nothing listed yet.</p>}
@@ -125,7 +143,7 @@ function ShopPage() {
                     <ListingPrice item={p} />
                     <div className="flex flex-wrap items-center gap-2">
                       {!p.in_stock ? <span className="text-xs text-destructive">Out of stock</span> : orderable ? (cart[p.id] ? (
-                        <div className="flex items-center gap-1"><Button size="icon" variant="outline" className="size-8" aria-label="Less" onClick={() => add1(p.id, -1)}><Minus /></Button><span className="w-6 text-center text-sm">{cart[p.id]}</span><Button size="icon" variant="outline" className="size-8" aria-label="More" onClick={() => add1(p.id, 1)}><Plus /></Button></div>
+                        <div className="flex items-center gap-1"><Button size="icon" variant="outline" className="size-8" aria-label="Less" onClick={() => add1(p.id, -1)}><Minus /></Button><span className="w-6 text-center text-sm tabular-nums">{cart[p.id]}</span><Button size="icon" variant="outline" className="size-8" aria-label="More" onClick={() => add1(p.id, 1)}><Plus /></Button></div>
                       ) : <Button size="sm" variant="outline" onClick={() => add1(p.id, 1)}><Plus /> Add</Button>) : null}
                       {wa && <Button asChild size="sm" variant="ghost"><a href={wa} target="_blank" rel="noreferrer"><MessageCircle /> Enquire</a></Button>}
                     </div>
@@ -139,13 +157,13 @@ function ShopPage() {
           <form onSubmit={submit} className="glass grid content-start gap-3 rounded-2xl p-5 lg:sticky lg:top-4">
             <h2 className="font-semibold">Your order</h2>
             {lines.length === 0 ? <p className="text-sm text-muted-foreground">Add items to start.</p> : (
-              <ul className="grid gap-1 text-sm">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, "INR")}</span></li>)}
+              <ul className="grid gap-1 text-sm tabular-nums">{lines.map((l) => <li key={l.product_id} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}</span><span>{formatMoney(l.qty * l.price, "INR")}</span></li>)}
                 <li className="flex justify-between text-muted-foreground"><span>GST</span><span>{formatMoney(t.tax, "INR")}</span></li><li className="flex justify-between font-semibold"><span>Total</span><span>{formatMoney(total, "INR")}</span></li></ul>
             )}
-            {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground">Minimum order {formatMoney(Number(shop.min_order), "INR")}</p>}
+            {Number(shop.min_order) > 0 && <p className="text-xs text-muted-foreground tabular-nums">Minimum order {formatMoney(Number(shop.min_order), "INR")}</p>}
             <div className="flex gap-2">
-              {shop.accept_cod && <button type="button" onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
-              {shop.allow_pickup && <button type="button" onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
+              {shop.accept_cod && <button type="button" aria-pressed={f.fulfilment === "delivery"} onClick={() => setF({ ...f, fulfilment: "delivery" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "delivery" ? "border-primary bg-primary/10" : "border-border"}`}>Delivery (cash)</button>}
+              {shop.allow_pickup && <button type="button" aria-pressed={f.fulfilment === "pickup"} onClick={() => setF({ ...f, fulfilment: "pickup" })} className={`flex-1 rounded-lg border px-3 py-2 text-sm ${f.fulfilment === "pickup" ? "border-primary bg-primary/10" : "border-border"}`}>Pickup</button>}
             </div>
             <div className="grid gap-1.5"><Label htmlFor="sh-name">Name</Label><Input id="sh-name" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="sh-phone">Mobile</Label><Input id="sh-phone" required inputMode="tel" maxLength={30} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
@@ -154,8 +172,8 @@ function ShopPage() {
             <div className="grid gap-1.5"><Label htmlFor="sh-notes">Notes</Label><Input id="sh-notes" maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
             {shop.delivery_note && <p className="text-xs text-muted-foreground">{shop.delivery_note}</p>}
             {!hasFulfilment && <p role="status" className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Neither delivery nor pickup is currently enabled. Please contact the business to order.</p>}
-            {belowMinOrder && <p role="status" className="text-xs text-destructive">Minimum order is {formatMoney(minOrder, "INR")}. Add {formatMoney(minOrder - total, "INR")} more to continue.</p>}
-            {err && <p className="text-sm text-destructive">{err}</p>}
+            {belowMinOrder && <p role="status" className="text-xs text-destructive tabular-nums">Minimum order is {formatMoney(minOrder, "INR")}. Add {formatMoney(minOrder - total, "INR")} more to continue.</p>}
+            {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
             <Button type="submit" variant="hero" disabled={busy || !lines.length || !hasFulfilment || belowMinOrder}>{busy ? <Loader2 className="animate-spin" /> : <ShoppingBag />} Place order</Button>
           </form>
         )}

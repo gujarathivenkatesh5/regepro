@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { DocPrint } from "@/components/ops/DocPrint";
-import { db } from "@/lib/db";
+import { db, errorMessage } from "@/lib/db";
 
 export const Route = createFileRoute("/_authenticated/invoice/$invoiceId")({
   staticData: { sitemap: false },
@@ -21,16 +22,24 @@ export const Route = createFileRoute("/_authenticated/invoice/$invoiceId")({
 
 function InvoicePrint() {
   const { invoiceId } = Route.useParams();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["invoice-print", invoiceId],
     queryFn: async () => {
-      const { data: i } = await db.from("invoices").select("*").eq("id", invoiceId).maybeSingle();
+      const { data: i, error: iErr } = await db.from("invoices").select("*").eq("id", invoiceId).maybeSingle();
+      if (iErr) throw iErr;
       if (!i) return null;
-      const { data: b } = await db.from("businesses").select("name, address, city, state, postal_code, phone, business_email, logo_url, gstin").eq("id", i.business_id).maybeSingle();
+      const { data: b, error: bErr } = await db.from("businesses").select("name, address, city, state, postal_code, phone, business_email, logo_url, gstin").eq("id", i.business_id).maybeSingle();
+      if (bErr) throw bErr;
       return { i, b };
     },
   });
   if (isLoading) return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
+  if (error) return (
+    <div className="space-y-3 p-10 text-center">
+      <p className="text-sm text-destructive">{errorMessage(error)}</p>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+    </div>
+  );
   if (!data) return <div className="p-10 text-center">This invoice isn't available to you.</div>;
   const { i, b } = data;
   const n = (k: string) => Number(i[k]);

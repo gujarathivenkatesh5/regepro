@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -136,6 +136,13 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
   const [steps, setSteps] = useState<number[] | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    setModels(null);
+    setWidgets(null);
+    setPkgs(null);
+    setSteps(null);
+  }, [businessId]);
+
   const activeModels = models ?? q.data?.config.operational_models ?? [];
   const activeWidgets = widgets ?? q.data?.config.enabled_widgets ?? [];
   const activePkgs = pkgs ?? q.data?.config.active_package_keys ?? [];
@@ -196,7 +203,12 @@ function PackagesAndDashboardPanel({ businessId }: { businessId: string }) {
           </Button>
         }
       >
-        {q.isLoading ? (
+        {q.error ? (
+          <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+            <span>{errorMessage(q.error)}</span>
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
+          </div>
+        ) : q.isLoading ? (
           <Loader2 className="size-5 animate-spin text-primary" />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -942,10 +954,10 @@ function WorkflowBuilderPanel({ businessId }: { businessId: string }) {
           onChange={(e) => setColor(e.target.value)}
         />
         <label className="flex items-center gap-1.5 text-xs">
-          <Switch checked={approval} onCheckedChange={setApproval} /> Requires approval
+          <Switch className="shrink-0" checked={approval} onCheckedChange={setApproval} /> Requires approval
         </label>
         <label className="flex items-center gap-1.5 text-xs">
-          <Switch checked={notify} onCheckedChange={setNotify} /> Notify customer
+          <Switch className="shrink-0" checked={notify} onCheckedChange={setNotify} /> Notify customer
         </label>
         <Button type="submit" size="sm" variant="hero">
           <Plus /> Add stage

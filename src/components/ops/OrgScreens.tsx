@@ -24,7 +24,14 @@ const APPROVAL_KINDS = opts([["expense", "Expense"], ["purchase", "Purchase"], [
 export function ApprovalsScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient(); const currency = useCurrency(businessId);
   const decider = has(perms, "approvals.decide");
-  const { data, isLoading } = useQuery({ queryKey: ["approvals", businessId], queryFn: async () => ((await db.from("approval_requests").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(200)).data ?? []) as Row[] });
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["approvals", businessId],
+    queryFn: async () => {
+      const { data: rows, error: e } = await db.from("approval_requests").select("*").eq("business_id", businessId).order("created_at", { ascending: false }).limit(200);
+      if (e) throw e;
+      return (rows ?? []) as Row[];
+    },
+  });
   const [note, setNote] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ kind: "purchase", title: "", amount: "", details: "" }); const [adding, setAdding] = useState(false);
   const reload = () => qc.invalidateQueries({ queryKey: ["approvals", businessId] });
@@ -62,7 +69,7 @@ export function ApprovalsScreen({ businessId, perms }: ModuleProps) {
             <div><Button variant="hero" disabled={!form.title.trim()} onClick={add}>Send</Button></div>
           </div>
         )}
-        {isLoading ? <Loader2 className="animate-spin" /> : pending.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p> : <ul className="grid gap-2">{pending.map(item)}</ul>}
+        {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <Loader2 className="animate-spin" /> : pending.length === 0 ? <p className="text-sm text-muted-foreground">Nothing waiting.</p> : <ul className="grid gap-2">{pending.map(item)}</ul>}
       </SectionCard>
       {done.length > 0 && <SectionCard title="Decided"><ul className="grid gap-2">{done.slice(0, 50).map(item)}</ul></SectionCard>}
       {has(perms, "org.manage") && (
@@ -166,8 +173,10 @@ type Stage = { name: string; approval?: boolean; due_days?: number | string };
 export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenProps) {
   const qc = useQueryClient(); const staff = useStaffOptions(businessId); const staffName = useStaffNames(businessId);
   const mgr = has(perms, "workflows.manage");
-  const { data } = useQuery({ queryKey: ["workflows", businessId], queryFn: async () => {
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["workflows", businessId], queryFn: async () => {
     const [w, i] = await Promise.all([db.from("workflows").select("*").eq("business_id", businessId).order("name"), db.from("workflow_items").select("*").eq("business_id", businessId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(500)]);
+    if (w.error) throw w.error;
+    if (i.error) throw i.error;
     return { flows: (w.data ?? []) as Row[], items: (i.data ?? []) as Row[] };
   } });
   const [sel, setSel] = useState<string>(""); const [editing, setEditing] = useState<Row | "new" | null>(null); const [title, setTitle] = useState(""); const [who, setWho] = useState("");
@@ -183,7 +192,7 @@ export function WorkflowsScreen({ businessId, perms, myStaffId }: ModuleScreenPr
       <SectionCard title="Workflows" description="Your own step-by-step processes (for example: order received → cutting → stitching → quality check → delivered). Stages can need a manager's approval and set a due date."
         actions={<>{(data?.flows ?? []).length > 1 && <SimpleSelect id="wf-pick" value={flow?.id ?? ""} onChange={setSel} options={data!.flows.map((f) => ({ value: f.id, label: String(f["name"]) }))} />}
           {mgr && <Button size="sm" variant="glass" onClick={() => setEditing(flow ?? "new")} disabled={!flow}>Edit</Button>}{mgr && <Button size="sm" variant="hero" onClick={() => setEditing("new")}><Plus /> New workflow</Button>}</>}>
-        {!flow ? <p className="py-6 text-center text-sm text-muted-foreground">No workflows yet.</p> : (
+        {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : isLoading ? <Loader2 className="animate-spin" /> : !flow ? <p className="py-6 text-center text-sm text-muted-foreground">No workflows yet.</p> : (
           <>
             <div className="mb-3 flex flex-wrap gap-2"><Input aria-label="New item" className="max-w-sm" placeholder={`Add to “${String(flow["name"])}”`} maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
               {mgr && <select aria-label="Assign to" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={who} onChange={(e) => setWho(e.target.value)}><option value="">{myStaffId ? "Me" : "Unassigned"}</option>{(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>}
@@ -217,11 +226,11 @@ function WorkflowEditor({ businessId, row, onClose, onSaved }: { businessId: str
     <SectionCard title={row ? "Edit workflow" : "New workflow"} actions={<Button size="sm" variant="ghost" onClick={onClose}><X /> Close</Button>}>
       <div className="grid gap-3">
         <div className="grid gap-1.5"><Label htmlFor="wf-name">Name</Label><Input id="wf-name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></div>
-        {stages.map((s, i) => <div key={i} className="grid grid-cols-[1fr_120px_auto_40px] items-center gap-2"><Input aria-label={`Stage ${i + 1}`} value={s.name} onChange={(e) => setStages(stages.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+        {stages.map((s, i) => <div key={i} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[1fr_120px_auto_40px]"><Input aria-label={`Stage ${i + 1}`} value={s.name} onChange={(e) => setStages(stages.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
           <Input aria-label="Due in days" inputMode="numeric" placeholder="due in days" value={s.due_days ?? ""} onChange={(e) => setStages(stages.map((x, j) => (j === i ? { ...x, due_days: e.target.value.replace(/\D/g, "").slice(0, 3) } : x)))} />
           <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!s.approval} onChange={(e) => setStages(stages.map((x, j) => (j === i ? { ...x, approval: e.target.checked } : x)))} /> approval to leave</label>
           <Button size="icon" variant="ghost" aria-label="Remove stage" onClick={() => setStages(stages.filter((_, j) => j !== i))}><X /></Button></div>)}
-        <div className="flex flex-wrap items-center gap-3"><Button size="sm" variant="glass" disabled={stages.length >= 20} onClick={() => setStages([...stages, { name: "" }])}><Plus /> Stage</Button><label className="flex items-center gap-2 text-sm"><Switch checked={active} onCheckedChange={setActive} /> Active</label><Button variant="hero" onClick={save}>Save</Button></div>
+        <div className="flex flex-wrap items-center gap-3"><Button size="sm" variant="glass" disabled={stages.length >= 20} onClick={() => setStages([...stages, { name: "" }])}><Plus /> Stage</Button><label className="flex items-center gap-2 text-sm"><Switch className="shrink-0" checked={active} onCheckedChange={setActive} /> Active</label><Button variant="hero" onClick={save}>Save</Button></div>
       </div>
     </SectionCard>
   );
@@ -229,8 +238,12 @@ function WorkflowEditor({ businessId, row, onClose, onSaved }: { businessId: str
 
 export function IndustryTemplatesScreen({ businessId, perms }: ModuleProps) {
   const qc = useQueryClient();
-  const { data: have } = useQuery({ queryKey: ["tpl-have", businessId], queryFn: async () => {
+  const { data: have, error, refetch } = useQuery({ queryKey: ["tpl-have", businessId], queryFn: async () => {
     const [d, s, f, w] = await Promise.all([db.from("departments").select("name").eq("business_id", businessId), db.from("business_services").select("name").eq("business_id", businessId), db.from("custom_fields").select("entity, key").eq("business_id", businessId), db.from("workflows").select("name").eq("business_id", businessId)]);
+    if (d.error) throw d.error;
+    if (s.error) throw s.error;
+    if (f.error) throw f.error;
+    if (w.error) throw w.error;
     return { departments: ((d.data ?? []) as { name: string }[]).map((x) => x.name), services: ((s.data ?? []) as { name: string }[]).map((x) => x.name), fields: (f.data ?? []) as { entity: string; key: string }[], workflows: ((w.data ?? []) as { name: string }[]).map((x) => x.name) };
   } });
   const [sel, setSel] = useState(INDUSTRY_TEMPLATES[0]!.id); const [busy, setBusy] = useState(false);
@@ -252,6 +265,12 @@ export function IndustryTemplatesScreen({ businessId, perms }: ModuleProps) {
   const can = has(perms, "org.manage");
   return (
     <SectionCard title="Industry templates" description="Start fast with departments, services, custom fields and workflows made for your industry. Only missing items are added — nothing you already have is changed. You can run it again any time and edit everything after.">
+      {error && (
+        <div role="alert" className="alert-clear-destructive mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
+          <span>{errorMessage(error)}</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-[260px_1fr]">
         <ul className="grid max-h-[28rem] gap-1 overflow-y-auto">{INDUSTRY_TEMPLATES.map((t) => <li key={t.id}><button type="button" onClick={() => setSel(t.id)} className={`w-full rounded-lg px-3 py-1.5 text-left text-sm ${sel === t.id ? "bg-primary/10 font-medium" : "hover:bg-secondary/60"}`}>{t.label}</button></li>)}</ul>
         <div className="grid content-start gap-3 text-sm">

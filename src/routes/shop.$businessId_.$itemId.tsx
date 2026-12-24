@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { ArrowLeft, Clock, MessageCircle, Share2, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
@@ -46,13 +46,19 @@ function ItemPage() {
   const { businessId } = Route.useParams();
   useBusinessPageTheme(businessId, data?.businessTheme);
   const [active, setActive] = useState(0);
+  const [pageUrl, setPageUrl] = useState("");
+  useEffect(() => {
+    setActive(0);
+  }, [data?.item.id]);
+  useEffect(() => {
+    setPageUrl(window.location.href);
+  }, [businessId, data?.item.id]);
   if (!data) return <Unavailable what="This shop" />;
   const { shop, item, related } = data;
   const name = shop.shop_name || shop.name;
   const images = listingImages(item);
   const kind = listingKind(item.kind);
   const allowOrders = shop.allow_orders !== false;
-  const pageUrl = typeof window === "undefined" ? "" : window.location.href;
   const wa = enquiryHref(shop.whatsapp, name, item.name, pageUrl);
   async function share() {
     try {
@@ -65,11 +71,11 @@ function ItemPage() {
       <Link to="/shop/$businessId" params={{ businessId }} search={{}} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Back to shop</Link>
       <article className="glass grid gap-5 rounded-2xl p-4 md:grid-cols-2 md:p-6">
         <div className="grid content-start gap-2">
-          <ShopImage src={images[active] ?? null} alt={item.name} kind={kind} className="aspect-square w-full rounded-xl" />
+          <ShopImage src={images[active] ?? images[0] ?? null} alt={item.name} kind={kind} className="aspect-square w-full rounded-xl" />
           {images.length > 1 && (
             <div className="flex flex-wrap gap-2">
               {images.map((u, i) => (
-                <button key={u} type="button" aria-label={`Picture ${i + 1}`} onClick={() => setActive(i)} className={`overflow-hidden rounded-lg border-2 ${i === active ? "border-primary" : "border-transparent"}`}>
+                <button key={`${u}-${i}`} type="button" aria-label={`Picture ${i + 1}`} onClick={() => setActive(i)} className={`overflow-hidden rounded-lg border-2 ${i === active ? "border-primary" : "border-transparent"}`}>
                   <ShopImage src={u} alt="" name={item.name} kind={kind} className="size-14" />
                 </button>
               ))}

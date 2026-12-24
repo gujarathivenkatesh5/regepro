@@ -15,6 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -115,14 +116,16 @@ export function BusinessAccountControl({
     onSaved?.();
   };
 
-  async function run(fn: () => Promise<unknown>, ok?: string) {
+  async function run(fn: () => Promise<unknown>, ok?: string): Promise<boolean> {
     setBusy(true);
     try {
       await fn();
       if (ok) toast.success(ok);
       await reload();
+      return true;
     } catch (e) {
       toast.error(errorMessage(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -252,7 +255,7 @@ export function BusinessAccountControl({
                     },
                   }),
                 "Subscription & setup state saved",
-              ).then(() => setStateDraft(null))
+              ).then((saved) => { if (saved) setStateDraft(null); })
             }
           >
             {busy ? <Loader2 className="animate-spin" /> : <Save />} Save state
@@ -347,7 +350,7 @@ export function BusinessAccountControl({
                     },
                   }),
                 "Plan assigned",
-              ).then(() => setPlanDraft(null))
+              ).then((saved) => { if (saved) setPlanDraft(null); })
             }
           >
             Save plan
@@ -481,10 +484,9 @@ export function BusinessAccountControl({
 
             {ow.email.trim().includes("@") && (
               <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={sendOwnerMail}
-                  onChange={(e) => setSendOwnerMail(e.target.checked)}
+                  onCheckedChange={(v) => setSendOwnerMail(v === true)}
                 />
                 <span>Email login details &amp; temporary password (copy fallback always shown)</span>
               </label>
@@ -562,7 +564,7 @@ export function BusinessAccountControl({
                       void run(
                         () => updateOwner({ data: { businessId, owner: ow } }),
                         "Owner details saved",
-                      ).then(() => setOwnerDraft(null))
+                      ).then((saved) => { if (saved) setOwnerDraft(null); })
                     }
                   >
                     {busy ? <Loader2 className="animate-spin" /> : <Save />} Save owner details

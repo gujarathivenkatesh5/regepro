@@ -16,6 +16,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
   const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const [micAvailable, setMicAvailable] = useState(true);
+  const [expandServices, setExpandServices] = useState(false);
   const [expandStaff, setExpandStaff] = useState(false);
   const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setExpandStaff(true));
   const showAllVoiceStaff = expandStaff || Boolean(s.props.staffGenderToggle?.showingAll);
@@ -89,13 +90,13 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
               const active = s.experience.toLowerCase().includes(phrase.toLowerCase());
               return (
                 <button key={phrase} type="button" aria-pressed={active} onClick={() => s.insertStarterPhrase(phrase)} className={cn(chipBase, "min-h-8 px-2.5 text-xs", active ? chipOn : chipOff)}>
-                  {active && <Check className="size-3 text-primary" aria-hidden />}
+                  {active ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary" aria-hidden />}
                   <span>{phrase}</span>
                 </button>
               );
             })}
           </div>
-          <span className="text-[11px] text-muted-foreground">{s.experience.length}/1000</span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{s.experience.length}/1000</span>
         </div>
       </div>
 
@@ -103,7 +104,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         <fieldset className="grid gap-2">
           <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tag what it was for (optional)</legend>
           <div className="flex flex-wrap gap-1.5">
-            {services.slice(0, 10).map((svc, idx) => {
+            {(expandServices ? services : services.slice(0, 10)).map((svc, idx) => {
               const on = s.serviceIds.includes(svc.id);
               return (
                 <button key={svc.id} type="button" aria-pressed={on} onClick={() => s.toggleService(svc.id)} style={{ "--stagger-i": idx } as React.CSSProperties} className={cn(chipBase, "animate-stagger min-h-9 px-3 text-xs motion-reduce:animate-none", on ? chipOn : chipOff)}>
@@ -112,6 +113,11 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
                 </button>
               );
             })}
+            {services.length > 10 && (
+              <button type="button" onClick={() => setExpandServices((v) => !v)} className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}>
+                <Plus className="size-3" aria-hidden /> {expandServices ? "Show fewer" : `Show all (${services.length})`}
+              </button>
+            )}
           </div>
         </fieldset>
       )}

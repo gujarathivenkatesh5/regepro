@@ -13,6 +13,7 @@ import { resolveDynamicAspects } from "@/lib/review-page-config";
 import { checklistForServices, type ServiceItem } from "@/lib/review-rules";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { SectionCard } from "./shared";
 
 type Item = { id: string; section: string; label: string; service_id: string | null; enabled: boolean; position: number };
 
@@ -20,7 +21,7 @@ type Item = { id: string; section: string; label: string; service_id: string | n
 export function ChecklistTab({ businessId, businessType }: { businessId: string; businessType: string }) {
   const qc = useQueryClient();
   const key = ["checklist", businessId];
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
       const [items, services, biz] = await Promise.all([
@@ -30,11 +31,12 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
       ]);
       if (items.error) throw items.error;
       if (services.error) throw services.error;
+      if (biz.error) throw biz.error;
       return { items: items.data as Item[], services: (services.data ?? []) as ServiceItem[], biz: biz.data };
     },
   });
-  const items = data?.items ?? [];
-  const services = data?.services ?? [];
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const services = useMemo(() => data?.services ?? [], [data?.services]);
   const sections = useMemo(() => [...new Set(items.map((i) => i.section))], [items]);
 
   const [label, setLabel] = useState("");
@@ -56,24 +58,32 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   });
 
   function add() {
+    if (run.isPending) return;
     const l = label.trim();
     const sec = (newSection.trim() || section || "Experience").slice(0, 60);
     if (!l) { toast.error("Write the option first"); return; }
     if (items.some((i) => i.label.toLowerCase() === l.toLowerCase() && i.section === sec)) { toast.error("That option already exists"); return; }
-    run.mutate(() =>
-      supabase.from("checklist_items").insert({
-        business_id: businessId, label: l.slice(0, 100), section: sec,
-        service_id: serviceId === "all" ? null : serviceId,
-        position: (items.at(-1)?.position ?? 0) + 1,
-      }),
+    run.mutate(
+      () =>
+        supabase.from("checklist_items").insert({
+          business_id: businessId, label: l.slice(0, 100), section: sec,
+          service_id: serviceId === "all" ? null : serviceId,
+          position: (items.at(-1)?.position ?? 0) + 1,
+        }),
+      {
+        onSuccess: () => {
+          setLabel("");
+          setNewSection("");
+          setSection(sec);
+        },
+      },
     );
-    setLabel("");
-    setNewSection("");
-    setSection(sec);
   }
 
   async function addStarters() {
-    const { data: tpl } = await supabase.from("checklist_templates").select("section, label").eq("business_type", businessType).eq("enabled", true).order("position");
+    if (run.isPending) return;
+    const { data: tpl, error: tplErr } = await supabase.from("checklist_templates").select("section, label").eq("business_type", businessType).eq("enabled", true).order("position");
+    if (tplErr) { toast.error("Couldn't load starter templates. Please try again."); return; }
     const source = tpl?.length ? tpl : defaultChecklist(businessType).map((l) => ({ section: "Experience", label: l }));
     const existing = new Set(items.map((i) => i.label.toLowerCase()));
     const rows = source.filter((t) => !existing.has(t.label.toLowerCase())).map((t, i) => ({
@@ -84,8 +94,10 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   }
 
   function move(item: Item, dir: -1 | 1) {
-    const idx = items.findIndex((i) => i.id === item.id);
-    const other = items[idx + dir];
+    if (run.isPending) return;
+    const sectionItems = items.filter((i) => i.section === item.section);
+    const idx = sectionItems.findIndex((i) => i.id === item.id);
+    const other = sectionItems[idx + dir];
     if (!other) return;
     run.mutate(async () => {
       const a = await supabase.from("checklist_items").update({ position: other.position }).eq("id", item.id);
@@ -111,15 +123,13 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-      <div className="glass grid gap-4 rounded-2xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Review checklist</h2>
-            <p className="text-sm text-muted-foreground">Options customers can tick about their visit. Nothing is pre-selected for them.</p>
-          </div>
-          <Button variant="glass" size="sm" onClick={addStarters}><Sparkles /> Add starter options</Button>
-        </div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <SectionCard
+        title="Review checklist"
+        description="Options customers can tick about their visit. Nothing is pre-selected for them."
+        actions={<Button variant="glass" size="sm" disabled={run.isPending} onClick={() => void addStarters()}><Sparkles /> Add starter options</Button>}
+      >
+        <div className="grid gap-4">
 
         <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
           <div className="grid gap-1.5 sm:col-span-2">
@@ -150,18 +160,29 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
         </div>
 
         {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!isLoading && items.length === 0 && <p className="text-sm text-muted-foreground">No options yet. Add your own or press “Add starter options”.</p>}
+        {isError && (
+          <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            <span>Couldn't load your checklist items.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
+          </div>
+        )}
+        {!isLoading && !isError && items.length === 0 && <p className="text-sm text-muted-foreground">No options yet. Add your own or press “Add starter options”.</p>}
 
-        {sections.map((sec) => (
+        {sections.map((sec) => {
+          const sectionItems = items.filter((i) => i.section === sec);
+          return (
           <div key={sec} className="grid gap-2">
             <div className="flex items-center gap-2">
               {renaming?.from === sec ? (
                 <>
                   <Input className="h-8 max-w-60" maxLength={60} value={renaming.to} onChange={(e) => setRenaming({ from: sec, to: e.target.value })} aria-label="Section name" />
-                  <Button size="icon" variant="ghost" aria-label="Save section name" onClick={() => {
+                  <Button size="icon" variant="ghost" aria-label="Save section name" disabled={run.isPending} onClick={() => {
                     const to = renaming.to.trim();
-                    if (to && to !== sec) run.mutate(() => supabase.from("checklist_items").update({ section: to }).eq("business_id", businessId).eq("section", sec));
-                    setRenaming(null);
+                    if (to && to !== sec) {
+                      run.mutate(() => supabase.from("checklist_items").update({ section: to }).eq("business_id", businessId).eq("section", sec), { onSuccess: () => setRenaming(null) });
+                    } else {
+                      setRenaming(null);
+                    }
                   }}><Check /></Button>
                   <Button size="icon" variant="ghost" aria-label="Cancel" onClick={() => setRenaming(null)}><X /></Button>
                 </>
@@ -172,41 +193,46 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
                 </>
               )}
             </div>
-            <ul className="grid gap-1.5">
-              {items.filter((i) => i.section === sec).map((i) => (
-                <li key={i.id} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
-                  <Switch checked={i.enabled} aria-label={`Show ${i.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_items").update({ enabled: v }).eq("id", i.id))} />
+            <ul className="divide-y divide-border/60 rounded-xl border border-border/70 bg-surface-alt/30">
+              {sectionItems.map((i, idx) => (
+                <li key={i.id} className="flex flex-wrap items-center gap-3 px-3.5 py-2.5 text-sm sm:flex-nowrap">
+                  <Switch checked={i.enabled} className="shrink-0" aria-label={`Show ${i.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_items").update({ enabled: v }).eq("id", i.id))} />
                   {editing?.id === i.id ? (
-                    <Input className="h-8 flex-1" maxLength={100} value={editing.label} onChange={(e) => setEditing({ id: i.id, label: e.target.value })} aria-label="Option text"
+                    <Input className="h-8 min-w-0 flex-1" maxLength={100} value={editing.label} onChange={(e) => setEditing({ id: i.id, label: e.target.value })} aria-label="Option text"
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && editing.label.trim()) {
-                          run.mutate(() => supabase.from("checklist_items").update({ label: editing.label.trim() }).eq("id", i.id));
-                          setEditing(null);
+                        if (e.key === "Enter" && editing.label.trim() && !run.isPending) {
+                          const next = editing.label.trim();
+                          run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id), { onSuccess: () => setEditing(null) });
                         }
                       }} />
                   ) : (
-                    <span className={`flex-1 ${i.enabled ? "" : "text-muted-foreground line-through"}`}>
+                    <span className={`min-w-0 flex-1 break-words leading-snug ${i.enabled ? "" : "text-muted-foreground line-through"}`}>
                       {i.label}
                       {i.service_id && <span className="ml-2 text-xs text-muted-foreground">· {services.find((s) => s.id === i.service_id)?.name ?? "service"}</span>}
                     </span>
                   )}
-                  {editing?.id === i.id ? (
-                    <Button size="icon" variant="ghost" className="size-8" aria-label="Save" onClick={() => {
-                      if (editing.label.trim()) run.mutate(() => supabase.from("checklist_items").update({ label: editing.label.trim() }).eq("id", i.id));
-                      setEditing(null);
-                    }}><Check /></Button>
-                  ) : (
-                    <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${i.label}`} onClick={() => setEditing({ id: i.id, label: i.label })}><Pencil /></Button>
-                  )}
-                  <Button size="icon" variant="ghost" className="size-8" aria-label="Move up" onClick={() => move(i, -1)}><ArrowUp /></Button>
-                  <Button size="icon" variant="ghost" className="size-8" aria-label="Move down" onClick={() => move(i, 1)}><ArrowDown /></Button>
-                  <Button size="icon" variant="ghost" className="size-8" aria-label={`Delete ${i.label}`} onClick={() => run.mutate(() => supabase.from("checklist_items").delete().eq("id", i.id))}><Trash2 /></Button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {editing?.id === i.id ? (
+                      <Button size="icon" variant="ghost" className="size-8" aria-label="Save" disabled={run.isPending} onClick={() => {
+                        const next = editing.label.trim();
+                        if (next) run.mutate(() => supabase.from("checklist_items").update({ label: next }).eq("id", i.id), { onSuccess: () => setEditing(null) });
+                        else setEditing(null);
+                      }}><Check /></Button>
+                    ) : (
+                      <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${i.label}`} onClick={() => setEditing({ id: i.id, label: i.label })}><Pencil /></Button>
+                    )}
+                    <Button size="icon" variant="ghost" className="size-8" aria-label="Move up" disabled={run.isPending || idx === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
+                    <Button size="icon" variant="ghost" className="size-8" aria-label="Move down" disabled={run.isPending || idx === sectionItems.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
+                    <Button size="icon" variant="ghost" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" aria-label={`Delete ${i.label}`} disabled={run.isPending} onClick={() => run.mutate(() => supabase.from("checklist_items").delete().eq("id", i.id))}><Trash2 /></Button>
+                  </div>
                 </li>
               ))}
             </ul>
           </div>
-        ))}
-      </div>
+          );
+        })}
+        </div>
+      </SectionCard>
 
       <aside className="glass grid content-start gap-3 rounded-2xl p-5">
         <h3 className="font-semibold">Customer preview</h3>

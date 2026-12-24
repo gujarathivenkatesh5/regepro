@@ -9,7 +9,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       className="toaster group"
       toastOptions={{
         classNames: {
-          toast: "rgp-toast",
+          toast: "toast rgp-toast group",
           title: "rgp-toast-title",
           description: "rgp-toast-desc",
           actionButton:

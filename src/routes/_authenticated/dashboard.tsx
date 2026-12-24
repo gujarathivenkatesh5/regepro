@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
 import { createBusiness, type NewBusiness } from "@/lib/register-business";
+import { QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
@@ -83,7 +85,38 @@ function Dashboard() {
   // Finishes a /register sign-up that waited for email confirmation: creates the saved business once and applies referral + promo code.
   const attach = useServerFn(attachReferral);
   const applyPromoFn = useServerFn(applySignupPromoCode);
+  const [quickPayBizId, setQuickPayBizId] = useState<string | null>(null);
   const finishing = useRef(false);
+  const bizIdsKey = data.map((b) => b.id).join(",");
+  const { data: pendingOrders = [] } = useQuery({
+    queryKey: ["dashboard-pending-payments", bizIdsKey],
+    queryFn: async () => {
+      const ids = data.map((b) => b.id);
+      if (ids.length === 0) return [];
+      const { data: rows } = await supabase
+        .from("subscription_payments")
+        .select("id, business_id, plan_id, months, amount_paise, status, failure_reason, created_at")
+        .in("business_id", ids)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      return (rows ?? []) as (PendingPaymentRow & { business_id: string })[];
+    },
+    enabled: !isLoading && data.length > 0,
+    staleTime: 60_000,
+  });
+  const firstPendingBizId = pendingOrders[0]?.business_id ?? null;
+  useEffect(() => {
+    if (hasAdmin || !firstPendingBizId) return;
+    const key = `rgp.quickpay.dash.${firstPendingBizId}`;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    setQuickPayBizId(firstPendingBizId);
+  }, [hasAdmin, firstPendingBizId]);
   useEffect(() => {
     const pending = user?.user_metadata?.["pending_business"] as NewBusiness | null | undefined;
     if (
@@ -173,6 +206,27 @@ function Dashboard() {
             />
           </div>
         </div>
+
+        {firstPendingBizId && (
+          <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 p-4 text-sm">
+            <div>
+              <h2 className="font-semibold">Pending payment detected</h2>
+              <p className="text-muted-foreground">
+                You have {pendingOrders.length} unfinished plan checkout{pendingOrders.length === 1 ? "" : "s"}. Finish paying in one click without searching for Plans &amp; billing.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="hero" onClick={() => setQuickPayBizId(firstPendingBizId)}>
+                Complete payment
+              </Button>
+              <Button asChild variant="outline">
+                <Link to="/manage/$businessId" params={{ businessId: firstPendingBizId }} search={{ tab: "plan" }}>
+                  View plans
+                </Link>
+              </Button>
+            </div>
+          </section>
+        )}
 
         {selectedPlan && (
           <section className="mt-6 grid gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
@@ -327,6 +381,16 @@ function Dashboard() {
           </div>
         )}
       </main>
+      {quickPayBizId && (
+        <QuickPayDialog
+          open={!!quickPayBizId}
+          onOpenChange={(v) => { if (!v) setQuickPayBizId(null); }}
+          businessId={quickPayBizId}
+          businessName={data.find((b) => b.id === quickPayBizId)?.name || "your business"}
+          reason="pending_order"
+          pendingPayments={pendingOrders.filter((p) => p.business_id === quickPayBizId)}
+        />
+      )}
     </div>
   );
 }

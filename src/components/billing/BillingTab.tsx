@@ -15,20 +15,7 @@ import { OrgLinksCard } from "@/components/growth/OrgLinksCard";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/db";
 import { clearPromoCode, parsePromoCode, storedPromoCode } from "@/lib/promo-capture";
-
-type RazorpayCtor = new (o: Record<string, unknown>) => { open: () => void; on: (e: string, cb: (r: { error: { description: string } }) => void) => void };
-declare global { interface Window { Razorpay?: RazorpayCtor } }
-
-function loadCheckout(): Promise<RazorpayCtor> {
-  return new Promise((resolve, reject) => {
-    if (window.Razorpay) return resolve(window.Razorpay);
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => (window.Razorpay ? resolve(window.Razorpay) : reject(new Error("Checkout failed to load")));
-    s.onerror = () => reject(new Error("Checkout failed to load"));
-    document.body.appendChild(s);
-  });
-}
+import { loadRazorpayCheckout } from "@/lib/razorpay-checkout";
 
 const PLAN_NAMES: Record<string, string> = { trial: "Free trial", starter: "Starter", growth: "Growth", pro: "Professional", enterprise: "Enterprise" };
 
@@ -121,7 +108,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
     setBusy(`${plan}-${months}`);
     try {
       const o = await start({ data: { businessId, plan, months, ...(coupon ? { couponCode: coupon } : {}), useWallet } });
-      const Rzp = await loadCheckout();
+      const Rzp = await loadRazorpayCheckout();
       const rzp = new Rzp({
         key: o.keyId, order_id: o.orderId, amount: o.amount, currency: o.currency,
         name: "ReviewGeniePro", description: `${plans.find((p) => p.id === plan)?.name ?? plan} plan · ${months === 12 ? "12 months" : "1 month"}`,

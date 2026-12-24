@@ -86,10 +86,11 @@ import {
 import { cn } from "@/lib/utils";
 import { buildManageNav, splitNavId } from "@/lib/manage-nav";
 import { supabase } from "@/integrations/supabase/client";
-import { useSession, useViewAs } from "@/hooks/use-auth";
+import { useIsAdmin, useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
 import { AssistPanel } from "@/components/view-as/AssistPanel";
 import { BillingTab } from "@/components/billing/BillingTab";
+import { isPaymentActionNeeded, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { MenuTab } from "@/components/operations/MenuTab";
 import { OrdersTab } from "@/components/operations/OrdersTab";
 import { RoomsTab } from "@/components/operations/RoomsTab";
@@ -333,7 +334,9 @@ function ManagePage() {
   const { tab, template, plan, months, code } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [quickPayOpen, setQuickPayOpen] = useState(false);
   const { user } = useSession();
+  const { data: isAdmin = false, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: viewAs, isLoading: viewAsLoading } = useViewAs(user?.id);
   // Admin View-As: read-only look at this one business; the database decides what can be read and blocks every change.
   const viewing = !!viewAs && viewAs.business_id === businessId;
@@ -398,6 +401,35 @@ function ManagePage() {
     return () => cancelAnimationFrame(frame);
   });
   const biz = data?.business;
+  const { data: pendingPayments = [] } = useQuery({
+    queryKey: ["pending-payments", businessId],
+    queryFn: async () => {
+      const { data: rows } = await supabase
+        .from("subscription_payments")
+        .select("id, plan_id, months, amount_paise, status, failure_reason, created_at")
+        .eq("business_id", businessId)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      return (rows ?? []) as PendingPaymentRow[];
+    },
+    enabled: !!biz && !!data?.allowed && !viewing,
+    staleTime: 60_000,
+  });
+  const payReason = biz && !viewing
+    ? isPaymentActionNeeded(biz, pendingPayments.length)
+    : null;
+  useEffect(() => {
+    if (!biz || !data?.allowed || viewing || adminLoading || isAdmin || !payReason || current === "plan") return;
+    const key = `rgp.quickpay.${businessId}.${payReason}`;
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    setQuickPayOpen(true);
+  }, [biz, data?.allowed, viewing, adminLoading, isAdmin, payReason, current, businessId]);
   const word = customerWordForContext({
     businessType: biz?.business_type,
     industryCategory: biz?.industry_category,
@@ -512,6 +544,45 @@ function ManagePage() {
               </div>
             )}
             {(() => {
+              if (viewing) return null;
+              if (pendingPayments.length > 0) {
+                return (
+                  <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 px-4 py-2.5 text-sm"
+                  >
+                    <span>
+                      <b>Pending payment:</b> You have {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}. Finish paying in one click.
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="hero" onClick={() => setQuickPayOpen(true)}>
+                        Complete payment
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                        View plans
+                      </Button>
+                    </div>
+                  </div>
+                );
+              }
+              if (payReason === "plan_expired") {
+                return (
+                  <div
+                    role="status"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
+                  >
+                    <span>Your paid plan period has ended. Renew now to keep all features active.</span>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
+                        Pay now
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                        View plans
+                      </Button>
+                    </div>
+                  </div>
+                );
+              }
               if (data.business.subscription_status !== "demo" || !data.business.demo_end_date) return null;
               const daysLeft = Math.ceil((Date.parse(data.business.demo_end_date) - Date.now()) / 86_400_000);
               if (!Number.isFinite(daysLeft) || daysLeft > 7) return null;
@@ -529,12 +600,29 @@ function ManagePage() {
                       ? "Your free trial has ended. Upgrade now to keep all growth tools active."
                       : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
                   </span>
-                  <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => go("plan")}>
-                    View plans
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => setQuickPayOpen(true)}>
+                      Pay now
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                      View plans
+                    </Button>
+                  </div>
                 </div>
               );
             })()}
+            {!viewing && (
+              <QuickPayDialog
+                open={quickPayOpen}
+                onOpenChange={setQuickPayOpen}
+                businessId={businessId}
+                businessName={data.business.name || "your business"}
+                reason={payReason ?? (data.business.subscription_status === "demo" ? "trial_ending" : null)}
+                pendingPayments={pendingPayments}
+                {...(code ? { initialCode: code } : {})}
+                onOpenFullBilling={() => go("plan")}
+              />
+            )}
             {viewing && viewAs?.mode === "assist" && (
               <AssistPanel session={viewAs} business={data.business} />
             )}

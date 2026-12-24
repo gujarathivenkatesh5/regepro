@@ -5,7 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  Briefcase,
   Building2,
+  Cable,
   CheckCircle2,
   Circle,
   Copy,
@@ -15,13 +17,20 @@ import {
   Loader2,
   LogOut,
   Mail,
+  Megaphone,
+  Network,
   Palette,
   Phone,
+  QrCode,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Store,
   UserCheck,
+  Wallet,
 } from "lucide-react";
+import { PortalSwitchMenu } from "@/components/PortalSwitchMenu";
+import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -251,12 +260,22 @@ function AccountPage() {
                 </p>
               </div>
             </div>
-            {account?.business_id && !forced && (
-              <Button asChild variant="outline" size="sm">
-                <Link to="/manage/$businessId" params={{ businessId: account.business_id }}>
-                  <Building2 className="size-4" /> Open my business
-                </Link>
-              </Button>
+            {!forced && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/wallet">
+                    <Wallet className="size-4 text-primary" /> Loyalty Wallet
+                  </Link>
+                </Button>
+                {account?.business_id && (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/manage/$businessId" params={{ businessId: account.business_id }}>
+                      <Building2 className="size-4" /> Open my business
+                    </Link>
+                  </Button>
+                )}
+                <PortalSwitchMenu compact />
+              </div>
             )}
           </div>
         </div>
@@ -298,7 +317,7 @@ function AccountPage() {
                   value="sessions"
                   className="gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
                 >
-                  <ShieldCheck className="size-3.5" /> Workplaces &amp; Sessions
+                  <ShieldCheck className="size-3.5" /> Wallets, Workspaces &amp; Sessions
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -492,10 +511,49 @@ function AccountPage() {
             </TabsContent>
           )}
 
-          {/* TAB 3: WORKPLACES & SESSIONS */}
+          {/* TAB 3: WALLETS, WORKSPACES & SESSIONS */}
           {!forced && (
             <TabsContent value="sessions" className="mt-0 grid gap-5 lg:grid-cols-2">
-              <Card className="border-border shadow-sm">
+              <Card className="border-border lg:col-span-2">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Wallet className="size-4 text-primary" /> Complete Switch — Wallets &amp; All Portals
+                  </CardTitle>
+                  <CardDescription>
+                    Jump to your customer loyalty wallet, wallet administration, or any workspace portal connected to your login.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  <Link to="/wallet" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Wallet className="size-4 text-primary" /> Customer Loyalty Wallet
+                  </Link>
+                  <Link to="/dashboard" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Store className="size-4 text-primary" /> My Businesses
+                  </Link>
+                  <Link to="/my-qr" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <QrCode className="size-4 text-primary" /> My Activated QR
+                  </Link>
+                  <Link to="/work" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Briefcase className="size-4 text-primary" /> Staff Workplaces
+                  </Link>
+                  <Link to="/organizations" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Network className="size-4 text-primary" /> Agencies &amp; Enterprises
+                  </Link>
+                  <Link to="/affiliate" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Megaphone className="size-4 text-primary" /> Affiliate Programme
+                  </Link>
+                  <Link to="/api-center" className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-alt p-3 text-sm font-medium transition-colors hover:border-primary">
+                    <Cable className="size-4 text-primary" /> API &amp; Integrations
+                  </Link>
+                  {(isAdmin || (!!access && hasAnyAdminAccess(access))) && (
+                    <Link to="/admin" search={{ tab: "wallets" }} className="flex items-center gap-2.5 rounded-lg border border-primary/35 bg-accent p-3 text-sm font-medium text-accent-foreground transition-colors hover:border-primary">
+                      <Shield className="size-4 text-primary" /> Wallet Management (Admin)
+                    </Link>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="border-border">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <Building2 className="size-4 text-primary" /> Linked workplaces

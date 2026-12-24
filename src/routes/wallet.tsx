@@ -1,42 +1,105 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import QRCode from "qrcode";
 import { toast } from "sonner";
-import { ChevronDown, Gift, Loader2, LogOut, Mail, Phone, Plus, Stamp, Wallet } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  CreditCard,
+  ExternalLink,
+  Gift,
+  Loader2,
+  LogOut,
+  Mail,
+  Phone,
+  Plus,
+  Search,
+  Stamp,
+  Ticket,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import { AppHeader } from "@/components/AppHeader";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { PublicShell, publicHead } from "@/components/public/PublicShell";
 import { ShareWithFriend } from "@/components/loyalty/ShareWithFriend";
 import { CounterCode, cardAccent } from "@/components/loyalty/CustomerCardParts";
+import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { usePortfolio } from "@/hooks/use-portfolio";
+import { useWorkplaces } from "@/hooks/use-workplaces";
 import { supabase } from "@/integrations/supabase/client";
-import { useSession } from "@/hooks/use-auth";
 import { db } from "@/lib/db";
 import {
   cleanOtpCode,
   formatMobileFromLoginEmail,
+  isMobileLoginEmail,
   isValidOtpCode,
   isValidWalletMobile,
   normalizeMobileWithDialCode,
   passwordStrongEnough,
 } from "@/lib/account-rules";
 import { cardCodeFrom, loyaltyErrorMessage } from "@/lib/loyalty-stamps";
+import { getCustomerVoucher, getVisitPack } from "@/lib/loyalty-public.functions";
+import { getLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
+import { remainingVisits } from "@/lib/visit-packs";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
 import { walletSignInWithMobile, walletSignUpWithMobile } from "@/lib/wallet-auth.functions";
+import {
+  extractPassCodeAndKind,
+  filterWalletCards,
+  passRoutePath,
+  readRecentWalletAccounts,
+  readSavedPasses,
+  rememberWalletAccount,
+  removeRecentWalletAccount,
+  removeSavedPassEntry,
+  savePassEntry,
+  type PassKind,
+  type RecentWalletAccount,
+  type SavedPassEntry,
+  type WalletStatusFilter,
+} from "@/lib/wallet-passbook";
+import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
 import { publicOrigin } from "@/lib/public-origin";
+import { cn } from "@/lib/utils";
 
 type WalletCard = {
-  code: string; ref_code: string; name: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number;
-  program_id: string; program_name: string; reward: string; stamps_required: number; color: string; active: boolean;
-  referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number;
-  business_name: string; logo_url: string | null; friends_rewarded: number;
+  code: string;
+  ref_code: string;
+  name: string;
+  stamps: number;
+  total_stamps: number;
+  rewards_available: number;
+  rewards_redeemed: number;
+  program_id: string;
+  program_name: string;
+  reward: string;
+  stamps_required: number;
+  color: string;
+  active: boolean;
+  referral_enabled: boolean;
+  referrer_bonus_stamps: number;
+  friend_bonus_stamps: number;
+  business_name: string;
+  logo_url: string | null;
+  friends_rewarded: number;
   frozen?: boolean;
   history: { kind: string; amount: number; note: string; at: string }[];
+};
+
+const PASS_KIND_LABEL: Record<SavedPassEntry["kind"], string> = {
+  pack: "Visit pack",
+  voucher: "Voucher",
+  account: "Balance / Membership",
 };
 
 export const Route = createFileRoute("/wallet")({
@@ -46,61 +109,161 @@ export const Route = createFileRoute("/wallet")({
     const step = s["step"] === "code" ? "code" : undefined;
     return { ...(add ? { add } : {}), ...(step ? { step } : {}) };
   },
-  head: () => publicHead("My loyalty wallet", "All your stamp cards and rewards in one place."),
+  head: () => publicHead("My loyalty wallet", "All your stamp cards, passes and rewards in one place."),
   component: WalletPage,
 });
 
 function WalletPage() {
   const { user, loading } = useSession();
   const { add, step } = Route.useSearch();
-  if (loading) return <PublicShell title="My wallet"><div className="glass h-40 animate-pulse rounded-2xl" /></PublicShell>;
-  return user ? <WalletHome email={user.email ?? ""} add={add} /> : <WalletSignIn add={add} startWithCode={step === "code"} />;
+  if (loading) {
+    return (
+      <PublicShell title="My wallet">
+        <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
+      </PublicShell>
+    );
+  }
+  return user ? (
+    <WalletHome userId={user.id} email={user.email ?? ""} add={add} />
+  ) : (
+    <WalletSignIn add={add} startWithCode={step === "code"} />
+  );
 }
 
-function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined; startWithCode?: boolean }) {
+function WalletAuthPanel({
+  add,
+  startWithCode = false,
+  initialAccount,
+  onSignedIn,
+}: {
+  add?: string | undefined;
+  startWithCode?: boolean;
+  initialAccount?: RecentWalletAccount | null;
+  onSignedIn?: () => void;
+}) {
   const signInMobile = useServerFn(walletSignInWithMobile);
   const signUpMobile = useServerFn(walletSignUpWithMobile);
-  const [method, setMethod] = useState<"mobile" | "email">(startWithCode ? "email" : "mobile");
+  const [recentAccounts, setRecentAccounts] = useState<RecentWalletAccount[]>(() =>
+    readRecentWalletAccounts(),
+  );
+  const [method, setMethod] = useState<"mobile" | "email">(
+    initialAccount?.type ?? (startWithCode ? "email" : "mobile"),
+  );
   const [mobileMode, setMobileMode] = useState<"signin" | "signup">("signin");
-  const [countryIso, setCountryIso] = useState("IN");
-  const [mobile, setMobile] = useState("");
+  const [countryIso, setCountryIso] = useState(initialAccount?.countryIso ?? "IN");
+  const [mobile, setMobile] = useState(
+    initialAccount?.type === "mobile" ? initialAccount.identifier : "",
+  );
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(
+    initialAccount?.type === "email" ? initialAccount.identifier : "",
+  );
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [codeOnly, setCodeOnly] = useState(startWithCode);
   const [otp, setOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const selectedDial = ALL_COUNTRY_OPTIONS.find((c) => c.iso === countryIso)?.dialCode ?? "91";
-  const back = () => { const u = new URL("/wallet", window.location.origin); if (add) u.searchParams.set("add", add); return u.toString(); };
+
+  useEffect(() => {
+    if (!initialAccount) return;
+    setMethod(initialAccount.type);
+    if (initialAccount.type === "mobile") {
+      setCountryIso(initialAccount.countryIso ?? "IN");
+      setMobile(initialAccount.identifier);
+      setMobileMode("signin");
+    } else {
+      setEmail(initialAccount.identifier);
+      setSent(false);
+      setCodeOnly(false);
+    }
+    setPassword("");
+  }, [initialAccount]);
+
+  const back = () => {
+    const u = new URL("/wallet", window.location.origin);
+    if (add) u.searchParams.set("add", add);
+    return u.toString();
+  };
+
   useEffect(() => {
     if (cooldown <= 0) return;
     const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearTimeout(t);
   }, [cooldown]);
-  async function sendEmailOtp() {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("Please enter a valid email address"); return; }
-    setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: back(), shouldCreateUser: true } });
-    setBusy(false);
-    if (error) toast.error(/rate|seconds/i.test(error.message) ? "Please wait a minute before asking for another link." : "Couldn't send the sign-in link. Please try again.");
-    else { setOtp(""); setSent(true); setCodeOnly(false); setCooldown(60); }
+
+  function applySavedAccount(acc: RecentWalletAccount) {
+    setMethod(acc.type);
+    setPassword("");
+    if (acc.type === "mobile") {
+      setCountryIso(acc.countryIso ?? "IN");
+      setMobile(acc.identifier);
+      setMobileMode("signin");
+    } else {
+      setEmail(acc.identifier);
+      setSent(false);
+      setCodeOnly(false);
+    }
   }
+
+  async function sendEmailOtp() {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: { emailRedirectTo: back(), shouldCreateUser: true },
+    });
+    setBusy(false);
+    if (error) {
+      toast.error(
+        /rate|seconds/i.test(error.message)
+          ? "Please wait a minute before asking for another link."
+          : "Couldn't send the sign-in link. Please try again.",
+      );
+    } else {
+      setOtp("");
+      setSent(true);
+      setCodeOnly(false);
+      setCooldown(60);
+    }
+  }
+
   async function submitEmail(e: FormEvent) {
     e.preventDefault();
     await sendEmailOtp();
   }
+
   async function verifyEmailOtp(e: FormEvent) {
     e.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { toast.error("Please enter the email address that received the code."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      toast.error("Please enter the email address that received the code.");
+      return;
+    }
     const code = cleanOtpCode(otp);
-    if (!isValidOtpCode(code)) { toast.error("Enter the 6-digit code from your email."); return; }
+    if (!isValidOtpCode(code)) {
+      toast.error("Enter the 6-digit code from your email.");
+      return;
+    }
     setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: code,
+      type: "email",
+    });
     setBusy(false);
-    if (error) toast.error("That code is invalid or expired. Check your latest email or resend it.");
+    if (error) {
+      toast.error("That code is invalid or expired. Check your latest email or resend it.");
+      return;
+    }
+    setRecentAccounts(rememberWalletAccount({ type: "email", identifier: email.trim() }));
+    toast.success("Switched wallet");
+    onSignedIn?.();
   }
+
   async function submitMobile(e: FormEvent) {
     e.preventDefault();
     const normalized = normalizeMobileWithDialCode(mobile, selectedDial);
@@ -118,39 +281,128 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
     }
     setBusy(true);
     try {
-      const tokens = mobileMode === "signup"
-        ? await signUpMobile({ data: { mobile, dialCode: selectedDial, password, name: name.trim() } })
-        : await signInMobile({ data: { mobile, dialCode: selectedDial, password } });
+      const tokens =
+        mobileMode === "signup"
+          ? await signUpMobile({ data: { mobile, dialCode: selectedDial, password, name: name.trim() } })
+          : await signInMobile({ data: { mobile, dialCode: selectedDial, password } });
       const { error } = await supabase.auth.setSession(tokens);
       if (error) throw error;
+      setRecentAccounts(
+        rememberWalletAccount({
+          type: "mobile",
+          identifier: normalized,
+          dialCode: selectedDial,
+          countryIso,
+        }),
+      );
+      toast.success(mobileMode === "signup" ? "Wallet created" : "Wallet opened");
+      onSignedIn?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't sign in");
     } finally {
       setBusy(false);
     }
   }
+
   return (
-    <PublicShell title="My loyalty wallet" subtitle="All your stamp cards and rewards, on any phone or computer">
-      <InstallApp />
-      {add && <p className="glass rounded-2xl p-4 text-center text-sm">Sign in to save card <span className="code-text">{add}</span> to your wallet.</p>}
-      <div className="glass grid grid-cols-2 gap-1.5 rounded-2xl p-1.5" role="tablist" aria-label="Sign in method">
-        <Button type="button" role="tab" aria-selected={method === "mobile"} variant={method === "mobile" ? "default" : "ghost"} onClick={() => { setMethod("mobile"); setSent(false); }}>
+    <div className="grid gap-3">
+      {recentAccounts.length > 0 && (
+        <div className="rounded-xl border border-border bg-surface-alt p-3.5">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Saved wallet accounts on this device
+          </p>
+          <div className="grid gap-1.5">
+            {recentAccounts.map((acc) => (
+              <div
+                key={acc.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => applySavedAccount(acc)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm hover:text-primary"
+                >
+                  {acc.type === "mobile" ? (
+                    <Phone className="size-3.5 shrink-0 text-primary" />
+                  ) : (
+                    <Mail className="size-3.5 shrink-0 text-primary" />
+                  )}
+                  <span className="truncate font-medium text-foreground">{acc.maskedLabel}</span>
+                </button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove saved ${acc.maskedLabel}`}
+                  onClick={() => setRecentAccounts(removeRecentWalletAccount(acc.id))}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div
+        className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-alt p-1"
+        role="tablist"
+        aria-label="Sign in method"
+      >
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={method === "mobile"}
+          variant={method === "mobile" ? "default" : "ghost"}
+          onClick={() => {
+            setMethod("mobile");
+            setSent(false);
+          }}
+        >
           <Phone className="size-4" /> Mobile number
         </Button>
-        <Button type="button" role="tab" aria-selected={method === "email"} variant={method === "email" ? "default" : "ghost"} onClick={() => setMethod("email")}>
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={method === "email"}
+          variant={method === "email" ? "default" : "ghost"}
+          onClick={() => setMethod("email")}
+        >
           <Mail className="size-4" /> Email link
         </Button>
       </div>
+
       {method === "mobile" ? (
-        <form onSubmit={submitMobile} className="glass grid gap-3 rounded-2xl p-5">
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/50 p-1">
-            <Button type="button" size="sm" variant={mobileMode === "signin" ? "secondary" : "ghost"} onClick={() => setMobileMode("signin")}>Sign in</Button>
-            <Button type="button" size="sm" variant={mobileMode === "signup" ? "secondary" : "ghost"} onClick={() => setMobileMode("signup")}>Create wallet</Button>
+        <form onSubmit={submitMobile} className="grid gap-3 rounded-xl border border-border bg-card p-5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-alt p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={mobileMode === "signin" ? "secondary" : "ghost"}
+              onClick={() => setMobileMode("signin")}
+            >
+              Sign in
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={mobileMode === "signup" ? "secondary" : "ghost"}
+              onClick={() => setMobileMode("signup")}
+            >
+              Create wallet
+            </Button>
           </div>
           {mobileMode === "signup" && (
             <div className="grid gap-1.5">
               <Label htmlFor="w-name">Your name (optional)</Label>
-              <Input id="w-name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                id="w-name"
+                autoComplete="name"
+                maxLength={120}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
             </div>
           )}
           <div className="grid gap-1.5">
@@ -158,12 +410,14 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
             <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2">
               <select
                 aria-label="Country dial code"
-                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 rounded-lg border border-input bg-card px-2 text-sm"
                 value={countryIso}
                 onChange={(e) => setCountryIso(e.target.value)}
               >
                 {ALL_COUNTRY_OPTIONS.map((c) => (
-                  <option key={c.iso} value={c.iso}>{c.iso} (+{c.dialCode})</option>
+                  <option key={c.iso} value={c.iso}>
+                    {c.iso} (+{c.dialCode})
+                  </option>
                 ))}
               </select>
               <Input
@@ -176,7 +430,9 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
                 onChange={(e) => setMobile(e.target.value)}
               />
             </div>
-            <p className="text-xs text-muted-foreground">Works for India and international numbers (you can also type +country code).</p>
+            <p className="text-xs text-muted-foreground">
+              Works for India and international numbers (you can also type +country code).
+            </p>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="w-password">Password</Label>
@@ -188,18 +444,28 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
               onChange={(e) => setPassword(e.target.value)}
             />
             {mobileMode === "signup" ? (
-              <p className="text-xs text-muted-foreground">At least 8 characters with a letter and a number.</p>
+              <p className="text-xs text-muted-foreground">
+                At least 8 characters with a letter and a number.
+              </p>
             ) : (
-              <p className="text-xs text-muted-foreground">Forgot your password? Contact the business or platform support to reset it.</p>
+              <p className="text-xs text-muted-foreground">
+                Forgot your password? Contact the business or platform support to reset it.
+              </p>
             )}
           </div>
-          <Button type="submit" variant="hero" disabled={busy}>
-            {busy && <Loader2 className="animate-spin" />} {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to my wallet"}
+          <Button type="submit" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />}{" "}
+            {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to this wallet"}
           </Button>
-          <p className="text-xs text-muted-foreground">You don't need an account to collect stamps. Cards are added using your private card code so nobody can view your cards just by typing your number.</p>
+          <p className="text-xs text-muted-foreground">
+            Cards are added strictly with your private card code so nobody can inspect your wallet just by knowing a number.
+          </p>
         </form>
       ) : sent || codeOnly ? (
-        <form onSubmit={verifyEmailOtp} className="glass grid gap-3 rounded-2xl p-5 text-center">
+        <form
+          onSubmit={verifyEmailOtp}
+          className="grid gap-3 rounded-xl border border-border bg-card p-5 text-center"
+        >
           <Mail className="mx-auto h-8 w-8 text-primary" />
           <p className="font-medium">{sent ? "Check your email" : "Enter your 6-digit sign-in code"}</p>
           <p className="text-sm text-muted-foreground">
@@ -216,7 +482,13 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
           {codeOnly && (
             <div className="grid gap-1.5 text-left">
               <Label htmlFor="w-email-otp">Email</Label>
-              <Input id="w-email-otp" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Input
+                id="w-email-otp"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
           )}
           <div className="grid justify-items-center gap-2 py-1">
@@ -230,13 +502,17 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
             >
               <InputOTPGroup>
                 {[0, 1, 2, 3, 4, 5].map((idx) => (
-                  <InputOTPSlot key={idx} index={idx} className="h-11 w-10 text-base font-semibold tabular-nums" />
+                  <InputOTPSlot
+                    key={idx}
+                    index={idx}
+                    className="h-11 w-10 text-base font-semibold tabular-nums"
+                  />
                 ))}
               </InputOTPGroup>
             </InputOTP>
           </div>
-          <Button type="submit" variant="hero" disabled={busy || !isValidOtpCode(otp)}>
-            {busy && <Loader2 className="animate-spin" />} Verify code & open wallet
+          <Button type="submit" disabled={busy || !isValidOtpCode(otp)}>
+            {busy && <Loader2 className="animate-spin" />} Verify code &amp; open wallet
           </Button>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <button
@@ -250,34 +526,98 @@ function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined
             <button
               type="button"
               className="hover:text-foreground hover:underline"
-              onClick={() => { setSent(false); setCodeOnly(false); setOtp(""); }}
+              onClick={() => {
+                setSent(false);
+                setCodeOnly(false);
+                setOtp("");
+              }}
             >
               Use another email
             </button>
           </div>
         </form>
       ) : (
-        <form onSubmit={submitEmail} className="glass grid gap-3 rounded-2xl p-5">
-          <div className="grid gap-1.5"><Label htmlFor="w-email">Email</Label><Input id="w-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-          <Button type="submit" variant="hero" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Email me a sign-in link & code</Button>
+        <form onSubmit={submitEmail} className="grid gap-3 rounded-xl border border-border bg-card p-5">
+          <div className="grid gap-1.5">
+            <Label htmlFor="w-email">Email</Label>
+            <Input
+              id="w-email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />} Email me a sign-in link &amp; code
+          </Button>
           <button
             type="button"
             className="text-center text-xs text-primary hover:underline"
-            onClick={() => { setCodeOnly(true); setOtp(""); }}
+            onClick={() => {
+              setCodeOnly(true);
+              setOtp("");
+            }}
           >
             I already have a 6-digit code
           </button>
-          <p className="text-xs text-muted-foreground">No password needed. You don't need an account to collect stamps; the wallet just keeps your cards together.</p>
+          <p className="text-xs text-muted-foreground">
+            No password needed. You don&apos;t need an account to collect stamps; the wallet just keeps your cards together.
+          </p>
         </form>
       )}
+    </div>
+  );
+}
+
+function WalletSignIn({ add, startWithCode = false }: { add?: string | undefined; startWithCode?: boolean }) {
+  return (
+    <PublicShell
+      title="My loyalty wallet"
+      subtitle="All your stamp cards, visit packs, vouchers and rewards on any phone or computer"
+    >
+      <InstallApp />
+      {add && (
+        <p className="rounded-xl border border-border bg-card p-4 text-center text-sm">
+          Sign in to save card <span className="code-text">{add}</span> to your wallet.
+        </p>
+      )}
+      <WalletAuthPanel add={add} startWithCode={startWithCode} />
     </PublicShell>
   );
 }
 
-function WalletHome({ email, add }: { email: string; add?: string | undefined }) {
+function WalletHome({
+  userId,
+  email,
+  add,
+}: {
+  userId: string;
+  email: string;
+  add?: string | undefined;
+}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const key = ["wallet-cards"];
+  const fetchPack = useServerFn(getVisitPack);
+  const fetchVoucher = useServerFn(getCustomerVoucher);
+  const fetchLoyaltyAcct = useServerFn(getLoyaltyAccount);
+
+  const { data: access } = usePlatformAccess(userId);
+  const { data: portfolio = [] } = usePortfolio();
+  const { data: workplaces = [] } = useWorkplaces();
+  const { data: orgs = [] } = useQuery({
+    queryKey: ["my-orgs"],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("my_organizations");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const showAdmin = !!access && hasAnyAdminAccess(access);
+  const hasAppWorkspace = showAdmin || portfolio.length > 0 || workplaces.length > 0 || orgs.length > 0;
+
+  const key = ["wallet-cards", userId];
   const { data, error, isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => {
@@ -286,21 +626,129 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
       return (data ?? []) as WalletCard[];
     },
   });
+
+  const [savedPasses, setSavedPasses] = useState<SavedPassEntry[]>(() => readSavedPasses(userId));
+  useEffect(() => {
+    setSavedPasses(readSavedPasses(userId));
+  }, [userId]);
+
+  useEffect(() => {
+    const mobile = formatMobileFromLoginEmail(email);
+    if (mobile && isMobileLoginEmail(email)) {
+      rememberWalletAccount({ type: "mobile", identifier: mobile.replace(/\D/g, "") });
+    } else if (email) {
+      rememberWalletAccount({ type: "email", identifier: email });
+    }
+  }, [email]);
+
+  const [passFilter, setPassFilter] = useState<"all" | PassKind>("all");
+  const [selectedBusiness, setSelectedBusiness] = useState("__all__");
+  const [statusFilter, setStatusFilter] = useState<WalletStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [addKind, setAddKind] = useState<PassKind>("stamp");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
   const tried = useRef<string | null>(null);
+
   async function link(raw: string, quiet = false): Promise<boolean> {
     const c = cardCodeFrom(raw);
-    if (!c) { toast.error("Enter the code shown under your card's QR"); return false; }
+    if (!c) {
+      toast.error("Enter the code shown under your card's QR");
+      return false;
+    }
     setBusy(true);
     const { error } = await db.rpc("wallet_link_card", { _code: c });
     setBusy(false);
-    if (error) { toast.error(loyaltyErrorMessage(error)); return false; }
-    if (!quiet) toast.success("Card added to your wallet");
+    if (error) {
+      toast.error(loyaltyErrorMessage(error));
+      return false;
+    }
+    if (!quiet) toast.success("Stamp card added to your wallet");
     setCode("");
     await qc.invalidateQueries({ queryKey: key });
     return true;
   }
+
+  async function addPass(e: FormEvent) {
+    e.preventDefault();
+    const parsed = extractPassCodeAndKind(code);
+    if (!parsed) {
+      toast.error("Enter a 6–12 character pass code or paste the pass link.");
+      return;
+    }
+    const targetKind = parsed.hintedKind ?? addKind;
+    if (targetKind === "stamp") {
+      await link(parsed.code);
+      return;
+    }
+    setBusy(true);
+    try {
+      if (targetKind === "pack") {
+        const pack = await fetchPack({ data: { code: parsed.code } });
+        if (!pack) {
+          toast.error("No visit pack found for that code.");
+          return;
+        }
+        setSavedPasses(
+          savePassEntry(userId, {
+            kind: "pack",
+            code: pack.code,
+            title: pack.program_name,
+            businessName: pack.business_name,
+            subtitle: `${remainingVisits(pack)} of ${pack.visits_total} visits left`,
+          }),
+        );
+        setCode("");
+        setPassFilter("pack");
+        toast.success(`Saved visit pack from ${pack.business_name}`);
+      } else if (targetKind === "voucher") {
+        const v = await fetchVoucher({ data: { code: parsed.code } });
+        if (!v) {
+          toast.error("No personal voucher found for that code.");
+          return;
+        }
+        setSavedPasses(
+          savePassEntry(userId, {
+            kind: "voucher",
+            code: v.code,
+            title: v.title,
+            businessName: v.business_name,
+            subtitle: v.reward || (v.value ? `₹${v.value}` : v.status),
+          }),
+        );
+        setCode("");
+        setPassFilter("voucher");
+        toast.success(`Saved voucher from ${v.business_name}`);
+      } else {
+        const acct = await fetchLoyaltyAcct({ data: { code: parsed.code } });
+        if (!acct) {
+          toast.error("No loyalty balance or membership card found for that code.");
+          return;
+        }
+        setSavedPasses(
+          savePassEntry(userId, {
+            kind: "account",
+            code: acct.code,
+            title: acct.program_name,
+            businessName: acct.business_name,
+            subtitle:
+              acct.type === "membership"
+                ? acct.tier
+                : `${acct.balance} ${acct.type === "points" ? "pts" : acct.type === "rewards" ? "rewards" : "balance"}`,
+          }),
+        );
+        setCode("");
+        setPassFilter("account");
+        toast.success(`Saved loyalty card from ${acct.business_name}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not check that pass code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!add || tried.current === add) return;
     tried.current = add;
@@ -309,26 +757,328 @@ function WalletHome({ email, add }: { email: string; add?: string | undefined })
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [add]);
+
   const cards = data ?? [];
-  const sum = (k: "stamps" | "rewards_available" | "rewards_redeemed") => cards.reduce((a, c) => a + c[k], 0);
-  return (
-    <PublicShell title="My loyalty wallet" subtitle={formatMobileFromLoginEmail(email) ?? email}>
+  const businessesInWallet = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of cards) if (c.business_name) names.add(c.business_name);
+    for (const p of savedPasses) if (p.businessName) names.add(p.businessName);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [cards, savedPasses]);
+
+  const filteredCards = useMemo(
+    () =>
+      passFilter === "all" || passFilter === "stamp"
+        ? filterWalletCards(cards, {
+            business: selectedBusiness,
+            status: statusFilter,
+            query: searchQuery,
+          })
+        : [],
+    [cards, passFilter, selectedBusiness, statusFilter, searchQuery],
+  );
+
+  const filteredPasses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return savedPasses.filter((p) => {
+      if (passFilter !== "all" && passFilter !== p.kind) return false;
+      if (selectedBusiness !== "__all__" && p.businessName !== selectedBusiness) return false;
+      if (q && !`${p.businessName} ${p.title} ${p.code} ${p.subtitle}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [savedPasses, passFilter, selectedBusiness, searchQuery]);
+
+  const sum = (k: "stamps" | "rewards_available" | "rewards_redeemed") =>
+    cards.reduce((a, c) => a + c[k], 0);
+  const walletLabel = formatMobileFromLoginEmail(email) ?? email;
+
+  const content = (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-card p-5">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="grid size-9 place-items-center rounded-lg bg-surface-alt text-primary">
+              <Wallet className="size-4.5" />
+            </span>
+            <div>
+              <h1 className="font-display text-2xl font-normal tracking-tight text-foreground">
+                My loyalty wallet
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                Signed in as <span className="font-medium text-foreground">{walletLabel}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setSwitchOpen(true)}>
+            <ArrowLeftRight className="size-4 text-primary" /> Switch wallet account
+          </Button>
+          {showAdmin && (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin" search={{ tab: "wallets" }}>
+                <CreditCard className="size-4 text-primary" /> Manage all wallets
+              </Link>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              toast.success("Signed out");
+            }}
+          >
+            <LogOut className="size-4" /> Sign out
+          </Button>
+        </div>
+      </div>
+
       <InstallApp />
-      <div className="grid grid-cols-3 gap-2 text-center">
-        {[["Cards", cards.length], ["Rewards ready", sum("rewards_available")], ["Rewards used", sum("rewards_redeemed")]].map(([l, v]) => (
-          <div key={l} className="glass rounded-2xl p-3"><p className="font-display text-2xl font-bold tabular-nums">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>
+
+      {/* Stitch KPI Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: "Stamp cards", value: cards.length },
+          { label: "Rewards ready", value: sum("rewards_available") },
+          { label: "Rewards used", value: sum("rewards_redeemed") },
+          { label: "Saved passes", value: savedPasses.length },
+        ].map((item) => (
+          <div key={item.label} className="rounded-xl border border-border bg-card p-4">
+            <p className="text-xs font-medium text-muted-foreground">{item.label}</p>
+            <p className="mt-1.5 font-display text-2xl font-normal tabular-nums text-foreground">
+              {item.value}
+            </p>
+          </div>
         ))}
       </div>
-      {error ? <p className="glass rounded-2xl p-4 text-sm text-destructive">Couldn't load your cards. Please refresh.</p>
-        : isLoading ? <div className="glass h-40 animate-pulse rounded-2xl" />
-        : cards.length === 0 ? <div className="glass grid gap-2 rounded-2xl p-5 text-center"><Wallet className="mx-auto h-8 w-8 text-primary" /><p className="font-medium">No cards yet</p><p className="text-sm text-muted-foreground">Open one of your stamp cards and tap "Save to my wallet", or enter its code below.</p></div>
-        : cards.map((c) => <WalletCardView key={c.code} card={c} onRemoved={() => qc.invalidateQueries({ queryKey: key })} />)}
-      <form onSubmit={(e) => { e.preventDefault(); void link(code); }} className="glass grid gap-2 rounded-2xl p-4">
-        <Label htmlFor="w-add">Add a card by its code</Label>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><Input id="w-add" placeholder="e.g. 7KQ2XWPA" value={code} onChange={(e) => setCode(e.target.value)} /><Button type="submit" variant="glass" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Plus />} Add</Button></div>
-        <p className="text-xs text-muted-foreground">The code is printed under the QR on your card page.</p>
+
+      {/* Wallet Type, Business & Search Switcher Bar */}
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Wallet pass type">
+            {(
+              [
+                ["all", `All (${cards.length + savedPasses.length})`],
+                ["stamp", `Stamp cards (${cards.length})`],
+                ["pack", `Visit packs (${savedPasses.filter((p) => p.kind === "pack").length})`],
+                ["voucher", `Vouchers (${savedPasses.filter((p) => p.kind === "voucher").length})`],
+                ["account", `Balance & Memberships (${savedPasses.filter((p) => p.kind === "account").length})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={passFilter === id}
+                onClick={() => setPassFilter(id)}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                  passFilter === id
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-surface-alt text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(cards.length > 0 || savedPasses.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label="Filter cards and passes"
+                placeholder="Search business, reward, or pass code..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8.5 pl-8 text-xs"
+              />
+            </div>
+            {businessesInWallet.length > 1 && (
+              <select
+                aria-label="Filter by business"
+                className="h-8.5 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
+                value={selectedBusiness}
+                onChange={(e) => setSelectedBusiness(e.target.value)}
+              >
+                <option value="__all__">All businesses ({businessesInWallet.length})</option>
+                {businessesInWallet.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            )}
+            {cards.length > 1 && (passFilter === "all" || passFilter === "stamp") && (
+              <select
+                aria-label="Filter card status"
+                className="h-8.5 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as WalletStatusFilter)}
+              >
+                <option value="all">All statuses</option>
+                <option value="reward_ready">Rewards ready</option>
+                <option value="active">Active</option>
+                <option value="paused">Paused / On hold</option>
+              </select>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Cards & Saved Passes */}
+      {error ? (
+        <p className="rounded-xl border border-destructive/30 bg-destructive-container p-4 text-sm text-destructive">
+          Couldn&apos;t load your cards. Please refresh.
+        </p>
+      ) : isLoading ? (
+        <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
+      ) : filteredCards.length === 0 && filteredPasses.length === 0 ? (
+        <div className="grid gap-2 rounded-xl border border-border bg-surface-alt p-8 text-center">
+          <Wallet className="mx-auto h-8 w-8 text-primary" />
+          <p className="font-medium text-foreground">
+            {cards.length === 0 && savedPasses.length === 0
+              ? "No cards or passes saved yet"
+              : "No cards match these filters"}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {cards.length === 0 && savedPasses.length === 0
+              ? 'Open one of your cards and tap "Save to my wallet", or add its private code below.'
+              : "Clear your search or switch pass category above to see everything."}
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {filteredCards.map((c) => (
+            <WalletCardView
+              key={c.code}
+              card={c}
+              onRemoved={() => qc.invalidateQueries({ queryKey: key })}
+            />
+          ))}
+          {filteredPasses.map((p) => (
+            <div
+              key={`${p.kind}-${p.code}`}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
+                  <Ticket className="size-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-xs font-medium text-muted-foreground">
+                      {p.businessName}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {PASS_KIND_LABEL[p.kind]}
+                    </Badge>
+                  </div>
+                  <p className="truncate font-semibold text-foreground">{p.title}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">
+                    {p.code} · {p.subtitle}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button asChild size="sm" variant="outline">
+                  <a href={passRoutePath(p.kind, p.code)}>
+                    Open pass <ExternalLink className="size-3.5" />
+                  </a>
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${p.title} from saved passes`}
+                  onClick={() => {
+                    setSavedPasses(removeSavedPassEntry(userId, p.kind, p.code));
+                    toast.success("Removed from saved passes");
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Add Card / Pass Form */}
+      <form onSubmit={addPass} className="grid gap-3 rounded-xl border border-border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor="w-add" className="text-sm font-semibold">
+            Add a stamp card, visit pack, voucher or balance pass
+          </Label>
+          <select
+            aria-label="Pass kind"
+            className="h-8 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
+            value={addKind}
+            onChange={(e) => setAddKind(e.target.value as PassKind)}
+          >
+            <option value="stamp">Stamp card (sync to account)</option>
+            <option value="pack">Visit pack (private code)</option>
+            <option value="voucher">Personal voucher</option>
+            <option value="account">Balance / Membership card</option>
+          </select>
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <Input
+            id="w-add"
+            placeholder="Enter code (e.g. 7KQ2XWPA) or paste full pass link..."
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <Button type="submit" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : <Plus className="size-4" />} Add pass
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The code is printed under the QR on your card, pack, or voucher page.
+        </p>
       </form>
-      <Button variant="ghost" onClick={async () => { await supabase.auth.signOut(); toast.success("Signed out"); }}><LogOut /> Sign out</Button>
+
+      {/* Multi-Wallet Account Switcher Modal */}
+      <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg font-normal">
+              Switch wallet account
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Currently signed in as <strong>{walletLabel}</strong>. Sign in with another mobile
+              number, email, or create a separate wallet.
+            </DialogDescription>
+          </DialogHeader>
+          <WalletAuthPanel
+            onSignedIn={() => {
+              setSwitchOpen(false);
+              void qc.invalidateQueries({ queryKey: ["wallet-cards"] });
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+
+  if (hasAppWorkspace) {
+    return (
+      <div className="min-h-screen bg-background">
+        <AppHeader />
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">{content}</main>
+      </div>
+    );
+  }
+
+  return (
+    <PublicShell title="Customer wallet hub" wide>
+      {content}
     </PublicShell>
   );
 }
@@ -338,39 +1088,141 @@ function WalletCardView({ card, onRemoved }: { card: WalletCard; onRemoved: () =
   const [qr, setQr] = useState("");
   useEffect(() => {
     if (!open || qr) return;
-    void QRCode.toDataURL(`${publicOrigin()}/stamp-card/${card.code}`, { width: 420, margin: 1, errorCorrectionLevel: "M" }).then(setQr).catch(() => setQr(""));
+    void QRCode.toDataURL(`${publicOrigin()}/stamp-card/${card.code}`, {
+      width: 420,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    })
+      .then(setQr)
+      .catch(() => setQr(""));
   }, [open, qr, card.code]);
   async function remove() {
-    if (!window.confirm("Remove this card from your wallet? The card and its stamps are kept.")) return;
+    if (!window.confirm("Remove this card from your wallet? The card and its stamps are kept.")) {
+      return;
+    }
     const { error } = await db.rpc("wallet_unlink_card", { _code: card.code });
-    if (error) toast.error(loyaltyErrorMessage(error)); else { toast.success("Removed from wallet"); onRemoved(); }
+    if (error) toast.error(loyaltyErrorMessage(error));
+    else {
+      toast.success("Removed from wallet");
+      onRemoved();
+    }
   }
   const accent = cardAccent(card.color);
   return (
     <article className="grid gap-3">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="rounded-2xl border border-primary/35 bg-card p-5 text-left shadow-[var(--shadow-card)] transition-colors hover:border-primary/60" style={accent?.frame}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="rounded-xl border border-primary/35 bg-card p-5 text-left transition-colors hover:border-primary"
+        style={accent?.frame}
+      >
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-          {card.logo_url ? <img src={card.logo_url} alt="" className="size-11 rounded-xl border border-border bg-surface-alt object-contain p-1" /> : <span className="grid size-11 place-items-center rounded-xl border border-border bg-surface-alt text-primary"><Stamp className="size-5" /></span>}
-          <div className="min-w-0"><p className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground">{card.business_name}</p><p className="truncate text-base font-semibold">{card.program_name}</p><p className="truncate text-[13px] text-muted-foreground tabular-nums">{card.stamps} of {card.stamps_required} · {Math.max(0, card.stamps_required - card.stamps)} to go for {card.reward}</p></div>
-          <ChevronDown className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+          {card.logo_url ? (
+            <img
+              src={card.logo_url}
+              alt=""
+              className="size-11 rounded-lg border border-border bg-surface-alt object-contain p-1"
+            />
+          ) : (
+            <span className="grid size-11 place-items-center rounded-lg border border-border bg-surface-alt text-primary">
+              <Stamp className="size-5" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-[11px] font-semibold tracking-wide text-muted-foreground">
+              {card.business_name}
+            </p>
+            <p className="truncate text-base font-semibold">{card.program_name}</p>
+            <p className="truncate text-[13px] text-muted-foreground tabular-nums">
+              {card.stamps} of {card.stamps_required} ·{" "}
+              {Math.max(0, card.stamps_required - card.stamps)} to go for {card.reward}
+            </p>
+          </div>
+          <ChevronDown
+            className={`size-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          />
         </div>
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-alt"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100))}%`, ...accent?.bar }} /></div>
-        {card.rewards_available > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-success tabular-nums"><Gift className="size-4" /> {card.rewards_available} reward{card.rewards_available > 1 ? "s" : ""} ready</p>}
-        {!card.active && <p className="mt-2 text-xs text-muted-foreground">Paused by the business. Your stamps are kept.</p>}
-        {card.frozen && <p className="mt-2 text-xs text-muted-foreground">On hold — stamps and rewards are paused for now. Your stamps are kept.</p>}
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-alt">
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{
+              width: `${Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100))}%`,
+              ...accent?.bar,
+            }}
+          />
+        </div>
+        {card.rewards_available > 0 && (
+          <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-success tabular-nums">
+            <Gift className="size-4" /> {card.rewards_available} reward
+            {card.rewards_available > 1 ? "s" : ""} ready
+          </p>
+        )}
+        {!card.active && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Paused by the business. Your stamps are kept.
+          </p>
+        )}
+        {card.frozen && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            On hold — stamps and rewards are paused for now. Your stamps are kept.
+          </p>
+        )}
       </button>
       {open && (
         <div className="grid gap-3">
-          <CounterCode heading="Show this at the counter" qr={qr} alt="Card QR code" code={card.code} size="size-44" note={`Total stamps: ${card.total_stamps} · Rewards used: ${card.rewards_redeemed}`}>
-            <div className="flex flex-wrap justify-center gap-2"><Button size="sm" variant="ghost" asChild><Link to="/stamp-card/$code" params={{ code: card.code }}>Open card page</Link></Button><Button size="sm" variant="ghost" onClick={remove}>Remove from wallet</Button></div>
+          <CounterCode
+            heading="Show this at the counter"
+            qr={qr}
+            alt="Card QR code"
+            code={card.code}
+            size="size-44"
+            note={`Total stamps: ${card.total_stamps} · Rewards used: ${card.rewards_redeemed}`}
+          >
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="ghost" asChild>
+                <Link to="/stamp-card/$code" params={{ code: card.code }}>
+                  Open card page
+                </Link>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={remove}>
+                Remove from wallet
+              </Button>
+            </div>
           </CounterCode>
-          {card.referral_enabled && card.active && <ShareWithFriend programId={card.program_id} refCode={card.ref_code} businessName={card.business_name} programName={card.program_name} reward={card.reward} referrerBonus={card.referrer_bonus_stamps} friendBonus={card.friend_bonus_stamps} friendsRewarded={card.friends_rewarded} />}
-          <section className="glass rounded-2xl p-4">
+          {card.referral_enabled && card.active && (
+            <ShareWithFriend
+              programId={card.program_id}
+              refCode={card.ref_code}
+              businessName={card.business_name}
+              programName={card.program_name}
+              reward={card.reward}
+              referrerBonus={card.referrer_bonus_stamps}
+              friendBonus={card.friend_bonus_stamps}
+              friendsRewarded={card.friends_rewarded}
+            />
+          )}
+          <section className="rounded-xl border border-border bg-card p-4">
             <h3 className="mb-2 text-sm font-semibold">History</h3>
-            {card.history.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : (
-              <ul className="divide-y divide-border text-sm">{card.history.map((h, i) => (
-                <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"><span className="min-w-0 truncate tabular-nums">{KIND_LABEL[h.kind] ?? h.kind}{h.amount !== 0 && h.kind !== "enroll" ? ` · ${h.amount > 0 ? h.amount : `−${-h.amount}`}` : ""}{h.note ? ` · ${h.note}` : ""}</span><span className="text-xs text-muted-foreground tabular-nums">{new Date(h.at).toLocaleDateString()}</span></li>
-              ))}</ul>
+            {card.history.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing yet.</p>
+            ) : (
+              <ul className="divide-y divide-border text-sm">
+                {card.history.map((h, i) => (
+                  <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5">
+                    <span className="min-w-0 truncate tabular-nums">
+                      {KIND_LABEL[h.kind] ?? h.kind}
+                      {h.amount !== 0 && h.kind !== "enroll"
+                        ? ` · ${h.amount > 0 ? h.amount : `−${-h.amount}`}`
+                        : ""}
+                      {h.note ? ` · ${h.note}` : ""}
+                    </span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {new Date(h.at).toLocaleDateString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         </div>

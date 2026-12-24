@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { dashboardHome } from "@/lib/dashboard-home";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Briefcase, Cable, LogOut, Shield, Store, UserCog } from "lucide-react";
+import { Briefcase, Cable, LogOut, Shield, Store, UserCog, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Brand } from "@/components/Brand";
+import { PortalSwitchMenu } from "@/components/PortalSwitchMenu";
 import { useOwnerAccount, usePlatformAccess, useSession, useSignOut } from "@/hooks/use-auth";
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ViewAsBanner } from "@/components/view-as/ViewAsBanner";
@@ -87,6 +88,17 @@ export function AppHeader() {
               </Link>
             )}
             <Link
+              to="/wallet"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              activeProps={{
+                className:
+                  "border-border bg-card text-primary hover:text-primary",
+              }}
+            >
+              <Wallet className="size-4 shrink-0" />
+              <span className="hidden sm:inline">Wallet</span>
+            </Link>
+            <Link
               to="/api-center"
               aria-label="API & Integrations"
               title="API & Integrations"
@@ -123,6 +135,7 @@ export function AppHeader() {
               <UserCog className="size-4 shrink-0" />
               <span className="hidden sm:inline">Account</span>
             </Link>
+            {user && <PortalSwitchMenu />}
           </nav>
           <div className="flex items-center gap-2">
             {user && <NotificationBell userId={user.id} />}

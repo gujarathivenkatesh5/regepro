@@ -23,6 +23,13 @@ function readJson<T>(key: string, fallback: T): T {
 }
 
 const SHORTCUTS: { label: string; to?: string; href?: string; admin?: boolean; keywords: string }[] = [
+  { label: "Customer Loyalty Wallet", to: "/wallet", keywords: "wallet switch cards stamps rewards pass" },
+  { label: "My businesses", to: "/dashboard", keywords: "business search dashboard switch" },
+  { label: "My activated business QR", to: "/my-qr", keywords: "qr activated standalone business" },
+  { label: "Staff workspaces", to: "/work", keywords: "staff work shift check in attendance" },
+  { label: "Agencies & enterprises", to: "/organizations", keywords: "agency enterprise search organizations switch" },
+  { label: "Affiliate programme", to: "/affiliate", keywords: "affiliate referral commission payout" },
+  { label: "Account, security & theme", to: "/account", keywords: "account password theme light dark mobile" },
   { label: "API & Integrations Center", to: "/api-center", keywords: "api center integrations" },
   { label: "Place ID Finder", to: "/api-center?tab=places", keywords: "place id finder google maps location" },
   { label: "API credentials", to: "/api-center?tab=credentials", keywords: "api keys credentials secrets" },
@@ -31,8 +38,12 @@ const SHORTCUTS: { label: string; to?: string; href?: string; admin?: boolean; k
   { label: "ID lookup & URL builder", to: "/api-center?tab=tools", keywords: "id lookup url builder route directory" },
   { label: "Route directory", to: "/api-center?tab=tools", keywords: "routes directory pages" },
   { label: "Developer shortcuts", to: "/api-center?tab=shortcuts", keywords: "developer console shortcuts" },
-  { label: "My businesses", to: "/dashboard", keywords: "business search dashboard" },
-  { label: "Agencies & enterprises", to: "/organizations", keywords: "agency enterprise search organizations" },
+  { label: "Admin Control Tower", to: "/admin", admin: true, keywords: "admin overview switch console" },
+  { label: "Customer Wallet Management", to: "/admin?tab=wallets", admin: true, keywords: "wallets stamp cards visit packs vouchers manage" },
+  { label: "Apple & Google Digital Wallets", to: "/admin?tab=digital_wallets", admin: true, keywords: "apple google digital wallet pass" },
+  { label: "Bulk QR Distribution", to: "/admin/bulk-qr", admin: true, keywords: "bulk qr distribution inventory leads" },
+  { label: "Smart Connect (QR & NFC)", to: "/admin/smart-connect", admin: true, keywords: "smart connect qr nfc tags" },
+  { label: "Growth & Revenue (Vouchers & Coupons)", to: "/admin?tab=growth", admin: true, keywords: "vouchers coupons discount promos growth" },
   { label: "Permission Center", to: "/admin?tab=access", admin: true, keywords: "permissions access control" },
   { label: "Google Cloud Console", href: "https://console.cloud.google.com/", keywords: "google cloud console" },
   { label: "Google API Credentials", href: "https://console.cloud.google.com/apis/credentials", keywords: "google api credentials keys" },

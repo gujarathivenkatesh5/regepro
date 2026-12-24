@@ -17,7 +17,8 @@ import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useWorkplaces } from "@/hooks/use-workplaces";
 import { getBusinessType } from "@/lib/business-types";
-import { PUBLIC_PLANS } from "@/lib/pricing";
+import { PUBLIC_PLANS, mergePlanPrices } from "@/lib/pricing";
+import { publicPlanPrices } from "@/lib/pricing.functions";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -54,10 +55,17 @@ const ROLE_LABEL: Record<string, string> = {
 
 function Dashboard() {
   const { plan, months } = Route.useSearch();
-  const selectedPlan = PUBLIC_PLANS.find((item) => item.id === plan && item.cta === "signup")?.id;
+  const loadPlans = useServerFn(publicPlanPrices);
+  const { data: livePlanRows } = useQuery({
+    queryKey: ["public-plan-prices"],
+    queryFn: () => loadPlans(),
+    staleTime: 60_000,
+  });
+  const availablePlans = livePlanRows ? mergePlanPrices(PUBLIC_PLANS, livePlanRows) : PUBLIC_PLANS;
+  const selectedPlan = availablePlans.find((item) => item.id === plan && item.cta === "signup")?.id;
   const selectedMonths = months === 12 ? 12 : 1;
   const selectedPlanName =
-    PUBLIC_PLANS.find((item) => item.id === selectedPlan)?.name ?? selectedPlan;
+    availablePlans.find((item) => item.id === selectedPlan)?.name ?? selectedPlan;
   const { user } = useSession();
   const { data: isAdmin, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: access, isLoading: accessLoading } = usePlatformAccess(user?.id);

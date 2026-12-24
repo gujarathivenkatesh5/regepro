@@ -108,4 +108,15 @@ describe("pricing page uses the admin's live plan prices", () => {
     expect(pro.tagline).toBe("Simple custom tagline only");
     expect(pro.features).toEqual([]);
   });
+  it("syncs brand-new active public standard plans from Admin and hides non-public ones", () => {
+    const m = mergePlanPrices(PUBLIC_PLANS, [
+      { id: "starter", monthly_price: 499, annual_price: 4999, trial_days: 7, status: "active", is_public: false, position: 1 },
+      { id: "vip_clinic", name: "VIP Clinic", description: "For multi-doctor clinics\n- Priority onboarding\n- Dedicated setup", monthly_price: 3499, annual_price: 34990, trial_days: 14, status: "active", is_public: true, position: 0 },
+    ]);
+    expect(m[0]?.id).toBe("vip_clinic");
+    expect(m[0]?.name).toBe("VIP Clinic");
+    expect(m[0]?.features).toEqual(["Priority onboarding", "Dedicated setup"]);
+    expect(m.find((p) => p.id === "starter")?.isPublic).toBe(false);
+    expect(m.find((p) => p.id === "starter")?.active).toBe(false);
+  });
 });

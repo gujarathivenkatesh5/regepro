@@ -174,8 +174,13 @@ export function PlansAdminPanel() {
   const [confirmName, setConfirmName] = useState("");
   const [reason, setReason] = useState("");
   const reload = () => {
+    void qc.invalidateQueries({ queryKey: ["public-plan-prices"] });
     void qc.invalidateQueries({ queryKey: ["payable-plans"] });
     void qc.invalidateQueries({ queryKey: ["plan-prices"] });
+    void qc.invalidateQueries({ queryKey: ["entitlements"] });
+    void qc.invalidateQueries({ queryKey: ["subscription-status"] });
+    void qc.invalidateQueries({ queryKey: ["billing"] });
+    void qc.invalidateQueries({ queryKey: ["business-plan-admin"] });
     return qc.invalidateQueries({ queryKey: ["admin-plans"] });
   };
   const toInput = (r: PlanRow): PlanInput => ({

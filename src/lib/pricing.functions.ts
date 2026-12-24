@@ -7,12 +7,14 @@ export const publicPlanPrices = createServerFn({ method: "GET" }).handler(async 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await supabaseAdmin
       .from("plans")
-      .select("id, name, description, monthly_price, annual_price, trial_days, status, is_public, support_level, features, max_staff, max_branches, max_departments, max_ai_drafts_month, max_ai_requests_month, max_bookings_month, max_quotations_month, max_storage_mb, max_businesses, max_agency_clients, max_qr_codes, max_nfc_chips")
-      .eq("is_custom", false);
+      .select("id, name, description, position, monthly_price, annual_price, trial_days, status, is_public, support_level, features, max_staff, max_branches, max_departments, max_ai_drafts_month, max_ai_requests_month, max_bookings_month, max_quotations_month, max_storage_mb, max_businesses, max_agency_clients, max_qr_codes, max_nfc_chips")
+      .eq("is_custom", false)
+      .order("position");
     return ((data ?? []) as DbPrice[]).map((r) => ({
       id: r.id,
       name: r.name ?? null,
       description: r.description ?? null,
+      position: r.position ?? 0,
       monthly_price: r.monthly_price,
       annual_price: r.annual_price,
       trial_days: r.trial_days ?? 0,

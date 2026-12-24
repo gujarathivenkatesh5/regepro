@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { formatInr, GST_INCLUDED, planChargePaise, type PayMonths } from "@/lib/billing-rules";
+import { parsePlanDescription } from "@/lib/pricing";
 import {
   confirmPlanPayment,
   payablePlans,
@@ -502,6 +503,10 @@ export function QuickPayDialog({
                       <span className="font-semibold">{p.name}</span>
                       {selected && <CheckCircle2 className="size-4 text-primary" />}
                     </div>
+                    {(() => {
+                      const pd = parsePlanDescription(p.description);
+                      return pd.tagline ? <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{pd.tagline}</p> : null;
+                    })()}
                     <div className="mt-1 flex items-baseline gap-2">
                       <span className="text-lg font-bold">{formatInr(net)}</span>
                       {net < amt && <s className="text-xs text-muted-foreground">{formatInr(amt)}</s>}

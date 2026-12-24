@@ -12,7 +12,7 @@ const DESC = "Compare ReviewGeniePro plans and choose available monthly or annua
 
 export const Route = createFileRoute("/pricing")({
   staticData: { sitemap: true },
-  loader: async () => mergePlanPrices(PUBLIC_PLANS, await publicPlanPrices()),
+  loader: async () => mergePlanPrices(PUBLIC_PLANS, await publicPlanPrices()).filter((p) => p.isPublic !== false),
   head: ({ loaderData }) => ({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },

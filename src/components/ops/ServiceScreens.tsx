@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Copy, Loader2, Send, ShoppingBag, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,8 @@ import { db, errorMessage } from "@/lib/db";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/crm-rules";
 import { limitState } from "@/lib/plan-limits";
-import { PUBLIC_PLANS, planPriceLabel } from "@/lib/pricing";
+import { PUBLIC_PLANS, mergePlanPrices, planPriceLabel } from "@/lib/pricing";
+import { publicPlanPrices } from "@/lib/pricing.functions";
 import { orderActions, SERVICE_ORDER_STATUS } from "@/lib/marketplace-rules";
 import { invitationOrigin } from "@/lib/public-origin";
 
@@ -136,6 +138,11 @@ export function ClientApprovalsScreen({ businessId, perms }: ModuleProps) {
 }
 
 export function BillingScreen({ businessId }: ModuleProps) {
+  const loadPublicPlans = useServerFn(publicPlanPrices);
+  const { data: livePlanRows } = useQuery({ queryKey: ["public-plan-prices"], queryFn: () => loadPublicPlans(), staleTime: 60_000 });
+  const shownPlans = livePlanRows
+    ? mergePlanPrices(PUBLIC_PLANS, livePlanRows).filter((p) => p.active && p.isPublic !== false)
+    : PUBLIC_PLANS;
   const { data, error } = useQuery({ queryKey: ["billing", businessId], queryFn: async () => {
     const [u, a, r] = await Promise.all([db.rpc("business_usage", { _business_id: businessId }), db.from("business_addons").select("quantity, active, plan_addons(name, price, unit)").eq("business_id", businessId), db.from("billing_records").select("*").eq("business_id", businessId).order("created_at", { ascending: false })]);
     if (u.error) throw u.error;
@@ -158,7 +165,7 @@ export function BillingScreen({ businessId }: ModuleProps) {
         <div className="grid gap-3">{meters.map((m) => <div key={m.label} className="grid gap-1 text-sm"><div className="flex justify-between"><span>{m.label}</span><span className="text-muted-foreground">{m.s.label}</span></div><Progress value={m.s.percent} /></div>)}</div>
       </SectionCard>
       <SectionCard title="Plans" description="Pay online under Plan & billing. Prices and limits are set by the platform admin.">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PUBLIC_PLANS.map((p) => <div key={p.id} className={`rounded-xl border p-3 text-sm ${u?.["plan_id"] === p.id ? "border-primary bg-primary/5" : "border-border"}`}><p className="font-medium">{p.name}{u?.["plan_id"] === p.id ? " · current" : ""}</p><p>{planPriceLabel(p)}</p><p className="text-xs text-muted-foreground">{p.tagline}</p></div>)}</div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{shownPlans.map((p) => <div key={p.id} className={`rounded-xl border p-3 text-sm ${u?.["plan_id"] === p.id ? "border-primary bg-primary/5" : "border-border"}`}><p className="font-medium">{p.name}{u?.["plan_id"] === p.id ? " · current" : ""}</p><p>{planPriceLabel(p)}</p>{p.tagline && <p className="text-xs text-muted-foreground">{p.tagline}</p>}</div>)}</div>
       </SectionCard>
       <SectionCard title="Add-ons">{(data?.addons ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No add-ons.</p> : <ul className="grid gap-1 text-sm">{data!.addons.map((a, i) => <li key={i} className="flex justify-between"><span>{a.plan_addons?.name} × {a.quantity}{a.active ? "" : " (off)"}</span><span>{formatMoney(Number(a.plan_addons?.price ?? 0) * a.quantity, "INR")}/{a.plan_addons?.unit}</span></li>)}</ul>}</SectionCard>
       <SectionCard title="Billing history">{(data?.records ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No bills yet.</p> : <ul className="grid gap-1 text-sm">{data!.records.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-2 border-b border-border/50 py-1"><span>{String(r["period"])} · {String(r["description"])}</span><span>{formatMoney(Number(r["amount"]) + Number(r["tax"]), "INR")} <StatusBadge value={String(r["status"])} /></span></li>)}</ul>}</SectionCard>

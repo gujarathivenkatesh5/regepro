@@ -3,6 +3,7 @@ import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSear
 import { findLocationPublic } from "@/lib/location.functions";
 import type { BusinessLocation } from "@/lib/business-location";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -17,7 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-auth";
 import { BUSINESS_TYPES } from "@/lib/business-types";
-import { PUBLIC_PLANS } from "@/lib/pricing";
+import { PUBLIC_PLANS, mergePlanPrices } from "@/lib/pricing";
+import { publicPlanPrices } from "@/lib/pricing.functions";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { isValidMobile } from "@/lib/account-rules";
 import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
@@ -83,6 +85,15 @@ function RegisterPage() {
   const applyPromoFn = useServerFn(applySignupPromoCode);
   const checkPromoFn = useServerFn(previewPromoCode);
   const lookup = useServerFn(findLocationPublic);
+  const loadPlans = useServerFn(publicPlanPrices);
+  const { data: livePlanRows } = useQuery({
+    queryKey: ["public-plan-prices"],
+    queryFn: () => loadPlans(),
+    staleTime: 60_000,
+  });
+  const signupPlans = (livePlanRows
+    ? mergePlanPrices(PUBLIC_PLANS, livePlanRows).filter((p) => p.cta === "signup" && p.active && p.isPublic !== false)
+    : SIGNUP_PLANS);
   const [geo, setGeo] = useState<Pick<BusinessLocation, "latitude" | "longitude" | "postalCode" | "timezone"> | null>(null);
   const searchPlace = useCallback((query: string, signal: AbortSignal) => lookup({ data: { mode: "search", query }, signal }), [lookup]);
   const reversePlace = useCallback((latitude: number, longitude: number) => lookup({ data: { mode: "reverse", latitude, longitude } }), [lookup]);
@@ -326,7 +337,7 @@ function RegisterPage() {
           <div className="grid gap-1.5 sm:max-w-xs"><Label htmlFor="rg-plan">Subscription plan</Label>
             <Select value={plan} onValueChange={setPlan}>
               <SelectTrigger id="rg-plan" aria-label="Subscription plan"><SelectValue /></SelectTrigger>
-              <SelectContent>{SIGNUP_PLANS.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}{p.price ? ` — ₹${p.price}/month` : " — free trial"}</SelectItem>)}</SelectContent>
+              <SelectContent>{signupPlans.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}{p.price ? ` — ₹${p.price.toLocaleString("en-IN")}/month` : " — free trial"}</SelectItem>)}</SelectContent>
             </Select></div>
           <div className="grid gap-1.5 sm:max-w-md">
             <Label htmlFor="rg-promo" className="flex items-center gap-1.5"><Tag className="size-3.5 text-primary" /> Offer, coupon or voucher code (optional)</Label>

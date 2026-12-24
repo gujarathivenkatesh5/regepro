@@ -71,6 +71,5 @@ export function BusinessLocationSearch({ search, reverse, onSelect, onClear }: P
       {locations.map((location, index) => <li key={`${location.latitude}:${location.longitude}`} id={`${id}-${index}`} role="option" aria-selected={active === index} onMouseDown={(event) => event.preventDefault()}><Button type="button" variant={active === index ? "secondary" : "ghost"} className="h-auto w-full justify-start whitespace-normal text-left" onClick={() => choose(location)}>{location.label}</Button></li>)}
     </ul>}
     {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
-    {(locations.length > 0 || selected.current) && <p className="text-xs text-muted-foreground"><a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Powered by Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></p>}
   </div>;
 }

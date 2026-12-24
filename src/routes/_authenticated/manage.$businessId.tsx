@@ -24,7 +24,6 @@ import { QrTab } from "@/components/manage/QrTab";
 import { DraftsTab } from "@/components/manage/DraftsTab";
 import { OverviewTab } from "@/components/manage/OverviewTab";
 import { ProfileTab } from "@/components/manage/ProfileTab";
-import { MediaLibraryPanel } from "@/components/media/MediaLibraryPanel";
 import { ChecklistTab } from "@/components/manage/ChecklistTab";
 import { AiSettingsTab } from "@/components/manage/AiSettingsTab";
 import { ResponsesTab } from "@/components/manage/ResponsesTab";
@@ -230,7 +229,7 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
     group: "Settings",
     items: [
       { id: "profile", label: "Profile" },
-      { id: "plan", label: "Plan payments" },
+      { id: "plan", label: "Plan & billing" },
       { id: "links", label: "Public links & QR codes" },
       { id: "setup", label: "Business setup" },
       { id: "journey", label: "Customer journey" },
@@ -277,6 +276,8 @@ const SECTION_ORDER = [
   "Settings",
 ];
 const BASE_NAV_IDS = new Set<string>(BASE_NAV.flatMap((g) => g.items.map((i) => i.id)));
+// `billing` ("Plan & billing") is unified into `plan` so Settings never shows two billing links.
+const DUPLICATE_MODULE_NAV_IDS = new Set<string>(["billing"]);
 const NAV: { group: string; items: { id: Tab; label: string }[] }[] = SECTION_ORDER.map(
   (group) => ({
     group,
@@ -285,7 +286,10 @@ const NAV: { group: string; items: { id: Tab; label: string }[] }[] = SECTION_OR
         (g) => g.items,
       ),
       ...MODULES.filter(
-        (m) => MODULE_GROUP_TO_SECTION[m.group] === group && !BASE_NAV_IDS.has(m.id),
+        (m) =>
+          MODULE_GROUP_TO_SECTION[m.group] === group &&
+          !BASE_NAV_IDS.has(m.id) &&
+          !DUPLICATE_MODULE_NAV_IDS.has(m.id),
       ).map((m) => ({
         id: m.id as Tab,
         label: m.label,
@@ -853,7 +857,7 @@ function ManagePage() {
                   <AssistPanel session={viewAs} business={data.business} />
                 )}
                 {(() => {
-                  const navId = current === "print_cards" ? "qr" : current;
+                  const navId = current === "print_cards" ? "qr" : current === "billing" ? "plan" : current;
                   const g = nav.find((x) => x.items.some((i) => i.id === navId));
                   const it = g?.items.find((i) => i.id === navId);
                   const customHeaderTabs = new Set(["overview", "insights", "qr", "print_cards", "invite"]);
@@ -939,10 +943,7 @@ function ManagePage() {
                       </div>
                     )}
                     {current === "profile" && (
-                      <div className="grid gap-5">
-                        <ProfileTab key={data.business.updated_at} business={data.business} />
-                        <MediaLibraryPanel businessId={businessId} />
-                      </div>
+                      <ProfileTab key={data.business.updated_at} business={data.business} />
                     )}
                     {current === "checklist" && (
                       <ChecklistTab
@@ -969,7 +970,6 @@ function ManagePage() {
                         business={data.business}
                         team={data.team}
                         canUseStudio={!sectionHidden("print_cards", moduleAccess) && capAllowed("print_cards")}
-                        {...(current === "print_cards" ? { initialView: "studio" as const } : {})}
                         studioLockedNotice={<FeatureOffNotice />}
                       />
                     )}
@@ -1075,7 +1075,7 @@ function ManagePage() {
                     )}
                     {current === "payroll" && <PayrollTab businessId={businessId} />}
                     {current === "hr_documents" && <HrDocumentsTab businessId={businessId} />}
-                    {current === "plan" && (
+                    {(current === "plan" || current === "billing") && (
                       <BillingTab
                         businessId={businessId}
                         {...(plan ? { selectedPlan: plan } : {})}
@@ -1101,6 +1101,7 @@ function ManagePage() {
                     )}
                     {MODULE_IDS.has(current) &&
                       !BASE_NAV_IDS.has(current) &&
+                      !DUPLICATE_MODULE_NAV_IDS.has(current) &&
                       (current !== "google_profile" || Boolean(googleQ.data?.configured)) && (
                         <ModuleView
                           id={current}

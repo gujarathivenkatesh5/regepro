@@ -56,7 +56,15 @@ export function newCardState(business: Tables<"businesses">, source: EditorState
   };
 }
 
-export function PrintCardsTab({ business, team }: { business: Tables<"businesses">; team: TeamMember[] }) {
+export function PrintCardsTab({
+  business,
+  team,
+  embedded = false,
+}: {
+  business: Tables<"businesses">;
+  team: TeamMember[];
+  embedded?: boolean;
+}) {
   const qc = useQueryClient();
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(publicOrigin()), []);
@@ -162,18 +170,32 @@ export function PrintCardsTab({ business, team }: { business: Tables<"businesses
 
   return (
     <div className="space-y-5">
-      <SectionCard
-        title="Design Studio"
-        description="Create any design — NFC and business cards, QR stands, posters, banners, labels, letterheads, social media graphics — at any size, from scratch or from a template. QR codes keep their own links."
-        actions={
-          <>
-            <Button variant="glass" onClick={() => setMode({ kind: "bulk" })}><Layers /> Bulk cards</Button>
-            <Button variant="hero" onClick={() => setCreating(true)}><Plus /> New design</Button>
-          </>
-        }
-      >
-        <p className="text-sm text-muted-foreground">{cats.filter((c) => c.active).length} design types · {allSources.length} QR codes and pages can be added: {[...new Set(allSources.map((s) => categoryLabel(s.category)))].join(", ")}.</p>
-      </SectionCard>
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <p className="text-sm text-muted-foreground">
+            Create NFC &amp; business cards, QR stands, posters, banners, labels &amp; social graphics ·{" "}
+            <span className="font-medium text-foreground">{cats.filter((c) => c.active).length}</span> design types ·{" "}
+            <span className="font-medium text-foreground">{allSources.length}</span> linked QR &amp; page sources.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setMode({ kind: "bulk" })}><Layers /> Bulk cards</Button>
+            <Button variant="hero" size="sm" onClick={() => setCreating(true)}><Plus /> New design</Button>
+          </div>
+        </div>
+      ) : (
+        <SectionCard
+          title="Design Studio"
+          description="Create any design — NFC and business cards, QR stands, posters, banners, labels, letterheads, social media graphics — at any size, from scratch or from a template. QR codes keep their own links."
+          actions={
+            <>
+              <Button variant="glass" onClick={() => setMode({ kind: "bulk" })}><Layers /> Bulk cards</Button>
+              <Button variant="hero" onClick={() => setCreating(true)}><Plus /> New design</Button>
+            </>
+          }
+        >
+          <p className="text-sm text-muted-foreground">{cats.filter((c) => c.active).length} design types · {allSources.length} QR codes and pages can be added: {[...new Set(allSources.map((s) => categoryLabel(s.category)))].join(", ")}.</p>
+        </SectionCard>
+      )}
 
       <SectionCard title={`Saved designs (${cards.length})`} actions={usedCategories.length > 1 ? <SimpleSelect id="design-filter" value={filter} onChange={setFilter} options={[{ value: "all", label: "All design types" }, ...usedCategories.map((k) => ({ value: k, label: categoryName(cats, k) }))]} /> : undefined}>
         {!shownCards.length ? (

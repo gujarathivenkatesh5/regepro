@@ -148,7 +148,12 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
         </section>
 
         <section className="glass grid gap-4 rounded-2xl p-5 sm:grid-cols-2">
-          <h3 className="text-lg font-semibold sm:col-span-2">QR code design</h3>
+          <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold">Simple review QR code</h3>
+              <p className="text-xs text-muted-foreground">For multi-size printable posters, stands &amp; NFC cards, use QR &amp; Design Studio.</p>
+            </div>
+          </div>
           <div className="grid gap-1.5">
             <Label htmlFor="qr-colour">QR colour</Label>
             <Input id="qr-colour" type="color" className="h-10 p-1" value={colour} onChange={(e) => setColour(e.target.value)} />

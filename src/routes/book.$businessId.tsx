@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -21,11 +22,13 @@ import { formatMoney } from "@/lib/crm-rules";
 export const Route = createFileRoute("/book/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return null;
     const [page, businessTheme] = await Promise.all([
-      getBookingPage({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getBookingPage({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return page ? { ...page, businessTheme } : null;
+    return page ? { ...page, businessTheme, resolvedBusinessId: resolvedId } : null;
   },
   head: ({ loaderData }) => ({
     ...publicHead(loaderData ? `Book an appointment — ${loaderData.name}` : "Book an appointment", "Pick a service and a free time to book online."),
@@ -55,7 +58,8 @@ function addDays(d: string, n: number) { return new Date(Date.parse(`${d}T12:00:
 function BookPage() {
   const page = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId, page?.businessTheme);
+  const resolvedId = page?.resolvedBusinessId ?? businessId;
+  useBusinessPageTheme(resolvedId, page?.businessTheme);
   const busyFn = useServerFn(getBookingBusy);
   const bookFn = useServerFn(bookAppointment);
   const loadFn = useServerFn(getBookingLoad);
@@ -86,13 +90,13 @@ function BookPage() {
   const dayStartIso = page ? zonedToUtcIso(date, "00:00", tz) : "";
   const dayEndIso = dayStartIso ? new Date(Date.parse(dayStartIso) + 36 * 3_600_000).toISOString() : "";
   const busyQ = useQuery({
-    queryKey: ["busy", businessId, date], enabled: !!page && !!dayStartIso,
-    queryFn: () => busyFn({ data: { businessId, from: dayStartIso, to: dayEndIso } }),
+    queryKey: ["busy", resolvedId, date], enabled: !!page && !!dayStartIso,
+    queryFn: () => busyFn({ data: { businessId: resolvedId, from: dayStartIso, to: dayEndIso } }),
   });
   const guestMode = !!page && usesGuestCapacity(page);
   const loadQ = useQuery({
-    queryKey: ["load", businessId, date], enabled: guestMode && !!dayStartIso,
-    queryFn: () => loadFn({ data: { businessId, from: dayStartIso, to: dayEndIso } }),
+    queryKey: ["load", resolvedId, date], enabled: guestMode && !!dayStartIso,
+    queryFn: () => loadFn({ data: { businessId: resolvedId, from: dayStartIso, to: dayEndIso } }),
   });
   const left = (t: string) => {
     if (!page || !guestMode) return null;
@@ -128,7 +132,7 @@ function BookPage() {
     try {
       const s = Date.parse(zonedToUtcIso(date, slot, tz)); const en = s + minutes * 60000;
       const free = resource || p.resources.find((r) => !(busyQ.data ?? []).some((b) => b.resource_id === r.id && overlaps(s, en, Date.parse(b.starts_at), Date.parse(b.ends_at))))?.id || null;
-      const r = await bookFn({ data: { businessId, resource: guestMode ? null : free, starts: new Date(s).toISOString(), service, name: trimmedName, phone: trimmedPhone, email: f.email.trim(), notes: f.notes, guests: guestMode ? guests : 1 } });
+      const r = await bookFn({ data: { businessId: resolvedId, resource: guestMode ? null : free, starts: new Date(s).toISOString(), service, name: trimmedName, phone: trimmedPhone, email: f.email.trim(), notes: f.notes, guests: guestMode ? guests : 1 } });
       setDone(r);
     } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't book"); void busyQ.refetch(); void loadQ.refetch(); }
     setBusy(false);
@@ -138,7 +142,7 @@ function BookPage() {
       <div className="glass rounded-2xl p-6 text-center"><CalendarCheck className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 text-lg font-semibold">{p.require_confirmation ? "Request sent" : "You're booked"}</p>
         <p className="text-sm text-muted-foreground tabular-nums">Booking {done.number} · {date} at {slot}{guestMode ? ` · ${guests} guests` : ""}. {p.require_confirmation ? "The business will confirm with you." : ""}</p>{p.deposit_note && <p className="mt-2 text-sm">{p.deposit_note}</p>}
         <p className="mt-3 text-sm">Need to cancel? <Link className="underline" to="/booking/$token" params={{ token: done.cancel_token }}>Keep this link</Link> — it lets you cancel and frees the place.</p></div>
-      <NextVisitLoopCard businessId={businessId} hideBookLink />
+      <NextVisitLoopCard businessId={resolvedId} hideBookLink />
     </PublicShell>
   );
   return (

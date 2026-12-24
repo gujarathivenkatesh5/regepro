@@ -175,6 +175,22 @@ const HOTEL_BASE = [
   h("Overall Satisfaction", "Comfortable Stay", 3),
 ] as const;
 
+export const TRAVEL_TOURISM_BASE = [
+  h("Deliverables & Products", "Travel Itinerary", 3),
+  h("Deliverables & Products", "Tour Packages", 3),
+  h("Deliverables & Products", "Transportation", 3),
+  h("Communication & Support", "Booking Assistance", 3),
+  h("Service Quality", "Well-Planned Tours", 3),
+  h("Customer Experience", "Comfortable Travel", 3),
+  h("Service Quality", "Reliable Arrangements", 3),
+  h("Professionalism & Expertise", "Knowledgeable Guides", 2),
+  h("Speed & Convenience", "Smooth Booking", 3),
+  h("Communication & Support", "Helpful Support", 2),
+  h("Speed & Convenience", "Convenient Scheduling", 2),
+  h("Overall Satisfaction", "Memorable Experiences", 2),
+  h("Deliverables & Products", "Accommodation", 1),
+] as const;
+
 const EDUCATION_BASE = [
   h("Deliverables & Products", "Study Materials", 3),
   h("Deliverables & Products", "Course Content", 3),
@@ -1235,6 +1251,20 @@ export const UNIVERSAL_SERVICE_VARIANT_RULES: readonly HighlightRule[] = [
     ],
   },
   {
+    id: "travel_tours_transport",
+    allowTypes: ["travel_tourism", "rentals_leasing", "events_entertainment", "custom"],
+    priority: 10,
+    match: /\b(travel|tour|trip|taxi|cab|chauffeur|outstation|airport\s*transfer|airport\s*pickup|tempo\s*traveller|itinerary|holiday\s*package|flight\s*booking|visa\s*consult|bus\s*ticket|train\s*ticket)\b/i,
+    options: [
+      h("Service Quality", "Well-Planned Tours", 5),
+      h("Customer Experience", "Comfortable Travel", 5),
+      h("Speed & Convenience", "Smooth Booking", 4),
+      h("Communication & Support", "Booking Assistance", 4),
+      h("Deliverables & Products", "Travel Itinerary", 4),
+      h("Service Quality", "Reliable Arrangements", 4),
+    ],
+  },
+  {
     id: "minerals_bulk",
     priority: 9,
     match: /\b(quarry|mineral|ore\b|coal|silica|bauxite|limestone|stone\s*crush|aggregate|boulder)\b/i,
@@ -1298,14 +1328,28 @@ export const UNIVERSAL_SERVICE_VARIANT_RULES: readonly HighlightRule[] = [
 export function getCategoryLibrary(
   industryCategory?: string | null,
   businessType?: string | null,
+  contextText?: string | null,
 ): readonly LibraryHighlight[] {
   const cat = (industryCategory ?? "").trim().toLowerCase();
-  if (cat && UNIVERSAL_CATEGORY_LIBRARIES[cat]) {
-    return UNIVERSAL_CATEGORY_LIBRARIES[cat]!;
-  }
   const bt = (businessType ?? "").trim().toLowerCase() as BusinessTypeId;
-  const fallbackKey = UNIVERSAL_TYPE_FALLBACK_MAP[bt] ?? "other_custom_business_types";
-  return UNIVERSAL_CATEGORY_LIBRARIES[fallbackKey] ?? UNIVERSAL_CATEGORY_LIBRARIES["other_custom_business_types"]!;
+  const ctx = (contextText ?? "").replace(/_/g, " ").trim();
+  const effectiveKey =
+    cat && UNIVERSAL_CATEGORY_LIBRARIES[cat]
+      ? cat
+      : (UNIVERSAL_TYPE_FALLBACK_MAP[bt] ?? "other_custom_business_types");
+
+  if (effectiveKey === "travel_tourism_hospitality" && ctx) {
+    const isTravel = /\b(travel|tour|trip|taxi|cab|chauffeur|airport|outstation|flight|visa|holiday|itinerary|car\s*rental|bike\s*rental|self[\s-]*drive|tempo|bus|train|cruise|agency|operator|passport|transfer|transport)\b/i.test(ctx);
+    const isHotel = /\b(hotel|resort|room|stay|lodge|villa|homestay|hostel|guest\s*house|service\s*apartment|accommodation|camp)\b/i.test(ctx);
+    if (isTravel && !isHotel) return TRAVEL_TOURISM_BASE;
+  }
+
+  if (effectiveKey === "healthcare_medical" && ctx) {
+    const isDental = /\b(dentist|dental|tooth|teeth|orthodont|cavity|gum\b|oral\s*care|smile\s*design|scaling|rct|root\s*canal|braces|aligner|implant|crown|whitening)\b/i.test(ctx);
+    if (isDental) return DENTAL_BASE;
+  }
+
+  return UNIVERSAL_CATEGORY_LIBRARIES[effectiveKey] ?? UNIVERSAL_CATEGORY_LIBRARIES["other_custom_business_types"]!;
 }
 
 /**

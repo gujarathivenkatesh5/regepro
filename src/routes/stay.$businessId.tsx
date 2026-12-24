@@ -1,9 +1,9 @@
-import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { useState } from "react";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -20,12 +20,13 @@ import { NotAvailable, PublicShell, formatMoney } from "@/components/operations/
 export const Route = createFileRoute("/stay/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
-    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return { business: null, rooms: [], businessTheme: null, resolvedBusinessId: null };
     const [stay, businessTheme] = await Promise.all([
-      getStayPage({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getStayPage({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return { ...stay, businessTheme };
+    return { ...stay, businessTheme, resolvedBusinessId: resolvedId };
   },
   head: ({ loaderData }) => {
     const n = loaderData?.business?.name ?? "Rooms";
@@ -51,8 +52,9 @@ const iso = (offset: number) => new Date(Date.now() + offset * 86400000).toISOSt
 function StayPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const resolvedId = ("resolvedBusinessId" in data ? data.resolvedBusinessId : null) ?? businessId;
   const money = (n: number) => formatMoney(n, data?.business?.currency || "INR");
-  useBusinessPageTheme(businessId, data?.businessTheme);
+  useBusinessPageTheme(resolvedId, data?.businessTheme);
   const availFn = useServerFn(getRoomAvailability);
   const send = useServerFn(requestStay);
   const [checkIn, setCheckIn] = useState(iso(1));
@@ -69,9 +71,9 @@ function StayPage() {
     isFetching,
     error,
   } = useQuery({
-    queryKey: ["rooms", businessId, checkIn, checkOut],
+    queryKey: ["rooms", resolvedId, checkIn, checkOut],
     enabled: !!data.business && n > 0 && n <= 60,
-    queryFn: () => availFn({ data: { businessId, from: checkIn, to: checkOut } }),
+    queryFn: () => availFn({ data: { businessId: resolvedId, from: checkIn, to: checkOut } }),
   });
   if (!data.business) return <NotAvailable text="This business page isn't available right now." />;
   const room = avail.find((a) => a.room_type_id === pick);
@@ -82,7 +84,7 @@ function StayPage() {
     try {
       await send({
         data: {
-          businessId,
+          businessId: resolvedId,
           roomTypeId: room.room_type_id,
           checkIn,
           checkOut,

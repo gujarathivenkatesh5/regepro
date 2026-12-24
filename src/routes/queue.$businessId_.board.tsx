@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { publicHead } from "@/components/public/PublicShell";
@@ -12,11 +13,13 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/queue/$businessId_/board")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return { name: "", counters: [], businessTheme: null, resolvedBusinessId: null };
     const [board, businessTheme] = await Promise.all([
-      getQueueBoard({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getQueueBoard({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return { ...board, businessTheme };
+    return { ...board, businessTheme, resolvedBusinessId: resolvedId };
   },
   head: ({ loaderData }) => ({
     ...publicHead(loaderData?.name ? `Now serving — ${loaderData.name}` : "Now serving", "Live queue token screen."),
@@ -28,11 +31,13 @@ export const Route = createFileRoute("/queue/$businessId_/board")({
 function Board() {
   const initialData = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId, initialData.businessTheme);
+  const resolvedId = initialData.resolvedBusinessId;
+  useBusinessPageTheme(resolvedId ?? businessId, initialData.businessTheme);
   const load = useServerFn(getQueueBoard);
   const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: ["public-queue-board", businessId],
-    queryFn: () => load({ data: { businessId } }),
+    queryKey: ["public-queue-board", resolvedId ?? businessId],
+    queryFn: () => load({ data: { businessId: resolvedId! } }),
+    enabled: !!resolvedId,
     initialData,
     staleTime: 5_000,
     retry: false,

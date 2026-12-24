@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -14,11 +15,13 @@ import { getQueueBoard, takeQueueToken } from "@/lib/ops-public.functions";
 export const Route = createFileRoute("/queue/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return { name: "", counters: [], businessTheme: null, resolvedBusinessId: null };
     const [board, businessTheme] = await Promise.all([
-      getQueueBoard({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getQueueBoard({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return { ...board, businessTheme };
+    return { ...board, businessTheme, resolvedBusinessId: resolvedId };
   },
   head: ({ loaderData }) => ({
     ...publicHead(loaderData?.name ? `Take a token — ${loaderData.name}` : "Take a token", "Join the queue and see how many people are ahead of you."),
@@ -30,7 +33,8 @@ export const Route = createFileRoute("/queue/$businessId")({
 function QueuePage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId, data.businessTheme);
+  const resolvedId = data.resolvedBusinessId ?? businessId;
+  useBusinessPageTheme(resolvedId, data.businessTheme);
   const take = useServerFn(takeQueueToken);
   const [f, setF] = useState({ name: "", phone: "" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -39,7 +43,7 @@ function QueuePage() {
   if (!data.counters.length) return <Unavailable what="The queue" />;
   async function get(counter: string) {
     setBusy(counter); setErr("");
-    try { setTok(await take({ data: { businessId, counter, name: f.name, phone: f.phone } })); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't take a token"); }
+    try { setTok(await take({ data: { businessId: resolvedId, counter, name: f.name, phone: f.phone } })); } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't take a token"); }
     setBusy(null);
   }
   if (tok) return (

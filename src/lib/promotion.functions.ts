@@ -226,21 +226,25 @@ export const listBusinessPromotions = createServerFn({ method: "GET" })
 export const getPublicOffer = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ code: z.string().trim().min(1).max(60) }).parse(d))
   .handler(async ({ data }) => {
-    const pub = createPublicClient();
-    const { data: offer, error } = await pub
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: offer, error } = await supabaseAdmin
       .from("promotion_offers")
-      .select("id,code,kind,scope,business_id,title,description,campaign_name,discount_type,discount_value,max_discount_paise,min_purchase_paise,applicable_modules,terms,status,starts_at,expires_at,used_count,max_uses")
+      .select("id,code,kind,scope,business_id,title,description,campaign_name,discount_type,discount_value,max_discount_paise,min_purchase_paise,applicable_modules,terms,status,starts_at,expires_at,used_count,max_uses,visibility,deleted_at")
       .eq("code", data.code.trim().toUpperCase())
+      .is("deleted_at", null)
+      .eq("visibility", "public")
       .maybeSingle();
     if (error) throw new Error("The offer could not be loaded. Please try again.");
     if (!offer) return null;
     let businessName = "Platform Offer";
     if (offer.business_id) {
-      const { data: name, error: nameError } = await pub.rpc("public_promotion_business_name", { _business_id: offer.business_id });
+      const { data: name, error: nameError } = await createPublicClient().rpc("public_promotion_business_name", { _business_id: offer.business_id });
       if (nameError) throw new Error("The offer could not be loaded. Please try again.");
-      if (name) businessName = name;
+      if (!name) return null;
+      businessName = name;
     }
-    return { ...offer, businessName };
+    const { visibility: _v, deleted_at: _d, ...safeOffer } = offer;
+    return { ...safeOffer, businessName };
   });
 
 function normalizeClaimantIdentifier(raw: string): string {

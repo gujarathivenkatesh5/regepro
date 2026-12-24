@@ -165,6 +165,25 @@ describe("universal review page configuration engine", () => {
     const hotel = resolveDynamicAspects({ businessType: "travel_tourism", industryCategory: "travel_tourism_hospitality", maxItems: 24 }).map((a) => a.label);
     expect(hotel.some((l) => /clean rooms|smooth check-in|housekeeping/i.test(l))).toBe(true);
 
+    const travelAgency = resolveDynamicAspects({
+      businessType: "travel_tourism",
+      industryCategory: "travel_tourism_hospitality",
+      industrySubcategory: "travel_agencies",
+      selectedServices: [svc("tr1", "Outstation Chauffeur Taxi Service")],
+      maxItems: 24,
+    }).map((a) => a.label);
+    expect(travelAgency.some((l) => /well-planned tours|comfortable travel|smooth booking|itinerary/i.test(l))).toBe(true);
+    expect(travelAgency.some((l) => /swimming pool|clean rooms|excellent housekeeping/i.test(l))).toBe(false);
+
+    const dentalClinic = resolveDynamicAspects({
+      businessType: "healthcare_wellness",
+      industryCategory: "healthcare_medical",
+      selectedServices: [svc("dn1", "Dental Cleaning")],
+      maxItems: 24,
+    }).map((a) => a.label);
+    expect(dentalClinic.some((l) => /gentle treatment|professional dental care|hygienic environment/i.test(l))).toBe(true);
+    expect(dentalClinic.some((l) => /diagnostic reports|medical reports/i.test(l))).toBe(false);
+
     const auto = resolveDynamicAspects({ businessType: "automotive", industryCategory: "automotive_vehicles", maxItems: 24 }).map((a) => a.label);
     expect(auto.some((l) => /accurate fault check|genuine spare parts/i.test(l))).toBe(true);
 

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { NextVisitLoopCard } from "@/components/public/NextVisitLoopCard";
@@ -12,9 +13,14 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/thanks/$businessId")({
   staticData: { sitemap: false },
-  loader: async ({ params }) => ({
-    businessTheme: await getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
-  }),
+  loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    const idForTheme = resolvedId ?? params.businessId;
+    return {
+      resolvedBusinessId: resolvedId,
+      businessTheme: await getPublicBusinessTheme({ data: { id: idForTheme } }).catch(() => null),
+    };
+  },
   head: ({ loaderData }) => ({
     meta: [
       { title: "Thank you for your feedback — ReviewGeniePro" },
@@ -44,8 +50,9 @@ type Stored = {
 
 function ThanksPage() {
   const { businessId } = Route.useParams();
-  const { businessTheme } = Route.useLoaderData();
-  useBusinessPageTheme(businessId, businessTheme);
+  const { businessTheme, resolvedBusinessId } = Route.useLoaderData();
+  const resolvedId = resolvedBusinessId ?? businessId;
+  useBusinessPageTheme(resolvedId, businessTheme);
   const [info, setInfo] = useState<Stored | null>(null);
   useEffect(() => {
     try {
@@ -100,7 +107,7 @@ function ThanksPage() {
           </Button>
         </div>
         <p className="mt-3 text-xs text-muted-foreground">Posting publicly is always your choice.</p>
-        <NextVisitLoopCard businessId={businessId} hideReviewLink className="mt-6" />
+        {resolvedBusinessId && <NextVisitLoopCard businessId={resolvedBusinessId} hideReviewLink className="mt-6" />}
         <PlatformSupportCta />
       </div>
     </div>

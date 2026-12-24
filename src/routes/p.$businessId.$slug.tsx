@@ -1,6 +1,6 @@
-import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { useEffect } from "react";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
@@ -17,13 +17,14 @@ export const Route = createFileRoute("/p/$businessId/$slug")({
   validateSearch: z.object({ src: z.string().max(60).optional() }),
   loader: async ({ params }) => {
     if (
-      !BUSINESS_ID_RE.test(params.businessId) ||
       params.slug.length > 60 ||
       !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(params.slug)
     ) throw notFound();
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) throw notFound();
     const [data, businessTheme] = await Promise.all([
-      getLandingPage({ data: { businessId: params.businessId, slug: params.slug } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getLandingPage({ data: { businessId: resolvedId, slug: params.slug } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
     if (!data) throw notFound();
     return { ...data, businessTheme };

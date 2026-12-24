@@ -42,7 +42,7 @@ export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSection
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.label}</p>
         <div className="flex flex-wrap gap-1.5">
           {a.sections.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}
-            className={`rounded-full border px-3 py-1.5 text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
+            className={`rounded-pill border px-3 py-1.5 text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
         </div>
       </div>)}
     </nav>

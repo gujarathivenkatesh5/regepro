@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,11 +16,13 @@ import { createSupportTicket, getSupportPage } from "@/lib/ops-public.functions"
 export const Route = createFileRoute("/support/$businessId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return null;
     const [page, businessTheme] = await Promise.all([
-      getSupportPage({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getSupportPage({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return page ? { ...page, businessTheme } : null;
+    return page ? { ...page, businessTheme, resolvedBusinessId: resolvedId } : null;
   },
   head: ({ loaderData }) => ({
     ...publicHead(loaderData ? `Help & support — ${loaderData.business}` : "Help & support", "Find answers or send a support request."),
@@ -31,7 +34,8 @@ export const Route = createFileRoute("/support/$businessId")({
 function SupportPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId, data?.businessTheme);
+  const resolvedId = data?.resolvedBusinessId ?? businessId;
+  useBusinessPageTheme(resolvedId, data?.businessTheme);
   const create = useServerFn(createSupportTicket);
   const [f, setF] = useState({ name: "", email: "", phone: "", subject: "", description: "" });
   const [busy, setBusy] = useState(false);
@@ -40,7 +44,7 @@ function SupportPage() {
   if (!data) return <Unavailable what="Support" />;
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(""); setBusy(true);
-    try { setToken(await create({ data: { businessId, ...f } })); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't send"); }
+    try { setToken(await create({ data: { businessId: resolvedId, ...f } })); } catch (x) { setErr(x instanceof Error ? x.message : "Couldn't send"); }
     setBusy(false);
   }
   return (

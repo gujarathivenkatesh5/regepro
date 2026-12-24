@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -22,11 +23,13 @@ export const Route = createFileRoute("/shop/$businessId")({
   staticData: { sitemap: false },
   validateSearch: (s: Record<string, unknown>): { add?: string } => (typeof s["add"] === "string" && s["add"] ? { add: s["add"].slice(0, 64) } : {}),
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return null;
     const [shop, businessTheme] = await Promise.all([
-      getShopPage({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getShopPage({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return shop ? { ...shop, businessTheme } : null;
+    return shop ? { ...shop, businessTheme, resolvedBusinessId: resolvedId } : null;
   },
   head: ({ loaderData }) => {
     const name = loaderData ? loaderData.shop_name || loaderData.name : "";
@@ -48,8 +51,9 @@ const SORTS: { value: NonNullable<ListingFilter["sort"]>; label: string }[] = [
 function ShopPage() {
   const shop = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const resolvedId = shop?.resolvedBusinessId ?? businessId;
   const { add } = Route.useSearch();
-  useBusinessPageTheme(businessId, shop?.businessTheme);
+  useBusinessPageTheme(resolvedId, shop?.businessTheme);
   const place = useServerFn(placeShopOrder);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState<ListingFilter>({ sort: "featured" });
@@ -98,11 +102,11 @@ function ShopPage() {
     if (!hasFulfilment) { setErr("Online delivery and pickup are currently unavailable for this shop."); return; }
     if (belowMinOrder) { setErr(`Add ${formatMoney(minOrder - total, "INR")} more to meet the minimum order of ${formatMoney(minOrder, "INR")}.`); return; }
     setBusy(true);
-    try { setDone(await place({ data: { businessId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
+    try { setDone(await place({ data: { businessId: resolvedId, items: lines.map((l) => ({ product_id: l.product_id, qty: l.qty })), name: f.name, phone: f.phone, email: f.email, address: f.address, notes: f.notes, fulfilment: f.fulfilment as "delivery" | "pickup" } })); setCart({}); }
     catch (x) { setErr(x instanceof Error ? x.message : "Couldn't place the order"); }
     setBusy(false);
   }
-  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div><NextVisitLoopCard businessId={businessId} /></div></PublicShell>;
+  if (done) return <PublicShell title={name}><div className="grid gap-4"><div className="glass rounded-2xl p-6 text-center"><ShoppingBag className="mx-auto h-10 w-10 text-primary" /><p className="mt-2 font-semibold">Order {done} placed</p><p className="text-sm text-muted-foreground">The business will contact you to confirm. Pay on {f.fulfilment === "pickup" ? "pickup" : "delivery"}.</p></div><NextVisitLoopCard businessId={resolvedId} /></div></PublicShell>;
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"}`;
   return (
     <PublicShell title={name} subtitle={shop.description || (allowOrders ? "Order online" : "Our catalogue")} wide>

@@ -1,9 +1,9 @@
-import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -47,14 +47,15 @@ export const Route = createFileRoute("/order/$businessId")({
   }),
   loaderDeps: ({ search }) => ({ table: search.table }),
   loader: async ({ params, deps }) => {
-    if (!BUSINESS_ID_RE.test(params.businessId)) throw notFound();
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return null;
     const [menu, businessTheme] = await Promise.all([
       getPublicMenu({
-        data: { businessId: params.businessId, ...(deps.table ? { table: deps.table } : {}) },
+        data: { businessId: resolvedId, ...(deps.table ? { table: deps.table } : {}) },
       }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
-    return menu ? { ...menu, businessTheme } : null;
+    return menu ? { ...menu, businessTheme, resolvedBusinessId: resolvedId } : null;
   },
   head: ({ loaderData }) => {
     const n = loaderData?.business.name ?? "Menu";
@@ -78,8 +79,9 @@ export const Route = createFileRoute("/order/$businessId")({
 function OrderPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
+  const resolvedId = data?.resolvedBusinessId ?? businessId;
   const money = (n: number) => formatMoney(n, data?.business.currency || "INR");
-  useBusinessPageTheme(businessId, data?.businessTheme);
+  useBusinessPageTheme(resolvedId, data?.businessTheme);
   const { table, order, t: orderToken = "" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const place = useServerFn(placeOrder);
@@ -118,7 +120,7 @@ function OrderPage() {
   if (order)
     return (
       <OrderStatusView
-        businessId={businessId}
+        businessId={resolvedId}
         orderId={order}
         token={orderToken}
         business={data.business}
@@ -166,7 +168,7 @@ function OrderPage() {
     try {
       const r = await place({
         data: {
-          businessId,
+          businessId: resolvedId,
           table: table ?? "",
           mode,
           items: cart,
@@ -203,7 +205,7 @@ function OrderPage() {
             variant="outline"
             onClick={() =>
               void tableAction({
-                data: { businessId, tableToken: table, action: "waiter_assistance" },
+                data: { businessId: resolvedId, tableToken: table, action: "waiter_assistance" },
               })
                 .then(() => toast.success("Waiter notified — help is on the way!"))
                 .catch((e) =>
@@ -218,7 +220,7 @@ function OrderPage() {
             variant="outline"
             onClick={() =>
               void tableAction({
-                data: { businessId, tableToken: table, action: "request_bill" },
+                data: { businessId: resolvedId, tableToken: table, action: "request_bill" },
               })
                 .then(() => toast.success("Bill requested for your table!"))
                 .catch((e) =>

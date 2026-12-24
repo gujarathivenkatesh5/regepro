@@ -113,9 +113,9 @@ export function SiteHeader() {
   return (
     <>
       <BrandAnnouncement />
-      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
-        <Brand />
-        <nav className="flex items-center gap-1">
+      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
+        <Brand small />
+        <nav className="flex shrink-0 items-center gap-1">
           <Button asChild variant="ghost" size="sm" className="hidden px-2 lg:inline-flex"><Link to="/products" activeProps={{ className: "bg-accent" }}>Products</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden px-2 xl:inline-flex"><Link to="/features" activeProps={{ className: "bg-accent" }}>Features</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden px-2 lg:inline-flex"><Link to="/industries" activeProps={{ className: "bg-accent" }}>Industries</Link></Button>
@@ -141,8 +141,8 @@ export function SiteHeader() {
               <Link to="/register" onClick={() => setMobileOpen(false)}>Start Free</Link>
             </Button>
           )}
-          <Button asChild variant="outline" size="sm">
-            <Link to={user ? "/dashboard" : "/auth"} onClick={() => setMobileOpen(false)}>{user ? "Open dashboard" : "Sign in"}</Link>
+          <Button asChild variant="outline" size="sm" className="px-2.5 sm:px-3">
+            <Link to={user ? "/dashboard" : "/auth"} onClick={() => setMobileOpen(false)}>{user ? <><span className="sm:hidden">Dashboard</span><span className="hidden sm:inline">Open dashboard</span></> : "Sign in"}</Link>
           </Button>
         </nav>
       </header>

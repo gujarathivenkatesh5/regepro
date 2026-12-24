@@ -1023,12 +1023,6 @@ export function resolveDynamicAspects(input: {
   const bt = (input.businessType ?? "").trim().toLowerCase();
   const cat = (input.industryCategory ?? "").trim().toLowerCase();
 
-  // Structured universal library across all 50 categories and 28 base business types,
-  // stably sorted so highest-relevance attributes appear first.
-  const base: readonly LibraryHighlight[] = [...getCategoryLibrary(cat, bt)].sort(
-    (a, b) => (b.priority ?? 1) - (a.priority ?? 1),
-  );
-
   const chosenTokens = [
     ...(input.selectedServices ?? []).flatMap((s) => [s.name, s.description]),
     ...(input.selectedSubServices ?? []),
@@ -1039,6 +1033,12 @@ export function resolveDynamicAspects(input: {
     .map((x) => x.replace(/_/g, " ").trim())
     .filter(Boolean);
   const chosenText = chosenTokens.join(" ");
+
+  // Structured universal library across all 50 categories and 28 base business types,
+  // stably sorted so highest-relevance attributes appear first.
+  const base: readonly LibraryHighlight[] = [...getCategoryLibrary(cat, bt, chosenText)].sort(
+    (a, b) => (b.priority ?? 1) - (a.priority ?? 1),
+  );
 
   const max = input.maxItems ?? 9;
   const maxTriggered = activeOwnerCount >= 4 ? max : Math.max(0, max - Math.min(4, Math.floor(max / 3)));

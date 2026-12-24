@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { useBusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
+import { routeBusinessKey } from "@/lib/route-business-key";
 import { businessThemeHeadScripts } from "@/lib/theme";
 import { ShopImage } from "@/components/shop/ShopImage";
 import { ListingPrice } from "@/components/shop/ListingPrice";
@@ -16,14 +17,16 @@ import { enquiryHref, formatDuration, isOrderable, LISTING_TYPES, listingImages,
 export const Route = createFileRoute("/shop/$businessId_/$itemId")({
   staticData: { sitemap: false },
   loader: async ({ params }) => {
+    const resolvedId = await routeBusinessKey(params.businessId);
+    if (!resolvedId) return null;
     const [shop, businessTheme] = await Promise.all([
-      getShopPage({ data: { businessId: params.businessId } }),
-      getPublicBusinessTheme({ data: { id: params.businessId } }).catch(() => null),
+      getShopPage({ data: { businessId: resolvedId } }),
+      getPublicBusinessTheme({ data: { id: resolvedId } }).catch(() => null),
     ]);
     if (!shop) return null;
     const item = shop.products.find((p) => p.id === params.itemId);
     if (!item) throw notFound();
-    return { shop, item, related: shop.products.filter((p) => p.id !== item.id && p.category === item.category).slice(0, 4), businessTheme };
+    return { shop, item, related: shop.products.filter((p) => p.id !== item.id && p.category === item.category).slice(0, 4), businessTheme, resolvedBusinessId: resolvedId };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return { ...publicHead("Shop", "Products and services."), meta: [...publicHead("Shop", "Products and services.").meta, { name: "robots", content: "noindex" }] };
@@ -44,7 +47,7 @@ export const Route = createFileRoute("/shop/$businessId_/$itemId")({
 function ItemPage() {
   const data = Route.useLoaderData();
   const { businessId } = Route.useParams();
-  useBusinessPageTheme(businessId, data?.businessTheme);
+  useBusinessPageTheme(data?.resolvedBusinessId ?? businessId, data?.businessTheme);
   const [active, setActive] = useState(0);
   const [pageUrl, setPageUrl] = useState("");
   useEffect(() => {

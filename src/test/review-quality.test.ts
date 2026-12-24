@@ -129,4 +129,24 @@ describe("universal deterministic review quality engine", () => {
     expect(present.warnings).not.toContain("missing_selected_staff");
     expect(present.warnings).not.toContain("missing_staff_note");
   });
+
+  it("merges choppy 3-4 micro-paragraphs on medium reviews while preserving balanced text and flagging Dependable", () => {
+    const fragmented = [
+      "Booked them for a deep kitchen clean and balcony wash last weekend morning.",
+      "Every corner was scrubbed carefully and the team arrived right on schedule.",
+      "Communication stayed clear throughout the visit with no surprise charges at billing.",
+      "Happy with how fresh everything looks and glad we picked them.",
+    ].join("\n\n");
+    const before = assessReviewQuality({
+      text: `${fragmented} Dependable team.`,
+      language: "English",
+      length: "medium",
+    });
+    expect(before.warnings).toEqual(expect.arrayContaining(["micro_paragraphs", "ai_cliche_phrase"]));
+
+    const repaired = repairReviewText(fragmented, "English");
+    expect(repaired.repairs).toContain("merged_micro_paragraphs");
+    expect(repaired.text.split(/\n{2,}/)).toHaveLength(2);
+    expect(countWords(repaired.text)).toBe(countWords(fragmented));
+  });
 });

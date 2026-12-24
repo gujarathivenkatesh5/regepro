@@ -1,15 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  ASPECT_EMPHASIS,
+  CLOSING_STYLES,
+  OPENING_STYLES,
+  OVERUSED_PHRASES,
   PARAGRAPH_STYLES,
+  REASON_FRAMES,
   REPLY_PARAGRAPH_STYLES,
   extractClosingPhrases,
   extractOpeningPhrases,
+  extractOverusedWords,
   extractRecurringPhrases,
   pickDiversity,
   pickReplyDiversity,
   shingleSimilarity,
   shuffleItems,
 } from "@/lib/review-diversity";
+import { CATEGORY_SKILL_OVERRIDES, REVIEW_SKILLS } from "@/lib/review-skills";
+import { INDUSTRY_INSTRUCTIONS } from "@/lib/industry-instructions";
+import { TONE_INSTRUCTIONS } from "@/lib/review-prompt";
 import { assessReviewQuality } from "@/lib/review-quality";
 import { buildReviewPrompt } from "@/lib/review-prompt";
 import { buildResponsePrompt, buildRefinePrompt } from "@/lib/growth-prompts";
@@ -61,6 +70,36 @@ describe("review & reply anti-repetition randomization", () => {
       "Happy to recommend them",
     ]);
     expect(extractRecurringPhrases(drafts)).toContain("Always dependable every");
+    expect(
+      extractOverusedWords(drafts, 10, ["Clean", "setup"]),
+    ).toContain("dependable");
+    expect(
+      extractOverusedWords(
+        [
+          "Annapurna served tasty biryani with courteous staff.",
+          "Annapurna delivered hot biryani and courteous support.",
+        ],
+        10,
+        ["Annapurna", "biryani"],
+      ),
+    ).toEqual(["courteous"]);
+  });
+
+  it("removes 'dependable', 'reliable', and 'from start to finish' echoes from all prompt seeds and skills", () => {
+    const seeds = [
+      ...OPENING_STYLES,
+      ...REASON_FRAMES,
+      ...ASPECT_EMPHASIS,
+      ...CLOSING_STYLES,
+      ...Object.values(TONE_INSTRUCTIONS),
+      ...Object.values(INDUSTRY_INSTRUCTIONS),
+      ...Object.values(REVIEW_SKILLS).flatMap((s) => [s.recommendStyle, s.qualityLens, s.replyLens]),
+      ...Object.values(CATEGORY_SKILL_OVERRIDES).flatMap((s) => [s.recommendStyle ?? "", s.qualityLens ?? "", s.replyLens ?? ""]),
+    ];
+    for (const s of seeds) {
+      expect(s).not.toMatch(/\b(dependable|dependability|reliable|reliability|from start to finish)\b/i);
+    }
+    expect(OVERUSED_PHRASES).toEqual(expect.arrayContaining(["dependable", "reliable", "hassle-free", "peace of mind"]));
   });
 
   it("extracts unique, sanitized short opening phrases without duplicates", () => {
@@ -103,6 +142,7 @@ describe("review & reply anti-repetition randomization", () => {
       avoidOpenings: ["Recently I visited Glow", "I had a relaxing"],
       avoidClosings: ["would come back again"],
       avoidPhrases: ["from start to finish"],
+      avoidWords: ["dependable", "attentive"],
       random: () => 0,
     });
     expect(prompt).toContain("Sentence-1 shape:");
@@ -117,6 +157,8 @@ describe("review & reply anti-repetition randomization", () => {
     expect(prompt).toContain('"I had a relaxing"');
     expect(prompt).toContain('"would come back again"');
     expect(prompt).toContain('"from start to finish"');
+    expect(prompt).toContain('"dependable"');
+    expect(prompt).not.toContain("\n16. ");
 
     const reply = buildResponsePrompt({
       businessName: "Glow Spa",

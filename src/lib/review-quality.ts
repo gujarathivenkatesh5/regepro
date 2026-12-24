@@ -12,6 +12,7 @@ export type RepairTag =
   | "preamble_or_markup"
   | "outer_quotes"
   | "spacing"
+  | "merged_micro_paragraphs"
   | "double_honorific"
   | "duplicate_word"
   | "english_typo"
@@ -269,6 +270,55 @@ function stripPreambleAndMarkup(input: string): { text: string; changed: boolean
   return { text, changed };
 }
 
+function collapseMicroParagraphs(text: string): { text: string; changed: boolean } {
+  const splitRaw = text.split(/\n{2,}/).filter((p) => p.trim().length > 0);
+  const paras = splitRaw
+    .map((p) => p.replace(/\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim())
+    .filter(Boolean);
+  if (paras.length <= 1) {
+    const joined = paras[0] ?? text.trim();
+    return { text: joined, changed: joined !== text.trim() };
+  }
+  const totalWords = countWords(paras.join(" "));
+  // Keep paragraph count flexible (never locked), while preventing choppy 3-4 tiny paragraphs
+  // on short/medium reviews or runaway 1-sentence scatter on long reviews.
+  const maxParas = totalWords <= 95 ? 2 : Math.max(2, Math.floor(totalWords / 45));
+  let changed = paras.some((p, i) => p !== splitRaw[i]?.trim());
+
+  while (paras.length >= 3) {
+    const tinyIdx = paras.findIndex((p) => countWords(p) < 10);
+    if (tinyIdx === -1) break;
+    const mergeLeft =
+      tinyIdx > 0 &&
+      (tinyIdx === paras.length - 1 || countWords(paras[tinyIdx - 1]!) <= countWords(paras[tinyIdx + 1]!));
+    if (mergeLeft) {
+      paras[tinyIdx - 1] = `${paras[tinyIdx - 1]} ${paras[tinyIdx]}`;
+      paras.splice(tinyIdx, 1);
+    } else {
+      paras[tinyIdx] = `${paras[tinyIdx]} ${paras[tinyIdx + 1]}`;
+      paras.splice(tinyIdx + 1, 1);
+    }
+    changed = true;
+  }
+
+  while (paras.length > maxParas) {
+    let bestIdx = 0;
+    let bestSum = Infinity;
+    for (let i = 0; i < paras.length - 1; i++) {
+      const sum = countWords(paras[i]!) + countWords(paras[i + 1]!);
+      if (sum < bestSum) {
+        bestSum = sum;
+        bestIdx = i;
+      }
+    }
+    paras[bestIdx] = `${paras[bestIdx]} ${paras[bestIdx + 1]}`;
+    paras.splice(bestIdx + 1, 1);
+    changed = true;
+  }
+
+  return { text: paras.join("\n\n"), changed };
+}
+
 export function repairReviewText(raw: string, language: string): RepairResult {
   const repairs: RepairTag[] = [];
   const pushRepair = (tag: RepairTag) => {
@@ -309,6 +359,13 @@ export function repairReviewText(raw: string, language: string): RepairResult {
   if (spaced !== text) {
     text = spaced;
     pushRepair("spacing");
+  }
+
+  // 4b. Collapse choppy single-newline breaks and excessive micro-paragraphs (e.g. 3-4 tiny paragraphs on medium reviews).
+  const merged = collapseMicroParagraphs(text);
+  if (merged.changed) {
+    text = merged.text;
+    pushRepair("merged_micro_paragraphs");
   }
 
   // 5. Collapse stacked double honorifics ("Mr. Venkatesh garu" → "Venkatesh garu", "Mr. Ali Bey" → "Ali Bey", "Mr. Tanakaさん" → "Tanakaさん").
@@ -513,6 +570,13 @@ function analyzeHumanNaturalness(text: string): { humanScore: number; burstiness
   const emDashes = (text.match(/—/g) ?? []).length;
   if (emDashes >= 3) {
     warnings.push("em_dash_overuse");
+    humanScore -= 10;
+  }
+
+  // Flag choppy 3+ micro-paragraphs on short/medium-length prose.
+  const paraCount = countParagraphs(text);
+  if (paraCount >= 3 && countWords(text) <= 95) {
+    warnings.push("micro_paragraphs");
     humanScore -= 10;
   }
 

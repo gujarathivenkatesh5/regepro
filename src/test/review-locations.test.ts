@@ -149,7 +149,7 @@ describe("location context for the AI writer", () => {
     const prompt = buildReviewPrompt({ ...input, experienceLocation: { name: "East Zone", area: "Nandyal", type: "service_area", typeLabel: "", coverage: ["Nandyal"] } });
     expect(prompt).toContain('"East Zone" — Service area');
     expect(prompt).toContain("not a branch");
-    expect(prompt).toContain("16. **Location Is Context, Not A Claim:**");
+    expect(prompt).toContain("10. **Location Is Context, Not A Claim:**");
   });
   it("forbids any place for an online experience", () => {
     const lines = locationPromptLines({ name: "Online consult", area: "Kurnool", type: "online", typeLabel: "", coverage: [] }).join("\n");

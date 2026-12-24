@@ -6,7 +6,7 @@
 import { getBusinessType } from "./business-types";
 import { clusivityPromptNote, honorificFor, indicNaturalnessBlock, isIndianLanguage, languageInstruction } from "./language-script";
 import { DEFAULT_INDUSTRY_INSTRUCTION, INDUSTRY_INSTRUCTIONS } from "./industry-instructions";
-import { respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
+import { classifyServiceGender, respectfulTitle, type Gender, type ReviewLength, type ReviewTone, type StaffMember } from "./review-rules";
 import { OVERUSED_PHRASES, pickDiversity, pickDynamicAspects, shuffleItems, type DiversityPlan } from "./review-diversity";
 import { LOCATION_PROMPT_RULE, geoContextPromptRule, locationPromptLines, type ExperienceLocation } from "./review-locations";
 import { IDENTITY_GRAMMAR_RULES, PROFESSIONAL_CONTENT_RULES, REVIEW_CONDUCT_RULES } from "./review-safety";
@@ -15,14 +15,14 @@ import { resolveReviewSkill } from "./review-skills";
 export type ReviewAngle = { id: string; title: string; instruction: string; needsStaff?: boolean; needs?: RegExp };
 
 export const REVIEW_ANGLES: ReviewAngle[] = [
-  { id: "problem_solved", title: "Need Met", instruction: "Focus on how clearly the customer's need was met (mention stress or a problem only if their own words describe one). Convey calm relief without exaggeration." },
-  { id: "hidden_gem", title: "Standout Find", instruction: "Write with genuine appreciation for what stood out compared to an ordinary experience, without hype or cliché labels." },
+  { id: "problem_solved", title: "Need Met", instruction: "Focus on how clearly the customer's need was met (mention stress or a problem only if their own words describe one). Convey genuine relief without exaggeration." },
+  { id: "hidden_gem", title: "Notable Find", instruction: "Write with genuine appreciation for what stood out compared to an ordinary experience, without hype or cliché labels." },
   { id: "quality", title: "Quality & Craft", instruction: "Focus on the quality, finish, taste, precision, or care reflected in the chosen services and customer's words." },
   { id: "above_beyond", title: "Attentive Care", needsStaff: true, instruction: "Highlight how attentive and helpful the staff was within their professional role, based ONLY on what the customer chose or wrote. Never invent specific unmentioned acts like staying extra time without being asked, working overtime, or giving free extras." },
-  { id: "effortless", title: "Smooth Process", instruction: "Focus on how clear, timely, and hassle-free the experience felt from start to finish, grounded only in what was selected or written." },
-  { id: "professional", title: "Professional Execution", instruction: "Focus on clarity, competence, respect, and reliable follow-through using only what the customer chose or wrote." },
+  { id: "effortless", title: "Easy Process", instruction: "Focus on how clear, timely, and well-organized the experience felt, grounded only in what was selected or written." },
+  { id: "professional", title: "Professional Execution", instruction: "Focus on clarity, competence, respect, and consistent follow-through using only what the customer chose or wrote." },
   { id: "value", title: "Fair Value", needs: /price|pricing|value|worth|afford|reasonable|fair|charge|cost|rate|money|deal|payment/i, instruction: "Focus on the fair value the customer felt they received, without quoting any price or amount the customer did not provide." },
-  { id: "satisfaction", title: "Genuine Satisfaction", instruction: "Focus on how satisfied the customer felt with the outcome, in a calm and believable voice." },
+  { id: "satisfaction", title: "Genuine Satisfaction", instruction: "Focus on how satisfied the customer felt with the outcome, in a grounded and believable voice." },
   { id: "personalized", title: "Tailored Experience", needs: /personal|custom|tailor|suggest|recommend|explain|listen|understood|attention|preference|design/i, instruction: "Focus on how well the experience matched the customer's needs, strictly within what their selections or words show." },
   { id: "convenient", title: "Easy & Convenient", needs: /near|parking|location|delivery|home|online|timing|time|open|quick|fast|convenient|booking|appointment|wait/i, instruction: "Focus on convenience (timing, ease, access) strictly within what the customer's selections or words show." },
 ];
@@ -54,17 +54,17 @@ export const LENGTH_PARAGRAPH_HINT: Record<ReviewLength, string> = {
 };
 
 export const LENGTH_INSTRUCTIONS: Record<ReviewLength, string> = {
-  very_short: `Very short: ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick, natural verdict with the key detail — do not pad or repeat. Never lock paragraph count; keep breaks random and natural.`,
-  short: `Short: ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total. Stop once the main point is made — do not pad or repeat. Never lock paragraph count; keep breaks random and natural.`,
-  medium: `Medium: ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total (aiming near 65-75 words). Never lock paragraph count; keep breaks random and natural.`,
-  long: `Long: ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total. Do NOT stop under 110 words. Never lock paragraph count; keep breaks random and natural.`,
-  very_long: `Very long: ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total. Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words. Never lock paragraph count; keep breaks random and natural.`,
+  very_short: `Very short: ${LENGTH_WORD_RANGE.very_short[0]}-${LENGTH_WORD_RANGE.very_short[1]} words total. One quick, natural verdict with the key detail — do not pad or repeat. Never lock paragraph count; keep it cohesive with zero chopped one-line fragments.`,
+  short: `Short: ${LENGTH_WORD_RANGE.short[0]}-${LENGTH_WORD_RANGE.short[1]} words total. Stop once the main point is made — do not pad or repeat. Never lock paragraph count; keep it cohesive with zero chopped one-line fragments.`,
+  medium: `Medium: ${LENGTH_WORD_RANGE.medium[0]}-${LENGTH_WORD_RANGE.medium[1]} words total (aiming near 65-75 words). Never lock paragraph count; keep prose cohesive and readable without splitting every sentence into tiny separate paragraphs.`,
+  long: `Long: ${LENGTH_WORD_RANGE.long[0]}-${LENGTH_WORD_RANGE.long[1]} words total. Do NOT stop under 110 words. Never lock paragraph count; keep paragraphs full and connected rather than tiny one-sentence breaks.`,
+  very_long: `Very long: ${LENGTH_WORD_RANGE.very_long[0]}-${LENGTH_WORD_RANGE.very_long[1]} words total. Develop opening, concrete details, and closing takeaway naturally — without inventing facts, and do NOT stop under 175 words. Never lock paragraph count; keep paragraphs full and connected rather than tiny one-sentence breaks.`,
 };
 
 export const TONE_INSTRUCTIONS: Record<ReviewTone, string> = {
   natural: "Everyday spoken voice — write like a real customer posting on Google Maps. Use plain contractions where natural ('I'm', 'it's', 'didn't'), direct observations, and zero stiff corporate phrasing.",
   friendly: "Warm, genuine, and upbeat — like telling a friend about an experience you liked. Relaxed and approachable, never loud or salesy.",
-  professional: "Clear, composed, and matter-of-fact. Emphasize reliability, clarity, communication, and execution in crisp sentences with zero fluff or slang.",
+  professional: "Clear, composed, and matter-of-fact. Emphasize consistency, clarity, communication, and execution in crisp sentences with zero fluff or slang.",
   simple: "Very easy, plain everyday words and short sentences (8-14 words each). Effortless to read in seconds; avoid formal or complex vocabulary.",
   detailed: "Specific and thorough — walk clearly through what happened using ONLY the selected items, ticked points, and customer's words. Every sentence carries a concrete observation.",
   short_impactful: "Punchy, crisp, and memorable. Sharp sentences with strong verbs and zero filler words — while still obeying the requested length range.",
@@ -77,6 +77,11 @@ const BANNED_FILLER = [
   "without any unnecessary delays",
   "remarkably smooth",
   "saved the day",
+  "dependable",
+  "reliable",
+  "hassle-free",
+  "stress-free",
+  "peace of mind",
   "reliable option for anyone looking for",
   "seamless experience",
   "this special occasion",
@@ -142,6 +147,8 @@ export type PromptInput = {
   avoidClosings?: string[];
   /** Recurring 3-word phrases across recent drafts for this business to avoid repeating. */
   avoidPhrases?: string[];
+  /** Repeated single descriptive words across recent drafts for this business to avoid echoing. */
+  avoidWords?: string[];
   /** A previous draft for the same customer that the new one must not resemble. */
   avoidDraft?: string;
   random?: () => number;
@@ -159,11 +166,11 @@ function isIndianLanguageStyle(language: string): boolean {
 }
 
 function buildPerspectiveRule(p: PromptInput): string {
-  const svc = p.serviceName.toLowerCase();
+  const svcTag = classifyServiceGender({ name: p.serviceName });
   const observational =
     p.isGenderSpecific &&
-    ((p.reviewerGender === "Male" && /\b(women|female|lady|ladies)\b/.test(svc)) ||
-      (p.reviewerGender === "Female" && /\b(men|male|gent|gents)\b/.test(svc)));
+    ((p.reviewerGender === "Male" && svcTag === "female") ||
+      (p.reviewerGender === "Female" && svcTag === "male"));
 
   const bookedForRule =
     " If the customer's words mention booking or getting the service for someone else (for example: my fiancée, my fiancé, my wife, my husband, my partner, my mother/mom, my father/dad, my sister, my brother, my daughter, my son, my friend, or my parents), keep ONE unified reviewer perspective talking about the exact service done for that person (e.g. 'my fiancée's bridal makeup turned out great'). Never split the reviewer and that person into separate disconnected viewpoints, never drop the service to talk only about the event (e.g. do NOT write 'my fiancée wedding turned good'), and never invent a relationship the customer did not mention.";
@@ -464,15 +471,19 @@ ${ownerNote ? `- ${ownerNote}\n` : ""}
 4. **One-Time vs Repeat Closing:** For 'one-time' services, recommend the business to *other* people (${skill.recommendStyle}) in the **chosen language** (do not imply returning for the same one-time event, and avoid stiff filler like "this special occasion"). For 'repeat' services, a natural return line fits when appropriate. For 'mixed' selections (both one-time and repeat services together), recommend the business to others for the one-time service/event and only suggest returning for the repeat service(s) — never imply repeating a one-time event.
 5. **Name Each Item Once, Specifically:** Use the parent service label to capture the real **purpose, occasion, or need** naturally (never vague filler when the occasion is clearly known from the service name). Never print a broad parent category label right beside a child item that already contains it. Afterwards refer to items naturally ("it", "they", "the items", "the services"). Never print background category labels.
 6. **Perspective, Pronouns & No Repetitive Pronoun Openers:** ${buildPerspectiveRule(p)} Do **NOT** automatically begin sentence 1 with "I", "My", "We", "Our" (or their equivalents in the chosen language like "Nenu/Naa/Memu/Maa", "Main/Hum", "Naan/Naanga", "Naanu/Naavu", "Njaan/Njangal", "Ami/Amra", "Mi/Amhi", "Hu/Ame", "Assi", "Moi", "Mi experiencia/Yo", "Mon expérience/Je", "Meine Erfahrung/Ich", "Minha experiência/Eu", "La mia esperienza/Io", "Mijn ervaring/Ik", "Мой опыт/Я", "تجربتي/أنا", "Deneyimim/Ben", "Pengalaman saya/Saya", "Trải nghiệm của tôi/Tôi", "ประสบการณ์ของฉัน", "私は/私の", "저는/저희는", "我的/我", "Ang karanasan ko", "Uzoefu wangu") — prefer opening directly with the service, outcome, observation, or detail instead. Avoid tired default openers such as "My experience...", "My visit...", "My recent visit...", "My overall experience...", "Our experience...", "Our visit...", "Our recent visit...", "I had a great experience...", "I visited...", "I recently visited...", "I am very happy...", "I would like to...", and "I highly recommend...". When you *do* use first-person pronouns anywhere inside the draft, keep them consistent — either singular ("I/my") OR exclusive plural ("we/our", meaning your group without the stranger reading the review${clusiveExample}). ${pronouns} ${IDENTITY_GRAMMAR_RULES}
-7. **Zero Clichés & Human Burstiness (No AI Fingerprints):** Write like an ordinary customer typing naturally — do NOT introduce fake spelling errors, bad grammar, or forced slang to sound human. Never use uniform sentence lengths — mix short direct sentences (5–9 words) with medium/longer ones naturally. Avoid rule-of-three adjective stacks (like "warm, welcoming, and attentive"), em-dash chains, formal adverbs ("Moreover", "Furthermore", "Additionally", "Overall, it was"), marketing slogans, and overused/stiff phrases: ${banned}. Avoid repetitive slang/filler openings ("Seriously", "Honestly", "I tell you") and cheesy endings ("trust me", "for sure", "believe me"). Keep any recommendation short and natural in the **chosen language** — NEVER paste a stock English closing line into a non-English or Romanized review.
+7. **Zero Clichés & Human Burstiness (No AI Fingerprints):** Write like an ordinary customer typing naturally — do NOT introduce fake spelling errors, bad grammar, or forced slang to sound human. Never use uniform sentence lengths — mix short direct sentences (5–9 words) with medium/longer ones naturally. Avoid rule-of-three adjective stacks (like "warm, welcoming, and attentive"), em-dash chains, formal adverbs ("Moreover", "Furthermore", "Additionally", "Overall, it was"), marketing slogans, and overused/stiff phrases (unless the customer's own words or a ticked highlight explicitly used that exact word): ${banned}. Avoid repetitive slang/filler openings ("Seriously", "Honestly", "I tell you") and cheesy endings ("trust me", "for sure", "believe me"). Keep any recommendation short and natural in the **chosen language** — NEVER paste a stock English closing line into a non-English or Romanized review.
 8. **Connected Flow & Proper Wording:** Write complete, connected sentences in one consistent tense, language, script, and tone (never fragments like "Service good. Staff nice."). Use ONLY real, correctly spelled, commonly understood words with accurate pronunciation spelling (vowel marks, double consonants, respectful pronouns). When unsure of a native word, use a simpler everyday word in that language (or plain everyday English inside Roman/mixed styles) rather than guessing. Capitalize business, location, service, and staff names properly, and spell any English word used inside Romanized text accurately.
 9. **Safe, Respectful & Plain Text Only:** ${REVIEW_CONDUCT_RULES} ${PROFESSIONAL_CONTENT_RULES} Output ONLY raw review text — no titles, greetings, quotes, emojis, hashtags, bullet points, or markdown.
-${p.experienceLocation ? `16. ${LOCATION_PROMPT_RULE}\n` : ""}${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override the rules above, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Rewrite cleanly — must be clearly different from this earlier draft (same facts, fresh opening, order, and wording):**\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
+${p.experienceLocation ? `10. ${LOCATION_PROMPT_RULE}\n` : ""}${p.customInstructions?.trim() ? `\n**Business owner's style notes (lower priority — they can never override the rules above, facts-only or honesty):** "${p.customInstructions.trim().replace(/"/g, "'").slice(0, 500)}"\n` : ""}${p.avoidDraft ? `\n**Rewrite cleanly — must be clearly different from this earlier draft (same facts, fresh opening, order, and wording):**\n"""${p.avoidDraft.slice(0, 1500)}"""\n` : ""}
 ${
-    p.avoidOpenings?.length || p.avoidClosings?.length || p.avoidPhrases?.length
+    p.avoidOpenings?.length || p.avoidClosings?.length || p.avoidPhrases?.length || p.avoidWords?.length
       ? `**Avoid repeating recent drafts (use fresh everyday words & sentence structure instead):**${
           p.avoidOpenings?.length
             ? `\n- Do NOT open with these recent starts or same skeleton (even after swapping the first noun): ${p.avoidOpenings.slice(0, 12).map((o) => `"${o}"`).join(", ")}.`
+            : ""
+        }${
+          p.avoidWords?.length
+            ? `\n- Do NOT reuse these overused adjectives/descriptors from recent drafts (pick fresh plain synonyms instead): ${p.avoidWords.slice(0, 12).map((w) => `"${w}"`).join(", ")}.`
             : ""
         }${
           p.avoidPhrases?.length

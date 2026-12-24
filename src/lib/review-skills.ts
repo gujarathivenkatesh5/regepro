@@ -69,7 +69,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "consulted / visited / had an appointment with / received treatment from",
     qualityLens: "care, listening, clear explanation, hygiene, comfort, staff politeness, and wait time",
     avoidMistakes: "Never invent diagnoses, medicines, recovery claims, test results, or medical guarantees. Use 'teleconsult' / 'online' wording only if the customer chose remote care.",
-    recommendStyle: "patients or families looking for dependable care",
+    recommendStyle: "patients or families looking for attentive medical care",
     replyLens: "Respond warmly and respectfully with zero private medical details, diagnoses, or patient confirmation (protect confidentiality). For concerns, invite them to speak with the clinic desk privately.",
   },
   food_beverage: {
@@ -93,7 +93,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "worked with / hired / consulted / engaged",
     qualityLens: "clarity of advice, responsiveness, accuracy, timeliness, documentation discipline, and professionalism",
     avoidMistakes: "Never assume a physical office visit unless stated. Never invent savings, tax results, approvals, contracts, or business metrics.",
-    recommendStyle: "business owners or individuals needing reliable advisory support",
+    recommendStyle: "business owners or individuals seeking clear advisory support",
     replyLens: "Keep replies composed, respectful, and confidential — never disclose account, tax, client, or project specifics.",
   },
   education_coaching: {
@@ -107,9 +107,9 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
   automotive: {
     delivery: "physical",
     verbs: "took my vehicle to / booked service with / bought from / had repaired at",
-    qualityLens: "diagnosis accuracy, repair reliability, turnaround time, workmanship, clarity of updates, and care",
+    qualityLens: "diagnosis accuracy, lasting repairs, turnaround time, workmanship, clarity of updates, and care",
     avoidMistakes: "Never invent part brands, odometer readings, prices, warranty periods, or mechanical faults not chosen.",
-    recommendStyle: "vehicle owners needing dependable service or repairs",
+    recommendStyle: "vehicle owners needing honest servicing or repairs",
     replyLens: "Thank them for trusting the team with their vehicle/service. Never invent warranties, repair costs, or unverified technical claims.",
   },
   jewelry_accessories: {
@@ -149,8 +149,8 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "sourced from / worked with / ordered from / partnered with",
     qualityLens: "material or output consistency, specification accuracy, quality control, packaging, and on-time dispatch",
     avoidMistakes: "Never invent certifications, tolerances, order quantities, lead times, or contract values.",
-    recommendStyle: "teams or buyers looking for a dependable supplier or partner",
-    replyLens: "Reply professionally emphasizing reliability and quality control without exposing order volumes, specs, or pricing.",
+    recommendStyle: "teams or buyers looking for a steady supplier or partner",
+    replyLens: "Reply professionally emphasizing consistency and quality control without exposing order volumes, specs, or pricing.",
   },
   travel_tourism: {
     delivery: "mixed",
@@ -165,13 +165,13 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "consulted / worked with / completed (the process) with",
     qualityLens: "clarity of explanation, documentation ease, responsiveness, accuracy, and respectful handling",
     avoidMistakes: "Never invent interest rates, returns, loan amounts, approvals, or financial guarantees.",
-    recommendStyle: "individuals or businesses wanting clear, reliable guidance",
+    recommendStyle: "individuals or businesses wanting clear, practical guidance",
     replyLens: "Keep replies strictly confidential and compliant — never mention account details, loan amounts, rates, or approvals.",
   },
   technology_communication: {
     delivery: "remote",
     verbs: "used / worked with / hired / signed up for (never imply a physical store visit unless selected)",
-    qualityLens: "ease of use, clarity, responsiveness, reliability, setup smoothness, and practical usefulness",
+    qualityLens: "ease of use, clarity, responsiveness, steady performance, setup ease, and practical usefulness",
     avoidMistakes: "Never invent uptime percentages, security certifications, features, or pricing plans not chosen.",
     recommendStyle: "teams or users looking for practical tech or digital support",
     replyLens: "Thank them for using or working with the team (never 'visiting our store'). Address technical issues constructively and offer private support follow-up.",
@@ -187,7 +187,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
   building_materials_hardware: {
     delivery: "physical",
     verbs: "bought from / sourced from / ordered from",
-    qualityLens: "material quality, variety, product guidance, billing clarity, and stock or delivery dependability",
+    qualityLens: "material quality, variety, product guidance, billing clarity, stock availability, and timely delivery",
     avoidMistakes: "Never invent brand names, specs, grades, quantities, or site deliveries not mentioned.",
     recommendStyle: "builders, contractors, or homeowners picking up materials",
     replyLens: "Thank them for choosing our materials/supplies and for the specific feedback shared. Never invent delivery or replacement guarantees.",
@@ -229,7 +229,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "consulted / hired / worked with",
     qualityLens: "clear explanation, careful documentation, confidentiality, responsiveness, and timely handling",
     avoidMistakes: "Never invent court rulings, legal guarantees, filing fees, or case details not provided.",
-    recommendStyle: "clients needing clear, dependable legal or compliance assistance",
+    recommendStyle: "clients needing clear, thorough legal or compliance assistance",
     replyLens: "Reply with formal discretion — NEVER confirm case details, documents, rulings, or confidential client relationships publicly.",
   },
   home_services_repairs: {
@@ -237,7 +237,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
     verbs: "called / booked / had them come over for (never say I visited their shop)",
     qualityLens: "punctuality, careful diagnosis, neat workmanship, cleanliness after work, and durability",
     avoidMistakes: "Never say the customer went to the technician's branch for a home repair. Never invent spare part prices or warranties.",
-    recommendStyle: "homeowners or offices needing reliable on-site help",
+    recommendStyle: "homeowners or offices needing prompt on-site help",
     replyLens: "Thank them for calling/booking our team for the service mentioned (never 'visiting our shop'). Do not promise free re-visits or warranties.",
   },
   religious_astrological_spiritual: {
@@ -259,7 +259,7 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
   farming_rural_agritech: {
     delivery: "on_site",
     verbs: "worked with / consulted / sourced from / used",
-    qualityLens: "practical field guidance, product/equipment dependability, clarity, and timely support",
+    qualityLens: "practical field guidance, product and equipment durability, clarity, and timely support",
     avoidMistakes: "Never invent yield increases, rainfall, subsidies, or soil test numbers.",
     recommendStyle: "farmers or agribusinesses looking for practical support",
     replyLens: "Thank them for working with us and offer direct follow-up for any field questions, without promising yield numbers.",
@@ -267,10 +267,10 @@ export const REVIEW_SKILLS: Record<BusinessTypeId, BusinessReviewSkill> = {
   chemical_pharma_distribution: {
     delivery: "delivery",
     verbs: "sourced from / ordered from / partnered with",
-    qualityLens: "batch consistency, safe packaging, documentation clarity, stock reliability, and on-time dispatch",
+    qualityLens: "batch consistency, safe packaging, documentation clarity, steady stock, and on-time dispatch",
     avoidMistakes: "Never invent chemical grades, dosages, regulatory approvals, or lab test results.",
-    recommendStyle: "buyers, clinics, or businesses needing dependable supply",
-    replyLens: "Reply professionally emphasizing reliability and safety without disclosing batch numbers, formulas, dosages, or commercial terms.",
+    recommendStyle: "buyers, clinics, or businesses needing consistent supply",
+    replyLens: "Reply professionally emphasizing consistency and safety without disclosing batch numbers, formulas, dosages, or commercial terms.",
   },
   custom: {
     delivery: "mixed",
@@ -287,7 +287,7 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
   electronics_technology_retail: {
     delivery: "mixed",
     verbs: "bought / ordered / got repaired (say 'visited the store' only for in-person shopping)",
-    qualityLens: "product authenticity, clear feature guidance, billing/setup ease, repair reliability, and support",
+    qualityLens: "product authenticity, clear feature guidance, billing/setup ease, repair quality, and support",
     recommendStyle: "shoppers or device owners looking for electronics or repair help",
     replyLens: "Thank them for choosing the device/service mentioned. Never promise unstated warranties, free repairs, or replacements.",
   },
@@ -302,14 +302,14 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
     delivery: "delivery",
     verbs: "shipped with / booked / used (never describe as a rental unless a vehicle/equipment was rented)",
     qualityLens: "pickup/delivery punctuality, careful handling, tracking clarity, safe arrival, and communication",
-    recommendStyle: "people or businesses needing reliable shipping, moving, or delivery",
+    recommendStyle: "people or businesses needing careful shipping, moving, or delivery",
     replyLens: "Thank them for trusting us with their shipment/move. Never expose tracking numbers, addresses, or cargo details.",
   },
   personal_local_services: {
     delivery: "mixed",
     verbs: "booked / used / hired (match whether the service was at home, drop-off, or in-person)",
-    qualityLens: "reliability, care, cleanliness, punctuality, politeness, and ease of coordination",
-    recommendStyle: "neighbors, families, or individuals needing dependable day-to-day help",
+    qualityLens: "punctuality, care, cleanliness, consistency, politeness, and ease of coordination",
+    recommendStyle: "neighbors, families, or individuals needing helpful day-to-day support",
   },
   wholesale_distribution_supply: {
     delivery: "delivery",
@@ -328,7 +328,7 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
   energy_power_renewables: {
     delivery: "on_site",
     verbs: "hired / installed through / consulted / sourced from",
-    qualityLens: "technical clarity, neat installation, safety, dependability, and after-sales guidance",
+    qualityLens: "technical clarity, neat installation, safety, steady performance, and after-sales guidance",
     recommendStyle: "homeowners or businesses exploring power or renewable solutions",
     replyLens: "Thank them for choosing our energy team. Never invent savings figures, subsidies, or generation guarantees.",
   },
@@ -341,8 +341,8 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
   security_safety_services: {
     delivery: "on_site",
     verbs: "hired / worked with / installed through / consulted",
-    qualityLens: "reliability, vigilance, neat setup, clear instructions, response readiness, and professionalism",
-    recommendStyle: "homes or organizations needing dependable safety or security support",
+    qualityLens: "punctuality, vigilance, neat setup, clear instructions, response readiness, and professionalism",
+    recommendStyle: "homes or organizations needing practical safety or security support",
     replyLens: "Thank them for trusting our team while NEVER disclosing site layouts, camera placements, alarm codes, or security details.",
   },
   science_engineering_technical_services: {
@@ -355,8 +355,8 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
   marine_shipping_aviation: {
     delivery: "delivery",
     verbs: "shipped with / booked through / partnered with / worked with",
-    qualityLens: "scheduling reliability, cargo/vessel safety, documentation accuracy, coordination, and clear updates",
-    recommendStyle: "businesses or operators needing dependable marine, cargo, or aviation support",
+    qualityLens: "schedule consistency, cargo/vessel safety, documentation accuracy, coordination, and clear updates",
+    recommendStyle: "businesses or operators needing well-managed marine, cargo, or aviation support",
   },
   children_baby_family_services: {
     delivery: "mixed",
@@ -368,8 +368,8 @@ export const CATEGORY_SKILL_OVERRIDES: Record<string, Partial<BusinessReviewSkil
   senior_care_accessibility: {
     delivery: "mixed",
     verbs: "arranged / booked / consulted / used (never assume a clinic visit for home care or equipment)",
-    qualityLens: "compassion, patience, safety, respect, clarity for families, and reliability",
-    recommendStyle: "families looking for respectful, dependable senior or accessibility support",
+    qualityLens: "compassion, patience, safety, respect, clarity for families, and consistency",
+    recommendStyle: "families looking for respectful, patient senior or accessibility support",
     replyLens: "Reply with warmth and strict privacy — never disclose health, mobility, or care plan details.",
   },
   online_professionals_creator_economy: {

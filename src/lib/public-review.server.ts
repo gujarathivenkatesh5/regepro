@@ -11,7 +11,7 @@ import { loadReviewSettings } from "./review-settings.server";
 import { loadReviewJourney } from "./review-journey.server";
 import { canSendPrivateFeedback, canUseAiWriter, checkAnswers, checkPrivateFeedback, stepFor } from "./review-journey";
 import { cleanStaffCode, teamQrStaff, verifyQrStaff, withQrStaff, type StaffLookup } from "./staff-review-link";
-import { evaluateDraftUniqueness, extractClosingPhrases, extractOpeningPhrases, extractRecurringPhrases, pickDiversity } from "./review-diversity";
+import { evaluateDraftUniqueness, extractClosingPhrases, extractOpeningPhrases, extractOverusedWords, extractRecurringPhrases, pickDiversity } from "./review-diversity";
 import {
   aiGatePassed,
   buildStaffList,
@@ -491,7 +491,15 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ...(stream?.signal ? { signal: stream.signal } : {}),
       onRoute: (info) => { provider = info.provider; model = info.model; stream?.onRoute?.(info); },
     };
-    const recentDiversity = await loadRecentDraftDiversity(business.id, choice.language);
+    const ignoreFactWords = [
+      business.name,
+      business.location,
+      ...picked.map((s) => s.name),
+      ...subServices,
+      ...ticked,
+      ...verifiedStaffMembers.map((m) => m.name),
+    ];
+    const recentDiversity = await loadRecentDraftDiversity(business.id, choice.language, ignoreFactWords);
     configVersion = buildReviewPageConfig({
       businessId: business.id,
       businessType: business.business_type,
@@ -525,6 +533,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       avoidOpenings: recentDiversity.openings,
       avoidClosings: recentDiversity.closings,
       avoidPhrases: recentDiversity.phrases,
+      avoidWords: recentDiversity.words,
     });
     const draftId = crypto.randomUUID();
     const token = crypto.randomUUID();
@@ -705,7 +714,11 @@ async function loadBusinessSkillMeta(businessId: string): Promise<{ operatingStr
   }
 }
 
-async function loadRecentDraftDiversity(businessId: string, language: string): Promise<{ openings: string[]; closings: string[]; phrases: string[]; recentTexts: string[] }> {
+async function loadRecentDraftDiversity(
+  businessId: string,
+  language: string,
+  ignoreWords: readonly string[] = [],
+): Promise<{ openings: string[]; closings: string[]; phrases: string[]; words: string[]; recentTexts: string[] }> {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin
@@ -715,17 +728,18 @@ async function loadRecentDraftDiversity(businessId: string, language: string): P
       .eq("language", language)
       .neq("draft", "")
       .order("created_at", { ascending: false })
-      .limit(20);
-    if (error || !data?.length) return { openings: [], closings: [], phrases: [], recentTexts: [] };
+      .limit(30);
+    if (error || !data?.length) return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
     const texts = data.map((r) => r.draft ?? "");
     return {
       openings: extractOpeningPhrases(texts, 15),
       closings: extractClosingPhrases(texts, 10),
       phrases: extractRecurringPhrases(texts, 14),
+      words: extractOverusedWords(texts, 12, ignoreWords),
       recentTexts: texts,
     };
   } catch {
-    return { openings: [], closings: [], phrases: [], recentTexts: [] };
+    return { openings: [], closings: [], phrases: [], words: [], recentTexts: [] };
   }
 }
 

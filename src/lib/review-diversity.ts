@@ -4,66 +4,72 @@
 // closings, and recurring phrases for the same business. Variation never invents facts.
 
 export const OPENING_STYLES = [
-  "Start with a quiet, plain-spoken statement of what you needed help with — do NOT list all selected items in sentence 1.",
-  "Start with the overall feeling or outcome first, then introduce each chosen item naturally in the sentences that follow.",
+  "Start with a plain-spoken statement of what you needed help with — do NOT list all selected items in sentence 1.",
+  "Start with the overall feeling or result first, then tuck the chosen items naturally into the sentences that follow.",
   "Start with a crisp, honest first impression in your own words, saving item specifics for the body.",
-  "Start with one ticked highlight or quality that mattered most to you, then walk through each chosen item.",
-  "Start with the main practical priority (timing, clarity, comfort, quality, or ease), then describe how each item went.",
+  "Start with one ticked highlight or detail that mattered most to you, then cover the remaining chosen items.",
+  "Start with the main practical priority (timing, clarity, comfort, quality, or ease), then describe how things went.",
   "Start directly with how well the team understood what you wanted — zero cliché lead-ins and no list dump.",
   "Start with a brief reflection on how things turned out compared to what you hoped for, grounded only in the selected facts.",
-  "Start mid-thought like a real person jotting a quick note after the experience (natural, warm, concise).",
-  "Start with a calm, matter-of-fact line about choosing them, letting each sub-service unfold sentence by sentence.",
+  "Start mid-thought like a real person jotting a quick note right after the experience.",
+  "Start with a matter-of-fact remark about choosing them, letting the rest of the details flow naturally.",
   "Start with what stood out at the finish or delivery stage (only if supported by the selections), then step back into the details.",
   "Start with a short, grounded remark about the pace or organization before mentioning individual items.",
   "Start from the real-world need behind choosing this service (without inventing unstated events or people).",
-  "Start with a direct, zero-fluff takeaway line (under 10 words), then unpack the selected items calmly.",
-  "Start by noting how comfortable or straightforward the interaction felt right from the start.",
-  "Start with the one concrete thing you noticed immediately about quality, care, or handling.",
+  "Start with a direct, zero-fluff takeaway line (under 10 words), then unpack the chosen details naturally.",
+  "Start by noting how easy it felt to get started and ask questions.",
+  "Start with the one concrete thing you noticed right away about quality, care, or handling.",
   "Start as if answering a friend who asked 'how did it go?' — casual, plain, specific, zero marketing gloss.",
   "Start by describing how the overall plan or order came together as one piece, then name each item inside the body.",
-  "Start with a restrained, believable compliment about reliability or consistency, then earn it with the chosen details.",
-  "Start by contrasting an easy experience against typical stress or hassle (only if neutral and general — never invent bad past vendors).",
+  "Start with a grounded remark about consistency across what you picked, backed immediately by the chosen details.",
+  "Start with how the booking, visit, or order kicked off (only facts supported by the selections).",
   "Start with a brief note on why keeping everything under one roof or team worked well for the chosen items.",
+  "Start by pointing to the finished outcome or condition (only if supported) before filling in the context.",
+  "Start with a quick remark on how attentive or well-prepared the team seemed right away.",
+  "Start with the practical reason you wanted this done right the first time, then share what happened.",
+  "Start with a simple everyday verdict in plain spoken words — like a neighbor sharing an honest tip.",
 ] as const;
 
 export const REASON_FRAMES = [
-  "Reason frame: you needed dependable quality without stress or confusion.",
-  "Reason frame: you wanted clear communication and steady follow-through from start to finish.",
-  "Reason frame: you were looking for one reliable team to handle everything together smoothly.",
+  "Reason frame: you wanted consistent quality without confusion or last-minute surprises.",
+  "Reason frame: you wanted clear communication and steady follow-through across every step.",
+  "Reason frame: you wanted one well-coordinated team to handle everything together.",
   "Reason frame: timing and organized handling mattered a lot for this experience.",
   "Reason frame: you cared about genuine attention to detail rather than rushed work.",
-  "Reason frame: you wanted something straightforward, honest, and easy to coordinate.",
+  "Reason frame: you wanted an honest, easy-to-coordinate experience.",
   "Reason frame: you needed careful handling of every part of the order/booking/service.",
-  "Reason frame: overall comfort, patience, and responsiveness were your top priorities.",
-  "Reason frame: you chose based on wanting consistent quality across every item selected.",
-  "Reason frame: ease, clarity, and peace of mind shaped why you went with them.",
-  "Reason frame: you wanted practical results with no unnecessary fuss or back-and-forth.",
+  "Reason frame: comfort, patience, and quick answers were your top priorities.",
+  "Reason frame: you chose based on wanting even quality across every item selected.",
+  "Reason frame: clarity and low fuss shaped why you went with them.",
+  "Reason frame: you wanted practical results with no unnecessary back-and-forth.",
   "Reason frame: polite, respectful service mattered just as much as the final result.",
   "Reason frame: you valued predictable timing and clear expectations upfront.",
-  "Reason frame: keeping the process calm and well-paced was important to you.",
+  "Reason frame: keeping the process unhurried and well-paced was important to you.",
   "Reason frame: you needed someone who actually listened to what you picked.",
   "Reason frame: neat execution and clean presentation were high on your list.",
-  "Reason frame: you preferred steady, honest guidance over flashy promises.",
-  "Reason frame: getting the basics right every step of the way mattered most.",
+  "Reason frame: you preferred honest guidance over flashy promises.",
+  "Reason frame: getting the basics right at every point mattered most.",
+  "Reason frame: you wanted to feel sure nothing important would be overlooked.",
+  "Reason frame: you were looking for practical value and careful workmanship.",
 ] as const;
 
 export const ASPECT_EMPHASIS = [
   "Spotlight clarity & communication alongside the selected items.",
-  "Spotlight timing, pacing & dependability alongside the selected items.",
+  "Spotlight timing, pacing & sticking to commitments alongside the selected items.",
   "Spotlight care, patience & neat execution alongside the selected items.",
   "Spotlight finish, consistency & quality of the final result.",
   "Spotlight ease of coordination and how organized everything felt.",
-  "Spotlight honesty, straightforward handling & respect throughout.",
+  "Spotlight honesty, direct communication & respect throughout.",
   "Spotlight thoughtful attention to small details across the items.",
   "Spotlight overall comfort and practical usefulness of the outcome.",
   "Spotlight responsiveness when questions or small adjustments came up (only if supported).",
-  "Spotlight how unhurried and calm the whole experience felt.",
+  "Spotlight how unhurried and well-managed the whole experience felt.",
   "Spotlight accuracy — getting exactly what was selected without mix-ups.",
   "Spotlight cleanliness, orderliness, or tidy presentation (where relevant to the category).",
   "Spotlight consistency across all selected items, not just one.",
-  "Spotlight straightforward process from initial choice through completion.",
+  "Spotlight clear flow from initial choice through completion.",
   "Spotlight steady coordination and teamwork behind the scenes.",
-  "Spotlight quiet professionalism — doing the work properly without hype.",
+  "Spotlight genuine professionalism — doing the work properly without hype.",
 ] as const;
 
 export const VOICE_PERSPECTIVES = [
@@ -78,13 +84,13 @@ export const STRUCTURES = [
   "Narrative flow: overall impression & reason → blend the chosen items naturally into the experience → practical takeaway → closing.",
   "Narrative flow: the practical need (ease, timing, clarity) → weave the selected items into one connected story → brief closing.",
   "Narrative flow: why you picked them → lead with the overall result, tucking the chosen items naturally inside → closing.",
-  "Narrative flow: start with what mattered most → combine related items together in smooth lines → wrap up calmly.",
+  "Narrative flow: start with what mattered most → combine related items together in natural lines → wrap up clearly.",
   "Narrative flow: brief outcome first → show how the chosen combination worked as a whole → close with who it suits.",
   "Narrative flow: punchy one-line verdict → cover the selected items in shuffled order following the blending style → plain closing.",
-  "Narrative flow: start with the quality that stood out → tie the whole set of selected items back to it → end right after the last useful detail.",
+  "Narrative flow: start with the quality that noticed first → tie the whole set of selected items back to it → end right after the last useful detail.",
   "Narrative flow: group related chosen items naturally across one or two thoughts → add confirmed staff note (if any) → honest wrap-up.",
-  "Narrative flow: calm setup → chronological flow through the combined experience → brief grounded recommendation.",
-  "Narrative flow: quick personal observation → describe the combined impression across all chosen items → quiet thank-you.",
+  "Narrative flow: easy setup → chronological flow through the combined experience → brief grounded recommendation.",
+  "Narrative flow: quick personal observation → describe the combined impression across all chosen items → sincere thank-you.",
   "Narrative flow: expectation vs reality (grounded in facts only) → weave the selected items together naturally → practical one-line finish.",
 ] as const;
 
@@ -96,7 +102,7 @@ export const ITEM_BLEND_STYLES = [
   "Shared-quality thread: connect all chosen items through one common quality they shared (e.g. timing, freshness, finish, clarity, or care) inside one or two natural lines.",
   "Conversational blend: mention the items casually the way a real customer talks to a friend — some grouped together, never one rigid sentence per item.",
   "Brief individual beats: give each chosen item its own concise moment while keeping sentences connected and varied in length (zero repetitive 'X was good. Y was good.' pattern).",
-  "Balanced mix: combine closely related items into one flowing line and mention a standout detail in its own crisp short line for natural variety.",
+  "Balanced mix: combine closely related items into one flowing line and mention one key detail in its own crisp short line for natural variety.",
 ] as const;
 
 export const CLOSING_STYLES = [
@@ -104,18 +110,22 @@ export const CLOSING_STYLES = [
   "Close with a plain, sincere thank-you to the team (no names unless a staff member was confirmed).",
   "Close with a short, natural line about coming back (only for repeat services) or recommending it (for one-time services).",
   "Close with a practical takeaway grounded in what you experienced (timing, ease, clarity), without inventing facts.",
-  "Close with a calm one-line summary in your own voice, without exaggeration.",
+  "Close with a grounded one-line summary in your own voice, without exaggeration.",
   "Close by highlighting the single lasting impression left by the experience.",
-  "Close with a simple, understated vote of confidence suited to the chosen tone and language.",
+  "Close with a simple vote of confidence suited to the chosen tone and language.",
   "Close naturally right after the final concrete detail — no tacked-on slogan or generic praise line.",
   "Close with a brief 5–9 word grounded verdict — crisp and human, not polished marketing copy.",
   "Close by naming the main type of customer who would appreciate the same care (in the exact chosen language).",
-  "Close quietly with appreciation for how smoothly things wrapped up.",
+  "Close warmly with appreciation for how well everything wrapped up.",
   "Close by mentioning you'd gladly point friends or family looking for this exact service their way (never invent specific family members).",
   "Close with a matter-of-fact note that it matched what you needed.",
-  "Close on the people/team aspect (general team unless a specific staff member was confirmed) in one understated sentence.",
+  "Close on the people/team aspect (general team unless a specific staff member was confirmed) in one direct sentence.",
   "Close by summarizing the balance of quality and ease without using cliché praise words.",
   "Close with a warm, unforced everyday remark in the exact chosen language — zero stock English closing tags.",
+  "Close with a straightforward one-liner stating you're glad you went with them.",
+  "Close by noting you wouldn't hesitate to share their name if someone asks for this service.",
+  "Close by focusing on the practical result you walked away with — no extra adjectives.",
+  "Close briefly with what made the experience easy to appreciate.",
 ] as const;
 
 export const RHYTHMS = [
@@ -148,15 +158,17 @@ export const TRANSITION_STYLES = [
 
 export const REGISTER_FLAVORS = [
   "Plain-spoken everyday voice — simple words a neighbor would actually say aloud.",
-  "Understated and grounded — calm appreciation with zero hype or superlatives.",
+  "Grounded and genuine — honest appreciation with zero hype or superlatives.",
   "Warm and neighborly — approachable without getting overly sweet or dramatic.",
   "Direct and practical — focused on what worked cleanly and usefully.",
-  "Quietly pleased — satisfied without sounding over-the-top or scripted.",
-  "Unhurried conversational voice — steady, thoughtful, easy to read.",
+  "Genuinely pleased — satisfied without sounding over-the-top or scripted.",
+  "Conversational voice — steady, thoughtful, easy to read.",
   "Quick phone-note voice — genuine, economical, straight to the point.",
   "Observant and concrete — leans on real tangible impressions from the selected items.",
   "Casual everyday phrasing — relaxed grammar flow matching the chosen language and tone.",
   "Measured and polite — respectful, balanced, unmistakably human.",
+  "Upbeat and crisp — positive everyday tone without advertising slogans.",
+  "Candid and matter-of-fact — shares what went well in plain real-world words.",
 ] as const;
 
 export const STARTER_PATTERNS = [
@@ -173,17 +185,17 @@ export const STARTER_PATTERNS = [
 ] as const;
 
 export const PARAGRAPH_STYLES = [
-  "Random natural breaks — never lock to a fixed paragraph count; let the review stay together or split into short chunks wherever the thought shifts.",
-  "Free-flowing mobile layout — break paragraphs organically at natural pauses rather than counting paragraphs (zero fixed count).",
-  "Topic-shift spacing — start a new paragraph whenever the focus moves (e.g. quality, people, or takeaway), or keep flowing together if it reads better; never force a fixed paragraph count.",
-  "Airy casual pacing — mix shorter and fuller paragraphs freely as the draft unfolds; never lock to a preset paragraph count.",
-  "Unscripted human spacing — vary line/paragraph breaks unpredictably from one review to the next (never follow a fixed template or length-based paragraph count).",
+  "Natural cohesive flow — keep related sentences grouped inside full, readable paragraphs (never chopped into tiny one-sentence lines), and never lock to a fixed paragraph count.",
+  "Smooth connected prose — keep connected thoughts together instead of starting a new paragraph after every sentence; zero fixed count.",
+  "Balanced reading flow — make every paragraph substantial and pleasant to read on a phone without scattering tiny fragments; never force a fixed paragraph count.",
+  "Organic Google Maps style — write natural connected prose and only break a paragraph when a genuinely separate part of the story starts; never follow a preset paragraph count.",
+  "Cohesive everyday pacing — group sentences naturally into readable blocks without creating 3-4 tiny paragraphs on short or medium reviews; never lock to a fixed paragraph count.",
 ] as const;
 
 export const REPLY_PARAGRAPH_STYLES = [
-  "Random natural breaks — never lock to a fixed paragraph count; keep compact or split wherever the reply breathes best.",
-  "Free-flowing response layout — break paragraphs organically as ideas shift, with zero fixed count tied to length.",
-  "Unscripted spacing — vary paragraph breaks naturally across replies instead of forcing a single block or fixed count.",
+  "Natural cohesive flow — keep related sentences together with zero tiny one-line scatter, and never lock to a fixed paragraph count.",
+  "Free-flowing response layout — group thoughts cleanly into readable prose with zero fixed count tied to length.",
+  "Balanced reply spacing — break paragraphs only where genuinely helpful instead of forcing a fixed paragraph count.",
 ] as const;
 
 export const REPLY_OPENINGS = [
@@ -248,6 +260,29 @@ export const OVERUSED_PHRASES = [
   "look no further",
   "A++",
   "delve",
+  "dependable",
+  "dependability",
+  "dependably",
+  "reliable",
+  "reliability",
+  "hassle-free",
+  "stress-free",
+  "peace of mind",
+  "smooth sailing",
+  "went smoothly",
+  "straightforward",
+  "standout",
+  "a breeze",
+  "rest assured",
+  "go-to place",
+  "go-to spot",
+  "can't go wrong",
+  "every single time",
+  "nothing short of",
+  "worth the visit",
+  "definitely recommend",
+  "would definitely",
+  "above par",
   "seamless",
   "seamlessly",
   "tapestry",
@@ -313,7 +348,7 @@ export const WRITING_APPROACHES: readonly WritingApproach[] = [
   { id: "short_direct", label: "Short & direct", instruction: "Keep every sentence crisp, clear, and straight to the point — zero filler intros or extra buildup." },
   { id: "service_focused", label: "Service-focused", instruction: "Center the review on how smoothly and attentively the service itself was handled." },
   { id: "outcome_focused", label: "Outcome-focused", instruction: "Lead with how the final result turned out, then briefly tie back to what was chosen." },
-  { id: "product_quality", label: "Product-quality", instruction: "Keep the lens tight on the quality, finish, freshness, or reliability of what was received." },
+  { id: "product_quality", label: "Product-quality", instruction: "Keep the lens tight on the quality, finish, freshness, or durability of what was received." },
   { id: "staff_interaction", label: "Staff-interaction", needsStaff: true, instruction: "Anchor the review on how clearly and respectfully the confirmed team member(s) helped in their real role." },
   { id: "storytelling", label: "Storytelling", instruction: "Tell the experience as a brief, natural mini-story from initial need to final takeaway (zero invented events)." },
   { id: "professional_balanced", label: "Professional & balanced", instruction: "Use calm, composed, objective phrasing — credible and measured rather than overly enthusiastic." },
@@ -520,6 +555,54 @@ export function extractRecurringPhrases(texts: readonly string[], max = 14): str
       seenInDoc.add(key);
       counts.set(key, (counts.get(key) ?? 0) + 1);
       if (!display.has(key)) display.set(key, slice.join(" "));
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, max)
+    .map(([key]) => display.get(key) ?? key);
+}
+
+/**
+ * Finds repeated descriptive words (length >= 5) appearing across 2+ recent drafts for the
+ * same business (zero PII), excluding stop words and business/service/staff fact tokens,
+ * so single-word AI tics like "Dependable", "Reliable", or "Smoothly" get banned automatically.
+ */
+export function extractOverusedWords(
+  texts: readonly string[],
+  max = 12,
+  ignoreWords: readonly string[] = [],
+): string[] {
+  const STOP_WORDS = new Set([
+    "about", "after", "again", "along", "always", "among", "another", "around", "because", "before",
+    "being", "better", "between", "could", "every", "everything", "first", "found", "great", "happy",
+    "having", "liked", "loved", "might", "never", "other", "people", "place", "pretty", "quite",
+    "really", "right", "service", "services", "should", "since", "small", "someone", "something",
+    "staff", "still", "thank", "thanks", "their", "there", "these", "thing", "things", "think",
+    "those", "though", "three", "through", "today", "totally", "truly", "under", "until", "using",
+    "visit", "visited", "wanted", "where", "which", "while", "whole", "without", "worked", "would",
+    "chala", "bagundi", "chesaru", "kooda", "kosam", "chesamu", "bahut", "achha", "achhi", "romba",
+    "nalla", "tumba", "valare", "khub", "good", "team", "time", "very", "well", "made", "gave",
+  ]);
+  const ignore = new Set<string>(STOP_WORDS);
+  for (const raw of ignoreWords) {
+    const clean = raw.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ");
+    for (const token of clean.split(/\s+/)) {
+      if (token.length >= 3) ignore.add(token);
+    }
+  }
+  const counts = new Map<string, number>();
+  const display = new Map<string, string>();
+  for (const raw of texts) {
+    const clean = raw.normalize("NFC").replace(/[^\p{L}\p{M}\s]/gu, " ");
+    const seen = new Set<string>();
+    for (const word of clean.split(/\s+/)) {
+      const lower = word.toLowerCase();
+      if (lower.length < 5 || ignore.has(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      counts.set(lower, (counts.get(lower) ?? 0) + 1);
+      if (!display.has(lower)) display.set(lower, lower);
     }
   }
   return [...counts.entries()]

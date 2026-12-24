@@ -28,7 +28,8 @@ export function mergePlanPrices(plans: PublicPlan[], db: DbPrice[]): (PublicPlan
     if (row.status !== "active") return { ...p, price: null, annual: null, trialDays: row.trial_days || null, active: false };
     if (p.cta === "contact") return { ...p, annual: null, trialDays: row.trial_days || null, active: true };
     const monthly = row.monthly_price == null ? null : Number(row.monthly_price);
-    const annual = row.annual_price == null ? (monthly ? monthly * 12 : null) : Number(row.annual_price);
+    const rawAnnual = row.annual_price != null && Number(row.annual_price) > 0 ? Number(row.annual_price) : null;
+    const annual = rawAnnual ?? (monthly && monthly > 0 ? monthly * 12 : null);
     return { ...p, price: monthly, annual, trialDays: row.trial_days || null, active: true };
   });
 }

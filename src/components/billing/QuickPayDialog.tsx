@@ -150,19 +150,27 @@ export function QuickPayDialog({
     if (!elig) return true;
     return elig.ok;
   });
+  const chargeFor = (p: (typeof buyablePlans)[number], m: PayMonths) => {
+    try {
+      return planChargePaise(p, m);
+    } catch {
+      return 0;
+    }
+  };
+  const visiblePlans = buyablePlans.filter((p) => chargeFor(p, months) > 0);
 
   useEffect(() => {
     if (!open) return;
-    if (pending[0]?.plan_id && !selectedPlan && buyablePlans.some((p) => p.id === pending[0]?.plan_id)) {
+    if (pending[0]?.plan_id && !selectedPlan && visiblePlans.some((p) => p.id === pending[0]?.plan_id)) {
       setSelectedPlan(pending[0].plan_id);
       if (pending[0].months === 12) setMonths(12);
       return;
     }
-    if (!selectedPlan && buyablePlans.length > 0) {
-      const preferred = buyablePlans.find((p) => p.id === "growth") ?? buyablePlans[0];
+    if (visiblePlans.length > 0 && (!selectedPlan || !visiblePlans.some((p) => p.id === selectedPlan))) {
+      const preferred = visiblePlans.find((p) => p.id === "growth") ?? visiblePlans[0];
       if (preferred) setSelectedPlan(preferred.id);
     }
-  }, [open, pending, buyablePlans, selectedPlan]);
+  }, [open, pending, visiblePlans, selectedPlan]);
 
   const options = buyablePlans.flatMap((p) =>
     ([1, 12] as const)
@@ -208,15 +216,8 @@ export function QuickPayDialog({
   };
 
   const planName = (id: string) => plans.find((p) => p.id === id)?.name ?? PLAN_NAMES[id] ?? id;
-  const activePlan = buyablePlans.find((p) => p.id === selectedPlan) ?? buyablePlans[0];
-  let baseAmount = 0;
-  if (activePlan) {
-    try {
-      baseAmount = planChargePaise(activePlan, months);
-    } catch {
-      baseAmount = 0;
-    }
-  }
+  const activePlan = visiblePlans.find((p) => p.id === selectedPlan) ?? visiblePlans[0];
+  const baseAmount = activePlan ? chargeFor(activePlan, months) : 0;
   const quote = activePlan
     ? prices.data?.find((x) => x.plan === activePlan.id && x.months === months)
     : undefined;
@@ -408,20 +409,14 @@ export function QuickPayDialog({
                 <div key={i} className="h-20 animate-pulse rounded-xl bg-muted/50" />
               ))}
             </div>
-          ) : buyablePlans.length === 0 ? (
+          ) : visiblePlans.length === 0 ? (
             <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
-              No online upgrade plans are available right now. Open Plan &amp; billing for details.
+              No online plans are available for {months === 12 ? "yearly" : "monthly"} billing right now. Open Plan &amp; billing for details.
             </p>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
-              {buyablePlans.map((p) => {
-                let amt = 0;
-                try {
-                  amt = planChargePaise(p, months);
-                } catch {
-                  amt = 0;
-                }
-                if (!amt) return null;
+              {visiblePlans.map((p) => {
+                const amt = chargeFor(p, months);
                 const q = prices.data?.find((x) => x.plan === p.id && x.months === months);
                 const net = q?.netPaise ?? amt;
                 const selected = activePlan?.id === p.id;

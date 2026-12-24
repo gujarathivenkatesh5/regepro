@@ -77,10 +77,12 @@ describe("database plan prices", () => {
     expect(planChargePaise({ monthly_price: 1999, annual_price: 23988 }, 1)).toBe(199900);
     expect(planChargePaise({ monthly_price: 1999, annual_price: 23988 }, 12)).toBe(2398800);
   });
-  it("yearly falls back to 12 × monthly; archived or free plans can't be paid", () => {
+  it("yearly falls back to 12 × monthly when annual_price is null or 0; archived or free plans can't be paid", () => {
     expect(planChargePaise({ monthly_price: 499, annual_price: null }, 12)).toBe(598800);
+    expect(planChargePaise({ monthly_price: 499, annual_price: 0 }, 12)).toBe(598800);
     expect(() => planChargePaise({ monthly_price: 499, annual_price: 5988, status: "archived" }, 1)).toThrow();
     expect(() => planChargePaise({ monthly_price: 0, annual_price: 0 }, 1)).toThrow();
+    expect(() => planChargePaise({ monthly_price: 0, annual_price: 0 }, 12)).toThrow();
   });
   it("supports an annual-only plan without allowing a monthly charge", () => {
     expect(planChargePaise({ monthly_price: null, annual_price: 4999 }, 12)).toBe(499900);

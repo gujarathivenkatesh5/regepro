@@ -134,7 +134,7 @@ export function PlansAdminPanel() {
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
           <td className="py-1.5"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
-          <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price ?? (r.monthly_price == null ? null : r.monthly_price * 12))}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
+          <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price != null && Number(r.annual_price) > 0 ? Number(r.annual_price) : r.monthly_price != null && Number(r.monthly_price) > 0 ? Number(r.monthly_price) * 12 : null)}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
           <td>{r.max_staff ?? "∞"}</td><td>{r.max_ai_drafts_month ?? "∞"}</td><td className="text-xs">{usageSummary(r.usage)}</td>
           <td><StatusBadge value={r.status === "active" ? "active" : r.status === "archived" ? "failed" : "pending"} label={r.status} /></td>
           {actions(r)}

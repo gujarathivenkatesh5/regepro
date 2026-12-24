@@ -28,8 +28,9 @@ export type PricedPlan = { monthly_price: number | null; annual_price: number | 
 /** Amount in paise from a database plan: monthly price × 1, or the yearly price (12 × monthly when no yearly price is set). */
 export function planChargePaise(plan: PricedPlan, months: PayMonths, gstIncluded = GST_INCLUDED): number {
   if (plan.status && plan.status !== "active") throw new Error("This plan can't be paid online");
-  const monthly = plan.monthly_price == null ? null : Number(plan.monthly_price);
-  const yearly = plan.annual_price == null ? (monthly == null ? null : monthly * 12) : Number(plan.annual_price);
+  const monthly = plan.monthly_price != null && Number(plan.monthly_price) > 0 ? Number(plan.monthly_price) : null;
+  const rawAnnual = plan.annual_price != null && Number(plan.annual_price) > 0 ? Number(plan.annual_price) : null;
+  const yearly = rawAnnual ?? (monthly != null ? monthly * 12 : null);
   const rupees = months === 12 ? yearly : monthly;
   if (rupees == null || !(rupees > 0)) throw new Error("This plan can't be paid online");
   const base = Math.round(rupees * 100);

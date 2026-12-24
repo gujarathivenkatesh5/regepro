@@ -18,13 +18,13 @@ export interface PlanPricingFields {
 
 /** Computes payable amount in paise for any billing cycle, including optional setup fee and GST. */
 export function cyclePricePaise(plan: PlanPricingFields, cycle: BillingCycle): number {
-  const m = plan.monthly_price != null ? Number(plan.monthly_price) : null;
+  const m = plan.monthly_price != null && Number(plan.monthly_price) > 0 ? Number(plan.monthly_price) : null;
   let baseRupees: number | null = null;
   if (cycle === "monthly") baseRupees = m;
-  else if (cycle === "quarterly") baseRupees = plan.quarterly_price != null ? Number(plan.quarterly_price) : m != null ? m * 3 : null;
-  else if (cycle === "half_yearly") baseRupees = plan.half_yearly_price != null ? Number(plan.half_yearly_price) : m != null ? m * 6 : null;
-  else if (cycle === "annual") baseRupees = plan.annual_price != null ? Number(plan.annual_price) : m != null ? m * 12 : null;
-  else if (cycle === "lifetime") baseRupees = plan.lifetime_price != null ? Number(plan.lifetime_price) : null;
+  else if (cycle === "quarterly") baseRupees = plan.quarterly_price != null && Number(plan.quarterly_price) > 0 ? Number(plan.quarterly_price) : m != null ? m * 3 : null;
+  else if (cycle === "half_yearly") baseRupees = plan.half_yearly_price != null && Number(plan.half_yearly_price) > 0 ? Number(plan.half_yearly_price) : m != null ? m * 6 : null;
+  else if (cycle === "annual") baseRupees = plan.annual_price != null && Number(plan.annual_price) > 0 ? Number(plan.annual_price) : m != null ? m * 12 : null;
+  else if (cycle === "lifetime") baseRupees = plan.lifetime_price != null && Number(plan.lifetime_price) > 0 ? Number(plan.lifetime_price) : null;
 
   if (baseRupees == null || !(baseRupees > 0)) throw new Error(`No price configured for ${cycle} billing`);
   const setup = Math.max(0, Number(plan.setup_fee ?? 0));

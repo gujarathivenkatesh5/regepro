@@ -49,6 +49,14 @@ describe("pricing page uses the admin's live plan prices", () => {
     expect(annual?.annual).toBe(4999);
     expect(annual?.active).toBe(true);
   });
+  it("falls back to 12 × monthly when annual_price is 0 in the database", () => {
+    const growth = mergePlanPrices(PUBLIC_PLANS, [{ id: "growth", monthly_price: 999, annual_price: 0, trial_days: 7, status: "active" }]).find((p) => p.id === "growth");
+    expect(growth?.price).toBe(999);
+    expect(growth?.annual).toBe(11988);
+    const free = mergePlanPrices(PUBLIC_PLANS, [{ id: "trial", monthly_price: 0, annual_price: 0, trial_days: 7, status: "active" }]).find((p) => p.id === "free");
+    expect(free?.price).toBe(0);
+    expect(free?.annual).toBeNull();
+  });
   it("keeps the listed price when the plan isn't in the database", () => {
     expect(mergePlanPrices(PUBLIC_PLANS, []).find((p) => p.id === "agency")?.price).toBe(4999);
   });

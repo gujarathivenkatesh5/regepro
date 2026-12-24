@@ -64,23 +64,22 @@ export function parsePlanDescription(raw: string | null | undefined): { tagline:
   return { tagline: summaryLines.join(" "), bullets };
 }
 
-/** Encodes Master Admin's tagline and custom display list cleanly into plans.description (works across VPS and Cloud without schema drift). */
-export function formatPlanDescription(tagline: string, bulletsText: string): string {
+/** Encodes Master Admin's tagline and unlimited custom feature list cleanly into plans.description (no schema drift). */
+export function formatPlanDescription(tagline: string, bullets: string[] | string): string {
   const summary = tagline.trim();
-  const items = bulletsText
-    .split(/\r?\n/)
+  const rawList = Array.isArray(bullets) ? bullets : bullets.split(/\r?\n/);
+  const items = rawList
     .map((l) => l.trim().replace(BULLET_PREFIX_RE, "").trim())
     .filter(Boolean);
   const parts: string[] = [];
   if (summary) parts.push(summary);
   for (const item of items) parts.push(`- ${item}`);
-  return parts.join("\n").slice(0, 3000);
+  return parts.join("\n");
 }
 
-/** Uses Master Admin's custom display bullets only (never auto-generated numeric limits); falls back to marketing bullets when empty. */
-export function buildPlanBullets(row: Partial<DbPrice>, fallback: string[]): string[] {
-  const { bullets } = parsePlanDescription(row.description);
-  return bullets.length > 0 ? bullets : fallback;
+/** Returns ONLY Master Admin's custom display bullets (no auto-generated numeric limits and no hardcoded defaults). */
+export function buildPlanBullets(row: Partial<DbPrice>): string[] {
+  return parsePlanDescription(row.description).bullets;
 }
 
 /** Live prices, custom name, tagline, custom bullet list, and availability from admin-configured plans override the marketing list. */
@@ -90,8 +89,9 @@ export function mergePlanPrices(plans: PublicPlan[], db: DbPrice[]): (PublicPlan
     if (!row) return { ...p, annual: null, trialDays: null, active: true };
     const name = row.name?.trim() ? row.name.trim() : p.name;
     const parsed = parsePlanDescription(row.description);
-    const tagline = parsed.tagline || p.tagline;
-    const features = parsed.bullets.length > 0 ? parsed.bullets : p.features;
+    const hasCustomDescription = typeof row.description === "string";
+    const tagline = parsed.tagline || (hasCustomDescription ? "" : p.tagline);
+    const features = hasCustomDescription ? parsed.bullets : p.features;
     if (row.status !== "active" || row.is_public === false) return { ...p, name, tagline, features, price: null, annual: null, trialDays: row.trial_days || null, active: false };
     if (p.cta === "contact") return { ...p, name, tagline, features, annual: null, trialDays: row.trial_days || null, active: true };
     const monthly = row.monthly_price == null ? null : Number(row.monthly_price);

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Archive, ArchiveRestore, Copy, Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Copy, Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +16,7 @@ import { errorMessage } from "@/lib/db";
 import { FEATURE_KEYS, LIMIT_KEYS, newPlanId } from "@/lib/entitlements";
 import { canDeletePlans, deletePlan, listPlansAdmin, savePlan, type PlanInput } from "@/lib/plans-admin.functions";
 import { deleteBlockers, findDuplicateGroups, nextCopyName, normalizePlanName, usageSummary } from "@/lib/plan-rules";
-import { formatPlanDescription, parsePlanDescription } from "@/lib/pricing";
+import { PUBLIC_PLANS, formatPlanDescription, parsePlanDescription } from "@/lib/pricing";
 
 type PlanRow = Awaited<ReturnType<typeof listPlansAdmin>>[number];
 const EXTRA_LIMITS = [
@@ -35,15 +35,31 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
   const parsedInit = parsePlanDescription(initial.description);
   const [p, setP] = useState<PlanInput>(initial);
   const [tagline, setTagline] = useState(parsedInit.tagline);
-  const [bulletsText, setBulletsText] = useState(parsedInit.bullets.join("\n"));
+  const [featuresList, setFeaturesList] = useState<string[]>(parsedInit.bullets);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const num = (v: string) => (v.trim() === "" ? null : Math.max(0, Number(v) || 0));
+  const moveFeature = (idx: number, dir: -1 | 1) => {
+    setFeaturesList((prev) => {
+      const next = [...prev];
+      const target = idx + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[idx], next[target]] = [next[target]!, next[idx]!];
+      return next;
+    });
+  };
+  const loadDefaults = () => {
+    const match = PUBLIC_PLANS.find((x) => x.id === p.id || (x.id === "professional" && p.id === "pro") || (x.id === "free" && p.id === "trial"));
+    if (!match) { toast.error("No default suggestions for this custom plan"); return; }
+    if (!tagline.trim()) setTagline(match.tagline);
+    setFeaturesList([...match.features]);
+    toast.success("Loaded suggestions — edit, reorder, add, or remove any line before saving.");
+  };
   async function submit() {
     if (sending.current) return; // a second click before the first save finishes must not create a second plan
     if (!p.name.trim()) { toast.error("Give the plan a name"); return; }
     sending.current = true; setBusy(true);
-    const description = formatPlanDescription(tagline, bulletsText);
+    const description = formatPlanDescription(tagline, featuresList);
     try { await save({ data: { plan: { ...p, description, name: p.name.replace(/\s+/g, " ").trim() }, isNew, customBusinessId: customBusinessId ?? null } }); toast.success("Plan saved"); onSaved(); onClose(); }
     catch (e) { toast.error(errorMessage(e)); }
     sending.current = false; setBusy(false);
@@ -63,17 +79,47 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
               <select id="pl-sup" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={p.support_level ?? "standard"} onChange={(e) => setP({ ...p, support_level: e.target.value as NonNullable<PlanInput["support_level"]> })}>
                 <option value="basic">Basic</option><option value="standard">Standard</option><option value="priority">Priority</option><option value="dedicated">Dedicated</option></select></div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="pl-desc">Tagline / short description <span className="font-normal text-muted-foreground">(shown under plan title)</span></Label>
-              <Textarea id="pl-desc" rows={3} maxLength={500} placeholder="e.g. For a single shop or clinic" value={tagline} onChange={(e) => setTagline(e.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="pl-bullets">Custom feature list <span className="font-normal text-muted-foreground">(one line per bullet — replaces defaults)</span></Label>
-              <Textarea id="pl-bullets" rows={4} maxLength={2400} placeholder={"Everything in Starter\nLanding pages & AI content\nLeads, pipeline & follow-ups\nGrowth reports"} value={bulletsText} onChange={(e) => setBulletsText(e.target.value)} />
-            </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="pl-desc">Tagline / short description <span className="font-normal text-muted-foreground">(shown under plan title)</span></Label>
+            <Input id="pl-desc" placeholder="e.g. For a single shop or clinic" value={tagline} onChange={(e) => setTagline(e.target.value)} />
           </div>
-          <p className="text-xs text-muted-foreground">Public /pricing and Plan &amp; billing display your custom tagline and bullet list above instead of raw numeric limits. Leave the list empty to keep the default highlights.</p>
+          <div className="grid gap-2 rounded-xl border border-border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">Custom display feature list <span className="font-normal text-muted-foreground">({featuresList.filter((x) => x.trim()).length} items · unlimited)</span></p>
+                <p className="text-xs text-muted-foreground">Add one separate input per bullet shown on /pricing and Plan &amp; billing. Auto-generated limit lines and hardcoded defaults are hidden.</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PUBLIC_PLANS.some((x) => x.id === p.id || (x.id === "professional" && p.id === "pro") || (x.id === "free" && p.id === "trial")) && (
+                  <Button type="button" size="sm" variant="outline" onClick={loadDefaults}>Load suggestions</Button>
+                )}
+                {featuresList.length > 0 && (
+                  <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setFeaturesList([])}>Clear all</Button>
+                )}
+                <Button type="button" size="sm" variant="hero" onClick={() => setFeaturesList((prev) => [...prev, ""])}><Plus className="size-3.5" /> Add feature</Button>
+              </div>
+            </div>
+            {featuresList.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border p-3 text-center text-xs text-muted-foreground">No feature bullets set yet. Click &ldquo;Add feature&rdquo; to add as many custom items as you want.</p>
+            ) : (
+              <div className="grid max-h-64 gap-2 overflow-y-auto pr-1">
+                {featuresList.map((item, idx) => (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    <span className="w-6 shrink-0 text-right font-mono text-xs text-muted-foreground">{idx + 1}.</span>
+                    <Input
+                      aria-label={`Feature ${idx + 1}`}
+                      placeholder="e.g. Unlimited Google review QR posters"
+                      value={item}
+                      onChange={(e) => setFeaturesList((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                    />
+                    <Button type="button" size="icon" variant="ghost" aria-label={`Move feature ${idx + 1} up`} disabled={idx === 0} onClick={() => moveFeature(idx, -1)}><ArrowUp className="size-3.5" /></Button>
+                    <Button type="button" size="icon" variant="ghost" aria-label={`Move feature ${idx + 1} down`} disabled={idx === featuresList.length - 1} onClick={() => moveFeature(idx, 1)}><ArrowDown className="size-3.5" /></Button>
+                    <Button type="button" size="icon" variant="ghost" className="text-destructive" aria-label={`Remove feature ${idx + 1}`} onClick={() => setFeaturesList((prev) => prev.filter((_, i) => i !== idx))}><Trash2 className="size-3.5" /></Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5"><Label htmlFor="pl-m">Monthly price (₹)</Label><Input id="pl-m" inputMode="decimal" value={p.monthly_price ?? ""} onChange={(e) => setP({ ...p, monthly_price: num(e.target.value) })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-y">Yearly price (₹)</Label><Input id="pl-y" inputMode="decimal" placeholder="12 × monthly" value={p.annual_price ?? ""} onChange={(e) => setP({ ...p, annual_price: num(e.target.value) })} /></div>

@@ -89,13 +89,13 @@ describe("pricing page uses the admin's live plan prices", () => {
     expect(starter.features.some((f) => f.includes("200 staff"))).toBe(false);
     expect(starter.features.some((f) => f.includes("Includes every feature module"))).toBe(false);
   });
-  it("falls back to default marketing bullets when no custom bullets are set in DB description", () => {
+  it("hides hardcoded default bullets and auto-generated limits when DB row exists without custom bullets", () => {
     const m = mergePlanPrices(PUBLIC_PLANS, [
       {
-        id: "growth",
+        id: "pro",
         description: "Simple custom tagline only",
-        monthly_price: 999,
-        annual_price: 11988,
+        monthly_price: 1999,
+        annual_price: 23988,
         trial_days: 7,
         status: "active",
         features: null,
@@ -104,9 +104,8 @@ describe("pricing page uses the admin's live plan prices", () => {
         max_ai_drafts_month: 1000,
       },
     ]);
-    const growth = m.find((p) => p.id === "growth")!;
-    expect(growth.tagline).toBe("Simple custom tagline only");
-    expect(growth.features).toEqual(PUBLIC_PLANS.find((p) => p.id === "growth")!.features);
-    expect(growth.features.some((f) => f.includes("200 staff"))).toBe(false);
+    const pro = m.find((p) => p.id === "professional")!;
+    expect(pro.tagline).toBe("Simple custom tagline only");
+    expect(pro.features).toEqual([]);
   });
 });

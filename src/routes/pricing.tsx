@@ -46,13 +46,17 @@ function PricingPage() {
             <article key={p.id} className={`glass relative flex flex-col rounded-2xl p-5 ${p.popular ? "ring-2 ring-primary" : ""}`}>
               {p.popular && <Badge className="absolute -top-3 left-5">Most popular</Badge>}
               <h2 className="text-lg font-semibold">{p.name}</h2>
-              <p className="text-sm text-muted-foreground">{p.tagline}</p>
+              {p.tagline && <p className="text-sm text-muted-foreground">{p.tagline}</p>}
               <p className="mt-4 text-3xl font-extrabold">{p.price !== null ? planPriceLabel(p) : p.annual !== null ? `₹${p.annual.toLocaleString("en-IN")}/year` : planPriceLabel(p)}</p>
               {p.annual ? <p className="text-xs text-muted-foreground">or ₹{p.annual.toLocaleString("en-IN")}/year{p.price && p.annual < p.price * 12 ? ` (save ₹${(p.price * 12 - p.annual).toLocaleString("en-IN")})` : ""}</p> : null}
               {p.trialDays ? <p className="mt-1 text-xs text-muted-foreground">{p.trialDays}-day trial</p> : null}
-              <ul className="mt-4 grid flex-1 gap-2 text-sm">
-                {p.features.map((f) => <li key={f} className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> {f}</li>)}
-              </ul>
+              {p.features.length > 0 ? (
+                <ul className="mt-4 grid flex-1 gap-2 text-sm">
+                  {p.features.map((f, idx) => <li key={`${idx}-${f}`} className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> {f}</li>)}
+                </ul>
+              ) : (
+                <div className="flex-1" />
+              )}
               <div className="mt-5 grid gap-2">
                 {p.cta === "contact" ? <Button asChild variant={p.popular ? "hero" : "outline"}><Link to="/contact">Contact Our Team</Link></Button> : <>
                   {p.active && p.price !== null && <Button asChild variant={p.popular ? "hero" : "outline"}><Link to="/register" search={{ plan: p.id, months: 1 }}>{p.price === 0 ? "Start free" : "Choose monthly"}</Link></Button>}

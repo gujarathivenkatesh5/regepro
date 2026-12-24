@@ -36,7 +36,7 @@ const lim = z.number().int().min(0).max(10_000_000).nullable();
 const planSchema = z.object({
   id: z.string().regex(/^[a-z0-9_]{2,30}$/),
   name: z.string().trim().min(1).max(80),
-  description: z.string().max(3000).default(""),
+  description: z.string().default(""),
   position: z.number().int().min(0).max(1000).default(0),
   monthly_price: z.number().min(0).max(10_000_000).nullable(),
   annual_price: z.number().min(0).max(100_000_000).nullable(),

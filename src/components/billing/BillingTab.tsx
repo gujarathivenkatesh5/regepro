@@ -6,7 +6,7 @@ import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
-import { PUBLIC_PLANS, buildPlanBullets, parsePlanDescription } from "@/lib/pricing";
+import { buildPlanBullets, parsePlanDescription } from "@/lib/pricing";
 import { formatInr, planChargePaise, GST_INCLUDED, type PayMonths } from "@/lib/billing-rules";
 import { PlanUsageCard } from "@/components/plans/PlanUsageCard";
 import { cancelScheduledChange, confirmPlanPayment, payablePlans, paymentsReady, previewPlanPrices, scheduleDowngrade, startPlanPayment, subscriptionStatus } from "@/lib/billing.functions";
@@ -193,16 +193,17 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       </section>}
       <section className="grid gap-4 md:grid-cols-3">
         {plans.map((p) => {
-          const fallback = PUBLIC_PLANS.find((x) => x.id === p.id || (x.id === "professional" && p.id === "pro"))?.features ?? [];
           const { tagline } = parsePlanDescription(p.description);
-          const features = buildPlanBullets(p, fallback);
+          const features = buildPlanBullets(p);
           return (
             <div key={p.id} className="glass flex flex-col rounded-2xl p-5">
               <h3 className="font-semibold">{p.name}{p.is_custom ? " · your custom plan" : ""}</h3>
               {tagline && <p className="text-sm text-muted-foreground">{tagline}</p>}
-              <ul className="mt-3 grid gap-1 text-sm">
-                {features.map((f) => <li key={f} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />{f}</li>)}
-              </ul>
+              {features.length > 0 && (
+                <ul className="mt-3 grid gap-1 text-sm">
+                  {features.map((f, idx) => <li key={`${idx}-${f}`} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />{f}</li>)}
+                </ul>
+              )}
               <div className="mt-auto grid gap-2 pt-4">
                 {(() => {
                   const e = sub.data?.perPlan.find((x) => x.planId === p.id);

@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Bell } from "lucide-react";
+import { Bell, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { clearAdminNotifications } from "@/lib/admin-cleanup.functions";
 import { getAdminNotifications, markNotificationsRead, setNotificationMutes } from "@/lib/bulk-qr/distribution.functions";
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "@/lib/bulk-qr/distribution";
 import { NativeSelect, fmt } from "./shared";
@@ -35,15 +37,50 @@ const friendlyError = (err: unknown): string => {
 };
 
 export function NotificationsSection({ onOpen }: { onOpen: (link: string | null) => void }) {
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const [category, setCategory] = useState(""); const [search, setSearch] = useState(""); const [limit, setLimit] = useState(100);
   const q = useAdminNotifications(category, search, limit); const qc = useQueryClient(); const mark = useServerFn(markNotificationsRead);
+  const clearFn = useServerFn(clearAdminNotifications);
   const m = useMutation({ mutationFn: (v: { ids?: string[]; all?: boolean }) => mark({ data: { ids: v.ids ?? [], all: v.all ?? false } }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }), onError: (e) => toast.error(e.message) });
+  const clearMut = useMutation({
+    mutationFn: (mode: "read" | "older_than_30d" | "all") => clearFn({ data: { mode } }),
+    onSuccess: (r) => {
+      toast.success(`Cleared ${r.deleted} notification${r.deleted === 1 ? "" : "s"}.`);
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not clear notifications"),
+  });
   return <div className="space-y-3">
     <div className="flex flex-wrap items-end gap-2">
       <NativeSelect id="ntf-category" label="Category" value={category} onChange={setCategory}><option value="">All (except muted)</option>{NOTIFICATION_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</NativeSelect>
       <div><Label htmlFor="ntf-search" className="text-xs">Search</Label><Input id="ntf-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Business, QR ID or Lead ID" /></div>
       <span role="status" className="text-sm">{q.data?.unread ?? 0} unread</span>
       <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ all: true })}>Mark all as read</Button>
+      {isMaster && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={clearMut.isPending}
+            onClick={() => {
+              if (window.confirm("Clear all notifications you have already read?")) clearMut.mutate("read");
+            }}
+          >
+            <Trash2 className="size-3.5" /> Clear read
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={clearMut.isPending || !(q.data?.items.length)}
+            onClick={() => {
+              if (window.confirm("Permanently clear ALL admin notifications? This cannot be undone.")) clearMut.mutate("all");
+            }}
+          >
+            <Trash2 className="size-3.5" /> Clear all
+          </Button>
+        </>
+      )}
     </div>
     {q.isLoading ? <p className="text-sm text-muted-foreground">Loading notifications…</p> : q.error ? <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3"><p className="text-sm text-destructive">{friendlyError(q.error)}</p><Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button></div> :
       !q.data?.items.length ? <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No notifications.</p> :
@@ -66,7 +103,7 @@ export function NotificationSettings() {
       <div className="grid gap-2 sm:grid-cols-2">{NOTIFICATION_CATEGORIES.map((c) => <label key={c.id} className="flex items-center gap-2 text-sm"><Checkbox checked={!current.includes(c.id)} onCheckedChange={(v) => setMuted(v === true ? current.filter((x) => x !== c.id) : [...current, c.id])} />{c.label}</label>)}</div>
       <Button disabled={m.isPending || q.isLoading} onClick={() => m.mutate()}>Save preferences</Button></section>
     <section className="space-y-1 rounded-md border border-border p-3 text-sm"><h3 className="font-semibold">Email, WhatsApp and SMS delivery</h3>
-      <p>Status: <strong>not connected</strong>. No email, WhatsApp or SMS sending service is set up, so admin alerts, daily summaries and invitation messages are not sent automatically. Every event stays in the in-app notification center, and invitations are shared manually from the distribution lists.</p></section>
+      <p>Email transport (SMTP / Resend fallback) is managed in <strong>Admin → Jobs &amp; Health → Email &amp; Domain Center</strong>. WhatsApp and SMS invitations stay manual handoff from the distribution lists. Every event is always recorded in the in-app notification center.</p></section>
     <section className="space-y-1 rounded-md border border-border p-3 text-sm"><h3 className="font-semibold">Invitation settings</h3><p>Trial length, management-link validity and branding are edited in the “Platform Branding &amp; CTA” tab. Invitation expiry is set per campaign in Campaign Management.</p></section>
   </div>;
 }

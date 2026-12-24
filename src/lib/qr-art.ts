@@ -1,6 +1,7 @@
 // QR artwork for the Public Links tab: one QR matrix drawn as PNG (canvas) or SVG.
 // Design changes (colour, logo, message) never change the encoded link.
 import QRCode from "qrcode";
+import { computeLogoRect, drawRoundedClip, type LogoFit, type LogoShape } from "./logo-adjust";
 
 export type QrDesign = {
   url: string;
@@ -10,6 +11,11 @@ export type QrDesign = {
   businessName: string;
   logoUrl: string;
   showLogo: boolean;
+  /** Optional owner logo framing adjustments inside the QR center badge (safe under EC Level H). */
+  logoShape?: LogoShape;
+  logoFit?: LogoFit;
+  /** Fraction of QR matrix width (0.14 .. 0.26, default 0.22). */
+  logoScale?: number;
   /** Optional platform attribution ("Powered by … · number") printed at the very bottom; never part of the QR payload. */
   platformLine?: string;
   /** Optional per-text colours. Missing ones keep the defaults; the QR modules always use `colour`. */
@@ -83,12 +89,21 @@ export async function drawQrPng(canvas: HTMLCanvasElement, design: QrDesign, pxW
   if (design.showLogo && design.logoUrl) {
     const img = await loadImage(design.logoUrl);
     if (img) {
-      const box = size * 0.22 * unit;
+      const ratio = Math.min(0.26, Math.max(0.14, Number(design.logoScale ?? 0.22) || 0.22));
+      const box = size * ratio * unit;
       const cx = canvas.width / 2;
       const cy = top + (L.qrUnits * unit) / 2;
+      const shape: LogoShape = design.logoShape ?? "rounded";
+      const fit: LogoFit = design.logoFit ?? "contain";
+      const pad = Math.max(unit * 0.4, box * 0.08);
+      ctx.save();
+      drawRoundedClip(ctx, cx - box / 2 - unit, cy - box / 2 - unit, box + unit * 2, box + unit * 2, shape);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(cx - box / 2 - unit, cy - box / 2 - unit, box + unit * 2, box + unit * 2);
-      ctx.drawImage(img, cx - box / 2, cy - box / 2, box, box);
+      ctx.fill();
+      ctx.clip();
+      const rect = computeLogoRect(img.naturalWidth, img.naturalHeight, Math.max(4, box - pad * 2), Math.max(4, box - pad * 2), fit);
+      ctx.drawImage(img, cx - box / 2 + pad + rect.x, cy - box / 2 + pad + rect.y, rect.w, rect.h);
+      ctx.restore();
     }
   }
 
@@ -118,13 +133,17 @@ export function buildQrSvg(design: QrDesign): string {
       if (dark(r, c)) path += `M${c + QUIET} ${L.header + r + QUIET}h1v1h-1z`;
     }
   }
-  const box = size * 0.22;
+  const ratio = Math.min(0.26, Math.max(0.14, Number(design.logoScale ?? 0.22) || 0.22));
+  const box = size * ratio;
   const cx = L.width / 2;
   const cy = L.header + L.qrUnits / 2;
+  const shape: LogoShape = design.logoShape ?? "rounded";
+  const preserve = design.logoFit === "cover" ? "xMidYMid slice" : "xMidYMid meet";
+  const frameR = shape === "circle" ? (box + 2) / 2 : shape === "rounded" ? (box + 2) * 0.2 : 0;
   const logo =
     design.showLogo && design.logoUrl
-      ? `<rect x="${cx - box / 2 - 1}" y="${cy - box / 2 - 1}" width="${box + 2}" height="${box + 2}" fill="#ffffff"/>` +
-        `<image href="${escapeXml(design.logoUrl)}" x="${cx - box / 2}" y="${cy - box / 2}" width="${box}" height="${box}" preserveAspectRatio="xMidYMid meet"/>`
+      ? `<rect x="${cx - box / 2 - 1}" y="${cy - box / 2 - 1}" width="${box + 2}" height="${box + 2}" rx="${frameR}" fill="#ffffff"/>` +
+        `<image href="${escapeXml(design.logoUrl)}" x="${cx - box / 2}" y="${cy - box / 2}" width="${box}" height="${box}" preserveAspectRatio="${preserve}"/>`
       : "";
   const footTop = L.header + L.qrUnits;
   const colour = escapeXml(design.colour);

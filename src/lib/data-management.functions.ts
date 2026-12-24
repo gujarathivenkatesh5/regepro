@@ -12,8 +12,13 @@ import type { UntypedDbClient } from "./untyped-db";
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 type AnyDb = UntypedDbClient & { storage: { from: (bucket: string) => CleanupStorageBucket } };
 
-async function perm(context: { supabase: unknown }, p: string) {
-  const { data } = await (context.supabase as Rpc).rpc("has_platform_permission", { _perm: p });
+async function perm(context: { supabase: unknown; userId?: string }, p: string) {
+  const rpc = (context.supabase as Rpc).rpc.bind(context.supabase);
+  if (context.userId) {
+    const master = await rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (master.data === true) return true;
+  }
+  const { data } = await rpc("has_platform_permission", { _perm: p });
   return data === true;
 }
 async function mainAdmin(context: { supabase: unknown; userId: string }) {

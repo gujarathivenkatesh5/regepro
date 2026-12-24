@@ -1,4 +1,4 @@
-// Single shared state & rules hook consumed by ALL 9 public review page styles.
+// Single shared state & rules hook consumed by ALL 10 public review page styles.
 // Guarantees zero duplicate logic, strict adherence to review-rules / review-page-config,
 // and explicit click-only AI generation (src/components/review/AGENTS.md).
 import { useMemo, useState } from "react";
@@ -23,7 +23,7 @@ import {
 } from "@/lib/review-rules";
 import type { BusinessTypeId } from "@/lib/business-types";
 import type { WriterOptions } from "@/components/review/ReviewOptions";
-import type { ButtonStyle, CardStyle, ReviewForMode } from "@/lib/review-page-styles";
+import type { ButtonStyle, CardStyle, OneClickConfig, ReviewForMode } from "@/lib/review-page-styles";
 
 export type WriterInput = {
   serviceIds: string[];
@@ -43,7 +43,17 @@ export type WriterInput = {
   reviewForMode?: ReviewForMode;
   reviewForRelation?: string;
   reviewForNote?: string;
+  /** True when initiated from the owner-enabled One-Click Review page style. */
+  oneClick?: boolean;
   experience: string;
+};
+
+export type StaffGenderToggle = {
+  hiddenCount: number;
+  showingAll: boolean;
+  onToggle: () => void;
+  /** Label describing the active gender filter (e.g. "Men's" or "Women's"). */
+  genderLabel?: string;
 };
 
 export type ReviewWriterProps = {
@@ -71,6 +81,12 @@ export type ReviewWriterProps = {
   showLanguageChoice?: boolean;
   /** Controlled by business owner: when true, shows optional "Myself / Someone else" selector. */
   askReviewFor?: boolean;
+  /** Optional gender-based staff safety filter status & toggle. */
+  staffGenderToggle?: StaffGenderToggle;
+  /** Incremented whenever an action requests opening & scrolling to the staff selection section. */
+  focusStaffSignal?: number;
+  /** Owner-managed settings for Style 10 (One-Click Review). */
+  oneClickConfig?: OneClickConfig;
 };
 
 type QuickPromptSet = {
@@ -565,7 +581,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     setReviewForNote("");
   }
 
-  function buildPayload(): WriterInput {
+  function buildPayload(overrides?: { oneClick?: boolean; quickVibe?: string }): WriterInput {
     const visibleServiceIds = serviceIds.filter((id) => services.some((s) => s.id === id));
     const visibleIdSet = new Set(visibleServiceIds);
     const allowedSubs = new Set(
@@ -581,6 +597,8 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       if (mapped.length > 0) cleanMap[name] = mapped;
     }
     const includeReviewFor = Boolean(props.askReviewFor) && reviewForMode !== "";
+    const vibe = overrides?.quickVibe?.trim() ?? "";
+    const combinedText = [vibe, experience.trim(), otherHighlight.trim()].filter(Boolean).join(". ").slice(0, 1000);
     return {
       serviceIds: visibleServiceIds,
       subServices: cleanSubs,
@@ -601,7 +619,8 @@ export function useReviewWriterState(props: ReviewWriterProps) {
               : {}),
           }
         : {}),
-      experience: [experience.trim(), otherHighlight.trim()].filter(Boolean).join(". ").slice(0, 1000),
+      ...(overrides?.oneClick ? { oneClick: true } : {}),
+      experience: combinedText,
     };
   }
 
@@ -610,8 +629,20 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     onWrite(buildPayload());
   }
 
+  function submitOneClick(quickVibe?: string) {
+    if (props.busy) return;
+    if (quickVibe) {
+      onWrite(buildPayload({ oneClick: true, quickVibe }));
+      return;
+    }
+    onWrite(buildPayload({ oneClick: true }));
+  }
+
+  const hasTeamSection = staff.length > 0 || (props.staffGenderToggle?.hiddenCount ?? 0) > 0;
+
   return {
     props,
+    hasTeamSection,
     serviceIds,
     serviceQuery,
     setServiceQuery,
@@ -667,6 +698,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     handleVoiceText,
     resetSelections,
     submit,
+    submitOneClick,
   };
 }
 

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, Eye, Globe, Loader2, Mail, RefreshCw, Send, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, Globe, Loader2, Mail, RefreshCw, Send, Trash2, XCircle } from "lucide-react";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { clearEmailLogs } from "@/lib/admin-cleanup.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,9 +27,13 @@ const AUTH_TEMPLATE_OPTIONS = [
 ] as const;
 
 export function EmailDomainAdminPanel() {
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const statusFn = useServerFn(emailCenterStatus);
   const testFn = useServerFn(sendAdminTestEmail);
   const previewFn = useServerFn(previewAuthEmailTemplate);
+  const clearLogsFn = useServerFn(clearEmailLogs);
+  const [clearingLogs, setClearingLogs] = useState(false);
   const [domainInput, setDomainInput] = useState("reviewgeniepro.in");
   const [checkDns, setCheckDns] = useState(false);
   const [testTo, setTestTo] = useState("");
@@ -297,7 +303,57 @@ export function EmailDomainAdminPanel() {
 
         {/* Delivery Logs */}
         <div className="mt-4">
-          <h3 className="mb-2 text-sm font-semibold">Recent Email Logs</h3>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Recent Email Logs</h3>
+            {isMaster && s && s.logs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {s.stats.failed > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={clearingLogs}
+                    onClick={async () => {
+                      if (!window.confirm("Clear all failed email logs?")) return;
+                      setClearingLogs(true);
+                      try {
+                        const r = await clearLogsFn({ data: { mode: "failed" } });
+                        toast.success(`Cleared ${r.deleted} failed log(s).`);
+                        void q.refetch();
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                      } finally {
+                        setClearingLogs(false);
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Clear failed
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={clearingLogs}
+                  onClick={async () => {
+                    if (!window.confirm("Permanently clear ALL email delivery logs?")) return;
+                    setClearingLogs(true);
+                    try {
+                      const r = await clearLogsFn({ data: { mode: "all" } });
+                      toast.success(`Cleared ${r.deleted} email log(s).`);
+                      void q.refetch();
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                    } finally {
+                      setClearingLogs(false);
+                    }
+                  }}
+                >
+                  <Trash2 className="size-3.5" /> Clear all logs
+                </Button>
+              </div>
+            )}
+          </div>
           {!s || s.logs.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
               No emails recorded yet. Send a test email or invite/pitch a lead to populate logs.

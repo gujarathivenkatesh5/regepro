@@ -20,7 +20,7 @@ const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
 const PLATFORM_DOMAINS: RedirectDomainRecord[] = [
   {
     id: "d1",
-    domain: "reviewgeniepro.app",
+    domain: "reviewgeniepro.in",
     scope: "platform",
     business_id: null,
     path_prefix: "/",
@@ -59,7 +59,7 @@ const PLATFORM_DOMAINS: RedirectDomainRecord[] = [
 const mkRule = (overrides: Partial<UrlRedirectRule>): UrlRedirectRule => ({
   id: overrides.id ?? "r1",
   business_id: overrides.business_id ?? null,
-  source_domain: overrides.source_domain ?? "reviewgeniepro.app",
+  source_domain: overrides.source_domain ?? "reviewgeniepro.in",
   source_path: overrides.source_path ?? "/old-page",
   destination_url: overrides.destination_url ?? "/new-page",
   status_code: overrides.status_code ?? 301,
@@ -86,24 +86,24 @@ describe("URL redirect matching & specificity", () => {
       mkRule({ id: "r5", source_path: "/disabled", destination_url: "/elsewhere", enabled: false }),
     ];
 
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/old-page/", "?ref=qr")).toMatchObject({
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/old-page/", "?ref=qr")).toMatchObject({
       statusCode: 301,
       location: "/new-page?ref=qr",
     });
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/OLD-PAGE")).toMatchObject({
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/OLD-PAGE")).toMatchObject({
       statusCode: 301,
       location: "/new-page",
     });
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/offers/2025/summer", "?utm=email")).toMatchObject({
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/offers/2025/summer", "?utm=email")).toMatchObject({
       statusCode: 302,
       location: "/offers/2026/summer?utm=email",
     });
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/old-category/shoes/red")).toMatchObject({
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/old-category/shoes/red")).toMatchObject({
       statusCode: 308,
       location: "/new-category/shoes/red",
     });
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/temp-form")?.statusCode).toBe(307);
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/disabled")).toBeNull();
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/temp-form")?.statusCode).toBe(307);
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/disabled")).toBeNull();
   });
 
   it("ranks exact > prefix > wildcard and respects case sensitivity", () => {
@@ -113,11 +113,11 @@ describe("URL redirect matching & specificity", () => {
       mkRule({ id: "e", source_path: "/blog/2025/launch", destination_url: "/launch", match_type: "exact" }),
       mkRule({ id: "c", source_path: "/CaseSensitive", destination_url: "/exact-case", case_sensitive: true }),
     ];
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/blog/2025/launch")?.location).toBe("/launch");
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/blog/2025/post")?.location).toBe("/archive/2025/post");
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/blog/intro")?.location).toBe("/news/intro");
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/casesensitive")).toBeNull();
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/CaseSensitive")?.location).toBe("/exact-case");
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/blog/2025/launch")?.location).toBe("/launch");
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/blog/2025/post")?.location).toBe("/archive/2025/post");
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/blog/intro")?.location).toBe("/news/intro");
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/casesensitive")).toBeNull();
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/CaseSensitive")?.location).toBe("/exact-case");
   });
 
   it("never overrides protected system routes even if present in rule list", () => {
@@ -133,8 +133,8 @@ describe("URL redirect matching & specificity", () => {
     expect(isReservedSystemPath("/manage/BIZ1")).toBe(true);
     expect(isReservedSystemPath("/_serverFn/abc")).toBe(true);
     expect(isReservedSystemPath("/old-page")).toBe(false);
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/api/health")).toBeNull();
-    expect(matchRedirectRule(rules, "reviewgeniepro.app", "/auth")).toBeNull();
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/api/health")).toBeNull();
+    expect(matchRedirectRule(rules, "reviewgeniepro.in", "/auth")).toBeNull();
   });
 });
 
@@ -165,7 +165,7 @@ describe("validation, security, domain isolation, loops & chains", () => {
 
     // Loop: /a -> /b exists, adding /b -> /a must fail
     const loopRes = validateRedirectRule(
-      { source_domain: "reviewgeniepro.app", source_path: "/b", destination_url: "/a", status_code: 301, match_type: "exact" },
+      { source_domain: "reviewgeniepro.in", source_path: "/b", destination_url: "/a", status_code: 301, match_type: "exact" },
       [mkRule({ id: "r1", source_path: "/a", destination_url: "/b" })],
       platformCtx,
     );
@@ -174,7 +174,7 @@ describe("validation, security, domain isolation, loops & chains", () => {
 
     // Duplicate source check
     const dupRes = validateRedirectRule(
-      { source_domain: "reviewgeniepro.app", source_path: "/a", destination_url: "/c", status_code: 301, match_type: "exact" },
+      { source_domain: "reviewgeniepro.in", source_path: "/a", destination_url: "/c", status_code: 301, match_type: "exact" },
       [mkRule({ id: "r1", source_path: "/a", destination_url: "/b" })],
       platformCtx,
     );
@@ -190,7 +190,7 @@ describe("validation, security, domain isolation, loops & chains", () => {
       mkRule({ id: "c5", source_path: "/p5", destination_url: "/p6" }),
     ];
     const longChain = validateRedirectRule(
-      { source_domain: "reviewgeniepro.app", source_path: "/p0", destination_url: "/p1", status_code: 301, match_type: "exact" },
+      { source_domain: "reviewgeniepro.in", source_path: "/p0", destination_url: "/p1", status_code: 301, match_type: "exact" },
       chain,
       platformCtx,
     );
@@ -220,7 +220,7 @@ describe("validation, security, domain isolation, loops & chains", () => {
     // Blocked: root path on shared platform domain
     expect(
       validateRedirectRule(
-        { source_domain: "reviewgeniepro.app", source_path: "/pricing", destination_url: "/p/BIZ123/offer", status_code: 301, match_type: "exact" },
+        { source_domain: "reviewgeniepro.in", source_path: "/pricing", destination_url: "/p/BIZ123/offer", status_code: 301, match_type: "exact" },
         [],
         bizCtx,
       ).ok,
@@ -260,7 +260,7 @@ describe("validation, security, domain isolation, loops & chains", () => {
         mkRule({ id: "1", source_path: "/step1", destination_url: "/step2", status_code: 301 }),
         mkRule({ id: "2", source_path: "/step2", destination_url: "/done", status_code: 302 }),
       ],
-      "https://reviewgeniepro.app/step1?a=1",
+      "https://reviewgeniepro.in/step1?a=1",
     );
     expect(sim.matched).toBe(true);
     expect(sim.hops).toHaveLength(2);
@@ -272,8 +272,8 @@ describe("validation, security, domain isolation, loops & chains", () => {
 describe("CSV import/export, privacy helpers & platform wiring invariants", () => {
   it("parses CSV redirects and neutralizes formula injection on export", () => {
     const csv = `source_domain,source_path,destination_url,status_code,match_type,notes
-reviewgeniepro.app,/old-1,/new-1,301,exact,=SUM(A1)
-reviewgeniepro.app,/cat/*,/items/*,308,wildcard,Category move`;
+reviewgeniepro.in,/old-1,/new-1,301,exact,=SUM(A1)
+reviewgeniepro.in,/cat/*,/items/*,308,wildcard,Category move`;
     const rows = parseRedirectsCsv(csv);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ source_path: "/old-1", destination_url: "/new-1", status_code: 301, match_type: "exact" });

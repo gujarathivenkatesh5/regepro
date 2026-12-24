@@ -11,6 +11,8 @@ import type { Tables } from "@/integrations/supabase/types";
 import { businessLink, reviewLink } from "@/lib/bid";
 import { qrColourScannable } from "@/lib/plan-limits";
 import { buildQrSvg, drawQrPng, type QrDesign } from "@/lib/qr-art";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
+import type { LogoFit, LogoShape } from "@/lib/logo-adjust";
 import { invitationOrigin } from "@/lib/public-origin";
 import { buildWhatsAppShareUrl, copyCanvasImage, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
 
@@ -31,6 +33,9 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
   const [colour, setColour] = useState("#111827");
   const [message, setMessage] = useState(business.qr_message || "Scan to leave a review!");
   const [showLogo, setShowLogo] = useState(!!business.logo_url);
+  const [logoShape, setLogoShape] = useState<LogoShape>("rounded");
+  const [logoFit, setLogoFit] = useState<LogoFit>("contain");
+  const [logoScale, setLogoScale] = useState(0.22);
   const preview = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => setOrigin(invitationOrigin()), []);
@@ -41,8 +46,8 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
   const platformLine = platformQrLine(useBrand().settings);
 
   const design: QrDesign = useMemo(
-    () => ({ url: qrUrl, colour, message, bid: business.bid, businessName: business.name, logoUrl: business.logo_url, showLogo, platformLine }),
-    [qrUrl, colour, message, business.bid, business.name, business.logo_url, showLogo, platformLine],
+    () => ({ url: qrUrl, colour, message, bid: business.bid, businessName: business.name, logoUrl: business.logo_url, showLogo, logoShape, logoFit, logoScale, platformLine }),
+    [qrUrl, colour, message, business.bid, business.name, business.logo_url, showLogo, logoShape, logoFit, logoScale, platformLine],
   );
 
   useEffect(() => {
@@ -148,6 +153,33 @@ export function PublicLinksTab({ business }: { business: Tables<"businesses"> })
             Logo in the middle
             <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!business.logo_url} />
           </label>
+          {showLogo && business.logo_url && (
+            <div className="grid gap-3 rounded-xl border border-border p-3 sm:col-span-2 sm:grid-cols-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
+                <span className="text-sm font-medium">Logo adjustments inside QR</span>
+                <LogoAdjustButton logoUrl={business.logo_url} businessId={business.id} label="Crop / rotate logo" />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="pl-logo-shape" className="text-xs">Shape</Label>
+                <select id="pl-logo-shape" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoShape} onChange={(e) => setLogoShape(e.target.value as LogoShape)}>
+                  <option value="rounded">Rounded</option>
+                  <option value="circle">Circle</option>
+                  <option value="square">Square</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="pl-logo-fit" className="text-xs">Fit</Label>
+                <select id="pl-logo-fit" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoFit} onChange={(e) => setLogoFit(e.target.value as LogoFit)}>
+                  <option value="contain">Fit full logo</option>
+                  <option value="cover">Fill frame</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <div className="flex justify-between text-xs"><Label htmlFor="pl-logo-size">Size</Label><span className="font-mono text-muted-foreground">{Math.round(logoScale * 100)}%</span></div>
+                <input id="pl-logo-size" type="range" min={0.14} max={0.26} step={0.01} value={logoScale} onChange={(e) => setLogoScale(Number(e.target.value))} className="accent-primary" />
+              </div>
+            </div>
+          )}
           <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="qr-msg">Message under the code (max 50)</Label>
             <Input id="qr-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />

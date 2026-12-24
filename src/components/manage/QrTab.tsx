@@ -14,6 +14,8 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { reviewLink } from "@/lib/bid";
 import { drawPoster, POSTER_SIZES, POSTER_TEXTS, posterTextColor, type PosterOptions, type PosterText } from "@/lib/poster";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
+import type { LogoFit, LogoShape } from "@/lib/logo-adjust";
 import { contrastRatio } from "@/lib/print-card/model";
 import { ColorField } from "@/components/print-cards/TextColors";
 import { publicOrigin } from "@/lib/public-origin";
@@ -26,6 +28,11 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   const [primary, setPrimary] = useState("#0891b2");
   const [secondary, setSecondary] = useState("#1e3a8a");
   const [showLogo, setShowLogo] = useState(true);
+  const [logoShape, setLogoShape] = useState<LogoShape>("rounded");
+  const [logoFit, setLogoFit] = useState<LogoFit>("contain");
+  const [logoSize, setLogoSize] = useState(1);
+  const [logoPadding, setLogoPadding] = useState(0);
+  const [logoBg, setLogoBg] = useState("transparent");
   const [showGoogle, setShowGoogle] = useState(true);
   const [textColors, setTextColors] = useState<Partial<Record<PosterText, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,6 +62,11 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
     primary,
     secondary,
     showLogo,
+    logoShape,
+    logoFit,
+    logoSize,
+    logoPadding,
+    logoBg,
     showGoogle,
     platformLine,
     textColors,
@@ -67,7 +79,7 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
     }, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, message, primary, secondary, showLogo, showGoogle, business.name, business.location, business.logo_url, platformLine, textColors]);
+  }, [url, message, primary, secondary, showLogo, logoShape, logoFit, logoSize, logoPadding, logoBg, showGoogle, business.name, business.location, business.logo_url, platformLine, textColors]);
 
   async function download(label: string, w: number, h: number) {
     setBusy(label);
@@ -159,6 +171,45 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           </div>
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Include logo <Switch checked={showLogo} onCheckedChange={setShowLogo} /></label>
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Mention Google <Switch checked={showGoogle} onCheckedChange={setShowGoogle} /></label>
+          {showLogo && business.logo_url && (
+            <div className="grid gap-3 rounded-xl border border-border p-3 sm:col-span-2 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+                <span className="text-sm font-medium">Logo adjustments on poster</span>
+                <LogoAdjustButton logoUrl={business.logo_url} businessId={business.id} label="Crop / rotate logo" />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="poster-logo-shape" className="text-xs">Shape</Label>
+                <select id="poster-logo-shape" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoShape} onChange={(e) => setLogoShape(e.target.value as LogoShape)}>
+                  <option value="rounded">Rounded</option>
+                  <option value="circle">Circle</option>
+                  <option value="square">Square</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="poster-logo-fit" className="text-xs">Fit</Label>
+                <select id="poster-logo-fit" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoFit} onChange={(e) => setLogoFit(e.target.value as LogoFit)}>
+                  <option value="contain">Fit full logo</option>
+                  <option value="cover">Fill frame</option>
+                </select>
+              </div>
+              <div className="grid gap-1">
+                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-size">Size</Label><span className="font-mono text-muted-foreground">{Math.round(logoSize * 100)}%</span></div>
+                <input id="poster-logo-size" type="range" min={0.65} max={1.4} step={0.05} value={logoSize} onChange={(e) => setLogoSize(Number(e.target.value))} className="accent-primary" />
+              </div>
+              <div className="grid gap-1">
+                <div className="flex justify-between text-xs"><Label htmlFor="poster-logo-pad">Padding</Label><span className="font-mono text-muted-foreground">{logoPadding}%</span></div>
+                <input id="poster-logo-pad" type="range" min={0} max={28} step={1} value={logoPadding} onChange={(e) => setLogoPadding(Number(e.target.value))} className="accent-primary" />
+              </div>
+              <div className="grid gap-1 sm:col-span-2">
+                <Label htmlFor="poster-logo-bg" className="text-xs">Background behind logo</Label>
+                <select id="poster-logo-bg" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={logoBg} onChange={(e) => setLogoBg(e.target.value)}>
+                  <option value="transparent">Transparent</option>
+                  <option value="white">White</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </div>
+            </div>
+          )}
           <details className="rounded-xl border border-border p-3 sm:col-span-2" data-testid="poster-text-colours">
             <summary className="cursor-pointer text-sm font-medium">Text colours</summary>
             <p className="mt-2 text-xs text-muted-foreground">Each text has its own colour. The QR code and background colours stay as they are.</p>

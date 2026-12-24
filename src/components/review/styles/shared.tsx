@@ -1,5 +1,6 @@
 // Shared UI primitives used across all 9 review page styles (zero duplication, 100% theme tokens).
-import { AlignLeft, Check, Globe, Plus, SlidersHorizontal, Sparkles, User, Users, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlignLeft, Check, Globe, Plus, ShieldCheck, SlidersHorizontal, Sparkles, User, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -429,6 +430,104 @@ export function ReviewForCard({ s }: { s: ReviewWriterState }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Handles jumping to the staff selection section across all 9 review page styles:
+ * opens any collapsed section/step, scrolls smoothly to `#rw-step-team`, and applies a brief focus ring.
+ */
+export function useStaffFocus(
+  signal: number | undefined,
+  onReveal?: () => void,
+  targetId = "rw-step-team",
+): boolean {
+  const [highlighted, setHighlighted] = useState(false);
+  const lastSignalRef = useRef(signal ?? 0);
+  const onRevealRef = useRef(onReveal);
+  onRevealRef.current = onReveal;
+
+  useEffect(() => {
+    const next = signal ?? 0;
+    if (next <= 0 || next === lastSignalRef.current) return;
+    lastSignalRef.current = next;
+    onRevealRef.current?.();
+    setHighlighted(true);
+    const scrollTimer = window.setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 100);
+    const ringTimer = window.setTimeout(() => setHighlighted(false), 1800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(ringTimer);
+    };
+  }, [signal, targetId]);
+
+  return highlighted;
+}
+
+/** Clearly visible gender-safety staff filter notice rendered inside the Team section of all 9 styles. */
+export function StaffGenderBanner({ s }: { s: ReviewWriterState }) {
+  const toggle = s.props.staffGenderToggle;
+  if (!toggle || toggle.hiddenCount <= 0) return null;
+  const matchedCount = s.props.staff.length;
+  const filterName = toggle.genderLabel ? `${toggle.genderLabel} ` : "";
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-3 py-2.5 transition-colors",
+        toggle.showingAll
+          ? "border-border/75 bg-secondary/45"
+          : "border-primary/25 bg-primary/[0.06]",
+      )}
+      aria-live="polite"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          className={cn(
+            "grid size-8 shrink-0 place-items-center rounded-xl",
+            toggle.showingAll ? "bg-background text-foreground" : "bg-primary/14 text-primary",
+          )}
+          aria-hidden
+        >
+          {toggle.showingAll ? <Users className="size-4" /> : <ShieldCheck className="size-4" />}
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold leading-snug text-foreground sm:text-sm">
+            {toggle.showingAll
+              ? "Showing all team members"
+              : matchedCount > 0
+                ? `Showing ${filterName}matched staff only`
+                : `No ${filterName}matched staff listed`}
+          </p>
+          <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">
+            {toggle.showingAll
+              ? "Includes staff outside your selected gender filter."
+              : `${toggle.hiddenCount} other team member${toggle.hiddenCount === 1 ? "" : "s"} hidden for safety.`}
+          </p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-8 shrink-0 rounded-full border-primary/35 bg-background/85 px-3 text-xs font-semibold hover:bg-primary/10"
+        onClick={toggle.onToggle}
+      >
+        {toggle.showingAll ? (
+          <>
+            <ShieldCheck className="size-3.5 text-primary" aria-hidden />
+            <span>Matched only</span>
+          </>
+        ) : (
+          <>
+            <Users className="size-3.5 text-primary" aria-hidden />
+            <span>Show all (+{toggle.hiddenCount})</span>
+          </>
+        )}
+      </Button>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -40,10 +40,18 @@ function UserBubble({ text }: { text: string }) {
 }
 
 export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options } = s.props;
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const [turn, setTurn] = useState(0);
   const [draftNote, setDraftNote] = useState("");
+  const [expandStaff, setExpandStaff] = useState(false);
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => {
+    setTurn((t) => Math.max(t, 2));
+    setExpandStaff(true);
+  });
+  const showAllChatStaff = expandStaff || Boolean(s.props.staffGenderToggle?.showingAll);
+  const chatStaffList = showAllChatStaff ? s.visibleStaff : s.visibleStaff.slice(0, 8);
+  const hiddenChatStaff = Math.max(0, s.visibleStaff.length - chatStaffList.length);
 
   const sendLine = () => {
     const clean = draftNote.trim();
@@ -124,41 +132,63 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
 
         {s.activeAspects.length > 0 && <UserBubble text={s.activeAspects.join(" · ")} />}
 
-        {(turn >= 2 || s.highlightCount > 0 || s.selectedStaff.length > 0) && staff.length > 0 && (
-          <BotBubble>
-            <p className="font-medium">Anyone from the team deserve a shoutout? (Optional)</p>
-            <div className="mt-2"><StaffSpecialistToggle s={s} /></div>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                aria-pressed={s.selectedStaff.length === 0}
-                onClick={s.clearStaff}
-                className={cn(chipBase, "min-h-9 px-3 text-xs", s.selectedStaff.length === 0 ? chipOn : chipOff)}
-              >
-                Skip
-              </button>
-              {s.visibleStaff.slice(0, 8).map((m) => {
-                const on = s.selectedStaff.includes(m.name);
-                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-                return (
-                  <button
-                    key={m.name}
-                    type="button"
-                    aria-pressed={on}
-                    disabled={disabled}
-                    onClick={() => s.toggleStaffMember(m.name)}
-                    className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
-                  >
-                    {on && <Check className="size-3 text-primary" aria-hidden />}
-                    <span>{m.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {s.selectedStaffObjects.length > 0 && (
-              <div className="mt-2.5"><SelectedStaffDetails s={s} idPrefix="chat" /></div>
+        {(turn >= 2 || s.highlightCount > 0 || s.selectedStaff.length > 0 || Boolean(s.props.staffGenderToggle?.showingAll)) && s.hasTeamSection && (
+          <div
+            id="rw-step-team"
+            className={cn(
+              "rounded-2xl transition-all",
+              staffHighlighted && "ring-2 ring-primary/45 ring-offset-2 ring-offset-background",
             )}
-          </BotBubble>
+          >
+            <BotBubble>
+              <p className="font-medium">Anyone from the team deserve a shoutout? (Optional)</p>
+              <div className="mt-2 grid gap-2">
+                <StaffGenderBanner s={s} />
+                <StaffSpecialistToggle s={s} />
+              </div>
+              {chatStaffList.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={s.selectedStaff.length === 0}
+                    onClick={s.clearStaff}
+                    className={cn(chipBase, "min-h-9 px-3 text-xs", s.selectedStaff.length === 0 ? chipOn : chipOff)}
+                  >
+                    Skip
+                  </button>
+                  {chatStaffList.map((m) => {
+                    const on = s.selectedStaff.includes(m.name);
+                    const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                    return (
+                      <button
+                        key={`${m.role}-${m.name}`}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={disabled}
+                        onClick={() => s.toggleStaffMember(m.name)}
+                        className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
+                      >
+                        {on && <Check className="size-3 text-primary" aria-hidden />}
+                        <span>{m.name}</span>
+                      </button>
+                    );
+                  })}
+                  {hiddenChatStaff > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandStaff(true)}
+                      className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}
+                    >
+                      <Plus className="size-3" aria-hidden /> Show more (+{hiddenChatStaff})
+                    </button>
+                  )}
+                </div>
+              )}
+              {s.selectedStaffObjects.length > 0 && (
+                <div className="mt-2.5"><SelectedStaffDetails s={s} idPrefix="chat" /></div>
+              )}
+            </BotBubble>
+          </div>
         )}
 
         {s.selectedStaff.length > 0 && <UserBubble text={`Thanks to ${joinList(s.selectedStaff)}!`} />}

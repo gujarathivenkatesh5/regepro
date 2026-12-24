@@ -7,7 +7,7 @@ export function PublicShell({ business, title, children }: { business: { name: s
     <div className="min-h-screen">
       <main className="mx-auto max-w-3xl px-4 py-6">
         <header className="flex items-center gap-3">
-          {business?.logo_url ? <img src={business.logo_url} alt="" className="size-12 rounded-xl object-cover" /> : null}
+          {business?.logo_url ? <img src={business.logo_url} alt="" className="size-12 rounded-xl border border-border bg-card object-contain p-0.5" /> : null}
           <div className="min-w-0">
             <h1 className="truncate font-display text-2xl font-bold">{business?.name || "Business"}</h1>
             <p className="text-sm text-muted-foreground">{title}{business?.location ? ` · ${business.location}` : ""}</p>

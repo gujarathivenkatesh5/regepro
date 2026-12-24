@@ -1,6 +1,6 @@
 // Dedicated Business Dashboard section: Public Review Page Design.
-// Lets business owners preview, select, customize and activate any of the 9 public review page styles
-// (with optional location-specific style inheritance/overrides). Persisted safely in review_journeys.config.pageDesign
+// Lets business owners preview, select, customize and activate any of the 10 public review page styles
+// (with optional location-specific style inheritance/overrides and One-Click Review management). Persisted safely in review_journeys.config.pageDesign
 // with zero DB migrations and full RLS/tenant isolation.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,11 +15,14 @@ import {
   Mic,
   Monitor,
   Palette,
+  Plus,
   RotateCcw,
   Save,
   Smartphone,
   Sparkles,
   Tablet,
+  X,
+  Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,8 +46,10 @@ import {
   CARD_STYLES,
   categoryDefaultStyle,
   DEFAULT_CUSTOM_DESIGN,
+  DEFAULT_ONE_CLICK_CONFIG,
   DEFAULT_PAGE_DESIGN,
   getStyleMeta,
+  ONE_CLICK_PRESETS_MAX,
   parsePageDesign,
   REVIEW_PAGE_STYLES,
   reviewDesignCssVars,
@@ -55,15 +60,30 @@ import {
   type BackgroundMode,
   type ButtonStyle,
   type CardStyle,
+  type OneClickConfig,
   type ReviewPageDesignConfig,
   type ReviewPageStyleId,
   type TransitionStyle,
 } from "@/lib/review-page-styles";
 import { contrastRatio } from "@/lib/theme";
 import {
+  DEFAULT_LOGO_DISPLAY,
+  logoBgStyle,
+  logoFrameClasses,
+  logoImageStyle,
+  type LogoBg,
+  type LogoFit,
+  type LogoPadding,
+  type LogoShape,
+  type LogoSize,
+} from "@/lib/logo-adjust";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
+import {
   DEFAULT_REVIEW_SETTINGS,
   filterServicesForGender,
   filterStaffForGender,
+  REVIEW_LENGTHS_OPTIONS,
+  REVIEW_TONES,
   serviceIncludesKids,
   type ChecklistItem,
   type Gender,
@@ -122,6 +142,22 @@ function StyleThumbnail({ id }: { id: ReviewPageStyleId }) {
             <span className="h-4 w-11 rounded-full bg-muted" />
           </div>
           <div className="h-6 rounded-full bg-brand" />
+        </div>
+      );
+    case "one_click":
+      return (
+        <div className="flex h-28 flex-col items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/[0.04] p-3">
+          <span className="grid size-8 place-items-center rounded-xl bg-brand text-primary-foreground shadow-sm">
+            <Zap className="size-4" />
+          </span>
+          <div className="flex h-7 w-full items-center justify-center gap-1 rounded-full bg-brand px-3">
+            <Sparkles className="size-3 text-primary-foreground" />
+            <span className="h-1.5 w-16 rounded-full bg-primary-foreground/80" />
+          </div>
+          <div className="flex gap-1">
+            <span className="h-3 w-10 rounded-full border border-border bg-card" />
+            <span className="h-3 w-12 rounded-full border border-border bg-card" />
+          </div>
         </div>
       );
     case "step_by_step":
@@ -221,6 +257,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [previewGender, setPreviewGender] = useState<Gender>("");
   const [previewGenderAnswered, setPreviewGenderAnswered] = useState(false);
   const [previewShowAllStaff, setPreviewShowAllStaff] = useState(false);
+  const [previewFocusStaffSignal, setPreviewFocusStaffSignal] = useState(0);
   const [previewRating, setPreviewRating] = useState(5);
   const [inlineDemoRating, setInlineDemoRating] = useState(5);
   const [inlineDemoKey, setInlineDemoKey] = useState(0);
@@ -230,6 +267,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [previewReplay, setPreviewReplay] = useState(0);
   const [busy, setBusy] = useState(false);
   const [genderBusy, setGenderBusy] = useState(false);
+  const [newVibeText, setNewVibeText] = useState("");
 
   const q = useQuery({
     queryKey: ["public-review-design", businessId],
@@ -314,6 +352,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     setPreviewGender("");
     setPreviewGenderAnswered(false);
     setPreviewShowAllStaff(false);
+    setPreviewFocusStaffSignal(0);
     setPreviewStyle(null);
   }, [businessId]);
 
@@ -380,6 +419,8 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       if (!next) {
         setPreviewGender("");
         setPreviewGenderAnswered(false);
+        setPreviewShowAllStaff(false);
+        setPreviewFocusStaffSignal(0);
       }
       toast.success(next ? "Gender service filter enabled" : "Gender service filter turned off");
       void invalidateBusinessConfig(qc, businessId, ["setup"]);
@@ -442,6 +483,32 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     setDesign((prev) => ({ ...prev, custom: { ...prev.custom, [key]: value } }));
   }
 
+  function updateOneClick<K extends keyof OneClickConfig>(
+    key: K,
+    value: OneClickConfig[K],
+  ) {
+    setDesign((prev) => ({
+      ...prev,
+      oneClick: { ...DEFAULT_ONE_CLICK_CONFIG, ...prev.oneClick, [key]: value },
+    }));
+  }
+
+  function addQuickVibe() {
+    const clean = newVibeText.trim().slice(0, 60);
+    if (!clean) return;
+    const current = design.oneClick.quickVibes;
+    if (current.length >= ONE_CLICK_PRESETS_MAX) {
+      toast.info(`Maximum ${ONE_CLICK_PRESETS_MAX} quick vibe pills allowed.`);
+      return;
+    }
+    if (current.some((v) => v.toLowerCase() === clean.toLowerCase())) {
+      setNewVibeText("");
+      return;
+    }
+    updateOneClick("quickVibes", [...current, clean]);
+    setNewVibeText("");
+  }
+
   function setLocationOverride(locId: string, value: string) {
     setDesign((prev) => {
       const nextOverrides = { ...prev.locationOverrides };
@@ -456,6 +523,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       style: recommendedId,
       locationOverrides: {},
       custom: { ...DEFAULT_CUSTOM_DESIGN },
+      oneClick: { ...DEFAULT_ONE_CLICK_CONFIG },
     };
     setDesign(reset);
     void saveDesign(reset, `Restored default style (${getStyleMeta(recommendedId).name})`);
@@ -522,7 +590,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       <section className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            1. Pick your customer experience (9 styles)
+            1. Pick your customer experience ({REVIEW_PAGE_STYLES.length} styles)
           </h3>
           <span className="text-xs text-muted-foreground">
             Recommended for your category: <strong className="text-foreground">{getStyleMeta(recommendedId).name}</strong>
@@ -773,6 +841,127 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             <span>Show business logo</span>
           </label>
 
+          {design.custom.showLogo && (
+            <div className="grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/15 p-3.5 sm:col-span-2 lg:col-span-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold">Logo framing &amp; adjustments</h4>
+                  <p className="text-xs text-muted-foreground">
+                    Live display controls for your review page, plus crop/zoom/rotate/background editing that updates your logo everywhere.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {q.data?.business?.logo_url && (
+                    <LogoAdjustButton
+                      logoUrl={q.data.business.logo_url}
+                      businessId={businessId}
+                      label="Crop / rotate / pad logo"
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setDesign((prev) => ({
+                        ...prev,
+                        custom: { ...prev.custom, ...DEFAULT_LOGO_DISPLAY },
+                      }))
+                    }
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden /> Reset logo style
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid gap-1">
+                  <Label htmlFor="pd-logo-shape" className="text-xs">Shape</Label>
+                  <Select value={design.custom.logoShape} onValueChange={(v) => updateCustom("logoShape", v as LogoShape)}>
+                    <SelectTrigger id="pd-logo-shape" className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="rounded">Rounded</SelectItem>
+                      <SelectItem value="circle">Circle</SelectItem>
+                      <SelectItem value="square">Square</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pd-logo-fit" className="text-xs">Fit mode</Label>
+                  <Select value={design.custom.logoFit} onValueChange={(v) => updateCustom("logoFit", v as LogoFit)}>
+                    <SelectTrigger id="pd-logo-fit" className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="contain">Fit full logo</SelectItem>
+                      <SelectItem value="cover">Fill frame</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pd-logo-size" className="text-xs">Size</Label>
+                  <Select value={design.custom.logoSize} onValueChange={(v) => updateCustom("logoSize", v as LogoSize)}>
+                    <SelectTrigger id="pd-logo-size" className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="sm">Small</SelectItem>
+                      <SelectItem value="md">Medium</SelectItem>
+                      <SelectItem value="lg">Large</SelectItem>
+                      <SelectItem value="xl">Extra large</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pd-logo-pad" className="text-xs">Inner padding</Label>
+                  <Select value={design.custom.logoPadding} onValueChange={(v) => updateCustom("logoPadding", v as LogoPadding)}>
+                    <SelectTrigger id="pd-logo-pad" className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      <SelectItem value="sm">Small</SelectItem>
+                      <SelectItem value="md">Medium</SelectItem>
+                      <SelectItem value="lg">Large</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="pd-logo-bg" className="text-xs">Background</Label>
+                  <Select value={design.custom.logoBg} onValueChange={(v) => updateCustom("logoBg", v as LogoBg)}>
+                    <SelectTrigger id="pd-logo-bg" className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Theme card</SelectItem>
+                      <SelectItem value="transparent">Transparent</SelectItem>
+                      <SelectItem value="white">White</SelectItem>
+                      <SelectItem value="dark">Dark</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-1">
+                  <div className="flex justify-between text-xs"><Label htmlFor="pd-logo-zoom">Zoom</Label><span className="font-mono text-muted-foreground">{design.custom.logoZoom}%</span></div>
+                  <input id="pd-logo-zoom" type="range" min={70} max={160} step={2} value={design.custom.logoZoom} onChange={(e) => updateCustom("logoZoom", Number(e.target.value))} className="accent-primary" />
+                </div>
+                <div className="grid gap-1">
+                  <div className="flex justify-between text-xs"><Label htmlFor="pd-logo-ox">Horizontal</Label><span className="font-mono text-muted-foreground">{design.custom.logoOffsetX}%</span></div>
+                  <input id="pd-logo-ox" type="range" min={-30} max={30} step={1} value={design.custom.logoOffsetX} onChange={(e) => updateCustom("logoOffsetX", Number(e.target.value))} className="accent-primary" />
+                </div>
+                <div className="grid gap-1">
+                  <div className="flex justify-between text-xs"><Label htmlFor="pd-logo-oy">Vertical</Label><span className="font-mono text-muted-foreground">{design.custom.logoOffsetY}%</span></div>
+                  <input id="pd-logo-oy" type="range" min={-30} max={30} step={1} value={design.custom.logoOffsetY} onChange={(e) => updateCustom("logoOffsetY", Number(e.target.value))} className="accent-primary" />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium">
+                  <Switch checked={design.custom.logoBorder} onCheckedChange={(v) => updateCustom("logoBorder", v)} />
+                  <span>Show border</span>
+                </label>
+                <label className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/70 px-3 py-1.5 text-xs font-medium">
+                  <Switch checked={design.custom.logoShadow} onCheckedChange={(v) => updateCustom("logoShadow", v)} />
+                  <span>Glow &amp; shadow</span>
+                </label>
+              </div>
+            </div>
+          )}
+
           <label className="flex items-start gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm sm:col-span-2">
             <Switch
               checked={design.custom.allowCustomerLanguageChoice}
@@ -815,6 +1004,172 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               </span>
             </span>
           </label>
+        </div>
+
+        {/* Owner-managed One-Click Review Settings */}
+        <div className="grid min-w-0 gap-4 rounded-2xl border border-primary/25 bg-primary/[0.04] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                <Zap className="size-4 text-primary" aria-hidden />
+                One-Click Review settings
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Control the headline, button text, quick-tap vibe pills, optional details drawer, and speed defaults for the One-Click Review page style.
+              </p>
+            </div>
+            {design.style !== "one_click" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  const next = { ...design, style: "one_click" as const };
+                  setDesign(next);
+                  void saveDesign(next, 'Activated "One-Click Review"');
+                }}
+              >
+                <Zap className="size-3.5 text-primary" aria-hidden /> Switch to One-Click
+              </Button>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="oc-headline">Card headline</Label>
+              <Input
+                id="oc-headline"
+                maxLength={100}
+                value={design.oneClick.headline}
+                onChange={(e) => updateOneClick("headline", e.target.value)}
+                placeholder={DEFAULT_ONE_CLICK_CONFIG.headline}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="oc-btn-label">Generate button label</Label>
+              <Input
+                id="oc-btn-label"
+                maxLength={60}
+                value={design.oneClick.buttonLabel}
+                onChange={(e) => updateOneClick("buttonLabel", e.target.value)}
+                placeholder={DEFAULT_ONE_CLICK_CONFIG.buttonLabel}
+              />
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="oc-subtitle">Short subtitle</Label>
+              <Input
+                id="oc-subtitle"
+                maxLength={200}
+                value={design.oneClick.subtitle}
+                onChange={(e) => updateOneClick("subtitle", e.target.value)}
+                placeholder={DEFAULT_ONE_CLICK_CONFIG.subtitle}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="oc-tone">One-Click default tone</Label>
+              <Select
+                value={design.oneClick.defaultTone || "__inherit"}
+                onValueChange={(v) => updateOneClick("defaultTone", v === "__inherit" ? "" : v)}
+              >
+                <SelectTrigger id="oc-tone" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__inherit">Inherit AI review settings</SelectItem>
+                  {REVIEW_TONES.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="oc-length">One-Click default length</Label>
+              <Select
+                value={design.oneClick.defaultLength || "__inherit"}
+                onValueChange={(v) => updateOneClick("defaultLength", v === "__inherit" ? "" : v)}
+              >
+                <SelectTrigger id="oc-length" className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__inherit">Inherit AI review settings</SelectItem>
+                  {REVIEW_LENGTHS_OPTIONS.map((l) => (
+                    <SelectItem key={l.id} value={l.id}>{l.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="oc-new-vibe">
+              Quick-tap vibe pills ({design.oneClick.quickVibes.length}/{ONE_CLICK_PRESETS_MAX}) — each generates in 1 click when tapped
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="oc-new-vibe"
+                maxLength={60}
+                className="min-w-[200px] flex-1"
+                value={newVibeText}
+                onChange={(e) => setNewVibeText(e.target.value)}
+                placeholder="e.g. Fast & friendly, Great quality, Worth visiting"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addQuickVibe();
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!newVibeText.trim() || design.oneClick.quickVibes.length >= ONE_CLICK_PRESETS_MAX}
+                onClick={addQuickVibe}
+              >
+                <Plus className="size-3.5" aria-hidden /> Add pill
+              </Button>
+            </div>
+            {design.oneClick.quickVibes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {design.oneClick.quickVibes.map((vibe) => (
+                  <span
+                    key={vibe}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-card px-2.5 py-1 text-xs font-medium"
+                  >
+                    <span>{vibe}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${vibe}`}
+                      onClick={() =>
+                        updateOneClick(
+                          "quickVibes",
+                          design.oneClick.quickVibes.filter((x) => x !== vibe),
+                        )
+                      }
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.oneClick.showOptionsBar}
+                onCheckedChange={(v) => updateOneClick("showOptionsBar", v)}
+              />
+              <span>Show Language / Tone / Length bar</span>
+            </label>
+            <label className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-card/70 px-3 py-2 text-xs font-medium">
+              <Switch
+                checked={design.oneClick.showOptionalDetails}
+                onCheckedChange={(v) => updateOneClick("showOptionalDetails", v)}
+              />
+              <span>Allow optional details drawer (services, staff &amp; notes)</span>
+            </label>
+          </div>
         </div>
 
         {/* Owner-customizable Animations & Transitions */}
@@ -1069,12 +1424,17 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 <div className="mb-3 animate-float-in text-center">
                   {design.custom.showLogo && q.data?.business?.logo_url && (
                     <div className="relative mx-auto mb-2 w-fit">
-                      <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1.5 -z-10 rounded-2xl bg-primary/20 blur-sm" />
-                      <img
-                        src={q.data.business.logo_url}
-                        alt="Business logo"
-                        className="mx-auto size-14 rounded-2xl border object-cover"
-                      />
+                      {design.custom.logoShadow && (
+                        <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1.5 -z-10 rounded-2xl bg-primary/20 blur-sm" />
+                      )}
+                      <div className={logoFrameClasses(design.custom, true)} style={logoBgStyle(design.custom.logoBg)}>
+                        <img
+                          src={q.data.business.logo_url}
+                          alt="Business logo"
+                          className="size-full"
+                          style={logoImageStyle(design.custom)}
+                        />
+                      </div>
                     </div>
                   )}
                   <h3 className="text-lg font-extrabold">
@@ -1102,6 +1462,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                           onClick={() => {
                             setPreviewGender(g);
                             setPreviewShowAllStaff(false);
+                            setPreviewFocusStaffSignal(0);
                             setPreviewGenderAnswered(true);
                           }}
                         >
@@ -1134,10 +1495,27 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                         className="text-xs font-medium text-primary hover:underline"
                         onClick={() => {
                           setPreviewShowAllStaff(false);
+                          setPreviewFocusStaffSignal(0);
                           setPreviewGender("");
                         }}
                       >
                         Show all ({q.data!.services.length})
+                      </button>
+                    )}
+                    {previewGender && hiddenPreviewStaffCount > 0 && (
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        onClick={() => {
+                          if (previewShowAllStaff) {
+                            setPreviewShowAllStaff(false);
+                            return;
+                          }
+                          setPreviewShowAllStaff(true);
+                          setPreviewFocusStaffSignal((n) => n + 1);
+                        }}
+                      >
+                        {previewShowAllStaff ? "Matched staff only" : `Other staff (+${hiddenPreviewStaffCount})`}
                       </button>
                     )}
                   </div>
@@ -1172,6 +1550,8 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                     cardStyle={design.custom.cardStyle}
                     showLanguageChoice={design.custom.allowCustomerLanguageChoice}
                     askReviewFor={design.custom.askReviewFor}
+                    oneClickConfig={design.oneClick}
+                    focusStaffSignal={previewFocusStaffSignal}
                     onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
                     {...(previewGender && hiddenPreviewStaffCount > 0
                       ? {
@@ -1179,6 +1559,11 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                             hiddenCount: hiddenPreviewStaffCount,
                             showingAll: previewShowAllStaff,
                             onToggle: () => setPreviewShowAllStaff((v) => !v),
+                            ...(previewGender === "Male"
+                              ? { genderLabel: "Men's" }
+                              : previewGender === "Female"
+                                ? { genderLabel: "Women's" }
+                                : {}),
                           },
                         }
                       : {})}
@@ -1192,13 +1577,22 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   size="sm"
                   onClick={() => {
                     setPreviewGenderAnswered(false);
+                    setPreviewFocusStaffSignal(0);
                     setPreviewReplay((n) => n + 1);
                   }}
                 >
                   <RotateCcw className="size-3.5" aria-hidden /> Replay animation
                 </Button>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" onClick={() => setPreviewStyle(null)}>Close preview</Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setPreviewFocusStaffSignal(0);
+                      setPreviewStyle(null);
+                    }}
+                  >
+                    Close preview
+                  </Button>
                   {design.style !== previewStyle && (
                     <Button
                       variant="hero"

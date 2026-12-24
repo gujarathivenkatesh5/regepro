@@ -12,9 +12,13 @@ export type PermResult = { db: Awaited<typeof import("@/integrations/supabase/cl
  */
 export async function requirePerm(context: Ctx, need: PlatformPermission | PlatformPermission[], meta: { module: "bulk" | "smart" | "admin"; action: string; target?: string }): Promise<PermResult> {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
-  const r = await context.supabase.rpc("my_platform_access");
-  if (r.error) throw new Error("Could not check your admin permissions");
-  const access = parseAccess(r.data);
+  const [roleRes, r] = await Promise.all([
+    context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    context.supabase.rpc("my_platform_access"),
+  ]);
+  if (r.error && roleRes.data !== true) throw new Error("Could not check your admin permissions");
+  const parsed = parseAccess(r.data);
+  const access: PlatformAccess = roleRes.data === true ? parseAccess({ ...parsed, master: true }) : parsed;
   const list = Array.isArray(need) ? need : [need];
   const ok = access.master || list.some((p) => access.permissions.includes(p) || (p.startsWith("smart.") && access.permissions.includes("smart_connect.manage")));
   if (!ok) {

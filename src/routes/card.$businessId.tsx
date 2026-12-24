@@ -199,7 +199,7 @@ function CardPage() {
       <div className="glass w-full max-w-lg animate-rise space-y-6 rounded-3xl p-6 text-center sm:p-8">
         <div>
         {b.logo_url ? (
-          <img src={b.logo_url} alt={`${b.name} logo`} loading="eager" fetchPriority="high" className="mx-auto size-24 rounded-3xl border border-border object-cover shadow-glow" />
+          <img src={b.logo_url} alt={`${b.name} logo`} loading="eager" fetchPriority="high" className="mx-auto size-24 rounded-3xl border border-border bg-card object-contain p-1 shadow-glow" />
         ) : (
           <div className="mx-auto grid size-24 place-items-center rounded-3xl bg-brand text-5xl shadow-glow"><CategoryIcon id={t.id} className="size-12 text-primary-foreground" /></div>
         )}

@@ -24,13 +24,13 @@ describe("SaaS white-label reseller rules", () => {
     const def = domainVerificationRecords("app.mybrand.com", "rgp-verify-abc123");
     expect(def[1]?.value).toBe("reviewgeniepro.in");
 
-    const recs = domainVerificationRecords("app.mybrand.com", "rgp-verify-abc123", "reviewgeniepro.app");
+    const recs = domainVerificationRecords("app.mybrand.com", "rgp-verify-abc123", "portal.mybrand.in");
     expect(recs).toHaveLength(2);
     expect(recs[0]?.type).toBe("TXT");
     expect(recs[0]?.host).toBe("_rgp-verify.app.mybrand.com");
     expect(recs[0]?.value).toBe("rgp-verify-abc123");
     expect(recs[1]?.type).toBe("CNAME");
-    expect(recs[1]?.value).toBe("reviewgeniepro.app");
+    expect(recs[1]?.value).toBe("portal.mybrand.in");
   });
 
   it("calculates reseller MRR, margin, ARR, and seat utilization accurately", () => {

@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { groupAction, type DistributionData } from "@/lib/bulk-qr/distribution.functions";
+import { forceDeleteBulkBatch, forceDeleteBulkCampaign } from "@/lib/master-qr.functions";
 import { fillTemplate, type DistRow } from "@/lib/bulk-qr/distribution";
 import { invitationMessage, type BulkBrand } from "@/lib/bulk-qr/rules";
 import { NativeSelect, can, fmt, useConfirm, useRefreshDistribution } from "./shared";
@@ -25,7 +26,7 @@ function useGroup() {
 const localInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 
 export function CampaignManager({ rows, data }: { rows: DistRow[]; data: DistributionData }) {
-  const group = useGroup(); const confirm = useConfirm(); const [edit, setEdit] = useState<Campaign | null>(null); const [showArchived, setShowArchived] = useState(false);
+  const group = useGroup(); const forceDel = useServerFn(forceDeleteBulkCampaign); const refresh = useRefreshDistribution(); const confirm = useConfirm(); const [edit, setEdit] = useState<Campaign | null>(null); const [showArchived, setShowArchived] = useState(false);
   const list = data.campaigns.filter((c) => showArchived ? !!c.archived_at : !c.archived_at);
   const act = (c: Campaign, action: "pause" | "resume" | "archive" | "restore" | "delete", label: string, description: string, danger = false) => confirm.ask({ title: `${label}: ${c.name}`, description, confirmLabel: label, danger,
     run: async () => { try { await group("campaign", c.id, action); toast.success(`${label}: done`); } catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); } } });
@@ -41,6 +42,8 @@ export function CampaignManager({ rows, data }: { rows: DistRow[]; data: Distrib
           {can(data, "bulk.revoke") && <Button size="sm" variant="destructive" onClick={() => confirm.ask({ title: `Revoke campaign: ${c.name}`, description: `Revokes the campaign and the activation links of all its unclaimed QR codes (${r.filter((x) => !x.business_id).length} now). They leave every active list and appear only under Revoked & Recalled. ${r.filter((x) => !!x.business_id).length} activated business QR code(s) are protected and keep working.`, confirmLabel: "Revoke campaign", danger: true, needsReason: true,
             run: async (reason) => { try { const out = await group("campaign", c.id, "revoke", { reason }); toast.success(`Campaign revoked · ${out.revoked ?? 0} invitation(s) revoked · ${out.protected ?? 0} protected`); } catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); } } })}>Revoke</Button>}
           <Button size="sm" variant="destructive" hidden={!can(data, "bulk.campaigns.delete")} onClick={() => act(c, "delete", "Delete campaign", "Deletes the campaign only when it has no QR codes left. Distribution records that pointed to it go back to their batch's campaign. Activated business QR codes are never deleted.", true)}>Delete</Button>
+          {data.master && <Button size="sm" variant="destructive" onClick={() => confirm.ask({ title: `Force delete campaign: ${c.name}`, description: "Permanently deletes this campaign, all its batches, and any remaining QR codes (including hidden revoked/deleted ones). IDs are retired forever; lead & audit history are kept.", confirmLabel: "Force delete campaign", danger: true, needsReason: true,
+            run: async (reason) => { try { const out = await forceDel({ data: { id: c.id, reason } }); toast.success(`Campaign deleted (${out.deletedBatches} batch(es), ${out.deletedQrs} QR(s) retired)`); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); } } })}>Force delete</Button>}
         </div></div>
     </article>; })}</div>
     {edit && <CampaignEdit campaign={edit} data={data} onClose={() => setEdit(null)} save={async (p) => { await group("campaign", edit.id, "edit", p); toast.success("Campaign saved"); setEdit(null); }} />}
@@ -66,7 +69,7 @@ function CampaignEdit({ campaign, data, onClose, save }: { campaign: Campaign; d
 }
 
 export function BatchManager({ rows, data }: { rows: DistRow[]; data: DistributionData }) {
-  const group = useGroup(); const confirm = useConfirm(); const [edit, setEdit] = useState<{ id: string; name: string; notes: string } | null>(null); const [showArchived, setShowArchived] = useState(false);
+  const group = useGroup(); const forceDelBatch = useServerFn(forceDeleteBulkBatch); const refresh = useRefreshDistribution(); const confirm = useConfirm(); const [edit, setEdit] = useState<{ id: string; name: string; notes: string } | null>(null); const [showArchived, setShowArchived] = useState(false);
   const list = data.batches.filter((b) => showArchived ? !!b.archived_at : !b.archived_at);
   return <div className="space-y-3">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Show archived batches</label>
@@ -82,6 +85,7 @@ export function BatchManager({ rows, data }: { rows: DistRow[]; data: Distributi
           : <Button size="sm" variant="outline" onClick={() => confirm.ask({ title: `Archive ${b.name}`, description: "Hides the batch from active lists. Its QR codes keep working.", confirmLabel: "Archive", run: async () => { try { await group("batch", b.id, "archive"); toast.success("Batch archived"); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); } } })}>Archive</Button>}
         {r.length === 0 ? <Button size="sm" variant="destructive" onClick={() => confirm.ask({ title: `Delete empty batch ${b.name}`, description: "This batch has no QR codes left, so only the batch itself is removed.", confirmLabel: "Delete batch", danger: true, run: async () => { try { await group("batch", b.id, "delete"); toast.success("Batch deleted"); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); } } })}>Delete batch</Button>
           : <Button size="sm" variant="destructive" disabled={r.length === claimed} onClick={() => confirm.ask({ title: `Delete ${r.length - claimed} unclaimed QR code(s) in ${b.name}`, description: `Switches off and removes every unclaimed QR in this batch from active lists. ${claimed} activated code(s) are protected and stay. IDs are never reused and history is kept. The batch itself is removed only if nothing is left.`, confirmLabel: "Delete unclaimed codes", danger: true, run: async () => { try { const out = await group("batch", b.id, "delete_unclaimed"); toast.success(`${out.deleted ?? 0} deleted · ${out.protected ?? 0} protected${out.batchDeleted ? " · batch removed" : ""}`); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); } } })}>Delete unclaimed codes</Button>}
+        {data.master && <Button size="sm" variant="destructive" onClick={() => confirm.ask({ title: `Force delete batch: ${b.name}`, description: "Permanently deletes this batch and all remaining QR codes inside it (including hidden revoked/deleted ones). IDs are retired forever; lead & audit history are kept.", confirmLabel: "Force delete batch", danger: true, needsReason: true, run: async (reason) => { try { await forceDelBatch({ data: { id: b.id, reason } }); toast.success("Batch deleted"); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); } } })}>Force delete</Button>}
       </div>
     </article>; })}</div>
     {edit && <Dialog open onOpenChange={(o) => { if (!o) setEdit(null); }}><DialogContent><DialogHeader><DialogTitle>Edit batch</DialogTitle></DialogHeader>

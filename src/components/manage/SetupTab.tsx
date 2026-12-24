@@ -55,6 +55,7 @@ import { shortPlace } from "@/lib/business-location";
 import { locationTypeLabel } from "@/lib/review-locations";
 import { LocationsTab } from "@/components/manage/LocationsTab";
 import { MediaUploader } from "@/components/media/MediaUploader";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { mergeStarterPack, starterPacksForBusinessType } from "@/lib/vertical-starter-packs";
 import { classifyServiceGender, normalizeServiceCategory, normalizeServiceType } from "@/lib/review-rules";
@@ -1267,11 +1268,25 @@ export function SetupTab({
         description="Shown on your review page, QR standees, online store, and digital cards."
       >
         <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-center">
-          <div className="grid size-24 place-items-center overflow-hidden rounded-2xl border border-border bg-card p-1.5">
-            {b.logo_url ? (
-              <img src={b.logo_url} alt="Logo preview" className="h-full w-full object-contain" />
-            ) : (
-              <CategoryIcon id={typeInfo.id} className="size-10 text-primary/70" />
+          <div className="grid gap-2 justify-items-center">
+            <div className="grid size-24 place-items-center overflow-hidden rounded-2xl border border-border bg-card p-1.5">
+              {b.logo_url ? (
+                <img src={b.logo_url} alt="Logo preview" className="h-full w-full object-contain" />
+              ) : (
+                <CategoryIcon id={typeInfo.id} className="size-10 text-primary/70" />
+              )}
+            </div>
+            {b.logo_url && (
+              <LogoAdjustButton
+                logoUrl={b.logo_url}
+                label="Adjust logo"
+                size="sm"
+                variant="outline"
+                onApply={(adjustedDataUrl) => {
+                  set("logo_url", adjustedDataUrl);
+                  toast.success("Logo adjusted — click Save setup to publish everywhere");
+                }}
+              />
             )}
           </div>
           <div className="grid gap-3">

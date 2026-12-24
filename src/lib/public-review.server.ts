@@ -45,7 +45,7 @@ import {
   resolveDynamicAspects,
   verifiedDynamicAspects,
 } from "./review-page-config";
-import { resolveReviewFor } from "./review-page-styles";
+import { allowOneClickBypass, resolveActiveStyle, resolveReviewFor } from "./review-page-styles";
 import { readPublicLocations } from "./review-locations.server";
 import { NO_LOCATIONS, type ExperienceLocation } from "./review-locations";
 import { savedReviewSchema } from "./review-job";
@@ -304,16 +304,6 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
   try {
     const preparationStarted = Date.now();
     const rawStaffNotesText = Object.values(data.staffNotes ?? {}).join(" ").trim();
-    if (
-      !hasEnoughToWrite(
-        data.serviceIds.length,
-        data.experience,
-        data.checklistIds.length + (data.experienceAspects?.length ?? 0),
-        rawStaffNotesText,
-      )
-    ) {
-      throw new Error("Pick a service or tell us a little about your visit first.");
-    }
     const { business, team, services, checklist, settings, journey, customInstructions } = await loadReviewContext(data.businessId);
     if (!business) throw new Error("Business not found");
     if (!canUseAiWriter(journey, data.rating)) {
@@ -361,6 +351,19 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       ? places.locations.find((l) => l.id === wantedId) ?? null
       : !data.locationOther && places.locations.length === 1 && !places.allowOther ? places.locations[0] ?? null : null;
     if (wantedId && !place) throw new Error("That location is no longer available. Please choose again and tap Write.");
+    const activeStyle = resolveActiveStyle(journey.pageDesign, lockedId ?? place?.id ?? null);
+    const isOneClickAllowed = allowOneClickBypass(activeStyle, data.oneClick);
+    if (
+      !isOneClickAllowed &&
+      !hasEnoughToWrite(
+        data.serviceIds.length,
+        data.experience,
+        data.checklistIds.length + (data.experienceAspects?.length ?? 0),
+        rawStaffNotesText,
+      )
+    ) {
+      throw new Error("Pick a service or tell us a little about your visit first.");
+    }
     const otherPlace = !place && !lockedId && data.locationOther && places.allowOther;
     const experienceLocation: ExperienceLocation | null = place
       ? { name: place.name, area: place.area, type: place.type, typeLabel: place.typeLabel, coverage: place.coverage }
@@ -444,7 +447,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const dynamicTicked = verifiedDynamicAspects(data.experienceAspects, allowedDynamic);
     const ticked = [...new Set([...dbTicked, ...dynamicTicked])];
     const verifiedStaffNotesText = Object.values(verifiedRawStaffNotes).join(" ").trim();
-    if (!hasEnoughToWrite(picked.length, data.experience, ticked.length, verifiedStaffNotesText)) {
+    if (!isOneClickAllowed && !hasEnoughToWrite(picked.length, data.experience, ticked.length, verifiedStaffNotesText)) {
       throw new Error("Pick a service or tell us a little about your visit first.");
     }
     const reviewFor = journey.pageDesign?.custom.askReviewFor
@@ -454,7 +457,15 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
           note: data.reviewForNote,
         })
       : null;
-    const choice = resolveWriterChoice(settings, data);
+    const oneClickCfg = journey.pageDesign?.oneClick;
+    const effectiveRequested = isOneClickAllowed && oneClickCfg
+      ? {
+          language: data.language,
+          tone: oneClickCfg.defaultTone || data.tone,
+          length: oneClickCfg.defaultLength || data.length,
+        }
+      : data;
+    const choice = resolveWriterChoice(settings, effectiveRequested);
     const input: PromptInput = {
       businessName: business.name,
       location: business.location,
@@ -483,6 +494,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       customInstructions,
       allowedAngles: settings.angles,
       experienceLocation,
+      ...(isOneClickAllowed ? { oneClick: true } : {}),
     };
     preparationMs = Date.now() - preparationStarted;
 

@@ -8,13 +8,14 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options } = s.props;
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal);
 
   return (
     <section
@@ -146,36 +147,45 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
         </div>
       )}
 
-      {staff.length > 0 && (
-        <fieldset className="grid gap-2.5">
+      {s.hasTeamSection && (
+        <fieldset
+          id="rw-step-team"
+          className={cn(
+            "grid gap-2.5 rounded-2xl transition-all",
+            staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
+          )}
+        >
           <legend className="flex items-center gap-1.5 text-sm font-semibold">
             <Users className="size-4 text-primary" aria-hidden /> Credit the team (optional)
           </legend>
+          <StaffGenderBanner s={s} />
           <StaffSpecialistToggle s={s} />
-          <div className="flex flex-wrap gap-2">
-            {s.visibleStaff.map((m) => {
-              const on = s.selectedStaff.includes(m.name);
-              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-              return (
-                <button
-                  key={m.name}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={disabled}
-                  onClick={() => s.toggleStaffMember(m.name)}
-                  className={cn(
-                    "flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm font-medium transition-all disabled:opacity-50",
-                    on ? "border-primary bg-primary/14 text-foreground shadow-xs" : "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45",
-                  )}
-                >
-                  <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")} aria-hidden>
-                    {staffInitials(m.name)}
-                  </span>
-                  <span>{m.name}</span>
-                </button>
-              );
-            })}
-          </div>
+          {s.visibleStaff.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {s.visibleStaff.map((m) => {
+                const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                return (
+                  <button
+                    key={`${m.role}-${m.name}`}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={disabled}
+                    onClick={() => s.toggleStaffMember(m.name)}
+                    className={cn(
+                      "flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm font-medium transition-all disabled:opacity-50",
+                      on ? "border-primary bg-primary/14 text-foreground shadow-xs" : "border-border/75 bg-card/75 text-muted-foreground hover:border-primary/45",
+                    )}
+                  >
+                    <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")} aria-hidden>
+                      {staffInitials(m.name)}
+                    </span>
+                    <span>{m.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <SelectedStaffDetails s={s} idPrefix="ic" />
         </fieldset>
       )}

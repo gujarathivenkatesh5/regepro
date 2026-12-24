@@ -574,7 +574,7 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
             alt={`${business.name} logo`}
             loading="eager"
             fetchPriority="high"
-            className="size-11 rounded-xl border border-border object-cover"
+            className="size-11 rounded-xl border border-border bg-card object-contain p-0.5"
           />
         ) : (
           <div className="grid size-11 place-items-center rounded-xl bg-brand text-2xl">

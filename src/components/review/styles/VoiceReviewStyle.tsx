@@ -1,6 +1,6 @@
 // Style 7: Voice Review — speech-first experience with editable transcript and seamless text fallback.
 import { useEffect, useState } from "react";
-import { Check, Keyboard, Mic, Sparkles } from "lucide-react";
+import { Check, Keyboard, Mic, Plus, Sparkles } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
@@ -8,14 +8,19 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options } = s.props;
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const [micAvailable, setMicAvailable] = useState(true);
+  const [expandStaff, setExpandStaff] = useState(false);
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setExpandStaff(true));
+  const showAllVoiceStaff = expandStaff || Boolean(s.props.staffGenderToggle?.showingAll);
+  const voiceStaffList = showAllVoiceStaff ? s.visibleStaff : s.visibleStaff.slice(0, 8);
+  const hiddenVoiceStaff = Math.max(0, s.visibleStaff.length - voiceStaffList.length);
 
   useEffect(() => {
     const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
@@ -113,22 +118,36 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
 
       <HighlightsSection s={s} compact initialCount={10} />
 
-      {staff.length > 0 && (
-        <fieldset className="grid gap-2">
+      {s.hasTeamSection && (
+        <fieldset
+          id="rw-step-team"
+          className={cn(
+            "grid gap-2 rounded-2xl transition-all",
+            staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
+          )}
+        >
           <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Mention staff (optional)</legend>
+          <StaffGenderBanner s={s} />
           <StaffSpecialistToggle s={s} />
-          <div className="flex flex-wrap gap-1.5">
-            {s.visibleStaff.slice(0, 8).map((m) => {
-              const on = s.selectedStaff.includes(m.name);
-              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-              return (
-                <button key={m.name} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}>
-                  {on && <Sparkles className="size-3 text-primary" aria-hidden />}
-                  <span>{m.name}</span>
+          {voiceStaffList.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {voiceStaffList.map((m) => {
+                const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                return (
+                  <button key={`${m.role}-${m.name}`} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}>
+                    {on && <Sparkles className="size-3 text-primary" aria-hidden />}
+                    <span>{m.name}</span>
+                  </button>
+                );
+              })}
+              {hiddenVoiceStaff > 0 && (
+                <button type="button" onClick={() => setExpandStaff(true)} className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}>
+                  <Plus className="size-3" aria-hidden /> Show more (+{hiddenVoiceStaff})
                 </button>
-              );
-            })}
-          </div>
+              )}
+            </div>
+          )}
           <SelectedStaffDetails s={s} idPrefix="vr" />
         </fieldset>
       )}

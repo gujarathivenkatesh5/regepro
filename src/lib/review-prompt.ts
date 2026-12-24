@@ -149,6 +149,8 @@ export type PromptInput = {
   avoidPhrases?: string[];
   /** Repeated single descriptive words across recent drafts for this business to avoid echoing. */
   avoidWords?: string[];
+  /** True when generated via One-Click Review without specific services/highlights/staff. */
+  oneClick?: boolean;
   /** A previous draft for the same customer that the new one must not resemble. */
   avoidDraft?: string;
   random?: () => number;
@@ -395,6 +397,18 @@ export function buildReviewPrompt(p: PromptInput): string {
     );
   }
   const experience = p.experience.trim();
+  const isSparseOneClick =
+    Boolean(p.oneClick) &&
+    !p.serviceName.trim() &&
+    !p.combinedServices.trim() &&
+    checklist.length === 0 &&
+    experience.length < 10 &&
+    confirmedList.length === 0;
+  if (isSparseOneClick) {
+    context.push(
+      "**ONE-CLICK GENERAL VISIT MODE (STRICT):** The customer chose a fast one-click review without picking specific services, highlights, or staff. Write a natural, honest overall-experience review matching ONLY the business name, optional location context, and star rating. Do NOT invent specific services, dishes, treatments, products, prices, dates, wait times, events, or staff names.",
+    );
+  }
   if (experience) context.push(`**Customer's Own Words (highest priority source):** "${experience.replace(/"/g, "'")}"`);
 
   let dietaryNote = "";

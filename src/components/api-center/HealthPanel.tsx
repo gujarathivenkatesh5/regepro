@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCw,
   ShieldAlert,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +44,7 @@ import {
   saveApiRateLimit,
   updateRetryQueueItem,
 } from "@/lib/api-tower.functions";
+import { clearApiErrorLogs } from "@/lib/admin-cleanup.functions";
 import { HealthBadge, fmtDate, type CenterBusiness, type CenterOrg } from "./shared";
 
 export function HealthPanel({
@@ -62,6 +64,8 @@ export function HealthPanel({
   const resolveErrFn = useServerFn(resolveApiErrorLog);
   const saveLimitFn = useServerFn(saveApiRateLimit);
   const retryFn = useServerFn(updateRetryQueueItem);
+  const clearErrFn = useServerFn(clearApiErrorLogs);
+  const [clearingErrs, setClearingErrs] = useState(false);
 
   const docsFor = (provider: string) =>
     CENTER_CATEGORIES.find((c) => c.provider === provider)?.docs;
@@ -355,6 +359,50 @@ export function HealthPanel({
               <option value="resolved">Resolved</option>
               <option value="all">All statuses</option>
             </select>
+            {isAdmin && (towerQ.data?.errors.length ?? 0) > 0 && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={clearingErrs}
+                  onClick={async () => {
+                    if (!window.confirm("Clear all resolved/ignored API error logs?")) return;
+                    setClearingErrs(true);
+                    try {
+                      const r = await clearErrFn({ data: { mode: "resolved", ...(businessId ? { businessId } : {}) } });
+                      toast.success(`Cleared ${r.deleted} resolved error log(s).`);
+                      await qc.invalidateQueries({ queryKey: qKey });
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                    } finally {
+                      setClearingErrs(false);
+                    }
+                  }}
+                >
+                  <Trash2 className="size-3.5" /> Clear resolved
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={clearingErrs}
+                  onClick={async () => {
+                    if (!window.confirm("Permanently clear ALL API error logs in this view?")) return;
+                    setClearingErrs(true);
+                    try {
+                      const r = await clearErrFn({ data: { mode: "all", ...(businessId ? { businessId } : {}) } });
+                      toast.success(`Cleared ${r.deleted} API error log(s).`);
+                      await qc.invalidateQueries({ queryKey: qKey });
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                    } finally {
+                      setClearingErrs(false);
+                    }
+                  }}
+                >
+                  <Trash2 className="size-3.5" /> Clear all
+                </Button>
+              </>
+            )}
           </div>
         </CardHeader>
         <CardContent>

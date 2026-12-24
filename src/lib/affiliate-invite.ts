@@ -2,7 +2,7 @@ import { BRAND } from "./brand";
 
 // The invitation email may only send a new affiliate back to this platform's own affiliate page.
 const HOSTS = new Set([
-  "reviewgeniepro.in", "www.reviewgeniepro.in", "reviewgeniepro.app", "www.reviewgeniepro.app",
+  "reviewgeniepro.in", "www.reviewgeniepro.in",
   "rudraads.lovable.app", "id-preview--68430528-a32c-4636-b4e7-56379525caed.lovable.app",
 ]);
 

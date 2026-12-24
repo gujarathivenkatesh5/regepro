@@ -1,6 +1,7 @@
 // Style 6: Emoji & Reaction — expressive mood/reaction icon picker + contextual follow-ups.
 // Uses lucide-react icons only (no raw emoji codepoints) so emoji-icon-audit.test.ts remains green.
-import { Award, Check, Flame, Frown, Heart, Laugh, Meh, Smile, Sparkles, ThumbsUp, Zap } from "lucide-react";
+import { useState } from "react";
+import { Award, Check, Flame, Frown, Heart, Laugh, Meh, Plus, Smile, ThumbsUp, Zap } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
@@ -8,7 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -30,8 +31,13 @@ const MOOD_META = [
 ] as const;
 
 export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options, rating = 0 } = s.props;
+  const { services, options, rating = 0 } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const [expandStaff, setExpandStaff] = useState(false);
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setExpandStaff(true));
+  const showAllEmojiStaff = expandStaff || Boolean(s.props.staffGenderToggle?.showingAll);
+  const emojiStaffList = showAllEmojiStaff ? s.visibleStaff : s.visibleStaff.slice(0, 8);
+  const hiddenEmojiStaff = Math.max(0, s.visibleStaff.length - emojiStaffList.length);
   const lowerExperience = s.experience.toLowerCase();
   const mood = MOOD_META.find((m) => m.score === (rating > 0 ? rating : 5)) ?? MOOD_META[4]!;
   const MoodIcon = mood.icon;
@@ -113,24 +119,38 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
 
       <HighlightsSection s={s} compact initialCount={10} />
 
-      {staff.length > 0 && (
-        <fieldset className="grid gap-2">
+      {s.hasTeamSection && (
+        <fieldset
+          id="rw-step-team"
+          className={cn(
+            "grid gap-2 rounded-2xl transition-all",
+            staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
+          )}
+        >
           <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Send love to a team member (optional)
           </legend>
+          <StaffGenderBanner s={s} />
           <StaffSpecialistToggle s={s} />
-          <div className="flex flex-wrap gap-1.5">
-            {s.visibleStaff.slice(0, 8).map((m) => {
-              const on = s.selectedStaff.includes(m.name);
-              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-              return (
-                <button key={m.name} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}>
-                  <Heart className={cn("size-3", on ? "fill-primary text-primary" : "opacity-60")} aria-hidden />
-                  <span>{m.name}</span>
+          {emojiStaffList.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {emojiStaffList.map((m) => {
+                const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                return (
+                  <button key={`${m.role}-${m.name}`} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, "min-h-9 px-3 text-xs disabled:opacity-50", on ? chipOn : chipOff)}>
+                    <Heart className={cn("size-3", on ? "fill-primary text-primary" : "opacity-60")} aria-hidden />
+                    <span>{m.name}</span>
+                  </button>
+                );
+              })}
+              {hiddenEmojiStaff > 0 && (
+                <button type="button" onClick={() => setExpandStaff(true)} className={cn(chipBase, chipOff, "min-h-9 px-3 text-xs text-primary")}>
+                  <Plus className="size-3" aria-hidden /> Show more (+{hiddenEmojiStaff})
                 </button>
-              );
-            })}
-          </div>
+              )}
+            </div>
+          )}
           <SelectedStaffDetails s={s} idPrefix="er" />
         </fieldset>
       )}

@@ -1,3 +1,5 @@
+import { MediaUploader } from "@/components/media/MediaUploader";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -130,7 +132,57 @@ export function ProfileTab({ business }: { business: Business }) {
     <div className="glass grid gap-4 rounded-2xl p-5">
       <div>
         <h2 className="text-lg font-semibold">Business profile</h2>
-        <p className="text-sm text-muted-foreground">Name, phone numbers, logo, services and the Google review link are in “Business setup”.</p>
+        <p className="text-sm text-muted-foreground">Name, phone numbers, services and the Google review link are in “Business setup”.</p>
+      </div>
+      <div className="grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
+        <div className="grid size-16 place-items-center overflow-hidden rounded-2xl border border-border bg-card p-1">
+          {business.logo_url ? (
+            <img src={business.logo_url} alt={`${business.name} logo`} className="size-full object-contain" />
+          ) : (
+            <span className="text-xs text-muted-foreground">No logo</span>
+          )}
+        </div>
+        <div className="grid gap-2">
+          <MediaUploader
+            businessId={business.id}
+            category="logo"
+            label="Business logo"
+            value={business.logo_url || ""}
+            adjustAsLogo={false}
+            onUploaded={async (asset) => {
+              const { error } = await supabase
+                .from("businesses")
+                .update({ logo_url: asset.url })
+                .eq("id", business.id);
+              if (error) {
+                toast.error(error.message);
+                return;
+              }
+              await invalidateBusinessConfig(qc, business.id, ["setup", "profile"]);
+              toast.success("Logo updated everywhere");
+            }}
+            onClear={async () => {
+              const { error } = await supabase
+                .from("businesses")
+                .update({ logo_url: "" })
+                .eq("id", business.id);
+              if (error) {
+                toast.error(error.message);
+                return;
+              }
+              await invalidateBusinessConfig(qc, business.id, ["setup", "profile"]);
+              toast.success("Logo removed");
+            }}
+          />
+          {business.logo_url && (
+            <LogoAdjustButton
+              logoUrl={business.logo_url}
+              businessId={business.id}
+              label="Crop, zoom, rotate & adjust logo"
+              className="justify-self-start"
+            />
+          )}
+        </div>
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="pf-description">Description</Label>

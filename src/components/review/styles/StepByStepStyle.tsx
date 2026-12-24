@@ -23,7 +23,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, useStaffFocus, WriteDraftButton } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -37,7 +37,7 @@ function highlightEncouragement(count: number): string {
 }
 
 export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options } = s.props;
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const cardTopRef = useRef<HTMLDivElement>(null);
   const [showAllServices, setShowAllServices] = useState(false);
@@ -47,10 +47,10 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
     const list: StepId[] = [];
     if (services.length > 0) list.push("services");
     if (s.visibleChecklist.length > 0 || s.dynamicAspects.length > 0) list.push("highlights");
-    if (staff.length > 0) list.push("team");
+    if (s.hasTeamSection) list.push("team");
     list.push("express");
     return list;
-  }, [services.length, s.visibleChecklist.length, s.dynamicAspects.length, staff.length]);
+  }, [services.length, s.visibleChecklist.length, s.dynamicAspects.length, s.hasTeamSection]);
 
   const [activeStep, setActiveStep] = useState<StepId>(stepOrder[0] ?? "express");
   const [stepDir, setStepDir] = useState<"next" | "back">("next");
@@ -98,6 +98,11 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
     return pinned.length ? [...base, ...pinned] : base;
   }, [s.visibleChecklist, showAllChecklist, s.ticked]);
   const hiddenChecklistCount = Math.max(0, s.visibleChecklist.length - shownChecklistItems.length);
+
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => {
+    setStepDir("next");
+    setActiveStep("team");
+  });
 
   const stepMeta: Record<StepId, { label: string; done: boolean }> = {
     services: { label: "What you got", done: s.serviceIds.length > 0 },
@@ -330,7 +335,13 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
         )}
 
         {activeStep === "team" && (
-          <>
+          <div
+            id="rw-step-team"
+            className={cn(
+              "grid min-w-0 gap-4 rounded-2xl transition-all",
+              staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
+            )}
+          >
             <div className="space-y-1">
               <h2 className="flex items-center gap-2 text-xl font-bold leading-snug tracking-tight sm:text-2xl">
                 <Users className="size-5 text-primary" aria-hidden /> Want to shout out anyone?
@@ -338,38 +349,41 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               <p className="text-sm text-muted-foreground">{s.copy.staffPrompt}</p>
             </div>
 
+            <StaffGenderBanner s={s} />
             <StaffSpecialistToggle s={s} />
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {s.visibleStaff.map((m) => {
-                const on = s.selectedStaff.includes(m.name);
-                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-                return (
-                  <button
-                    key={`${m.role}-${m.name}`}
-                    type="button"
-                    aria-pressed={on}
-                    disabled={disabled}
-                    onClick={() => s.toggleStaffMember(m.name)}
-                    className={cn(
-                      "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-all disabled:opacity-50",
-                      on ? "border-primary bg-primary/12 ring-2 ring-primary/25" : "border-border/75 bg-card/80 hover:border-primary/45",
-                    )}
-                  >
-                    <span className={cn("grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")} aria-hidden>
-                      {on ? <Check className="size-4" strokeWidth={3} /> : staffInitials(m.name)}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-foreground">{m.name}</span>
-                      {m.role && <span className="block truncate text-xs text-muted-foreground">{m.role}</span>}
-                    </span>
-                    <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-primary bg-primary text-primary-foreground" : "border-border/80")} aria-hidden>
-                      {on && <Check className="size-3" strokeWidth={3} />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {s.visibleStaff.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {s.visibleStaff.map((m) => {
+                  const on = s.selectedStaff.includes(m.name);
+                  const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                  return (
+                    <button
+                      key={`${m.role}-${m.name}`}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={disabled}
+                      onClick={() => s.toggleStaffMember(m.name)}
+                      className={cn(
+                        "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border p-3 text-left transition-all disabled:opacity-50",
+                        on ? "border-primary bg-primary/12 ring-2 ring-primary/25" : "border-border/75 bg-card/80 hover:border-primary/45",
+                      )}
+                    >
+                      <span className={cn("grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground")} aria-hidden>
+                        {on ? <Check className="size-4" strokeWidth={3} /> : staffInitials(m.name)}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-foreground">{m.name}</span>
+                        {m.role && <span className="block truncate text-xs text-muted-foreground">{m.role}</span>}
+                      </span>
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-primary bg-primary text-primary-foreground" : "border-border/80")} aria-hidden>
+                        {on && <Check className="size-3" strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <button
               type="button"
@@ -383,7 +397,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
             </button>
 
             <SelectedStaffDetails s={s} idPrefix="sbs" />
-          </>
+          </div>
         )}
 
         {activeStep === "express" && (

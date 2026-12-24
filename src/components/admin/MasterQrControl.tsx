@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { masterQrActionServer } from "@/lib/master-qr.functions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BusinessIdInput } from "@/components/ids/BusinessIdInput";
-import { MASTER_ACTION_LABELS, masterActionsFor, parseMasterOutcome, protectionWarning, type MasterOutcome, type MasterQrAction, type MasterQrSource } from "@/lib/master-qr";
+import { MASTER_ACTION_LABELS, masterActionsFor, protectionWarning, type MasterOutcome, type MasterQrAction, type MasterQrSource } from "@/lib/master-qr";
 
 /**
  * Master Admin control for any QR record or batch. Activated-business protection shows as a warning
@@ -24,6 +25,7 @@ export function MasterQrControl({ source, ids, linkedCount = 0, label = "Master 
   const access = usePlatformAccess(uid).data;
   const canOverride = isMaster || !!access?.permissions?.includes("bulk.activated.override");
   const qc = useQueryClient();
+  const runAction = useServerFn(masterQrActionServer);
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState<MasterQrAction | null>(null);
   const [business, setBusiness] = useState("");
@@ -41,11 +43,15 @@ export function MasterQrControl({ source, ids, linkedCount = 0, label = "Master 
     if (action === "reassign" && !business) { toast.error("Enter the Business ID to reassign to"); return; }
     setBusy(true);
     try {
-      const { data, error } = await supabase.rpc("master_qr_action", {
-        _source: source, _ids: ids, _action: action, _reason: reason.trim(), ...(action === "reassign" ? { _business_id: business } : {}),
+      const o = await runAction({
+        data: {
+          source,
+          ids,
+          action,
+          reason: reason.trim(),
+          ...(action === "reassign" ? { businessId: business } : {}),
+        },
       });
-      if (error) throw new Error(error.message);
-      const o = parseMasterOutcome(data);
       setOutcome(o);
       if (o.failed === 0 && o.skipped === 0) toast.success(`${MASTER_ACTION_LABELS[action].label}: ${o.processed} done`);
       else toast.warning(`${o.processed} done · ${o.failed} failed · ${o.skipped} skipped`);

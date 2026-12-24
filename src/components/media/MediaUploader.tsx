@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { Loader2, RefreshCw, SlidersHorizontal, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LogoAdjustDialog } from "@/components/media/LogoAdjustDialog";
 import { formatBytes, type MediaCategory } from "@/lib/media-rules";
 import { uploadMediaAsset } from "@/lib/media.functions";
 
@@ -27,6 +28,7 @@ export function MediaUploader({
   label = "Upload image",
   value,
   disabled = false,
+  adjustAsLogo,
   onUploaded,
   onClear,
 }: {
@@ -36,6 +38,8 @@ export function MediaUploader({
   label?: string;
   value?: string;
   disabled?: boolean;
+  /** Shows an interactive "Adjust" dialog for cropping, zooming, padding, rotating & background fill. Defaults to true when category === "logo". */
+  adjustAsLogo?: boolean;
   onUploaded: (asset: UploadedAsset) => void;
   onClear?: () => void;
 }) {
@@ -43,9 +47,11 @@ export function MediaUploader({
   const uploadFn = useServerFn(uploadMediaAsset);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
   const [lastFile, setLastFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [meta, setMeta] = useState<UploadedAsset | null>(null);
+  const canAdjustLogo = adjustAsLogo ?? category === "logo";
 
   async function processFile(file: File) {
     setError("");
@@ -142,6 +148,17 @@ export function MediaUploader({
           >
             {value ? "Replace" : "Choose file"}
           </Button>
+          {canAdjustLogo && value && !disabled && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setAdjustOpen(true)}
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden /> Adjust
+            </Button>
+          )}
           {value && onClear && !disabled && (
             <Button
               type="button"
@@ -175,6 +192,25 @@ export function MediaUploader({
             </Button>
           )}
         </div>
+      )}
+      {canAdjustLogo && value && (
+        <LogoAdjustDialog
+          open={adjustOpen}
+          onOpenChange={setAdjustOpen}
+          logoUrl={value}
+          onApply={(adjustedDataUrl) => {
+            onUploaded({
+              id: meta?.id ?? "adjusted-logo",
+              url: adjustedDataUrl,
+              thumbUrl: adjustedDataUrl,
+              original_filename: meta?.original_filename ?? "logo-adjusted.webp",
+              file_size: Math.round((adjustedDataUrl.length * 3) / 4),
+              width: 512,
+              height: 512,
+            });
+            toast.success("Logo adjusted — save to apply everywhere");
+          }}
+        />
       )}
     </div>
   );

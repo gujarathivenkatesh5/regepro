@@ -1,5 +1,6 @@
 // Draws the printable review poster on a canvas. Layout is designed at 1200×1800 and scaled.
 import QRCode from "qrcode";
+import { computeLogoRect, drawRoundedClip, type LogoFit, type LogoShape } from "./logo-adjust";
 
 export const POSTER_SIZES = [
   { label: "Business card", w: 1200, h: 1800 },
@@ -20,6 +21,15 @@ export type PosterOptions = {
   secondary: string;
   showLogo: boolean;
   showGoogle: boolean;
+  /** Optional owner logo framing adjustments (never stretches non-square logos). */
+  logoShape?: LogoShape;
+  logoFit?: LogoFit;
+  /** Logo size multiplier (0.65 .. 1.4, default 1). */
+  logoSize?: number;
+  /** Inner safe margin percentage inside the logo frame (0 .. 28). */
+  logoPadding?: number;
+  /** Optional logo background fill hex (or "transparent" / "white" / "dark"). */
+  logoBg?: string;
   /** Platform attribution line, e.g. "Powered by ReviewGeniePro · +91 88852 88817". Empty = plain "Powered by". */
   platformLine?: string;
   /** Per-text colours; anything missing uses the poster default. Never changes the QR or background colours. */
@@ -108,11 +118,23 @@ export async function drawPoster(canvas: HTMLCanvasElement, w: number, h: number
   if (o.showLogo && o.logoUrl) {
     const img = await loadImage(o.logoUrl);
     if (img) {
-      const s = 200;
+      const mult = Math.min(1.4, Math.max(0.65, Number(o.logoSize ?? 1) || 1));
+      const s = Math.round(200 * mult);
+      const lx = W / 2 - s / 2;
+      const shape: LogoShape = o.logoShape ?? "rounded";
+      const fit: LogoFit = o.logoFit ?? "contain";
+      const pad = Math.min(28, Math.max(0, Number(o.logoPadding ?? 0) || 0)) / 100 * s;
+      const bgHex =
+        o.logoBg === "dark" ? "#0f172a" : o.logoBg === "white" ? "#ffffff" : o.logoBg && /^#[0-9a-f]{6}$/i.test(o.logoBg) ? o.logoBg : null;
       ctx.save();
-      roundRect(ctx, W / 2 - s / 2, y, s, s, 40);
+      drawRoundedClip(ctx, lx, y, s, s, shape);
       ctx.clip();
-      ctx.drawImage(img, W / 2 - s / 2, y, s, s);
+      if (bgHex) {
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(lx, y, s, s);
+      }
+      const rect = computeLogoRect(img.naturalWidth, img.naturalHeight, Math.max(8, s - pad * 2), Math.max(8, s - pad * 2), fit);
+      ctx.drawImage(img, lx + pad + rect.x, y + pad + rect.y, rect.w, rect.h);
       ctx.restore();
       y += s + 40;
     }

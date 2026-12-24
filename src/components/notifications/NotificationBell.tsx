@@ -26,7 +26,15 @@ export function NotificationBell({ userId }: { userId: string }) {
   async function action(work: () => PromiseLike<{ error: { message: string } | null }>, refresh: () => unknown) { try { const r = await work(); if (r.error) throw new Error(r.error.message); await refresh(); return true; } catch { toast.error("The notification change could not be saved."); return false; } }
   async function markAll() { await action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).is("read_at", null), reload); }
   async function markOne(id: string) { return action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).eq("id", id).is("read_at", null), reload); }
-  async function clearRead() { await action(() => db.from("notifications").delete().eq("user_id", userId).not("read_at", "is", null), reload); }
+  async function clearRead() {
+    const ok = await action(() => db.from("notifications").delete().eq("user_id", userId).not("read_at", "is", null), reload);
+    if (ok) toast.success("Cleared read notifications");
+  }
+  async function clearAll() {
+    if (!window.confirm("Clear all your notifications?")) return;
+    const ok = await action(() => db.from("notifications").delete().eq("user_id", userId), reload);
+    if (ok) toast.success("Cleared all notifications");
+  }
   async function setPref(kind: string, enabled: boolean) { await action(() => db.from("notification_prefs").upsert({ user_id: userId, kind, enabled }), () => qc.invalidateQueries({ queryKey: ["notification-prefs", userId] })); }
   return (
     <Popover open={open} onOpenChange={(value) => { setOpen(value); if (value) void reload(); }}>
@@ -42,7 +50,8 @@ export function NotificationBell({ userId }: { userId: string }) {
           <div className="flex gap-1">
             {!settings && <Button size="icon" variant="ghost" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
             {!settings && <Button size="icon" variant="ghost" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
-            {!settings && <Button size="icon" variant="ghost" aria-label="Clear read notifications" onClick={clearRead}><Trash2 /></Button>}
+            {!settings && <Button size="icon" variant="ghost" title="Clear read notifications" aria-label="Clear read notifications" onClick={clearRead}><Trash2 /></Button>}
+            {!settings && data.length > 0 && <Button size="sm" variant="ghost" className="h-8 px-2 text-xs text-destructive hover:text-destructive" onClick={clearAll}>Clear all</Button>}
             <Button size="icon" variant="ghost" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
           </div>
         </div>

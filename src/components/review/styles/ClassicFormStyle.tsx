@@ -8,13 +8,14 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
-  const { services, staff, options } = s.props;
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal);
 
   return (
     <section
@@ -152,55 +153,54 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
 
       <HighlightsSection s={s} initialCount={10} />
 
-      {staff.length > 0 && (
-        <fieldset className="grid gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <legend className="flex items-center gap-1.5 text-sm font-semibold">
-              <Users className="size-4 text-primary" aria-hidden />
-              {s.copy.staffPrompt}
-            </legend>
-            {s.staffMatch.hasSpecialistMatch && (
+      {s.hasTeamSection && (
+        <fieldset
+          id="rw-step-team"
+          className={cn(
+            "grid gap-2.5 rounded-2xl transition-all",
+            staffHighlighted && "ring-2 ring-primary/45 ring-offset-4 ring-offset-background",
+          )}
+        >
+          <legend className="flex items-center gap-1.5 text-sm font-semibold">
+            <Users className="size-4 text-primary" aria-hidden />
+            {s.copy.staffPrompt}
+          </legend>
+          <StaffGenderBanner s={s} />
+          <StaffSpecialistToggle s={s} />
+          {s.visibleStaff.length > 0 && (
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => s.setShowAllStaff((v) => !v)}
-                className="text-xs font-medium text-primary hover:underline"
+                aria-pressed={s.selectedStaff.length === 0}
+                onClick={s.clearStaff}
+                className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}
               >
-                {s.showAllStaff ? "Matching only" : `Show all (${staff.length})`}
+                {s.copy.skipStaff}
               </button>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              aria-pressed={s.selectedStaff.length === 0}
-              onClick={s.clearStaff}
-              className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}
-            >
-              {s.copy.skipStaff}
-            </button>
-            {s.visibleStaff.map((m) => {
-              const on = s.selectedStaff.includes(m.name);
-              const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-              return (
-                <button
-                  key={`${m.role}-${m.name}`}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={disabled}
-                  onClick={() => s.toggleStaffMember(m.name)}
-                  className={cn(chipBase, on ? chipOn : chipOff, "pl-2 disabled:opacity-50")}
-                >
-                  <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")} aria-hidden>
-                    {staffInitials(m.name)}
-                  </span>
-                  <span>
-                    {m.name}
-                    {m.role && <span className="ml-1 text-xs opacity-70">· {m.role}</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+              {s.visibleStaff.map((m) => {
+                const on = s.selectedStaff.includes(m.name);
+                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                return (
+                  <button
+                    key={`${m.role}-${m.name}`}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={disabled}
+                    onClick={() => s.toggleStaffMember(m.name)}
+                    className={cn(chipBase, on ? chipOn : chipOff, "pl-2 disabled:opacity-50")}
+                  >
+                    <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")} aria-hidden>
+                      {staffInitials(m.name)}
+                    </span>
+                    <span>
+                      {m.name}
+                      {m.role && <span className="ml-1 text-xs opacity-70">· {m.role}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <SelectedStaffDetails s={s} idPrefix="cf" />
         </fieldset>
       )}

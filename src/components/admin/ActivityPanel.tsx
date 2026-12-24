@@ -1,7 +1,15 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Eraser, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { useIsAdmin, useSession } from "@/hooks/use-auth";
+import { clearPlatformActivityLogs } from "@/lib/admin-cleanup.functions";
 
 const LABELS: Record<string, string> = {
   "business.created": "Business created",
@@ -16,6 +24,15 @@ const LABELS: Record<string, string> = {
   "owner.access_removed": "Owner access removed",
   "account.password_changed": "Owner changed password",
   "account.password_reset_by_email": "Password reset by email link",
+  "audit_logs.cleared": "Activity logs cleared",
+  "admin_notifications.cleared": "Admin notifications cleared",
+  "email_logs.cleared": "Email logs cleared",
+  "ad_delivery_logs.cleared": "Ad delivery logs cleared",
+  "api_error_logs.cleared": "API error logs cleared",
+  "bulk_qr_events.cleared": "Bulk QR event history cleared",
+  "bulk_qr.campaign.force_deleted": "Campaign force-deleted",
+  "bulk_qr.batch.force_deleted": "Batch force-deleted",
+  "master_qr.bulk_deleted": "Bulk QR permanently deleted",
 };
 
 function detail(d: unknown) {
@@ -29,7 +46,13 @@ function detail(d: unknown) {
 
 /** Recent platform activity (admin only, enforced by database rules). Passwords are never logged. */
 export function ActivityPanel() {
+  const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
+  const qc = useQueryClient();
+  const clearFn = useServerFn(clearPlatformActivityLogs);
   const [hidden, setHidden] = useState(false);
+  const [clearMode, setClearMode] = useState<"older_than_30d" | "older_than_90d" | "all" | null>(null);
+  const [reason, setReason] = useState("");
   const { data = [], isLoading } = useQuery({
     queryKey: ["audit-logs"],
     queryFn: async () => {
@@ -38,11 +61,42 @@ export function ActivityPanel() {
       return data;
     },
   });
+  const clearMut = useMutation({
+    mutationFn: () => clearFn({ data: { mode: clearMode!, reason } }),
+    onSuccess: (r) => {
+      toast.success(`Cleared ${r.deleted} activity log record${r.deleted === 1 ? "" : "s"}.`);
+      setClearMode(null);
+      setReason("");
+      void qc.invalidateQueries({ queryKey: ["audit-logs"] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not clear activity logs"),
+  });
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Audit records are read-only and cannot be deleted.</p>
-        <Button size="sm" variant="ghost" onClick={() => setHidden((v) => !v)}>{hidden ? "Show activity" : "Hide activity"}</Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {isMaster
+            ? "Recent platform activity. Clearing leaves one summary record noting when and why logs were cleared."
+            : "Audit records are read-only and cannot be deleted."}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {isMaster && (
+            <select
+              aria-label="Clear activity logs"
+              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) setClearMode(e.target.value as "older_than_30d" | "older_than_90d" | "all");
+              }}
+            >
+              <option value="">Clear logs…</option>
+              <option value="older_than_30d">Older than 30 days</option>
+              <option value="older_than_90d">Older than 90 days</option>
+              <option value="all">All activity logs</option>
+            </select>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setHidden((v) => !v)}>{hidden ? "Show activity" : "Hide activity"}</Button>
+        </div>
       </div>
       {hidden ? <div className="glass rounded-2xl p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
         <div className="glass overflow-x-auto rounded-2xl">
@@ -65,6 +119,40 @@ export function ActivityPanel() {
       </table>
     </div>
       )}
+      <Dialog open={clearMode !== null} onOpenChange={(o) => { if (!o) { setClearMode(null); setReason(""); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Clear activity logs</DialogTitle>
+            <DialogDescription>
+              {clearMode === "all"
+                ? "Deletes all platform activity log rows and leaves one summary entry."
+                : clearMode === "older_than_30d"
+                  ? "Deletes activity logs older than 30 days and leaves one summary entry."
+                  : "Deletes activity logs older than 90 days and leaves one summary entry."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="clear-audit-reason">Reason (required)</Label>
+            <Input
+              id="clear-audit-reason"
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Clearing old QA activity records"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setClearMode(null); setReason(""); }}>Cancel</Button>
+            <Button
+              variant="destructive"
+              disabled={reason.trim().length < 3 || clearMut.isPending}
+              onClick={() => clearMut.mutate()}
+            >
+              {clearMut.isPending ? <Loader2 className="animate-spin" /> : <Eraser />} Clear now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// Style 8: Adaptive AI Journey — dynamically chooses the cleanest flow blend from business category,
+// Style 9: Adaptive AI Journey — dynamically chooses the cleanest flow blend from business category,
 // catalog size, rating, and customer responses using adaptiveFlowPlan() in src/lib/review-page-styles.ts.
 import { useMemo, useState } from "react";
 import { Sparkles } from "lucide-react";

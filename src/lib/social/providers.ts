@@ -107,7 +107,7 @@ export function providerReady(id: SocialProvider, app: {client_id: string; secre
  return socialProvider(id).transport === 'direct' && !!app && !app.revoked_at && !!app.client_id && !!app.secrets_ciphertext && !!app.secrets_iv && validCallback(app.redirect_uri,id) && app.oauth_config.enabled === true && app.oauth_config.approved === true;
 }
 export function validCallback(value: string, provider: SocialProvider): boolean {
- try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && ['reviewgeniepro.app','www.reviewgeniepro.app','reviewgeniepro.in','www.reviewgeniepro.in','rudraads.lovable.app'].includes(u.hostname) && u.pathname === `/api/public/oauth/${provider}/return` && !u.search && !u.hash; } catch { return false; }
+ try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && ['reviewgeniepro.in','www.reviewgeniepro.in','rudraads.lovable.app'].includes(u.hostname) && u.pathname === `/api/public/oauth/${provider}/return` && !u.search && !u.hash; } catch { return false; }
 }
 /** Providers whose OAuth grants carry a refresh token renewed automatically on use. */
 export function autoRenews(id: SocialProvider): boolean {

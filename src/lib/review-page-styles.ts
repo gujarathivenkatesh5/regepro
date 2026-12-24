@@ -2,17 +2,19 @@
 // Pure, framework-agnostic rules shared by:
 //   - Owner dashboard ("Public Review Page Design" tab + live preview)
 //   - Public review route (/r/$businessId, QR codes, NFC links, location overrides)
-//   - All 9 customer-facing style components (one shared AI review engine, zero duplication)
+//   - All 10 customer-facing style components (one shared AI review engine, zero duplication)
 import { z } from "zod";
 import { SAFE_FONTS } from "./theme-catalog";
 import { customColorVars, hexToOklch, readableTextOn } from "./theme";
 import { detectBrowserReviewUiLanguage } from "./review-page-config";
 import { languagesFor, type ReviewSettings } from "./review-rules";
+import { LOGO_BGS, LOGO_FITS, LOGO_PADDINGS, LOGO_SHAPES, LOGO_SIZES } from "./logo-adjust";
 
 export const REVIEW_PAGE_STYLE_IDS = [
   "studio",
   "classic",
   "quick",
+  "one_click",
   "step_by_step",
   "conversational",
   "cards",
@@ -113,6 +115,16 @@ export const REVIEW_PAGE_STYLES: readonly ReviewPageStyleMeta[] = [
     highlights: ["Ultra-low scrolling", "Instant quick taps", "Optional extras tucked away"],
   },
   {
+    id: "one_click",
+    name: "One-Click Review",
+    tagline: "Tap once for a fast, natural AI draft",
+    description:
+      "Built for maximum speed: after picking stars, customers tap one prominent button (or an owner-set quick vibe) to draft a genuine overall-experience review immediately, with optional details tucked below.",
+    bestFor: "High-footfall counters, walk-ins, events & mobile QR scans",
+    speedLabel: "1 click",
+    highlights: ["Single-tap generation", "Owner-managed vibe chips", "Optional details drawer"],
+  },
+  {
     id: "step_by_step",
     name: "Step-by-Step Interactive",
     tagline: "One joyful question at a time",
@@ -193,6 +205,17 @@ export const customDesignSchema = z.object({
   welcomeSubtitle: z.string().max(200).catch(""),
   coverImageUrl: z.string().max(500).catch(""),
   showLogo: z.boolean().catch(true),
+  /** Owner-managed non-destructive logo framing adjustments (stored safely inside pageDesign JSON). */
+  logoShape: z.enum(LOGO_SHAPES).catch("rounded"),
+  logoFit: z.enum(LOGO_FITS).catch("contain"),
+  logoSize: z.enum(LOGO_SIZES).catch("md"),
+  logoPadding: z.enum(LOGO_PADDINGS).catch("none"),
+  logoBg: z.enum(LOGO_BGS).catch("auto"),
+  logoBorder: z.boolean().catch(true),
+  logoShadow: z.boolean().catch(true),
+  logoZoom: z.number().min(70).max(160).catch(100),
+  logoOffsetX: z.number().min(-30).max(30).catch(0),
+  logoOffsetY: z.number().min(-30).max(30).catch(0),
   /** True by default (matches existing businesses): auto-detect pre-selects, customers can switch inside owner's allowed list. */
   allowCustomerLanguageChoice: z.boolean().catch(true),
   /** Off by default: when enabled by the owner, asks whether the visit/service was for myself or someone else. */
@@ -220,6 +243,16 @@ export const DEFAULT_CUSTOM_DESIGN: ReviewPageCustomDesign = {
   welcomeSubtitle: "",
   coverImageUrl: "",
   showLogo: true,
+  logoShape: "rounded",
+  logoFit: "contain",
+  logoSize: "md",
+  logoPadding: "none",
+  logoBg: "auto",
+  logoBorder: true,
+  logoShadow: true,
+  logoZoom: 100,
+  logoOffsetX: 0,
+  logoOffsetY: 0,
   allowCustomerLanguageChoice: true,
   askReviewFor: false,
   animationPreset: "smooth",
@@ -231,16 +264,65 @@ export const DEFAULT_CUSTOM_DESIGN: ReviewPageCustomDesign = {
   ambientGlow: true,
 };
 
+export const ONE_CLICK_PRESETS_MAX = 8;
+
+export const oneClickConfigSchema = z.object({
+  headline: z.string().max(100).catch("Generate your review in 1 click"),
+  subtitle: z.string().max(200).catch("Skip the typing — tap once for a fast, natural draft matched to your rating."),
+  buttonLabel: z.string().max(60).catch("Generate review now"),
+  /** Owner-managed quick-tap vibe pills; tapping any pill generates a review in 1 click using that vibe. */
+  quickVibes: z.array(z.unknown()).catch([]),
+  /** Show an expandable drawer below the button so customers can still add services, highlights or staff if they want. */
+  showOptionalDetails: z.boolean().catch(true),
+  /** Show compact Language / Length / Tone controls directly inside the One-Click card. */
+  showOptionsBar: z.boolean().catch(true),
+  /** Optional owner tone/length default specifically for One-Click mode (empty = inherit AI review settings). */
+  defaultTone: z.string().max(32).catch(""),
+  defaultLength: z.string().max(32).catch(""),
+});
+
+export type OneClickConfig = {
+  headline: string;
+  subtitle: string;
+  buttonLabel: string;
+  quickVibes: string[];
+  showOptionalDetails: boolean;
+  showOptionsBar: boolean;
+  defaultTone: string;
+  defaultLength: string;
+};
+
+export const DEFAULT_ONE_CLICK_CONFIG: OneClickConfig = {
+  headline: "Generate your review in 1 click",
+  subtitle: "Skip the typing — tap once for a fast, natural draft matched to your rating.",
+  buttonLabel: "Generate review now",
+  quickVibes: [],
+  showOptionalDetails: true,
+  showOptionsBar: true,
+  defaultTone: "",
+  defaultLength: "",
+};
+
+/** Server- and client-safe gate: zero-selection one-click drafts are allowed only when the active style is `one_click`. */
+export function allowOneClickBypass(
+  activeStyle: ReviewPageStyleId,
+  oneClickRequested?: boolean | null,
+): boolean {
+  return Boolean(oneClickRequested) && activeStyle === "one_click";
+}
+
 export type ReviewPageDesignConfig = {
   style: ReviewPageStyleId;
   locationOverrides: Record<string, ReviewPageStyleId>;
   custom: ReviewPageCustomDesign;
+  oneClick: OneClickConfig;
 };
 
 export const DEFAULT_PAGE_DESIGN: ReviewPageDesignConfig = {
   style: DEFAULT_REVIEW_PAGE_STYLE,
   locationOverrides: {},
   custom: DEFAULT_CUSTOM_DESIGN,
+  oneClick: DEFAULT_ONE_CLICK_CONFIG,
 };
 
 const isStyleId = (v: unknown): v is ReviewPageStyleId =>
@@ -276,6 +358,20 @@ export function parsePageDesign(raw: unknown): ReviewPageDesignConfig {
     ? parsedCustom.coverImageUrl.trim()
     : "";
 
+  const rawOneClick =
+    o["oneClick"] && typeof o["oneClick"] === "object" && !Array.isArray(o["oneClick"])
+      ? (o["oneClick"] as Record<string, unknown>)
+      : {};
+  const parsedOneClick = oneClickConfigSchema.parse(rawOneClick);
+  const cleanVibes = [
+    ...new Set(
+      parsedOneClick.quickVibes
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => v.trim().slice(0, 60))
+        .filter(Boolean),
+    ),
+  ].slice(0, ONE_CLICK_PRESETS_MAX);
+
   return {
     style,
     locationOverrides: overrides,
@@ -285,6 +381,13 @@ export function parsePageDesign(raw: unknown): ReviewPageDesignConfig {
       secondaryColor: parsedCustom.secondaryColor.toLowerCase(),
       fontFamily: safeFont,
       coverImageUrl: safeCover,
+    },
+    oneClick: {
+      ...parsedOneClick,
+      headline: parsedOneClick.headline.trim() || DEFAULT_ONE_CLICK_CONFIG.headline,
+      subtitle: parsedOneClick.subtitle.trim(),
+      buttonLabel: parsedOneClick.buttonLabel.trim() || DEFAULT_ONE_CLICK_CONFIG.buttonLabel,
+      quickVibes: cleanVibes,
     },
   };
 }

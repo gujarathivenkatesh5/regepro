@@ -7,9 +7,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
-async function requireAdminPerm(supabase: SupabaseClient<Database>) {
-  const { data } = await supabase.rpc("has_platform_permission", { _perm: "activity.view" });
-  if (!data) throw new Error("Missing admin permission for Email & Domain Center.");
+async function requireAdminPerm(supabase: SupabaseClient<Database>, userId: string) {
+  const [isMaster, hasPerm] = await Promise.all([
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_platform_permission", { _perm: "activity.view" }),
+  ]);
+  if (isMaster.data !== true && hasPerm.data !== true) {
+    throw new Error("Missing admin permission for Email & Domain Center.");
+  }
 }
 
 export const emailCenterStatus = createServerFn({ method: "POST" })
@@ -20,7 +25,7 @@ export const emailCenterStatus = createServerFn({ method: "POST" })
       .parse(d ?? {}),
   )
   .handler(async ({ data, context }) => {
-    await requireAdminPerm(context.supabase);
+    await requireAdminPerm(context.supabase, context.userId);
     const {
       activeEmailProvider,
       checkEmailDns,
@@ -104,7 +109,7 @@ export const sendAdminTestEmail = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireAdminPerm(context.supabase);
+    await requireAdminPerm(context.supabase, context.userId);
     const { enqueueEmail, sendEmail } = await import("./email.server");
     const { renderBrandedEmailHtml } = await import("./email-layout");
     const { BRAND } = await import("./brand");
@@ -162,7 +167,7 @@ export const previewAuthEmailTemplate = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requireAdminPerm(context.supabase);
+    await requireAdminPerm(context.supabase, context.userId);
     const { renderAuthEmail } = await import("./email.server");
     const { BRAND } = await import("./brand");
     const origin = (process.env["APP_ORIGIN"] || BRAND.website).replace(/\/+$/, "");

@@ -8,13 +8,14 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const { services, staff, options } = s.props;
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setMoreOpen(true));
+  const { services, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const topServices = services.slice(0, 6);
 
@@ -87,7 +88,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
         <QuickPhraseChips s={s} />
       </div>
 
-      {(services.length > 6 || staff.length > 0 || s.visibleChecklist.length > 0) && (
+      {(services.length > 6 || s.hasTeamSection || s.visibleChecklist.length > 0) && (
         <button
           type="button"
           aria-expanded={moreOpen}
@@ -137,27 +138,36 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
               })}
             </div>
           )}
-          {staff.length > 0 && (
-            <div className="grid gap-2">
+          {s.hasTeamSection && (
+            <div
+              id="rw-step-team"
+              className={cn(
+                "grid gap-2 rounded-2xl transition-all",
+                staffHighlighted && "ring-2 ring-primary/45 ring-offset-2 ring-offset-background",
+              )}
+            >
+              <StaffGenderBanner s={s} />
               <StaffSpecialistToggle s={s} />
-              <div className="flex flex-wrap gap-1.5">
-              {s.visibleStaff.map((m) => {
-                const on = s.selectedStaff.includes(m.name);
-                const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-                return (
-                  <button
-                    key={m.name}
-                    type="button"
-                    aria-pressed={on}
-                    disabled={disabled}
-                    onClick={() => s.toggleStaffMember(m.name)}
-                    className={cn(chipBase, "min-h-8 px-2.5 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
-                  >
-                    {m.name}
-                  </button>
-                );
-              })}
-              </div>
+              {s.visibleStaff.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {s.visibleStaff.map((m) => {
+                    const on = s.selectedStaff.includes(m.name);
+                    const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                    return (
+                      <button
+                        key={`${m.role}-${m.name}`}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={disabled}
+                        onClick={() => s.toggleStaffMember(m.name)}
+                        className={cn(chipBase, "min-h-8 px-2.5 text-xs disabled:opacity-50", on ? chipOn : chipOff)}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <SelectedStaffDetails s={s} idPrefix="qr" />
             </div>
           )}

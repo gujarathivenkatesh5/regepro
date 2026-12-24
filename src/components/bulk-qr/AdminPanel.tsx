@@ -26,6 +26,7 @@ import {
   Send,
   ShieldOff,
   Sparkles,
+  Trash2,
   TrendingUp,
   Users,
 } from "lucide-react";
@@ -56,8 +57,10 @@ import { BulkIdentity } from "./Branding";
 import { ContactImport } from "./ContactImport";
 import { DistributionHub, type HubFocus } from "./distribution/DistributionHub";
 import { StateBadge } from "./distribution/shared";
-import { usePlatformAccess, useSession } from "@/hooks/use-auth";
+import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { MasterQrControl } from "@/components/admin/MasterQrControl";
+import { clearBulkQrEvents } from "@/lib/admin-cleanup.functions";
+import { forceDeleteBulkBatch, forceDeleteBulkCampaign } from "@/lib/master-qr.functions";
 
 export function BulkQrAdmin({
   focus,
@@ -70,9 +73,11 @@ export function BulkQrAdmin({
 } = {}) {
   const [printColors] = useBulkPrintColors();
   const { user } = useSession();
+  const isMaster = useIsAdmin(user?.id).data === true;
   const accessQ = usePlatformAccess(user?.id);
   const canP = (p: string) =>
-    !!accessQ.data && (accessQ.data.master || accessQ.data.permissions.includes(p));
+    isMaster ||
+    (!!accessQ.data && (accessQ.data.master || accessQ.data.permissions.includes(p)));
   const canViewBulk = canP("bulk.view");
   const qc = useQueryClient();
   const load = useServerFn(getBulkAdmin),
@@ -81,9 +86,17 @@ export function BulkQrAdmin({
     links = useServerFn(getBulkShareLinks),
     handoff = useServerFn(recordBulkHandoff),
     update = useServerFn(bulkAdminUpdate),
-    manageLink = useServerFn(adminManageLink);
+    manageLink = useServerFn(adminManageLink),
+    delCampaign = useServerFn(forceDeleteBulkCampaign),
+    delBatch = useServerFn(forceDeleteBulkBatch),
+    clearEvents = useServerFn(clearBulkQrEvents);
   const q = useQuery({ queryKey: ["bulk-qr-admin"], queryFn: () => load(), enabled: canViewBulk });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["bulk-qr-admin"] });
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["bulk-qr-admin"] }),
+      qc.invalidateQueries({ queryKey: ["bulk-distribution"] }),
+      qc.invalidateQueries({ queryKey: ["revoked-records"] }),
+    ]);
   const [campaign, setCampaign] = useState("");
   const [batch, setBatch] = useState("");
   const [quantity, setQuantity] = useState("100");
@@ -884,24 +897,52 @@ export function BulkQrAdmin({
                         </span>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void action({
-                          kind: "campaign",
-                          id: c.id,
-                          status: c.status === "active" ? "paused" : "active",
-                        })
-                      }
-                    >
-                      {c.status === "active" ? (
-                        <Pause className="size-3.5" />
-                      ) : (
-                        <Play className="size-3.5" />
-                      )}{" "}
-                      {c.status === "active" ? "Pause" : "Resume"}
-                    </Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void action({
+                            kind: "campaign",
+                            id: c.id,
+                            status: c.status === "active" ? "paused" : "active",
+                          })
+                        }
+                      >
+                        {c.status === "active" ? (
+                          <Pause className="size-3.5" />
+                        ) : (
+                          <Play className="size-3.5" />
+                        )}{" "}
+                        {c.status === "active" ? "Pause" : "Resume"}
+                      </Button>
+                      {isMaster && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy}
+                          onClick={async () => {
+                            const reason = window.prompt(
+                              `Permanently delete campaign "${c.name}" along with its batches and QR codes? Lead & audit history will be kept. Enter reason (optional):`,
+                              "Deleted by Master Admin",
+                            );
+                            if (reason === null) return;
+                            setBusy(true);
+                            try {
+                              const r = await delCampaign({ data: { id: c.id, reason: reason.trim() || "Deleted by Master Admin" } });
+                              toast.success(`Campaign deleted (${r.deletedBatches} batch(es), ${r.deletedQrs} QR(s) retired).`);
+                              await refresh();
+                            } catch (e) {
+                              toast.error(e instanceof Error ? e.message : "Could not delete campaign");
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          <Trash2 className="size-3.5" /> Delete
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -930,16 +971,50 @@ export function BulkQrAdmin({
                         </span>
                       </div>
                       <Progress value={pct} className="h-1.5" />
-                      {n < b.quantity && (
-                        <Button
-                          size="sm"
-                          disabled={busy}
-                          variant="outline"
-                          onClick={() => void continueBatch(b.id)}
-                        >
-                          <RotateCcw className="size-3.5" /> Resume generation
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        {n < b.quantity && (
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            variant="outline"
+                            onClick={() => void continueBatch(b.id)}
+                          >
+                            <RotateCcw className="size-3.5" /> Resume generation
+                          </Button>
+                        )}
+                        <MasterQrControl
+                          source="bulk_batch"
+                          ids={[b.id]}
+                          linkedCount={d.inventory.filter((r) => r.batch_id === b.id && !!r.business_id).length}
+                          label="Master control"
+                        />
+                        {isMaster && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={async () => {
+                              const reason = window.prompt(
+                                `Permanently delete batch "${b.name}" and its QR codes? Lead & audit history will be kept. Enter reason (optional):`,
+                                "Deleted by Master Admin",
+                              );
+                              if (reason === null) return;
+                              setBusy(true);
+                              try {
+                                await delBatch({ data: { id: b.id, reason: reason.trim() || "Deleted by Master Admin" } });
+                                toast.success(`Batch "${b.name}" deleted.`);
+                                await refresh();
+                              } catch (e) {
+                                toast.error(e instanceof Error ? e.message : "Could not delete batch");
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            <Trash2 className="size-3.5" /> Delete
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -1031,8 +1106,52 @@ export function BulkQrAdmin({
           </Card>
 
           <Card className="border-border shadow-sm">
-            <CardHeader className="pb-2">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-2 sm:flex-row">
               <CardTitle className="text-base">Activity history</CardTitle>
+              {isMaster && d.events.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!window.confirm("Clear bulk QR event history older than 30 days?")) return;
+                      setBusy(true);
+                      try {
+                        const r = await clearEvents({ data: { mode: "older_than_30d" } });
+                        toast.success(`Cleared ${r.deleted} old event(s).`);
+                        await refresh();
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not clear history");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Clear older (30d)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!window.confirm("Permanently clear ALL bulk QR event history? QR codes and leads are kept.")) return;
+                      setBusy(true);
+                      try {
+                        const r = await clearEvents({ data: { mode: "all" } });
+                        toast.success(`Cleared ${r.deleted} event(s).`);
+                        await refresh();
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not clear history");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Clear all
+                  </Button>
+                </div>
+              )}
             </CardHeader>
             <CardContent>
               <ul className="divide-y divide-border/60 text-sm">

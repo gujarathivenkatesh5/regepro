@@ -19,7 +19,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
-import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffGenderBanner, StaffSpecialistToggle, StickyReviewFooter, useStaffFocus } from "@/components/review/styles/shared";
 import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
@@ -36,6 +36,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
   const [showAllServices, setShowAllServices] = useState(false);
   const [showAllChecklist, setShowAllChecklist] = useState(false);
   const [staffOpen, setStaffOpen] = useState(Boolean(initialStaffName));
+  const staffHighlighted = useStaffFocus(s.props.focusStaffSignal, () => setStaffOpen(true));
 
   const visibleServiceCards = useMemo(() => {
     if (showAllServices || s.serviceQuery.trim() || s.matchingServices.length <= INITIAL_SERVICES_SHOWN) {
@@ -67,11 +68,11 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     if (s.visibleChecklist.length > 0 || s.dynamicAspects.length > 0) {
       items.push({ id: "highlights", target: "rw-step-highlights", label: "Highlights", done: s.highlightCount > 0 });
     }
-    if (staff.length > 0) {
+    if (s.hasTeamSection) {
       items.push({ id: "team", target: "rw-step-team", label: "Team", done: s.selectedStaff.length > 0 });
     }
     return items;
-  }, [s.hasWords, services.length, s.serviceIds.length, s.visibleChecklist.length, s.dynamicAspects.length, s.highlightCount, staff.length, s.selectedStaff.length]);
+  }, [s.hasWords, services.length, s.serviceIds.length, s.visibleChecklist.length, s.dynamicAspects.length, s.highlightCount, s.hasTeamSection, s.selectedStaff.length]);
 
   const summaryParts = useMemo(() => {
     const parts: string[] = [];
@@ -294,15 +295,25 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
       )}
 
       {/* Collapsible Team Credit */}
-      {staff.length > 0 && (
-        <div id="rw-step-team" className="grid min-w-0 rounded-2xl border border-border/75 bg-card/60">
+      {s.hasTeamSection && (
+        <div
+          id="rw-step-team"
+          className={cn(
+            "grid min-w-0 rounded-2xl border bg-card/60 transition-all",
+            staffHighlighted ? "border-primary ring-2 ring-primary/40" : "border-border/75",
+          )}
+        >
           <button type="button" aria-expanded={staffOpen} onClick={() => setStaffOpen((v) => !v)} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left hover:bg-secondary/40">
             <div className="flex min-w-0 items-center gap-2.5">
               <Users className="size-4 shrink-0 text-primary" aria-hidden />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{s.copy.staffPrompt}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {s.selectedStaff.length > 0 ? `Crediting ${joinList(s.selectedStaff)}` : `Optional · ${staff.length} team member${staff.length > 1 ? "s" : ""}`}
+                  {s.selectedStaff.length > 0
+                    ? `Crediting ${joinList(s.selectedStaff)}`
+                    : staff.length > 0
+                      ? `Optional · ${staff.length} team member${staff.length > 1 ? "s" : ""}`
+                      : `Optional · ${s.props.staffGenderToggle?.hiddenCount ?? 0} other team member${(s.props.staffGenderToggle?.hiddenCount ?? 0) === 1 ? "" : "s"} hidden`}
                 </p>
               </div>
             </div>
@@ -310,24 +321,27 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
           </button>
           {staffOpen && (
             <div className="grid gap-3 border-t border-border/60 p-3.5">
+              <StaffGenderBanner s={s} />
               <StaffSpecialistToggle s={s} />
-              <div className="flex flex-wrap gap-2">
-                <button type="button" aria-pressed={s.selectedStaff.length === 0} onClick={s.clearStaff} className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}>
-                  {s.copy.skipStaff}
-                </button>
-                {s.visibleStaff.map((m) => {
-                  const on = s.selectedStaff.includes(m.name);
-                  const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
-                  return (
-                    <button key={`${m.role}-${m.name}`} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, on ? chipOn : chipOff, "pl-2 disabled:opacity-50")}>
-                      <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")} aria-hidden>
-                        {on ? <Check className="size-3" strokeWidth={3} /> : staffInitials(m.name)}
-                      </span>
-                      <span>{m.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {s.visibleStaff.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" aria-pressed={s.selectedStaff.length === 0} onClick={s.clearStaff} className={cn(chipBase, s.selectedStaff.length === 0 ? chipOn : chipOff)}>
+                    {s.copy.skipStaff}
+                  </button>
+                  {s.visibleStaff.map((m) => {
+                    const on = s.selectedStaff.includes(m.name);
+                    const disabled = !on && s.selectedStaff.length >= MAX_SELECTED_STAFF;
+                    return (
+                      <button key={`${m.role}-${m.name}`} type="button" aria-pressed={on} disabled={disabled} onClick={() => s.toggleStaffMember(m.name)} className={cn(chipBase, on ? chipOn : chipOff, "pl-2 disabled:opacity-50")}>
+                        <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")} aria-hidden>
+                          {on ? <Check className="size-3" strokeWidth={3} /> : staffInitials(m.name)}
+                        </span>
+                        <span>{m.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <SelectedStaffDetails s={s} idPrefix="st" />
             </div>
           )}

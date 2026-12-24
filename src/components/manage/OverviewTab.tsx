@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
 import { ReviewTrackingPanel } from "./ReviewTrackingPanel";
 import { readAllPages } from "@/lib/complete-read";
 import { useQuery } from "@tanstack/react-query";
@@ -204,17 +205,29 @@ export function OverviewTab({
       {/* Command Center Status & Quick Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-4">
-          {business.logo_url ? (
-            <img
-              src={business.logo_url}
-              alt=""
-              className="size-12 rounded-xl border border-border object-cover"
-            />
-          ) : (
-            <div className="grid size-12 place-items-center rounded-xl border border-primary/30 bg-primary/10 text-primary">
-              <Sparkles className="size-5" aria-hidden />
-            </div>
-          )}
+          <div className="grid justify-items-center gap-1.5">
+            {business.logo_url ? (
+              <img
+                src={business.logo_url}
+                alt=""
+                className="size-12 rounded-xl border border-border bg-card object-contain p-0.5"
+              />
+            ) : (
+              <div className="grid size-12 place-items-center rounded-xl border border-primary/30 bg-primary/10 text-primary">
+                <Sparkles className="size-5" aria-hidden />
+              </div>
+            )}
+            {business.logo_url && (
+              <LogoAdjustButton
+                logoUrl={business.logo_url}
+                businessId={business.id}
+                label="Adjust"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+              />
+            )}
+          </div>
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge

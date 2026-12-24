@@ -113,26 +113,26 @@ describe("self-hosted direct Razorpay client", () => {
 describe("self-hosted cron authentication", () => {
   it("rejects missing secret, bad token, and accepts current/previous CRON_SECRET", async () => {
     expect(cronSecretConfigured()).toBe(false);
-    const reqNoAuth = new Request("https://reviewgeniepro.app/api/public/jobs/wallet-sync", { method: "POST" });
+    const reqNoAuth = new Request("https://reviewgeniepro.in/api/public/jobs/wallet-sync", { method: "POST" });
     expect((await authenticateCronRequest(reqNoAuth))?.status).toBe(500);
 
     process.env["CRON_SECRET"] = "current-secret-value";
     process.env["CRON_SECRET_PREVIOUS"] = "previous-secret-value";
     expect(cronSecretConfigured()).toBe(true);
 
-    const bad = new Request("https://reviewgeniepro.app/api/public/jobs/wallet-sync", {
+    const bad = new Request("https://reviewgeniepro.in/api/public/jobs/wallet-sync", {
       method: "POST",
       headers: { Authorization: "Bearer wrong" },
     });
     expect((await authenticateCronRequest(bad))?.status).toBe(401);
 
-    const okCurr = new Request("https://reviewgeniepro.app/api/public/jobs/wallet-sync", {
+    const okCurr = new Request("https://reviewgeniepro.in/api/public/jobs/wallet-sync", {
       method: "POST",
       headers: { Authorization: "Bearer current-secret-value" },
     });
     expect(await authenticateCronRequest(okCurr)).toBeNull();
 
-    const okPrev = new Request("https://reviewgeniepro.app/api/public/jobs/wallet-sync", {
+    const okPrev = new Request("https://reviewgeniepro.in/api/public/jobs/wallet-sync", {
       method: "POST",
       headers: { Authorization: "Bearer previous-secret-value" },
     });
@@ -236,10 +236,11 @@ describe("self-hosted email configuration & OAuth callback domain", () => {
     ).rejects.toThrow(/SMTP_HOST is set without SMTP_FROM/);
   });
 
-  it("accepts reviewgeniepro.app and preserves reviewgeniepro.in OAuth callbacks", () => {
-    expect(validCallback("https://reviewgeniepro.app/api/public/oauth/google_profile/return", "google_profile")).toBe(true);
-    expect(validCallback("https://www.reviewgeniepro.app/api/public/oauth/google_profile/return", "google_profile")).toBe(true);
+  it("accepts reviewgeniepro.in OAuth callbacks and rejects reviewgeniepro.app", () => {
     expect(validCallback("https://reviewgeniepro.in/api/public/oauth/google_profile/return", "google_profile")).toBe(true);
+    expect(validCallback("https://www.reviewgeniepro.in/api/public/oauth/google_profile/return", "google_profile")).toBe(true);
+    expect(validCallback("https://reviewgeniepro.app/api/public/oauth/google_profile/return", "google_profile")).toBe(false);
+    expect(validCallback("https://www.reviewgeniepro.app/api/public/oauth/google_profile/return", "google_profile")).toBe(false);
     expect(validCallback("https://evil.example.com/api/public/oauth/google_profile/return", "google_profile")).toBe(false);
   });
 });

@@ -44,6 +44,7 @@ import {
   testAdPlatformConnection,
   verifyPrimaryDomainInstall,
 } from "@/lib/ad-tracking-admin.functions";
+import { clearAdDeliveryLogs } from "@/lib/admin-cleanup.functions";
 import { formatInr } from "@/lib/billing-rules";
 
 type IntegrationView = {
@@ -77,6 +78,7 @@ export function AdTrackingAdminPanel() {
   const retryFn = useServerFn(retryAdDelivery);
   const syncMetaFn = useServerFn(runMetaInsightsSync);
   const purgeFn = useServerFn(purgeOldAdEvents);
+  const clearDeliveryFn = useServerFn(clearAdDeliveryLogs);
   const verifyDomFn = useServerFn(verifyPrimaryDomainInstall);
 
   const [days, setDays] = useState(30);
@@ -627,7 +629,55 @@ export function AdTrackingAdminPanel() {
             </ul>
           </SectionCard>
 
-          <SectionCard title="Server-Side Conversion Delivery Logs">
+          <SectionCard
+            title="Server-Side Conversion Delivery Logs"
+            actions={
+              data.deliveries.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy === "clear-del-failed"}
+                    onClick={async () => {
+                      if (!window.confirm("Clear all failed conversion delivery logs?")) return;
+                      setBusy("clear-del-failed");
+                      try {
+                        const r = await clearDeliveryFn({ data: { mode: "failed" } });
+                        toast.success(`Cleared ${r.deleted} failed delivery log(s).`);
+                        reload();
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Clear failed
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy === "clear-del-all"}
+                    onClick={async () => {
+                      if (!window.confirm("Permanently clear ALL server-side delivery logs?")) return;
+                      setBusy("clear-del-all");
+                      try {
+                        const r = await clearDeliveryFn({ data: { mode: "all" } });
+                        toast.success(`Cleared ${r.deleted} delivery log(s).`);
+                        reload();
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Could not clear logs");
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Clear all
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          >
             <div className="overflow-x-auto">
               <table className="w-full min-w-[700px] text-left text-xs">
                 <thead className="border-b border-border text-muted-foreground">

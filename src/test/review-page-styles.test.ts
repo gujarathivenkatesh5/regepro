@@ -3,10 +3,13 @@ import { queryKeysForScope } from "@/lib/config-sync";
 import { parseJourney } from "@/lib/review-journey";
 import {
   adaptiveFlowPlan,
+  allowOneClickBypass,
   categoryDefaultStyle,
+  DEFAULT_ONE_CLICK_CONFIG,
   DEFAULT_PAGE_DESIGN,
   DEFAULT_REVIEW_PAGE_STYLE,
   detectCustomerLanguage,
+  ONE_CLICK_PRESETS_MAX,
   parsePageDesign,
   resolveActiveStyle,
   resolveReviewFor,
@@ -19,12 +22,13 @@ import { buildReviewPrompt } from "@/lib/review-prompt";
 import { DEFAULT_REVIEW_SETTINGS } from "@/lib/review-rules";
 
 describe("public review page styles registry", () => {
-  it("defines 9 distinct styles including previous Interactive Studio", () => {
-    expect(REVIEW_PAGE_STYLE_IDS).toHaveLength(9);
-    expect(REVIEW_PAGE_STYLES).toHaveLength(9);
+  it("defines 10 distinct styles including previous Interactive Studio and One-Click Review", () => {
+    expect(REVIEW_PAGE_STYLE_IDS).toHaveLength(10);
+    expect(REVIEW_PAGE_STYLES).toHaveLength(10);
     expect(REVIEW_PAGE_STYLE_IDS).toContain("studio");
+    expect(REVIEW_PAGE_STYLE_IDS).toContain("one_click");
     const ids = new Set(REVIEW_PAGE_STYLES.map((s) => s.id));
-    expect(ids.size).toBe(9);
+    expect(ids.size).toBe(10);
     for (const st of REVIEW_PAGE_STYLES) {
       expect(st.name.length).toBeGreaterThan(2);
       expect(st.description.length).toBeGreaterThan(20);
@@ -269,5 +273,57 @@ describe("public review page styles registry", () => {
     });
     expect(someonePrompt).toContain("Someone else (My mother)");
     expect(someonePrompt).toContain("NEVER claim the reviewer personally received the service");
+  });
+
+  it("supports owner-managed One-Click Review config and gates zero-selection drafts strictly to one_click", () => {
+    const legacy = parsePageDesign({});
+    expect(legacy.oneClick).toEqual(DEFAULT_ONE_CLICK_CONFIG);
+
+    const parsed = parsePageDesign({
+      style: "one_click",
+      oneClick: {
+        headline: "Instant Review",
+        subtitle: "One tap and done",
+        buttonLabel: "Write now",
+        quickVibes: ["Fast & friendly", "Fast & friendly", "  Great quality ", "V3", "V4", "V5", "V6", "V7", "V8", "V9"],
+        showOptionalDetails: false,
+        showOptionsBar: false,
+        defaultTone: "friendly",
+        defaultLength: "short",
+      },
+    });
+    expect(parsed.style).toBe("one_click");
+    expect(parsed.oneClick.headline).toBe("Instant Review");
+    expect(parsed.oneClick.quickVibes.length).toBeLessThanOrEqual(ONE_CLICK_PRESETS_MAX);
+    expect(parsed.oneClick.quickVibes[0]).toBe("Fast & friendly");
+    expect(parsed.oneClick.quickVibes[1]).toBe("Great quality");
+    expect(parsed.oneClick.showOptionalDetails).toBe(false);
+    expect(parsed.oneClick.showOptionsBar).toBe(false);
+
+    expect(allowOneClickBypass("one_click", true)).toBe(true);
+    expect(allowOneClickBypass("one_click", false)).toBe(false);
+    expect(allowOneClickBypass("classic", true)).toBe(false);
+    expect(allowOneClickBypass("quick", true)).toBe(false);
+
+    const sparsePrompt = buildReviewPrompt({
+      businessName: "Quick Cafe",
+      location: "Hyderabad",
+      businessType: "food_beverage",
+      isGenderSpecific: false,
+      reviewerGender: "" as const,
+      rating: 5,
+      serviceName: "",
+      combinedServices: "",
+      serviceType: "repeat",
+      serviceCategory: "General",
+      staff: null,
+      experience: "",
+      language: "English",
+      tone: "natural" as const,
+      length: "short" as const,
+      oneClick: true,
+    });
+    expect(sparsePrompt).toContain("ONE-CLICK GENERAL VISIT MODE (STRICT)");
+    expect(sparsePrompt).toContain("Do NOT invent specific services");
   });
 });

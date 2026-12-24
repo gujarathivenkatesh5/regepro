@@ -14,7 +14,7 @@ const ALLOWED_TYPES = new Set<AuthEmailType>([
   "reauthentication",
 ]);
 
-const ALLOWED_LINK_HOSTS = new Set(["reviewgeniepro.app", "www.reviewgeniepro.app", "reviewgeniepro.in", "www.reviewgeniepro.in"]);
+const ALLOWED_LINK_HOSTS = new Set(["reviewgeniepro.in", "www.reviewgeniepro.in"]);
 
 function authorized(request: Request): boolean {
   const secret = (process.env["INTERNAL_EMAIL_SECRET"] ?? "").trim();

@@ -6,7 +6,7 @@ describe("offline app preview safety", () => {
     expect(isPwaPreview(host)).toBe(true);
     expect(mayRegisterPwa(true, host, false, false)).toBe(false);
   });
-  it.each(["www.reviewgeniepro.in", "reviewgeniepro.app", "rudraads.lovable.app", "preview-v2--shop.example.com"])("allows published host %s", (host) => {
+  it.each(["www.reviewgeniepro.in", "reviewgeniepro.in", "rudraads.lovable.app", "preview-v2--shop.example.com"])("allows published host %s", (host) => {
     expect(mayRegisterPwa(true, host, false, false)).toBe(true);
   });
   it("refuses development, embedded preview and the explicit kill switch", () => {

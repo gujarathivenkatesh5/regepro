@@ -48,6 +48,7 @@ import {
   reviewMotionAttrs,
   type ReviewPageDesignConfig,
 } from "@/lib/review-page-styles";
+import { logoBgStyle, logoFrameClasses, logoImageStyle } from "@/lib/logo-adjust";
 import {
   actionsFor,
   checkAnswers,
@@ -221,6 +222,7 @@ function ReviewPage() {
   const [gender, setGender] = useState<Gender>("");
   const [genderAnswered, setGenderAnswered] = useState(false);
   const [showAllGenderStaff, setShowAllGenderStaff] = useState(false);
+  const [focusStaffSignal, setFocusStaffSignal] = useState(0);
   const [rating, setRating] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -259,6 +261,7 @@ function ReviewPage() {
     setGender("");
     setGenderAnswered(false);
     setShowAllGenderStaff(false);
+    setFocusStaffSignal(0);
     setRating(0);
     setDialogOpen(false);
     setLoading(false);
@@ -607,6 +610,7 @@ function ReviewPage() {
                 onClick={() => {
                   setGender(g);
                   setShowAllGenderStaff(false);
+                  setFocusStaffSignal(0);
                   setGenderAnswered(true);
                   requestAnimationFrame(() => {
                     document.getElementById("review-rating-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -642,6 +646,7 @@ function ReviewPage() {
               className="text-xs font-medium text-primary hover:underline"
               onClick={() => {
                 setShowAllGenderStaff(false);
+                setFocusStaffSignal(0);
                 setGender("");
               }}
             >
@@ -652,9 +657,22 @@ function ReviewPage() {
             <button
               type="button"
               className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-              onClick={() => setShowAllGenderStaff((v) => !v)}
+              onClick={() => {
+                if (showAllGenderStaff) {
+                  setShowAllGenderStaff(false);
+                  return;
+                }
+                setShowAllGenderStaff(true);
+                if (active === "ai_review" && actions?.aiWriter) {
+                  setFocusStaffSignal((n) => n + 1);
+                } else if (rating === 0) {
+                  toast.info("All staff unlocked — pick a rating to choose who helped you.");
+                } else {
+                  toast.info("All staff unlocked for the AI review writer.");
+                }
+              }}
             >
-              {showAllGenderStaff ? "Matched staff only" : `Show other staff (+${hiddenGenderStaffCount})`}
+              {showAllGenderStaff ? "Matched staff only" : `Other staff (+${hiddenGenderStaffCount})`}
             </button>
           )}
         </div>
@@ -732,6 +750,8 @@ function ReviewPage() {
           cardStyle={pageDesign.custom.cardStyle}
           showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
           askReviewFor={pageDesign.custom.askReviewFor}
+          oneClickConfig={pageDesign.oneClick}
+          focusStaffSignal={focusStaffSignal}
           onWrite={(v) => placeOk() && answersOk() && write(v)}
           {...(gender && hiddenGenderStaffCount > 0
             ? {
@@ -739,6 +759,11 @@ function ReviewPage() {
                   hiddenCount: hiddenGenderStaffCount,
                   showingAll: showAllGenderStaff,
                   onToggle: () => setShowAllGenderStaff((v) => !v),
+                  ...(gender === "Male"
+                    ? { genderLabel: "Men's" }
+                    : gender === "Female"
+                      ? { genderLabel: "Women's" }
+                      : {}),
                 },
               }
             : {})}
@@ -996,16 +1021,24 @@ function Shell({
         <header className="mb-6 animate-float-in text-center motion-reduce:animate-none">
           {custom.showLogo !== false && (
             <div className="relative mx-auto w-fit">
-              <span
-                aria-hidden
-                className="animate-breathe pointer-events-none absolute -inset-2 -z-10 rounded-[1.75rem] bg-primary/20 blur-md motion-reduce:hidden"
-              />
-              {business.logo_url ? (
-                <img
-                  src={business.logo_url}
-                  alt={`${business.name} logo`}
-                  className="mx-auto size-20 rounded-3xl border border-border/80 bg-card object-cover shadow-glow ring-4 ring-primary/10 transition-transform duration-300 hover:scale-[1.04] motion-reduce:transition-none sm:size-24"
+              {custom.logoShadow !== false && (
+                <span
+                  aria-hidden
+                  className="animate-breathe pointer-events-none absolute -inset-2 -z-10 rounded-[1.75rem] bg-primary/20 blur-md motion-reduce:hidden"
                 />
+              )}
+              {business.logo_url ? (
+                <div
+                  className={`${logoFrameClasses(custom)} transition-transform duration-300 hover:scale-[1.04] motion-reduce:transition-none`}
+                  style={logoBgStyle(custom.logoBg)}
+                >
+                  <img
+                    src={business.logo_url}
+                    alt={`${business.name} logo`}
+                    className="size-full"
+                    style={logoImageStyle(custom)}
+                  />
+                </div>
               ) : (
                 <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-brand text-4xl shadow-glow ring-4 ring-primary/10 transition-transform duration-300 hover:scale-[1.04] motion-reduce:transition-none sm:size-24">
                   <CategoryIcon id={t.id} className="size-10 text-primary-foreground sm:size-11" />

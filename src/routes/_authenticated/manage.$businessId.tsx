@@ -13,6 +13,7 @@ import {
   QrCode,
   SlidersHorizontal,
   Users,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/AppHeader";
@@ -335,6 +336,12 @@ function ManagePage() {
   const navigate = Route.useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickPayOpen, setQuickPayOpen] = useState(false);
+  const [payBannerDismissed, setPayBannerDismissed] = useState(false);
+  const [approvalBannerDismissed, setApprovalBannerDismissed] = useState(false);
+  useEffect(() => {
+    setPayBannerDismissed(false);
+    setApprovalBannerDismissed(false);
+  }, [businessId]);
   const { user } = useSession();
   const { data: isAdmin = false, isLoading: adminLoading } = useIsAdmin(user?.id);
   const { data: viewAs, isLoading: viewAsLoading } = useViewAs(user?.id);
@@ -548,17 +555,31 @@ function ManagePage() {
                 integrations are hidden.
               </div>
             )}
-            {data.business.account_status === "pending" && (
+            {data.business.account_status === "pending" && !approvalBannerDismissed && (
               <div
                 role="alert"
-                className="alert-clear-warning mb-4 rounded-2xl border p-3.5 text-sm"
+                className="alert-clear-warning mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-sm"
               >
-                <b>Waiting for approval.</b> You can finish setting up your business now. Your
-                public review and booking pages will go live once an admin approves your account.
+                <span>
+                  <b>Waiting for approval.</b>{" "}
+                  {isAdmin
+                    ? "Admin notice: This business is waiting for approval before its public pages go live."
+                    : "You can finish setting up your business now. Your public review and booking pages will go live once an admin approves your account."}
+                </span>
+                <div className="flex items-center gap-2">
+                  {isAdmin && (
+                    <Button asChild size="sm" variant="outline">
+                      <Link to="/admin" search={{ tab: "businesses" }}>Review in Admin</Link>
+                    </Button>
+                  )}
+                  <Button size="icon" variant="ghost" aria-label="Close approval notice" onClick={() => setApprovalBannerDismissed(true)}>
+                    <X className="size-4" />
+                  </Button>
+                </div>
               </div>
             )}
             {(() => {
-              if (viewing) return null;
+              if (viewing || payBannerDismissed) return null;
               if (pendingPayments.length > 0) {
                 return (
                   <div
@@ -566,14 +587,34 @@ function ManagePage() {
                     className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 px-4 py-2.5 text-sm"
                   >
                     <span>
-                      <b>Pending payment:</b> You have {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}. Finish paying in one click.
+                      {isAdmin ? (
+                        <><b>Admin notice:</b> {data.business.bid} has {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}.</>
+                      ) : (
+                        <><b>Pending payment:</b> You have {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}. Finish paying in one click.</>
+                      )}
                     </span>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="hero" onClick={() => setQuickPayOpen(true)}>
-                        Complete payment
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                        View plans
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isAdmin ? (
+                        <>
+                          <Button asChild size="sm" variant="outline">
+                            <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
+                          </Button>
+                          <Button size="sm" variant="glass" onClick={() => go("plan")}>
+                            Open billing
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button size="sm" variant="hero" onClick={() => setQuickPayOpen(true)}>
+                            Complete payment
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                            View plans
+                          </Button>
+                        </>
+                      )}
+                      <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                        <X className="size-4" />
                       </Button>
                     </div>
                   </div>
@@ -585,13 +626,28 @@ function ManagePage() {
                     role="status"
                     className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
                   >
-                    <span>Your paid plan period has ended. Renew now to keep all features active.</span>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
-                        Pay now
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                        View plans
+                    <span>
+                      {isAdmin
+                        ? "Admin notice: This business's paid plan period has ended."
+                        : "Your paid plan period has ended. Renew now to keep all features active."}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isAdmin ? (
+                        <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                          Open billing
+                        </Button>
+                      ) : (
+                        <>
+                          <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
+                            Pay now
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                            View plans
+                          </Button>
+                        </>
+                      )}
+                      <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                        <X className="size-4" />
                       </Button>
                     </div>
                   </div>
@@ -610,16 +666,31 @@ function ManagePage() {
                   )}
                 >
                   <span>
-                    {expired
-                      ? "Your free trial has ended. Upgrade now to keep all growth tools active."
-                      : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
+                    {isAdmin
+                      ? expired
+                        ? "Admin notice: This business's free trial has ended."
+                        : `Admin notice: This business's free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`
+                      : expired
+                        ? "Your free trial has ended. Upgrade now to keep all growth tools active."
+                        : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => setQuickPayOpen(true)}>
-                      Pay now
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                      View plans
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isAdmin ? (
+                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                        Open billing
+                      </Button>
+                    ) : (
+                      <>
+                        <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => setQuickPayOpen(true)}>
+                          Pay now
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                          View plans
+                        </Button>
+                      </>
+                    )}
+                    <Button size="icon" variant="ghost" aria-label="Close trial notice" onClick={() => setPayBannerDismissed(true)}>
+                      <X className="size-4" />
                     </Button>
                   </div>
                 </div>

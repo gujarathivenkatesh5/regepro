@@ -7,7 +7,7 @@ import { createBusiness, type NewBusiness } from "@/lib/register-business";
 import { filterActionablePendingPayments, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
+import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AppHeader } from "@/components/AppHeader";
@@ -86,7 +86,19 @@ function Dashboard() {
   const attach = useServerFn(attachReferral);
   const applyPromoFn = useServerFn(applySignupPromoCode);
   const [quickPayBizId, setQuickPayBizId] = useState<string | null>(null);
+  const [alertDismissed, setAlertDismissed] = useState(false);
   const finishing = useRef(false);
+  useEffect(() => {
+    try {
+      setAlertDismissed(window.sessionStorage.getItem(hasAdmin ? "rgp.dash.admin-alert.dismissed" : "rgp.dash.pay-alert.dismissed") === "1");
+    } catch { /* ignore */ }
+  }, [hasAdmin]);
+  const dismissAlert = () => {
+    setAlertDismissed(true);
+    try {
+      window.sessionStorage.setItem(hasAdmin ? "rgp.dash.admin-alert.dismissed" : "rgp.dash.pay-alert.dismissed", "1");
+    } catch { /* ignore */ }
+  };
   const bizIdsKey = data.map((b) => b.id).join(",");
   const { data: pendingOrders = [] } = useQuery({
     queryKey: ["dashboard-pending-payments", bizIdsKey],
@@ -141,7 +153,21 @@ function Dashboard() {
     enabled: !isLoading && data.length > 0,
     staleTime: 60_000,
   });
-  const firstPendingBizId = pendingOrders[0]?.business_id ?? null;
+  const pendingByBiz = new Map<string, number>();
+  for (const p of pendingOrders) {
+    pendingByBiz.set(p.business_id, (pendingByBiz.get(p.business_id) ?? 0) + 1);
+  }
+  // Only owners (not Master Admin "admin_access" rows) get personal payment prompts on /dashboard.
+  const ownerPendingOrders = hasAdmin
+    ? []
+    : pendingOrders.filter((p) => {
+        const b = data.find((x) => x.id === p.business_id);
+        return b && b.my_role !== "admin_access";
+      });
+  const firstPendingBizId = ownerPendingOrders[0]?.business_id ?? null;
+  const firstPendingBiz = firstPendingBizId ? data.find((b) => b.id === firstPendingBizId) : null;
+  const pendingApprovalsCount = hasAdmin ? data.filter((b) => b.account_status === "pending").length : 0;
+  const pendingPayBizCount = hasAdmin ? pendingByBiz.size : 0;
   useEffect(() => {
     if (hasAdmin || !firstPendingBizId) return;
     const key = `rgp.quickpay.dash.${firstPendingBizId}`;
@@ -243,15 +269,50 @@ function Dashboard() {
           </div>
         </div>
 
-        {firstPendingBizId && (
-          <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 p-4 text-sm">
-            <div>
-              <h2 className="font-semibold">Pending payment detected</h2>
+        {hasAdmin && !alertDismissed && (pendingApprovalsCount > 0 || pendingPayBizCount > 0) && (
+          <section role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-[var(--shadow-card)]">
+            <div className="min-w-0">
+              <h2 className="font-semibold">Admin status alerts</h2>
               <p className="text-muted-foreground">
-                You have {pendingOrders.length} unfinished plan checkout{pendingOrders.length === 1 ? "" : "s"}. Finish paying in one click without searching for Plans &amp; billing.
+                {[
+                  pendingApprovalsCount > 0
+                    ? `${pendingApprovalsCount} business${pendingApprovalsCount === 1 ? "" : "es"} pending approval`
+                    : null,
+                  pendingPayBizCount > 0
+                    ? `${pendingPayBizCount} business${pendingPayBizCount === 1 ? "" : "es"} with pending plan checkout (badged on their card)`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingApprovalsCount > 0 && (
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/admin" search={{ tab: "businesses" }}>Review approvals</Link>
+                </Button>
+              )}
+              {pendingPayBizCount > 0 && (
+                <Button asChild size="sm" variant="glass">
+                  <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
+                </Button>
+              )}
+              <Button size="icon" variant="ghost" aria-label="Close admin alerts" onClick={dismissAlert}>
+                <X className="size-4" />
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {!hasAdmin && !alertDismissed && firstPendingBizId && (
+          <section role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 p-4 text-sm">
+            <div className="min-w-0">
+              <h2 className="font-semibold">Pending payment for {firstPendingBiz?.name || firstPendingBiz?.bid || "your business"}</h2>
+              <p className="text-muted-foreground">
+                {ownerPendingOrders.length} unfinished plan checkout{ownerPendingOrders.length === 1 ? "" : "s"} ({firstPendingBiz?.bid ?? firstPendingBizId}). Open that business or complete payment in one click.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="hero" onClick={() => setQuickPayBizId(firstPendingBizId)}>
                 Complete payment
               </Button>
@@ -259,6 +320,9 @@ function Dashboard() {
                 <Link to="/manage/$businessId" params={{ businessId: firstPendingBizId }} search={{ tab: "plan" }}>
                   View plans
                 </Link>
+              </Button>
+              <Button size="icon" variant="ghost" aria-label="Close payment alert" onClick={dismissAlert}>
+                <X className="size-4" />
               </Button>
             </div>
           </section>
@@ -366,9 +430,14 @@ function Dashboard() {
                     </span>
                     <div className="text-right">
                       <p className="font-mono text-xs text-muted-foreground">{b.bid}</p>
-                      <div className="mt-1 flex justify-end gap-1">
+                      <div className="mt-1 flex flex-wrap justify-end gap-1">
                         <Badge variant="secondary">{ROLE_LABEL[b.my_role] ?? b.my_role}</Badge>
                         {b.plan_name && <Badge variant="outline">{b.plan_name}</Badge>}
+                        {(pendingByBiz.get(b.id) ?? 0) > 0 && (
+                          <Badge variant="outline" className="border-warning/60 bg-warning/10 text-warning">
+                            Pending payment ({pendingByBiz.get(b.id)})
+                          </Badge>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -417,14 +486,14 @@ function Dashboard() {
           </div>
         )}
       </main>
-      {quickPayBizId && (
+      {!hasAdmin && quickPayBizId && (
         <QuickPayDialog
           open={!!quickPayBizId}
           onOpenChange={(v) => { if (!v) setQuickPayBizId(null); }}
           businessId={quickPayBizId}
           businessName={data.find((b) => b.id === quickPayBizId)?.name || "your business"}
           reason="pending_order"
-          pendingPayments={pendingOrders.filter((p) => p.business_id === quickPayBizId)}
+          pendingPayments={ownerPendingOrders.filter((p) => p.business_id === quickPayBizId)}
         />
       )}
     </div>

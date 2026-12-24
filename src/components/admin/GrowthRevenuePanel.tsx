@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, Download, Gift, Loader2, Plus, Upload, Wallet } from "lucide-react";
+import { AlertTriangle, Download, Gift, Loader2, Plus, Share2, Trash2, Upload, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +20,9 @@ import { errorMessage } from "@/lib/db";
 import { formatInr } from "@/lib/billing-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AFFILIATE_STATUS_LABEL, affiliateTotals } from "@/lib/affiliate-rules";
-import { addAffiliate, adjustWallet, assignCouponAffiliate, decideAffiliate, decidePayoutRequest, deleteCampaign, deleteCoupons, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
+import { addAffiliate, adjustWallet, assignCouponAffiliate, clearFraudEvents, decideAffiliate, decidePayoutRequest, deleteAffiliate, deleteCampaign, deleteCoupons, deleteFraudEvent, deletePayoutRecord, deletePayoutRequest, deleteReferral, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
+import { ShareOfferDialog } from "@/components/admin/ShareOfferDialog";
+import type { OfferShareDetails } from "@/lib/offer-share";
 
 const inr = (p: number | null | undefined) => formatInr(Number(p ?? 0));
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
@@ -94,17 +96,17 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
       </TabsContent>
 
       <TabsContent value="campaigns"><Campaigns rows={data.campaigns} onDone={refresh} /></TabsContent>
-      <TabsContent value="coupons"><Coupons mode="coupon" rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
-      <TabsContent value="vouchers"><Coupons mode="voucher" rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
-      <TabsContent value="referrals"><Referrals settings={data.settings} rows={data.referrals} onDone={refresh} /></TabsContent>
+      <TabsContent value="coupons"><Coupons mode="coupon" isMasterAdmin={Boolean(data.isMasterAdmin)} rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
+      <TabsContent value="vouchers"><Coupons mode="voucher" isMasterAdmin={Boolean(data.isMasterAdmin)} rows={data.coupons} campaigns={data.campaigns} onDone={refresh} /></TabsContent>
+      <TabsContent value="referrals"><Referrals isMasterAdmin={Boolean(data.isMasterAdmin)} settings={data.settings} rows={data.referrals} onDone={refresh} /></TabsContent>
       <TabsContent value="wallet"><WalletAdmin onDone={refresh} /></TabsContent>
-      <TabsContent value="affiliates"><Affiliates affiliates={data.affiliates as Aff[]} commissions={data.commissions} payouts={data.payouts} requests={data.payoutRequests as PayReq[]} clicks={data.affiliateClicks} codes={data.affiliateCodes} referrals={data.referrals} coupons={data.coupons as CouponLite[]} minPayout={Number((data.settings as { affiliate_min_payout_paise?: number } | null)?.affiliate_min_payout_paise ?? 50000)} onDone={refresh} /></TabsContent>
+      <TabsContent value="affiliates"><Affiliates isMasterAdmin={Boolean(data.isMasterAdmin)} affiliates={data.affiliates as Aff[]} commissions={data.commissions} payouts={data.payouts} requests={data.payoutRequests as PayReq[]} clicks={data.affiliateClicks} codes={data.affiliateCodes} referrals={data.referrals} coupons={data.coupons as CouponLite[]} minPayout={Number((data.settings as { affiliate_min_payout_paise?: number } | null)?.affiliate_min_payout_paise ?? 50000)} onDone={refresh} /></TabsContent>
       <TabsContent value="attribution"><AttributionSettings /></TabsContent>
       <TabsContent value="disputes"><ReferralDisputes /></TabsContent>
       <TabsContent value="commission-rules"><CommissionRules /></TabsContent>
       <TabsContent value="affiliate-leads"><AdminAffiliateLeads /></TabsContent>
       <TabsContent value="coupon-report"><CouponReport /></TabsContent>
-      <TabsContent value="fraud"><Fraud rows={data.fraud} onDone={refresh} /></TabsContent>
+      <TabsContent value="fraud"><Fraud isMasterAdmin={Boolean(data.isMasterAdmin)} rows={data.fraud} onDone={refresh} /></TabsContent>
     </Tabs>
   );
 }
@@ -156,13 +158,14 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
 
 type CouponRow = { id: string; code: string; kind: string; benefit: string; value: number; status: string; used_count: number; total_limit: number | null; expires_at: string | null; campaign_id: string | null; batch_id: string | null; plan_ids: string[]; intervals: number[]; customer_scope: string; description?: string; max_discount_paise?: number | null; min_purchase_paise?: number; org_types?: string[]; business_ids?: string[]; countries?: string[]; starts_at?: string | null; per_business_limit?: number; recurring?: boolean; stackable?: boolean; rules?: unknown };
 const VOUCHER_KINDS = ["voucher", "gift"];
-function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | "voucher"; rows: CouponRow[]; campaigns: Campaign[]; onDone: () => void }) {
+function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mode: "coupon" | "voucher"; isMasterAdmin: boolean; rows: CouponRow[]; campaigns: Campaign[]; onDone: () => void }) {
   const rows = allRows.filter((r) => VOUCHER_KINDS.includes(r.kind) === (mode === "voucher"));
   const kinds = mode === "voucher" ? VOUCHER_KINDS : ["coupon", "corporate", "partner", "event"];
   const save = useServerFn(saveCoupon); const status = useServerFn(setCouponStatus); const del = useServerFn(deleteCoupons); const batch = useServerFn(generateCouponBatch); const imp = useServerFn(importCoupons);
   const blank = { code: "", kind: mode as string, benefit: "percent" as Benefit, value: "10", cap: "", min: "", plans: "", interval: "", scope: "any", orgTypes: "business", businesses: "", countries: "", start: "", end: "", total: "", per: "1", recurring: false, stackable: false, campaign: "", rules: "", description: "" };
   const [f, setF] = useState(blank); const [editId, setEditId] = useState<string | null>(null); const [editStatus, setEditStatus] = useState<"active" | "suspended" | "revoked">("active"); const [saving, setSaving] = useState(false); const [picked, setPicked] = useState<string[]>([]); const [csv, setCsv] = useState(""); const [filter, setFilter] = useState("");
   const [gen, setGen] = useState({ template: "", count: "100", prefix: "" });
+  const [shareOffer, setShareOffer] = useState<OfferShareDetails | null>(null);
   const loadEdit = (r: CouponRow) => {
     setEditId(r.id);
     setEditStatus((r.status === "suspended" || r.status === "revoked" ? r.status : "active"));
@@ -194,8 +197,11 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
     } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
   }
   const removeIds = (ids: string[]) => {
-    if (!confirm(`Permanently delete ${ids.length} unused code(s)? Redeemed codes are protected (revoke them instead).`)) return;
-    void del({ data: { ids } }).then((r) => {
+    const promptText = isMasterAdmin
+      ? `Permanently delete ${ids.length} code(s), including any redeemed history? A snapshot is recorded in Audit Logs.`
+      : `Permanently delete ${ids.length} unused code(s)? Redeemed codes are protected (revoke them instead).`;
+    if (!confirm(promptText)) return;
+    void del({ data: { ids, force: isMasterAdmin } }).then((r) => {
       toast.success(`Deleted ${r.deleted} code(s)${r.blocked.length ? ` · ${r.blocked.length} kept (already used)` : ""}`);
       setPicked([]); onDone();
     }).catch((e) => toast.error(errorMessage(e)));
@@ -256,19 +262,27 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
               <td className="py-1 font-mono">{r.code}</td><td>{r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`}</td>
               <td>{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td><StatusBadge value={r.status === "active" ? "active" : "inactive"} label={r.status} /></td>
               <td className="text-right space-x-1 whitespace-nowrap">
+                <Button size="sm" variant="hero" onClick={() => setShareOffer({
+                  code: r.code,
+                  title: r.description || "",
+                  valueLabel: r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`,
+                  kind: r.kind === "gift" ? "gift" : r.kind === "voucher" ? "voucher" : "coupon",
+                  expiresAt: r.expires_at,
+                })}><Share2 className="size-3.5" />Share</Button>
                 <Button size="sm" variant="ghost" onClick={() => loadEdit(r)}>Edit</Button>
                 {r.status !== "revoked" && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Revoke ${r.code}?`)) void status({ data: { ids: [r.id], status: "revoked" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>}
-                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => removeIds([r.id])}>Delete</Button>
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => removeIds([r.id])}>{isMasterAdmin && r.used_count > 0 ? "Force delete" : "Delete"}</Button>
               </td></tr>))}</tbody></table></div>
       </SectionCard>
+      <ShareOfferDialog offer={shareOffer} open={!!shareOffer} onOpenChange={(v) => { if (!v) setShareOffer(null); }} />
     </div>
   );
 }
 
 type Settings = { referral_enabled: boolean; referrer_reward_paise: number; referee_discount_paise: number; referral_min_payment_paise: number; referral_min_months: number; referral_requires_approval: boolean; referral_credit_days: number; affiliate_default_percent: number; tiers: unknown } | null;
 type ReferralRow = { id: string; status: string; reason: string; reward_paise: number; created_at: string; referred_business_id: string; referral_codes: unknown };
-function Referrals({ settings, rows, onDone }: { settings: Settings; rows: ReferralRow[]; onDone: () => void }) {
-  const save = useServerFn(saveGrowthSettings); const decide = useServerFn(decideReferral);
+function Referrals({ isMasterAdmin, settings, rows, onDone }: { isMasterAdmin: boolean; settings: Settings; rows: ReferralRow[]; onDone: () => void }) {
+  const save = useServerFn(saveGrowthSettings); const decide = useServerFn(decideReferral); const delRef = useServerFn(deleteReferral);
   const [s, setS] = useState(() => ({
     enabled: settings?.referral_enabled ?? false, reward: String((settings?.referrer_reward_paise ?? 0) / 100), discount: String((settings?.referee_discount_paise ?? 0) / 100),
     min: String((settings?.referral_min_payment_paise ?? 0) / 100), months: String(settings?.referral_min_months ?? 1), approval: settings?.referral_requires_approval ?? true,
@@ -304,8 +318,9 @@ function Referrals({ settings, rows, onDone }: { settings: Settings; rows: Refer
           return (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5 font-mono text-xs">{code}</td><td>Business #{r.referred_business_id}</td><td><StatusBadge value={r.status === "rewarded" ? "active" : r.status === "rejected" || r.status === "reversed" ? "inactive" : "pending"} label={r.status} /></td>
               <td>{r.reward_paise ? inr(r.reward_paise) : ""}</td><td className="text-xs text-muted-foreground">{r.reason}</td>
-              <td className="text-right">{r.status === "qualified" && <Button size="sm" variant="glass" onClick={() => void decide({ data: { id: r.id, approve: true, reason: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve reward</Button>}
-                {(r.status === "registered" || r.status === "qualified") && <Button size="sm" variant="ghost" onClick={() => { const why = prompt("Reason for rejecting?") ?? ""; if (why) void decide({ data: { id: r.id, approve: false, reason: why } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button>}</td></tr>);
+              <td className="text-right space-x-1 whitespace-nowrap">{r.status === "qualified" && <Button size="sm" variant="glass" onClick={() => void decide({ data: { id: r.id, approve: true, reason: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve reward</Button>}
+                {(r.status === "registered" || r.status === "qualified") && <Button size="sm" variant="ghost" onClick={() => { const why = prompt("Reason for rejecting?") ?? ""; if (why) void decide({ data: { id: r.id, approve: false, reason: why } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button>}
+                {isMasterAdmin && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`Permanently delete referral for business #${r.referred_business_id}?`)) void delRef({ data: { id: r.id } }).then(() => { toast.success("Referral deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" />Delete</Button>}</td></tr>);
         })}</tbody></table></div>
         {!rows.length && <p className="text-sm text-muted-foreground">No referrals yet.</p>}
       </SectionCard>
@@ -349,11 +364,11 @@ type Comm = { id: string; affiliate_id: string; amount_paise: number; status: st
 type Payout = { id: string; affiliate_id: string; amount_paise: number; method: string; reference: string; paid_on: string };
 type PayReq = { id: string; affiliate_id: string; amount_paise: number; method: string; payout_details: string; status: string; admin_note: string; created_at: string };
 type CouponLite = { id: string; code: string; status: string; used_count: number; affiliate_id?: string | null };
-type AffProps = { affiliates: Aff[]; commissions: Comm[]; payouts: Payout[]; requests: PayReq[]; clicks: { affiliate_id: string; total: number; last30: number }[]; codes: { code: string; affiliate_id: string | null }[]; referrals: { status: string; referral_codes: { affiliate_id: string | null } }[]; coupons: CouponLite[]; minPayout: number; onDone: () => void };
+type AffProps = { isMasterAdmin: boolean; affiliates: Aff[]; commissions: Comm[]; payouts: Payout[]; requests: PayReq[]; clicks: { affiliate_id: string; total: number; last30: number }[]; codes: { code: string; affiliate_id: string | null }[]; referrals: { status: string; referral_codes: { affiliate_id: string | null } }[]; coupons: CouponLite[]; minPayout: number; onDone: () => void };
 const PAGE = 20;
 function Affiliates(props: AffProps) {
-  const { affiliates, commissions, payouts, requests, clicks, codes, referrals, onDone } = props;
-  const decide = useServerFn(decideAffiliate); const decideC = useServerFn(decideCommissions); const pay = useServerFn(recordPayout);
+  const { isMasterAdmin, affiliates, commissions, payouts, requests, clicks, codes, referrals, onDone } = props;
+  const decide = useServerFn(decideAffiliate); const decideC = useServerFn(decideCommissions); const pay = useServerFn(recordPayout); const delAff = useServerFn(deleteAffiliate); const delPayout = useServerFn(deletePayoutRecord);
   const [q, setQ] = useState(""); const [status, setStatus] = useState("all"); const [sort, setSort] = useState("newest"); const [page, setPage] = useState(0);
   const codeOf = new Map(codes.map((c) => [c.affiliate_id, c.code]));
   const clickOf = new Map(clicks.map((c) => [c.affiliate_id, c]));
@@ -383,7 +398,26 @@ function Affiliates(props: AffProps) {
         <Stat label="Commission waiting review" value={inr(commissions.filter((c) => c.status === "pending").reduce((s, c) => s + c.amount_paise, 0))} />
         <Stat label="Paid out" value={inr(payouts.reduce((s, p) => s + p.amount_paise, 0))} />
       </div>
-      <PayoutRequests rows={requests} affiliates={affiliates} onDone={onDone} />
+      <PayoutRequests isMasterAdmin={isMasterAdmin} rows={requests} affiliates={affiliates} onDone={onDone} />
+      {payouts.length > 0 && (
+        <SectionCard title={`Recorded payouts (${payouts.length})`} description={isMasterAdmin ? "Master Admin can delete a payout record if entered by mistake (linked commissions reopen as approved)." : "History of payouts recorded outside the app."}>
+          <ul className="grid gap-1 text-sm">
+            {payouts.slice(0, 50).map((p) => {
+              const name = affiliates.find((x) => x.id === p.affiliate_id)?.name ?? "Affiliate";
+              return (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1.5">
+                  <span>{name} · {inr(p.amount_paise)} · {p.method} · Ref {p.reference} · {p.paid_on}</span>
+                  {isMasterAdmin && (
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`Delete payout record of ${inr(p.amount_paise)} for ${name}? Linked commissions will reopen as approved.`)) void delPayout({ data: { id: p.id } }).then(() => { toast.success("Payout deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>
+                      <Trash2 className="size-3.5" />Delete
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </SectionCard>
+      )}
       <div className="grid gap-4 lg:grid-cols-2"><AddAffiliate onDone={onDone} /><AffiliateCoupons coupons={props.coupons} affiliates={affiliates} minPayout={props.minPayout} onDone={onDone} /></div>
       <SectionCard title="Affiliate members" actions={<Button size="sm" variant="glass" onClick={exportCsv} disabled={!rows.length}><Download />Export</Button>}>
         <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
@@ -417,6 +451,7 @@ function Affiliates(props: AffProps) {
                   {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve {pending.length} commission(s)</Button>}
                   {pending.length > 0 && <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason for rejecting these commissions:"); if (n) void decideC({ data: { ids: pending.map((c) => c.id), approve: false, note: n } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject commission(s)</Button>}
                   {approved.length > 0 && <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Bank/UPI transfer reference for this payout (the money is sent outside the app):"); if (ref) void pay({ data: { affiliateId: a.id, commissionIds: approved.map((c) => c.id), method: "bank_transfer", reference: ref } }).then(() => { toast.success("Payout recorded"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Record payout of {inr(approved.reduce((s, c) => s + c.amount_paise, 0))}</Button>}
+                  {isMasterAdmin && <Button size="sm" variant="destructive" onClick={() => { if (confirm(`Permanently delete affiliate "${a.name}" along with all their referral codes, referrals, commissions and payout history? A snapshot is saved in Audit Logs.`)) void delAff({ data: { id: a.id } }).then(() => { toast.success("Affiliate deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" />Delete member</Button>}
                 </div>
                 {a.admin_note && <p className="mt-1 text-xs text-muted-foreground">Admin note: {a.admin_note}</p>}
               </div>);
@@ -429,16 +464,20 @@ function Affiliates(props: AffProps) {
   );
 }
 
-function PayoutRequests({ rows, affiliates, onDone }: { rows: PayReq[]; affiliates: Aff[]; onDone: () => void }) {
-  const decide = useServerFn(decidePayoutRequest);
+function PayoutRequests({ isMasterAdmin, rows, affiliates, onDone }: { isMasterAdmin: boolean; rows: PayReq[]; affiliates: Aff[]; onDone: () => void }) {
+  const decide = useServerFn(decidePayoutRequest); const delReq = useServerFn(deletePayoutRequest);
   const name = new Map(affiliates.map((a) => [a.id, a.name]));
   if (!rows.length) return null;
   return <SectionCard title="Payout requests" description="Send the money by bank transfer or UPI first, then mark it paid with the reference. Nothing is sent from the app.">
     <ul className="grid gap-1 text-sm">{rows.slice(0, 50).map((r) => <li key={r.id} className="grid gap-1 border-t border-border py-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <span className="min-w-0">{name.get(r.affiliate_id) ?? "Affiliate"} · {inr(r.amount_paise)} · {r.method.replace("_", " ")} · <span className="break-all">{r.payout_details}</span> · {new Date(r.created_at).toLocaleDateString("en-IN")}{r.status !== "requested" ? ` · ${r.status}${r.admin_note ? ` (${r.admin_note})` : ""}` : ""}</span>
-      {r.status === "requested" && <span className="flex gap-2">
-        <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Payment reference (UTR / UPI ref):"); if (ref) void decide({ data: { id: r.id, approve: true, note: "", reference: ref } }).then(() => { toast.success("Marked paid"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Mark paid</Button>
-        <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason the affiliate will see:"); if (n) void decide({ data: { id: r.id, approve: false, note: n, reference: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button></span>}
+      <span className="flex flex-wrap gap-2">
+        {r.status === "requested" && <>
+          <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Payment reference (UTR / UPI ref):"); if (ref) void decide({ data: { id: r.id, approve: true, note: "", reference: ref } }).then(() => { toast.success("Marked paid"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Mark paid</Button>
+          <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason the affiliate will see:"); if (n) void decide({ data: { id: r.id, approve: false, note: n, reference: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject</Button>
+        </>}
+        {isMasterAdmin && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm("Permanently delete this payout request?")) void delReq({ data: { id: r.id } }).then(() => { toast.success("Payout request deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" />Delete</Button>}
+      </span>
     </li>)}</ul>
   </SectionCard>;
 }
@@ -487,15 +526,27 @@ function AffiliateCoupons({ coupons, affiliates, minPayout, onDone }: { coupons:
 }
 
 type FraudRow = { id: string; kind: string; severity: string; business_id: string | null; details: unknown; resolved: boolean; created_at: string };
-function Fraud({ rows, onDone }: { rows: FraudRow[]; onDone: () => void }) {
-  const resolve = useServerFn(resolveFraud);
+function Fraud({ isMasterAdmin, rows, onDone }: { isMasterAdmin: boolean; rows: FraudRow[]; onDone: () => void }) {
+  const resolve = useServerFn(resolveFraud); const delFraud = useServerFn(deleteFraudEvent); const clearFraud = useServerFn(clearFraudEvents);
   const LABELS: Record<string, string> = { self_referral: "Tried to refer themselves", coupon_over_limit: "Coupon used beyond its limit", voucher_over_limit: "Voucher used beyond its limit", wallet_overspent: "Wallet spent twice at the same time", commission_paid_then_refunded: "Commission already paid, payment then refunded" };
   return (
-    <SectionCard title="Fraud & abuse review" description="Automatic checks: self-referral, coupon over-use, double wallet spending and refunded payments after a commission payout.">
+    <SectionCard
+      title="Fraud & abuse review"
+      description="Automatic checks: self-referral, coupon over-use, double wallet spending and refunded payments after a commission payout."
+      actions={isMasterAdmin && rows.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => { if (confirm("Clear all reviewed fraud events?")) void clearFraud({ data: { mode: "resolved" } }).then((r) => { toast.success(`Cleared ${r.deleted} reviewed event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear reviewed</Button>
+          <Button size="sm" variant="destructive" onClick={() => { if (confirm("Permanently clear ALL fraud events?")) void clearFraud({ data: { mode: "all" } }).then((r) => { toast.success(`Cleared ${r.deleted} event(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Clear all</Button>
+        </div>
+      ) : undefined}
+    >
       {rows.length ? <ul className="grid gap-1 text-sm">{rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-2 border-t border-border py-1.5"><AlertTriangle className={`size-4 ${r.severity === "high" ? "text-destructive" : "text-warning"}`} /><span className="font-medium">{LABELS[r.kind] ?? r.kind}</span>
           {r.business_id && <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span>}<span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</span>
-          {r.resolved ? <span className="ml-auto flex items-center gap-2"><StatusBadge value="active" label="Reviewed" /><Button size="sm" variant="ghost" onClick={() => void resolve({ data: { id: r.id, resolved: false } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Reopen</Button></span> : <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void resolve({ data: { id: r.id, resolved: true } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Mark reviewed</Button>}</li>))}</ul>
+          <span className="ml-auto flex items-center gap-1">
+            {r.resolved ? <><StatusBadge value="active" label="Reviewed" /><Button size="sm" variant="ghost" onClick={() => void resolve({ data: { id: r.id, resolved: false } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Reopen</Button></> : <Button size="sm" variant="ghost" onClick={() => void resolve({ data: { id: r.id, resolved: true } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Mark reviewed</Button>}
+            {isMasterAdmin && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm("Delete this fraud event?")) void delFraud({ data: { id: r.id } }).then(() => { toast.success("Event deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" /></Button>}
+          </span></li>))}</ul>
         : <p className="text-sm text-muted-foreground">Nothing flagged.</p>}
     </SectionCard>
   );

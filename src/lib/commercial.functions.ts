@@ -9,9 +9,10 @@ import { z } from "zod";
 import { marketingLimitsSchema } from "./marketing-limits";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { evaluateVoucher } from "./commercial-rules";
+import { COUPON_CODE_RE, normalizeCode } from "./growth-revenue";
 
 type Ctx = { supabase: unknown; userId: string };
-async function requireAdmin(context: Ctx) {
+async function requireAdminCtx(context: Ctx) {
   const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
   // Bound on purpose: the Cloud client reads `this.rest` inside rpc().
   const [isAdmin, canGrowth, canPay] = await Promise.all([
@@ -21,7 +22,10 @@ async function requireAdmin(context: Ctx) {
   ]);
   if (!isAdmin.data && !canGrowth.data && !canPay.data) throw new Error("Missing permission: Growth & Revenue or Change bills. The Super Admin can add it in Admin → Admin Team & Roles.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  return supabaseAdmin;
+  return { db: supabaseAdmin, isMasterAdmin: Boolean(isAdmin.data) };
+}
+async function requireAdmin(context: Ctx) {
+  return (await requireAdminCtx(context)).db;
 }
 function ok<T>(r: { data: T; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message);
@@ -31,7 +35,7 @@ function ok<T>(r: { data: T; error: { message: string } | null }): T {
 export const listCommercialHub = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const db = await requireAdmin(context);
+    const { db, isMasterAdmin } = await requireAdminCtx(context);
     const [vouchers, discounts, marketingPlans, assignments, deals, priceHistory] = await Promise.all([
       db.from("platform_vouchers").select("*").order("created_at", { ascending: false }).limit(200),
       db.from("platform_discounts").select("*").order("priority", { ascending: true }).limit(200),
@@ -41,6 +45,7 @@ export const listCommercialHub = createServerFn({ method: "GET" })
       db.from("plan_price_history").select("*").order("created_at", { ascending: false }).limit(100),
     ]);
     return {
+      isMasterAdmin,
       vouchers: ok(vouchers) ?? [],
       discounts: ok(discounts) ?? [],
       marketingPlans: ok(marketingPlans) ?? [],
@@ -54,6 +59,7 @@ export const createVouchers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
     prefix: z.string().trim().min(2).max(16).default("GIFT"),
+    customCode: z.string().trim().max(40).optional(),
     name: z.string().trim().min(1).max(120),
     voucherKind: z.enum(["gift", "compensation", "partner", "promotional"]).default("gift"),
     discountType: z.enum(["fixed", "percent"]).default("fixed"),
@@ -73,8 +79,14 @@ export const createVouchers = createServerFn({ method: "POST" })
       throw new Error("Fixed vouchers require an amount greater than 0.");
     }
     const valuePaise = Math.round(data.valueRupees * 100);
+    const cleanCustom = data.customCode ? normalizeCode(data.customCode) : "";
+    if (cleanCustom && data.count === 1 && !COUPON_CODE_RE.test(cleanCustom)) {
+      throw new Error("Custom code must be 4–40 letters, numbers or dashes.");
+    }
     const rows = Array.from({ length: data.count }, () => {
-      const code = `${data.prefix.toUpperCase()}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+      const code = cleanCustom && data.count === 1
+        ? cleanCustom
+        : `${data.prefix.toUpperCase()}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
       return {
         code,
         name: data.name,
@@ -89,8 +101,10 @@ export const createVouchers = createServerFn({ method: "POST" })
         created_by: context.userId,
       };
     });
-    const inserted = ok(await db.from("platform_vouchers").insert(rows).select("id, code"));
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.created", details: { count: rows.length, prefix: data.prefix } });
+    const insRes = await db.from("platform_vouchers").insert(rows).select("id, code");
+    if (insRes.error?.code === "23505") throw new Error("That voucher code already exists. Choose a different code.");
+    const inserted = ok(insRes);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.created", details: { count: rows.length, prefix: data.prefix, kind: data.voucherKind } });
     return { created: inserted ?? [] };
   });
 
@@ -197,14 +211,21 @@ export const setPlatformVoucherStatus = createServerFn({ method: "POST" })
 
 export const deletePlatformVoucher = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), force: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = await requireAdmin(context);
-    const cur = ok(await db.from("platform_vouchers").select("id, code, used_count").eq("id", data.id).maybeSingle());
+    const { db, isMasterAdmin } = await requireAdminCtx(context);
+    const cur = ok(await db.from("platform_vouchers").select("*").eq("id", data.id).maybeSingle());
     if (!cur) throw new Error("Voucher not found.");
-    if (cur.used_count > 0) throw new Error("This voucher has already been redeemed — revoke/archive it instead to keep financial history.");
-    ok(await db.from("platform_vouchers").delete().eq("id", data.id).eq("used_count", 0));
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.deleted", details: { id: data.id, code: cur.code } });
+    const canForce = Boolean(data.force && isMasterAdmin);
+    if (cur.used_count > 0 && !canForce) {
+      throw new Error("This voucher has already been redeemed — revoke/archive it instead, or Master Admin can force delete.");
+    }
+    ok(await db.from("platform_vouchers").delete().eq("id", data.id));
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: canForce && cur.used_count > 0 ? "voucher.force_deleted" : "voucher.deleted",
+      details: { id: data.id, code: cur.code, used_count: cur.used_count, snapshot: cur },
+    });
     return { ok: true };
   });
 
@@ -343,14 +364,18 @@ export const setMarketingPlanStatus = createServerFn({ method: "POST" })
 
 export const deleteMarketingPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().min(2).max(40) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().min(2).max(40), force: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = await requireAdmin(context);
+    const { db, isMasterAdmin } = await requireAdminCtx(context);
     const { count, error: cErr } = await db.from("business_marketing_plans").select("id", { count: "exact", head: true }).eq("marketing_plan_id", data.id);
     if (cErr) throw new Error(cErr.message);
-    if ((count ?? 0) > 0) throw new Error("Businesses are still assigned to this plan — remove those assignments or archive the plan instead.");
+    const canForce = Boolean(data.force && isMasterAdmin);
+    if ((count ?? 0) > 0 && !canForce) throw new Error("Businesses are still assigned to this plan — remove those assignments or Master Admin can force delete.");
+    if ((count ?? 0) > 0 && canForce) {
+      ok(await db.from("business_marketing_plans").delete().eq("marketing_plan_id", data.id));
+    }
     ok(await db.from("marketing_plans").delete().eq("id", data.id));
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "marketing_plan.deleted", details: { id: data.id } });
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: canForce && (count ?? 0) > 0 ? "marketing_plan.force_deleted" : "marketing_plan.deleted", details: { id: data.id, removed_assignments: count ?? 0 } });
     return { ok: true };
   });
 
@@ -426,14 +451,16 @@ export const setCustomDealStatus = createServerFn({ method: "POST" })
 
 export const deleteCustomDeal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), force: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const db = await requireAdmin(context);
-    const cur = ok(await db.from("custom_pricing_deals").select("id, title, business_id, status, used_count").eq("id", data.id).maybeSingle());
+    const { db, isMasterAdmin } = await requireAdminCtx(context);
+    const cur = ok(await db.from("custom_pricing_deals").select("*").eq("id", data.id).maybeSingle());
     if (!cur) throw new Error("Custom deal not found.");
-    if (cur.status === "used" || cur.used_count > 0) throw new Error("This deal has already been used — cancel it instead to keep billing history.");
+    const used = cur.status === "used" || cur.used_count > 0;
+    const canForce = Boolean(data.force && isMasterAdmin);
+    if (used && !canForce) throw new Error("This deal has already been used — cancel it instead, or Master Admin can force delete.");
     ok(await db.from("custom_pricing_deals").delete().eq("id", data.id));
-    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: cur.business_id, action: "custom_deal.deleted", details: { id: data.id, title: cur.title } });
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: cur.business_id, action: used && canForce ? "custom_deal.force_deleted" : "custom_deal.deleted", details: { id: data.id, title: cur.title, snapshot: cur } });
     return { ok: true };
   });
 

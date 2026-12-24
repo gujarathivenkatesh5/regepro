@@ -30,7 +30,7 @@ export const growthAdminData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { from?: string | null; to?: string | null }) => z.object({ from: z.string().datetime({ offset: true }).nullable().default(null), to: z.string().datetime({ offset: true }).nullable().default(null) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { db } = await requireGrowthAdmin(context);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
     const [settings, campaigns, coupons, referrals, affiliates, commissions, payouts, fraud, requests, clicks, affCodes, couponRedemptions, payments, wallet] = await Promise.all([
       db.from("growth_settings").select("*").eq("id", 1).maybeSingle(),
       readAllPages((from, to) => db.from("growth_campaigns").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
@@ -86,6 +86,7 @@ export const growthAdminData = createServerFn({ method: "POST" })
       affiliateNames: new Map(affiliates.map((a) => [a.id, a.name])),
     });
     return {
+      isMasterAdmin,
       overview,
       settings: settings.data,
       campaigns,
@@ -196,9 +197,10 @@ export const setCouponStatus = createServerFn({ method: "POST" })
 
 export const deleteCoupons = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { ids: string[] }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }).parse(d))
+  .inputValidator((d: { ids: string[]; force?: boolean }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500), force: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { db } = await requireGrowthAdmin(context);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    const canForce = Boolean(data.force && isMasterAdmin);
     const [{ data: rows, error: rErr }, { data: redemptions, error: rdErr }] = await Promise.all([
       db.from("coupons").select("id, code, used_count").in("id", data.ids),
       db.from("coupon_redemptions").select("coupon_id").in("coupon_id", data.ids),
@@ -209,13 +211,20 @@ export const deleteCoupons = createServerFn({ method: "POST" })
     for (const row of rows ?? []) {
       if (row.used_count > 0) usedIds.add(row.id);
     }
-    const deletable = (rows ?? []).filter((r) => !usedIds.has(r.id)).map((r) => r.id);
-    const blocked = (rows ?? []).filter((r) => usedIds.has(r.id)).map((r) => r.code);
+    const deletable = canForce ? (rows ?? []).map((r) => r.id) : (rows ?? []).filter((r) => !usedIds.has(r.id)).map((r) => r.id);
+    const blocked = canForce ? [] : (rows ?? []).filter((r) => usedIds.has(r.id)).map((r) => r.code);
     if (!deletable.length) {
-      throw new Error(`Cannot delete redeemed code(s): ${blocked.slice(0, 5).join(", ")}. Revoke them instead to preserve financial history.`);
+      throw new Error(`Cannot delete redeemed code(s): ${blocked.slice(0, 5).join(", ")}. Revoke them instead, or Master Admin can force delete.`);
+    }
+    if (canForce) {
+      fail((await db.from("coupon_redemptions").delete().in("coupon_id", deletable)).error);
     }
     fail((await db.from("coupons").delete().in("id", deletable)).error);
-    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.coupons_deleted", details: { deleted: deletable.length, blocked: blocked.length } });
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: canForce ? "growth.coupons_force_deleted" : "growth.coupons_deleted",
+      details: { deleted: deletable.length, blocked: blocked.length, forced: canForce, codes: (rows ?? []).map((r) => r.code).slice(0, 50) },
+    });
     return { deleted: deletable.length, blocked };
   });
 
@@ -568,4 +577,115 @@ export const resolveFraud = createServerFn({ method: "POST" })
     fail((await db.from("fraud_events").update({ resolved: data.resolved, resolved_by: data.resolved ? context.userId : null }).eq("id", data.id)).error);
     await db.from("audit_logs").insert({ actor_id: context.userId, action: data.resolved ? "growth.fraud_reviewed" : "growth.fraud_reopened", details: { id: data.id } });
     return { ok: true };
+  });
+
+/** Master Admin permanent delete helpers for affiliates, referrals, commissions, payouts, requests & fraud logs.
+ *  Every delete requires `has_role('admin')` via caller's JWT and writes a full JSON snapshot to audit_logs first. */
+async function requireMasterGrowthAdmin(context: { supabase: unknown; userId: string }) {
+  const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+  if (!isMasterAdmin) throw new Error("Only Master Admin can permanently delete these records.");
+  return db;
+}
+
+export const deleteAffiliate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: aff, error: affErr } = await db.from("affiliates").select("*").eq("id", data.id).maybeSingle();
+    fail(affErr);
+    if (!aff) throw new Error("Affiliate member not found.");
+    const [{ data: refCodes, error: rcErr }, { count: commCount }, { count: payCount }, { count: reqCount }] = await Promise.all([
+      db.from("referral_codes").select("id, code").eq("affiliate_id", data.id),
+      db.from("affiliate_commissions").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
+      db.from("payout_records").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
+      db.from("affiliate_payout_requests").select("id", { count: "exact", head: true }).eq("affiliate_id", data.id),
+    ]);
+    fail(rcErr);
+    const codeIds = (refCodes ?? []).map((r) => r.id);
+    // Clear ON DELETE RESTRICT references cleanly before deleting the affiliate record.
+    fail((await db.from("affiliate_commissions").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_payout_requests").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("payout_records").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("coupons").update({ affiliate_id: null }).eq("affiliate_id", data.id)).error);
+    if (codeIds.length > 0) {
+      fail((await db.from("platform_referrals").delete().in("code_id", codeIds)).error);
+      fail((await db.from("referral_codes").delete().in("id", codeIds)).error);
+    }
+    fail((await db.from("affiliates").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "growth.affiliate_force_deleted",
+      details: { affiliate: aff, removed: { codes: codeIds.length, commissions: commCount ?? 0, payouts: payCount ?? 0, requests: reqCount ?? 0 } },
+    });
+    return { ok: true };
+  });
+
+export const deleteReferral = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: row, error: rErr } = await db.from("platform_referrals").select("*").eq("id", data.id).maybeSingle();
+    fail(rErr);
+    if (!row) throw new Error("Referral not found.");
+    fail((await db.from("affiliate_commissions").update({ referral_id: null }).eq("referral_id", data.id)).error);
+    fail((await db.from("platform_referrals").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.referred_business_id, action: "growth.referral_deleted", details: { snapshot: row } });
+    return { ok: true };
+  });
+
+export const deletePayoutRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: row, error: rErr } = await db.from("affiliate_payout_requests").select("*").eq("id", data.id).maybeSingle();
+    fail(rErr);
+    if (!row) throw new Error("Payout request not found.");
+    fail((await db.from("affiliate_payout_requests").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_request_deleted", details: { snapshot: row } });
+    return { ok: true };
+  });
+
+export const deletePayoutRecord = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: row, error: rErr } = await db.from("payout_records").select("*").eq("id", data.id).maybeSingle();
+    fail(rErr);
+    if (!row) throw new Error("Payout record not found.");
+    fail((await db.from("affiliate_commissions").update({ payout_id: null }).eq("payout_id", data.id)).error);
+    fail((await db.from("affiliate_payout_requests").update({ payout_id: null }).eq("payout_id", data.id)).error);
+    fail((await db.from("payout_records").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.payout_record_deleted", details: { snapshot: row } });
+    return { ok: true };
+  });
+
+export const deleteFraudEvent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: row, error: rErr } = await db.from("fraud_events").select("*").eq("id", data.id).maybeSingle();
+    fail(rErr);
+    if (!row) throw new Error("Fraud event not found.");
+    fail((await db.from("fraud_events").delete().eq("id", data.id)).error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_event_deleted", details: { snapshot: row } });
+    return { ok: true };
+  });
+
+export const clearFraudEvents = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { mode: "resolved" | "all" }) => z.object({ mode: z.enum(["resolved", "all"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    let q = db.from("fraud_events").delete({ count: "exact" });
+    if (data.mode === "resolved") q = q.eq("resolved", true);
+    else q = q.not("id", "is", null);
+    const { count, error } = await q;
+    fail(error);
+    await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_events_cleared", details: { mode: data.mode, deleted: count ?? 0 } });
+    return { deleted: count ?? 0 };
   });

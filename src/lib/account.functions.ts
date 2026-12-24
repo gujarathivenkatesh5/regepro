@@ -3,7 +3,20 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { createPublicClient } from "./public-client.server";
-import { signedInByEmailLink, isEmailIdentifier, normalizeMobile, passwordStrongEnough, signInServiceDown, SIGN_IN_UNAVAILABLE, tempPasswordExpired } from "./account-rules";
+import {
+  formatMobileFromLoginEmail,
+  isEmailIdentifier,
+  isMobileLoginEmail,
+  isValidWalletMobile,
+  mobileLoginEmail,
+  normalizeMobile,
+  normalizeMobileWithDialCode,
+  passwordStrongEnough,
+  signedInByEmailLink,
+  signInServiceDown,
+  SIGN_IN_UNAVAILABLE,
+  tempPasswordExpired,
+} from "./account-rules";
 
 const WRONG = "Wrong email/mobile number or password.";
 
@@ -22,34 +35,25 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveLoginByMobile } = await import("./mobile-auth.server");
     const ip = getRequestHeader("cf-connecting-ip") ?? getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+    const isEmail = isEmailIdentifier(data.identifier);
+    const normalizedId = isEmail ? data.identifier.toLowerCase() : normalizeMobile(data.identifier);
     const { data: allowed, error: rateErr } = await supabaseAdmin.rpc("allow_login_attempt", {
-      _key_hash: await sha256(`${ip}|${data.identifier.toLowerCase()}`),
+      _key_hash: await sha256(`${ip}|${normalizedId}`),
     });
     if (rateErr != null) throw new Error(SIGN_IN_UNAVAILABLE);
     if (allowed !== true) throw new Error("Too many sign-in attempts. Please wait 15 minutes and try again.");
 
-    let email = data.identifier.toLowerCase();
-    if (!isEmailIdentifier(data.identifier)) {
-      const { data: acc, error: accError } = await supabaseAdmin
-        .from("owner_accounts")
-        .select("login_email")
-        .eq("mobile", normalizeMobile(data.identifier))
-        .maybeSingle();
-      // A failed lookup is a service problem, never proof that the number is unknown.
-      if (accError) throw new Error(SIGN_IN_UNAVAILABLE);
-      if (acc) email = acc.login_email;
-      else {
-        const { data: staff, error: staffError } = await supabaseAdmin
-          .from("staff_members")
-          .select("login_email")
-          .eq("login_mobile", normalizeMobile(data.identifier))
-          .neq("login_email", "")
-          .limit(1);
-        if (staffError) throw new Error(SIGN_IN_UNAVAILABLE);
-        if (!staff?.[0]) throw new Error(WRONG);
-        email = staff[0].login_email;
+    let email = normalizedId;
+    if (!isEmail) {
+      let resolved: Awaited<ReturnType<typeof resolveLoginByMobile>>;
+      try {
+        resolved = await resolveLoginByMobile(supabaseAdmin, normalizedId);
+      } catch {
+        throw new Error(SIGN_IN_UNAVAILABLE);
       }
+      email = resolved?.email ?? mobileLoginEmail(normalizedId);
     }
 
     const { data: auth, error } = await createPublicClient().auth.signInWithPassword({ email, password: data.password });
@@ -69,6 +73,7 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
     const { data: staffLogin } = await supabaseAdmin
       .from("staff_members")
       .select("must_change_password, temp_password_expires_at")
+      .is("deleted_at", null)
       .eq("login_email", email)
       .eq("must_change_password", true)
       .limit(1);
@@ -139,4 +144,108 @@ export const clearMyTemporaryPassword = createServerFn({ method: "POST" })
     if (ownerUpd.error || staffUpd.error) throw new Error("Couldn't clear the temporary-password status. Please try again.");
     await supabaseAdmin.from("audit_logs").insert({ actor_id: context.userId, action: "account.password_reset_by_email" });
     return { ok: true };
+  });
+
+/** Returns the caller's synced email & mobile login identifiers across owner, staff, and auth metadata. */
+export const getMyLoginIdentifiers = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [authUser, ownerRow, staffRow] = await Promise.all([
+      supabaseAdmin.auth.admin.getUserById(context.userId),
+      supabaseAdmin.from("owner_accounts").select("mobile, login_email").eq("user_id", context.userId).maybeSingle(),
+      supabaseAdmin.from("staff_members").select("login_mobile").eq("user_id", context.userId).is("deleted_at", null).neq("login_mobile", "").limit(1),
+    ]);
+    const authEmail = (authUser.data.user?.email ?? String((context.claims as { email?: string }).email ?? "")).toLowerCase();
+    const metaRaw = String((authUser.data.user?.user_metadata as Record<string, unknown> | undefined)?.["wallet_mobile"] ?? "");
+    const fromOwner = ownerRow.data?.mobile ? normalizeMobile(ownerRow.data.mobile) : "";
+    const fromStaff = staffRow.data?.[0]?.login_mobile ? normalizeMobile(staffRow.data[0].login_mobile) : "";
+    const fromMeta = metaRaw ? normalizeMobile(metaRaw) : "";
+    const fromSynthetic = isMobileLoginEmail(authEmail)
+      ? (formatMobileFromLoginEmail(authEmail) ?? "").replace(/\D/g, "")
+      : "";
+    const mobile = fromOwner || fromStaff || fromMeta || fromSynthetic;
+    return {
+      loginEmail: authEmail,
+      realEmail: isMobileLoginEmail(authEmail) ? "" : authEmail,
+      mobile,
+      isMobileOnlyEmail: isMobileLoginEmail(authEmail),
+      requiresPasswordConfirm: !signedInByEmailLink(context.claims),
+    };
+  });
+
+/**
+ * Safely links or updates a mobile number on the signed-in user's existing account so they can
+ * sign in with either email OR mobile number across /auth and /wallet.
+ * Never allows taking over a number bound to another account.
+ */
+export const linkMobileToMyAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        mobile: z.string().trim().min(7).max(30),
+        dialCode: z.string().trim().regex(/^\d{1,4}$/).default("91"),
+        currentPassword: z.string().max(200).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const normalized = normalizeMobileWithDialCode(data.mobile, data.dialCode);
+    if (!isValidWalletMobile(normalized)) {
+      throw new Error("Enter a valid mobile number (with country code).");
+    }
+
+    const email = String((context.claims as { email?: string }).email ?? "").toLowerCase();
+    if (isMobileLoginEmail(email)) {
+      throw new Error("Your login email is already tied to your mobile number. Ask an admin to change it.");
+    }
+    if (!signedInByEmailLink(context.claims)) {
+      if (!data.currentPassword) {
+        throw new Error("Enter your current password to confirm linking this mobile number.");
+      }
+      if (!email) throw new Error("This account has no email address.");
+      const check = await createPublicClient().auth.signInWithPassword({ email, password: data.currentPassword });
+      if (check.error) {
+        if (signInServiceDown(check.error)) throw new Error(SIGN_IN_UNAVAILABLE);
+        throw new Error("Your current password is not correct.");
+      }
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { mobileInUseByOther, syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
+    const clash = await mobileInUseByOther(supabaseAdmin, normalized, context.userId);
+    if (clash) {
+      throw new Error("This mobile number is already linked to another account. Contact support if it belongs to you.");
+    }
+
+    const [{ data: ownerRow }, ownerUpd, staffUpd] = await Promise.all([
+      supabaseAdmin.from("owner_accounts").select("user_id, business_id").eq("user_id", context.userId).maybeSingle(),
+      supabaseAdmin
+        .from("owner_accounts")
+        .update({ mobile: normalized, updated_at: new Date().toISOString() })
+        .eq("user_id", context.userId),
+      supabaseAdmin
+        .from("staff_members")
+        .update({ login_mobile: normalized })
+        .eq("user_id", context.userId)
+        .is("deleted_at", null),
+    ]);
+    if (ownerUpd.error) {
+      if (ownerUpd.error.code === "23505") {
+        throw new Error("This mobile number is already linked to another owner account.");
+      }
+      throw new Error("Couldn't save your mobile number right now. Please try again.");
+    }
+    if (staffUpd.error) {
+      throw new Error("Couldn't sync your mobile number to your staff login. Please try again.");
+    }
+    await syncAuthWalletMobileMeta(supabaseAdmin, context.userId, normalized);
+    await supabaseAdmin.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: ownerRow?.business_id ?? null,
+      action: "account.mobile_linked",
+      details: { mobile_suffix: normalized.slice(-4) },
+    });
+    return { ok: true, mobile: normalized };
   });

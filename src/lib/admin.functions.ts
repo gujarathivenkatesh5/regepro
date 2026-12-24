@@ -7,6 +7,7 @@ import {
   isMobileLoginEmail,
   isValidMobile,
   mobileLoginEmail,
+  mobileLookupVariants,
   normalizeMobile,
   passwordStrongEnough,
   TEMP_PASSWORD_DAYS,
@@ -63,10 +64,11 @@ async function findClash(admin: AdminDb, email: string, mobile: string, exceptUs
     if (rows.length < pageSize) break;
   }
   if (mobile) {
+    const variants = mobileLookupVariants(mobile);
     const { data: byMobile, error: mobileErr } = await admin
       .from("owner_accounts")
       .select("user_id, business_id")
-      .eq("mobile", mobile);
+      .in("mobile", variants);
     if (mobileErr) throw new Error(`Couldn't check existing owner mobile numbers: ${mobileErr.message}`);
     const m = (byMobile ?? []).find((r) => r.user_id !== exceptUserId);
     if (m) return m.business_id;
@@ -109,6 +111,7 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const admin = await adminClient(context);
+    const { findExistingAuthUser, resolveLoginByMobile, syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
     const mobile = data.owner.mobile ? normalizeMobile(data.owner.mobile) : "";
     const email = data.owner.email || mobileLoginEmail(mobile);
 
@@ -120,12 +123,66 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
       throw new Error(`This email or mobile already has an owner login (business #${clash}). Link extra businesses with the “Owner email” field instead.`);
     }
 
+    // If an auth user already exists by email or mobile (e.g. wallet signup or self-registered user),
+    // link that existing account cleanly without overwriting its password!
+    let existingAuth = await findExistingAuthUser(admin, email);
+    if (!existingAuth && mobile) {
+      const resolved = await resolveLoginByMobile(admin, mobile);
+      if (resolved?.email) existingAuth = await findExistingAuthUser(admin, resolved.email);
+    }
+
+    if (existingAuth) {
+      const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email: existingAuth.email });
+      if (link.error) throw new Error("Couldn't link this owner to the business. Please try again.");
+      const { data: ownAcc } = await admin
+        .from("owner_accounts")
+        .select("user_id, mobile, business_id")
+        .eq("user_id", existingAuth.id)
+        .maybeSingle();
+      if (!ownAcc) {
+        await admin.from("owner_accounts").insert({
+          user_id: existingAuth.id,
+          business_id: data.businessId,
+          full_name: data.owner.fullName || String(existingAuth.userMetadata["full_name"] ?? ""),
+          login_email: existingAuth.email,
+          mobile,
+          must_change_password: false,
+          temp_password_expires_at: null,
+          credentials_delivered: true,
+        });
+      } else if (mobile && !ownAcc.mobile) {
+        await admin.from("owner_accounts").update({ mobile, updated_at: new Date().toISOString() }).eq("user_id", existingAuth.id);
+      }
+      if (mobile) {
+        await syncAuthWalletMobileMeta(admin, existingAuth.id, mobile);
+      }
+      await writeAuditLog(admin, {
+        actor_id: context.userId,
+        business_id: data.businessId,
+        action: "owner.linked_existing_account",
+        details: { email: existingAuth.email, mobile },
+      });
+      return {
+        linkedExisting: true,
+        loginEmail: existingAuth.email,
+        mobile,
+        password: null as string | null,
+        emailSent: false,
+        emailError: null as string | null,
+        emailProvider: null as string | null,
+        fallbackUsed: false,
+      };
+    }
+
     const password = data.password || generateTempPassword();
     const created = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: data.owner.fullName },
+      user_metadata: {
+        full_name: data.owner.fullName,
+        ...(mobile ? { wallet_mobile: `+${mobile}` } : {}),
+      },
     });
 
     if (created.error || !created.data.user) {
@@ -273,6 +330,14 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
     if (upd.error) throw new Error("Couldn't save the updated owner details. Please try again.");
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
     if (link.error) throw new Error("Owner details were saved, but updating business access failed. Please try again.");
+    // Keep user_metadata.wallet_mobile and active staff login_mobile synced so email & mobile login always match.
+    const { syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
+    await syncAuthWalletMobileMeta(admin, acc.user_id, mobile);
+    await admin
+      .from("staff_members")
+      .update({ login_mobile: mobile, ...(email !== acc.login_email.toLowerCase() ? { login_email: email } : {}) })
+      .eq("user_id", acc.user_id)
+      .is("deleted_at", null);
     await writeAuditLog(admin, {
       actor_id: context.userId,
       business_id: data.businessId,

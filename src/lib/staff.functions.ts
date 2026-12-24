@@ -56,13 +56,17 @@ export const createStaffLogin = createServerFn({ method: "POST" })
     if (staff.user_id) throw new Error("This person already has a login.");
     const mobile = data.mobile ? normalizeMobile(data.mobile) : "";
     const loginEmail = data.email || mobileLoginEmail(mobile);
+    const { findExistingAuthUser, resolveLoginByMobile, syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
     const password = data.password || generateTempPassword();
 
     const created = await admin.auth.admin.createUser({
       email: loginEmail,
       password,
       email_confirm: true,
-      user_metadata: { full_name: staff.full_name },
+      user_metadata: {
+        full_name: staff.full_name,
+        ...(mobile ? { wallet_mobile: `+${mobile}` } : {}),
+      },
     });
 
     if (created.error || !created.data.user) {
@@ -71,27 +75,48 @@ export const createStaffLogin = createServerFn({ method: "POST" })
         console.error("createStaffLogin failed", created.error?.message);
         throw new Error("Couldn't create the login. Please check the details and try again.");
       }
-      // Existing account: link it, never touch its password.
+      // Existing account (email, owner, staff, or mobile-only wallet account): link it, never touch its password.
       let existingId: string | null = null;
-      const { data: s } = await admin.from("staff_members").select("user_id").eq("login_email", loginEmail).not("user_id", "is", null).limit(1);
-      existingId = s?.[0]?.user_id ?? null;
+      let existingEmail = loginEmail;
+      const authHit = await findExistingAuthUser(admin, loginEmail);
+      if (authHit) {
+        existingId = authHit.id;
+        existingEmail = authHit.email;
+      }
+      if (!existingId && mobile) {
+        const resolved = await resolveLoginByMobile(admin, mobile);
+        if (resolved?.userId) {
+          existingId = resolved.userId;
+          existingEmail = resolved.email;
+        }
+      }
       if (!existingId) {
-        const { data: o } = await admin.from("owner_accounts").select("user_id").eq("login_email", loginEmail).maybeSingle();
+        const { data: s } = await admin.from("staff_members").select("user_id, login_email").is("deleted_at", null).eq("login_email", loginEmail).not("user_id", "is", null).limit(1);
+        existingId = s?.[0]?.user_id ?? null;
+        if (s?.[0]?.login_email) existingEmail = s[0].login_email;
+      }
+      if (!existingId) {
+        const { data: o } = await admin.from("owner_accounts").select("user_id, login_email").eq("login_email", loginEmail).maybeSingle();
         existingId = o?.user_id ?? null;
+        if (o?.login_email) existingEmail = o.login_email;
       }
       if (existingId) {
-        const up = await admin.from("staff_members").update({ user_id: existingId, status: "active", login_email: loginEmail, login_mobile: mobile }).eq("id", staff.id);
+        const up = await admin
+          .from("staff_members")
+          .update({ user_id: existingId, status: "active", login_email: existingEmail, login_mobile: mobile })
+          .eq("id", staff.id);
         if (up.error) throw new Error("That account is already linked to this business.");
+        if (mobile) await syncAuthWalletMobileMeta(admin, existingId, mobile);
       } else if (data.email) {
         // A self-registered account: the email link connects them (now if confirmed, otherwise when they confirm).
-        await admin.from("staff_members").update({ email: data.email }).eq("id", staff.id);
+        await admin.from("staff_members").update({ email: data.email, login_mobile: mobile }).eq("id", staff.id);
       } else {
         throw new Error("That mobile number already has a login that can't be linked here.");
       }
-      await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: staff.business_id, action: "staff.login_linked", details: { name: staff.full_name } });
+      await admin.from("audit_logs").insert({ actor_id: context.userId, business_id: staff.business_id, action: "staff.login_linked", details: { name: staff.full_name, mobile } });
       return {
         linkedExisting: true,
-        loginEmail,
+        loginEmail: existingEmail,
         mobile,
         password: null as string | null,
         emailSent: false,

@@ -252,3 +252,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/29-full-wal
   echo "[migrate] Applying full Customer Wallet Management patch (all 4 wallet types, hold/active/delete)..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/29-full-wallet-management.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/30-mobile-login-account-sync.sql" ]]; then
+  echo "[migrate] Applying mobile login lookup & existing account sync patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/30-mobile-login-account-sync.sql" >/dev/null
+fi

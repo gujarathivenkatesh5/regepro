@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -44,8 +44,9 @@ import { AppearanceSettings } from "@/components/theme/AppearanceSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { useOwnerAccount, usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { useWorkplaces } from "@/hooks/use-workplaces";
-import { changeMyPassword } from "@/lib/account.functions";
+import { changeMyPassword, getMyLoginIdentifiers, linkMobileToMyAccount } from "@/lib/account.functions";
 import { isMobileLoginEmail, passwordStrongEnough } from "@/lib/account-rules";
+import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 
 export const Route = createFileRoute("/_authenticated/account")({
   staticData: { sitemap: false },
@@ -83,9 +84,20 @@ function AccountPage() {
   const { data: access } = usePlatformAccess(user?.id);
   const qc = useQueryClient();
   const changePw = useServerFn(changeMyPassword);
+  const loadIds = useServerFn(getMyLoginIdentifiers);
+  const linkMobileFn = useServerFn(linkMobileToMyAccount);
   const { data: workplaces = [] } = useWorkplaces();
+  const { data: loginIds } = useQuery({
+    queryKey: ["my-login-identifiers", user?.id],
+    enabled: !!user?.id,
+    queryFn: () => loadIds(),
+  });
 
   const [tab, setTab] = useState("security");
+  const [linkCountryIso, setLinkCountryIso] = useState("IN");
+  const [linkMobile, setLinkMobile] = useState("");
+  const [linkPassword, setLinkPassword] = useState("");
+  const [linkingMobile, setLinkingMobile] = useState(false);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [next2, setNext2] = useState("");
@@ -95,13 +107,45 @@ function AccountPage() {
   const [signingOut, setSigningOut] = useState(false);
 
   const forced = !!account?.must_change_password || workplaces.some((w) => w.must_change_password);
-  const loginEmail = account?.login_email ?? user?.email ?? "";
+  const loginEmail = loginIds?.loginEmail || account?.login_email || user?.email || "";
   const visibleEmail = !isMobileLoginEmail(loginEmail) ? loginEmail : "";
+  const syncedMobile = loginIds?.mobile || account?.mobile || "";
   const displayName =
     account?.full_name ||
-    (visibleEmail ? visibleEmail.split("@")[0] : account?.mobile ? `+${account.mobile}` : "Account");
+    (visibleEmail ? visibleEmail.split("@")[0] : syncedMobile ? `+${syncedMobile}` : "Account");
   const isAdmin = !!access?.master;
   const activeTab = forced ? "security" : tab;
+  const linkDialCode = ALL_COUNTRY_OPTIONS.find((c) => c.iso === linkCountryIso)?.dialCode ?? "91";
+
+  async function submitLinkMobile(e: FormEvent) {
+    e.preventDefault();
+    if (!linkMobile.trim()) {
+      toast.error("Enter a mobile number to link.");
+      return;
+    }
+    setLinkingMobile(true);
+    try {
+      const res = await linkMobileFn({
+        data: {
+          mobile: linkMobile.trim(),
+          dialCode: linkDialCode,
+          currentPassword: linkPassword,
+        },
+      });
+      toast.success(`Mobile number +${res.mobile} linked and synced with your account.`);
+      setLinkMobile("");
+      setLinkPassword("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["my-login-identifiers"] }),
+        qc.invalidateQueries({ queryKey: ["owner-account"] }),
+        qc.invalidateQueries({ queryKey: ["workplaces"] }),
+      ]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not link mobile number.");
+    } finally {
+      setLinkingMobile(false);
+    }
+  }
 
   const hasLen = next.length >= 8;
   const hasLetter = /[A-Za-z]/.test(next);
@@ -281,18 +325,72 @@ function AccountPage() {
                     onCopy={() => copyValue(visibleEmail, "Email")}
                   />
                 )}
-                {account?.mobile && (
+                {syncedMobile && (
                   <DetailRow
-                    label="Login mobile"
-                    value={`+${account.mobile}`}
+                    label="Login mobile (synced)"
+                    value={`+${syncedMobile}`}
                     icon={<Phone className="size-3.5 text-muted-foreground" />}
-                    onCopy={() => copyValue(`+${account.mobile}`, "Mobile number")}
+                    onCopy={() => copyValue(`+${syncedMobile}`, "Mobile number")}
                   />
                 )}
-                {account && (
+                {loginIds && !loginIds.isMobileOnlyEmail && (
+                  <form
+                    onSubmit={(e) => void submitLinkMobile(e)}
+                    className="space-y-2.5 rounded-xl border border-border/80 bg-muted/30 p-3"
+                  >
+                    <p className="text-xs font-semibold text-foreground">
+                      {syncedMobile ? "Update linked mobile number" : "Link a mobile number"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Sign in with either your email or mobile number using the same account and password.
+                    </p>
+                    <div className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-2">
+                      <select
+                        aria-label="Country dial code"
+                        className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                        value={linkCountryIso}
+                        onChange={(e) => setLinkCountryIso(e.target.value)}
+                      >
+                        {ALL_COUNTRY_OPTIONS.map((c) => (
+                          <option key={c.iso} value={c.iso}>
+                            {c.iso} (+{c.dialCode})
+                          </option>
+                        ))}
+                      </select>
+                      <Input
+                        type="tel"
+                        inputMode="tel"
+                        placeholder={linkCountryIso === "IN" ? "98765 43210" : "Phone number"}
+                        value={linkMobile}
+                        onChange={(e) => setLinkMobile(e.target.value)}
+                        className="h-9"
+                      />
+                    </div>
+                    {loginIds.requiresPasswordConfirm && (
+                      <Input
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Current password to confirm"
+                        value={linkPassword}
+                        onChange={(e) => setLinkPassword(e.target.value)}
+                        className="h-9"
+                      />
+                    )}
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      disabled={linkingMobile || !linkMobile.trim()}
+                      className="w-full"
+                    >
+                      {linkingMobile ? <Loader2 className="size-3.5 animate-spin" /> : <Phone className="size-3.5" />}
+                      {syncedMobile ? "Update & sync mobile" : "Link & sync mobile"}
+                    </Button>
+                  </form>
+                )}
+                {loginIds?.isMobileOnlyEmail && (
                   <p className="rounded-xl border border-border/70 bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-                    To update your login email or mobile number, contact your ReviewGeniePro admin —
-                    this protects your account from unauthorized changes.
+                    This account signs in using your mobile number. Contact your ReviewGeniePro admin to attach a real email or change the number.
                   </p>
                 )}
               </CardContent>

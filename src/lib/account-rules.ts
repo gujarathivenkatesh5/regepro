@@ -6,10 +6,25 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 /** Mobile numbers are stored as digits with country code; a bare 10-digit Indian number gets 91 in front. */
 export function normalizeMobile(input: string): string {
-  const digits = input.replace(/\D/g, "");
+  const trimmed = input.trim();
+  let digits = trimmed.replace(/\D/g, "");
+  if (trimmed.startsWith("00") && digits.length > 2) digits = digits.slice(2);
   if (digits.length === 10) return `91${digits}`;
   if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
   return digits;
+}
+
+/** Exact legacy formats to match when searching older owner/staff rows for a normalized mobile. */
+export function mobileLookupVariants(input: string): string[] {
+  const norm = normalizeMobile(input);
+  if (!norm) return [];
+  const set = new Set<string>([norm, `+${norm}`]);
+  if (norm.startsWith("91") && norm.length === 12) {
+    const local = norm.slice(2);
+    set.add(local);
+    set.add(`0${local}`);
+  }
+  return [...set];
 }
 
 export function isValidMobile(input: string): boolean {

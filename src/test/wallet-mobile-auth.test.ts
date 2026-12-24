@@ -3,15 +3,35 @@ import {
   formatMobileFromLoginEmail,
   isValidWalletMobile,
   mobileLoginEmail,
+  mobileLookupVariants,
+  normalizeMobile,
   normalizeMobileWithDialCode,
 } from "@/lib/account-rules";
 
 describe("wallet mobile number helpers", () => {
-  it("normalizes Indian mobiles identically with default dial code 91", () => {
+  it("normalizes Indian mobiles consistently across normalizeMobile and dial code helpers", () => {
+    expect(normalizeMobile("9876543210")).toBe("919876543210");
+    expect(normalizeMobile("098765 43210")).toBe("919876543210");
+    expect(normalizeMobile("+91 98765-43210")).toBe("919876543210");
+    expect(normalizeMobile("00919876543210")).toBe("919876543210");
+    expect(normalizeMobile("00447911123456")).toBe("447911123456");
     expect(normalizeMobileWithDialCode("9876543210", "91")).toBe("919876543210");
     expect(normalizeMobileWithDialCode("098765 43210", "91")).toBe("919876543210");
     expect(normalizeMobileWithDialCode("+91 98765-43210", "91")).toBe("919876543210");
     expect(normalizeMobileWithDialCode("00919876543210", "91")).toBe("919876543210");
+  });
+
+  it("produces safe lookup variants for legacy Indian and international formats", () => {
+    expect(mobileLookupVariants("+91 98765 43210")).toEqual([
+      "919876543210",
+      "+919876543210",
+      "9876543210",
+      "09876543210",
+    ]);
+    expect(mobileLookupVariants("00447911123456")).toEqual([
+      "447911123456",
+      "+447911123456",
+    ]);
   });
 
   it("normalizes international numbers using selected dial code or typed + prefix", () => {

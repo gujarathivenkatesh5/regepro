@@ -26,6 +26,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
   const [busy, setBusy] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState("");
+  const [rejectedCode, setRejectedCode] = useState<{ code: string; message: string } | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const couponBoxRef = useRef<HTMLElement | null>(null);
   const prefilledRef = useRef(false);
@@ -81,14 +82,33 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
   }
   const preview = useServerFn(previewPlanPrices);
   const options = plans.flatMap((p) => ([1, 12] as const).filter((m) => { try { return planChargePaise(p, m) > 0; } catch { return false; } }).map((m) => ({ plan: p.id, months: m })));
+  const previewCoupon = coupon && rejectedCode?.code !== coupon ? coupon : "";
   const prices = useQuery({
-    queryKey: ["plan-prices", businessId, coupon, useWallet, options.map((o) => `${o.plan}-${o.months}`).join(",")],
-    queryFn: () => preview({ data: { businessId, items: options, ...(coupon ? { couponCode: coupon } : {}), useWallet } }),
-    enabled: options.length > 0, retry: false,
+    queryKey: ["plan-prices", businessId, previewCoupon, useWallet, options.map((o) => `${o.plan}-${o.months}`).join(",")],
+    queryFn: () => preview({ data: { businessId, items: options, ...(previewCoupon ? { couponCode: previewCoupon } : {}), useWallet } }),
+    enabled: options.length > 0, retry: false, refetchOnWindowFocus: false, staleTime: 5 * 60_000,
   });
+  const serverCouponMsg = previewCoupon ? prices.data?.find((x) => x.couponMessage)?.couponMessage ?? null : null;
+  useEffect(() => {
+    if (!previewCoupon || !serverCouponMsg) return;
+    if (serverCouponMsg === "This code doesn't exist" || serverCouponMsg.startsWith("Too many wrong codes")) {
+      setRejectedCode({ code: previewCoupon, message: serverCouponMsg });
+      if (serverCouponMsg === "This code doesn't exist") {
+        try {
+          if (storedPromoCode(window.localStorage) === previewCoupon) clearPromoCode(window.localStorage);
+        } catch { /* ignore */ }
+      }
+    }
+  }, [previewCoupon, serverCouponMsg]);
   const priceFor = (plan: string, months: number) => prices.data?.find((x) => x.plan === plan && x.months === months);
-  const hasAppliedCode = Boolean(prices.data?.some((x) => x.couponId || x.voucherId));
-  const couponNote = coupon ? (prices.error ? errorMessage(prices.error) : prices.data?.find((x) => x.couponMessage)?.couponMessage ?? (hasAppliedCode ? `Offer code ${coupon} applied — deducted before Razorpay checkout` : null)) : null;
+  const hasAppliedCode = Boolean(previewCoupon && prices.data?.some((x) => x.couponId || x.voucherId));
+  const couponNote = coupon
+    ? (rejectedCode?.code === coupon
+      ? rejectedCode.message
+      : prices.error
+        ? errorMessage(prices.error)
+        : serverCouponMsg ?? (hasAppliedCode ? `Offer code ${coupon} applied — deducted before Razorpay checkout` : null))
+    : null;
 
   async function check(paymentId: string) {
     try {
@@ -133,6 +153,7 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       <OffersCard
         businessId={businessId}
         onCheckoutCode={(c) => {
+          setRejectedCode(null);
           setCouponInput(c);
           setCoupon(c);
           couponBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -162,8 +183,8 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       {plans.length > 0 && <section ref={couponBoxRef} className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4 text-sm">
         <div className="grid gap-1"><label htmlFor="bt-coupon" className="font-medium">Offer, coupon or voucher code</label>
           <div className="flex flex-wrap gap-2"><Input id="bt-coupon" className="w-48" placeholder="WELCOME20 or GIFT-XXXX" value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
-            <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => setCoupon(couponInput.trim().toUpperCase())}>Apply</Button>
-            {coupon && <Button variant="ghost" onClick={() => { setCoupon(""); setCouponInput(""); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>Remove</Button>}</div></div>
+            <Button variant="glass" disabled={couponInput.trim().length < 4} onClick={() => { setRejectedCode(null); setCoupon(couponInput.trim().toUpperCase()); }}>Apply</Button>
+            {coupon && <Button variant="ghost" onClick={() => { setRejectedCode(null); setCoupon(""); setCouponInput(""); try { clearPromoCode(window.localStorage); } catch { /* ignore */ } }}>Remove</Button>}</div></div>
         {(prices.data?.[0]?.walletAvailablePaise ?? 0) > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} />Use wallet credit ({formatInr(prices.data?.[0]?.walletAvailablePaise ?? 0)} available)</label>}
         {couponNote && <p className={`basis-full text-xs ${hasAppliedCode ? "text-primary font-medium" : "text-destructive"}`}>{couponNote}</p>}
         {(prices.data?.[0]?.autoDiscountPaise ?? 0) > 0 && <p className="basis-full text-xs text-primary font-medium">Automatic offer applied: {prices.data?.[0]?.autoDiscountNames.join(", ") || "Active discount"} — deducted before Razorpay checkout.</p>}

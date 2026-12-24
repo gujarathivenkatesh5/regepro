@@ -137,6 +137,7 @@ export function QuickPayDialog({
   const [selectedPlan, setSelectedPlan] = useState<string>("");
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState("");
+  const [rejectedCode, setRejectedCode] = useState<{ code: string; message: string } | null>(null);
   const [useWallet, setUseWallet] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const prefilledRef = useRef(false);
@@ -233,11 +234,12 @@ export function QuickPayDialog({
       .map((m) => ({ plan: p.id, months: m })),
   );
 
+  const previewCoupon = coupon && rejectedCode?.code !== coupon ? coupon : "";
   const prices = useQuery({
     queryKey: [
       "plan-prices",
       businessId,
-      coupon,
+      previewCoupon,
       useWallet,
       options.map((o) => `${o.plan}-${o.months}`).join(","),
     ],
@@ -246,13 +248,27 @@ export function QuickPayDialog({
         data: {
           businessId,
           items: options,
-          ...(coupon ? { couponCode: coupon } : {}),
+          ...(previewCoupon ? { couponCode: previewCoupon } : {}),
           useWallet,
         },
       }),
     enabled: open && options.length > 0,
     retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 5 * 60_000,
   });
+  const serverCouponMsg = previewCoupon ? prices.data?.find((x) => x.couponMessage)?.couponMessage ?? null : null;
+  useEffect(() => {
+    if (!previewCoupon || !serverCouponMsg) return;
+    if (serverCouponMsg === "This code doesn't exist" || serverCouponMsg.startsWith("Too many wrong codes")) {
+      setRejectedCode({ code: previewCoupon, message: serverCouponMsg });
+      if (serverCouponMsg === "This code doesn't exist") {
+        try {
+          if (storedPromoCode(window.localStorage) === previewCoupon) clearPromoCode(window.localStorage);
+        } catch { /* ignore */ }
+      }
+    }
+  }, [previewCoupon, serverCouponMsg]);
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ["manage", businessId] });
@@ -277,12 +293,14 @@ export function QuickPayDialog({
   const refD = quote?.referralPaise ?? 0;
   const walD = quote?.walletPaise ?? 0;
   const hasBreakdown = credit > 0 || autoD > 0 || codeD > 0 || refD > 0 || walD > 0;
-  const hasAppliedCode = Boolean(prices.data?.some((x) => x.couponId || x.voucherId));
+  const hasAppliedCode = Boolean(previewCoupon && prices.data?.some((x) => x.couponId || x.voucherId));
   const couponNote = coupon
-    ? prices.error
-      ? errorMessage(prices.error)
-      : prices.data?.find((x) => x.couponMessage)?.couponMessage ??
-        (hasAppliedCode ? `Offer ${coupon} applied — deducted before Razorpay checkout` : null)
+    ? rejectedCode?.code === coupon
+      ? rejectedCode.message
+      : prices.error
+        ? errorMessage(prices.error)
+        : serverCouponMsg ??
+          (hasAppliedCode ? `Offer ${coupon} applied — deducted before Razorpay checkout` : null)
     : null;
   const connected = !!ready?.ready;
 
@@ -512,7 +530,10 @@ export function QuickPayDialog({
                 size="sm"
                 variant="glass"
                 disabled={couponInput.trim().length < 4}
-                onClick={() => setCoupon(couponInput.trim().toUpperCase())}
+                onClick={() => {
+                  setRejectedCode(null);
+                  setCoupon(couponInput.trim().toUpperCase());
+                }}
               >
                 Apply
               </Button>
@@ -521,6 +542,7 @@ export function QuickPayDialog({
                   size="sm"
                   variant="ghost"
                   onClick={() => {
+                    setRejectedCode(null);
                     setCoupon("");
                     setCouponInput("");
                     try {

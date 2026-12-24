@@ -67,12 +67,19 @@ export async function priceCheckout(
   let voucherPaise = 0;
   let couponMessage: string | null = null;
   const code = input.couponCode ? normalizeCode(input.couponCode) : "";
+  let codeNotFound = false;
+  let rateLimited = false;
 
   if (code) {
     const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true })
       .eq("business_id", input.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
-    if ((failed ?? 0) >= MAX_FAILED_CODES_PER_HOUR) throw new Error("Too many wrong codes. Please try again in an hour.");
+    if ((failed ?? 0) >= MAX_FAILED_CODES_PER_HOUR) {
+      rateLimited = true;
+      couponMessage = "Too many wrong codes. Please try again in an hour.";
+    }
+  }
 
+  if (code && !rateLimited) {
     const { data: row, error: couponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
     if (couponErr) throw new Error(`Couldn't check coupon code: ${couponErr.message}`);
     if (row) {
@@ -109,6 +116,7 @@ export async function priceCheckout(
       if (voucherErr) throw new Error(`Couldn't check voucher code: ${voucherErr.message}`);
 
       if (!vRow) {
+        codeNotFound = true;
         couponMessage = "This code doesn't exist";
       } else if (vRow.created_by && vRow.created_by === input.userId) {
         couponMessage = "You can't use a voucher you created";
@@ -148,7 +156,9 @@ export async function priceCheckout(
         }
       }
     }
-    if (input.recordAttempt !== false) {
+    // Only count genuinely non-existent codes as wrong attempts so existing ineligible or
+    // creator-owned codes never lock out checkout previews.
+    if (input.recordAttempt !== false && (coupon || voucherRow || codeNotFound)) {
       await sa.from("coupon_attempts").insert({ business_id: input.businessId, user_id: input.userId, ok: !!(coupon || voucherRow) });
     }
   }

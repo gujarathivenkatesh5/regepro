@@ -50,8 +50,8 @@ async function executeCouponBenefit(
     .eq("used_count", c.used_count);
   if (c.total_limit !== null) reserveQuery = reserveQuery.lt("used_count", c.total_limit);
   const { data: reserved, error: resErr } = await reserveQuery.select("id, used_count").maybeSingle();
-  if (resErr) { await record(false); throw new Error(resErr.message); }
-  if (!reserved) { await record(false); throw new Error("This code was just redeemed or reached its limit. Please try again."); }
+  if (resErr) throw new Error(resErr.message);
+  if (!reserved) throw new Error("This code was just redeemed or reached its limit. Please try again.");
   const releaseSlot = () => sa.from("coupons").update({ used_count: Math.max(0, reserved.used_count - 1) }).eq("id", c.id).eq("used_count", reserved.used_count);
 
   try {
@@ -123,7 +123,6 @@ async function executeCouponBenefit(
     return { benefit, value: Number(c.value) };
   } catch (e) {
     await releaseSlot();
-    await record(false);
     throw e;
   }
 }
@@ -152,7 +151,7 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
           max_uses: vRow.max_uses, used_count: vRow.used_count,
           target_business_id: vRow.target_business_id, expires_at: vRow.expires_at,
         }, 100_000, data.businessId);
-        if (!ev.valid) { await record(false); throw new Error(ev.reason ?? "This voucher cannot be used right now."); }
+        if (!ev.valid) throw new Error(ev.reason ?? "This voucher cannot be used right now.");
         const label = vRow.discount_type === "percent" ? `${Number(vRow.percent_value ?? 0)}% off at checkout` : `${formatInr(Number(vRow.remaining_paise))} off at checkout`;
         await record(true);
         return { benefit: "checkout_discount", value: 0, checkoutCode: vRow.code, label };
@@ -184,7 +183,7 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
       businessId: data.businessId, orgType: "business", groupIds: (links ?? []).map((l) => l.group_id), country: biz?.country ?? "India",
       planId: null, months: null, amountPaise: null, paidPayments: paid ?? 0, referred: !!referral, renewal: (paid ?? 0) > 0, usedByBusiness: usedMine ?? 0, usedTotal: usedTotal ?? 0,
     }, false);
-    if (!ok.ok) { await record(false); throw new Error(ok.reason); }
+    if (!ok.ok) throw new Error(ok.reason);
     return executeCouponBenefit(sa, data.businessId, context.userId, c, record);
   });
 
@@ -222,7 +221,7 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
         businessId: data.businessId, orgType: "business", groupIds: (links ?? []).map((l) => l.group_id), country: biz?.country ?? "India",
         planId: null, months: null, amountPaise: null, paidPayments: paid ?? 0, referred: !!referral, renewal: (paid ?? 0) > 0, usedByBusiness: usedMine ?? 0, usedTotal: usedTotal ?? 0,
       }, false);
-      if (!ok.ok) { await record(false); return { mode: "ignored", code, reason: ok.reason }; }
+      if (!ok.ok) return { mode: "ignored", code, reason: ok.reason };
       const applied = await executeCouponBenefit(sa, data.businessId, context.userId, c, record);
       return { mode: "redeemed", code: c.code, benefit: applied.benefit, value: applied.value };
     }
@@ -237,7 +236,7 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
       max_uses: vRow.max_uses, used_count: vRow.used_count,
       target_business_id: vRow.target_business_id, expires_at: vRow.expires_at,
     }, 100_000, data.businessId);
-    if (!ev.valid) { await record(false); return { mode: "ignored", code, reason: ev.reason ?? "Voucher not eligible" }; }
+    if (!ev.valid) return { mode: "ignored", code, reason: ev.reason ?? "Voucher not eligible" };
     const label = vRow.discount_type === "percent" ? `${Number(vRow.percent_value ?? 0)}% off plan payment` : `${formatInr(Number(vRow.remaining_paise))} voucher discount`;
     return { mode: "checkout", code: vRow.code, benefit: vRow.discount_type, label };
   });

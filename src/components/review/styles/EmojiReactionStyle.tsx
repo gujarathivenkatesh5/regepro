@@ -9,6 +9,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const REACTIONS = [
@@ -112,24 +113,7 @@ export function EmojiReactionStyle({ s }: { s: ReviewWriterState }) {
         </fieldset>
       )}
 
-      {s.dynamicAspects.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Extra details (optional)
-          </legend>
-          <div className="flex flex-wrap gap-1.5">
-            {s.dynamicAspects.map((a) => {
-              const on = s.pickedAspects.includes(a.label);
-              return (
-                <button key={a.id} type="button" aria-pressed={on} onClick={() => s.toggleAspect(a.label)} className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}>
-                  <Sparkles className={cn("size-3", on ? "text-primary" : "opacity-60")} aria-hidden />
-                  <span>{a.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
+      <HighlightsSection s={s} compact initialCount={10} />
 
       {staff.length > 0 && (
         <fieldset className="grid gap-2">

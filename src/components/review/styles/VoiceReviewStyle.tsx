@@ -1,6 +1,6 @@
 // Style 7: Voice Review — speech-first experience with editable transcript and seamless text fallback.
 import { useEffect, useState } from "react";
-import { Check, Keyboard, Mic, Plus, Sparkles } from "lucide-react";
+import { Check, Keyboard, Mic, Sparkles } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { VoiceInput } from "@/components/manage/VoiceInput";
@@ -8,6 +8,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
@@ -109,30 +110,7 @@ export function VoiceReviewStyle({ s }: { s: ReviewWriterState }) {
         </fieldset>
       )}
 
-      {s.dynamicAspects.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {s.copy.aspectsPrompt}
-          </legend>
-          <div className="flex flex-wrap gap-1.5">
-            {s.dynamicAspects.map((a) => {
-              const on = s.pickedAspects.includes(a.label);
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => s.toggleAspect(a.label)}
-                  className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
-                >
-                  {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
-                  <span>{a.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
+      <HighlightsSection s={s} compact initialCount={10} />
 
       {staff.length > 0 && (
         <fieldset className="grid gap-2">

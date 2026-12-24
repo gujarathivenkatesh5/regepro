@@ -421,12 +421,15 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const allowedDynamic = resolveDynamicAspects({
       businessType: business.business_type,
       industryCategory: bizMeta.industryCategory || business.industry_category,
+      industrySubcategory: business.industry_subcategory,
+      industryItem: business.industry_item,
+      customSubcategory: business.custom_subcategory,
       selectedServices: picked,
       selectedSubServices: subServices,
       ownerChecklist: checklist.filter(
         (c) => !c.service_id || picked.some((s) => s.id === c.service_id),
       ),
-      maxItems: 9,
+      maxItems: 24,
     });
     const dynamicTicked = verifiedDynamicAspects(data.experienceAspects, allowedDynamic);
     const ticked = [...new Set([...dbTicked, ...dynamicTicked])];

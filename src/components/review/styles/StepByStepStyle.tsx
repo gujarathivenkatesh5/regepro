@@ -24,6 +24,7 @@ import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickOptionsStrip, SelectedStaffDetails, StaffSpecialistToggle, WriteDraftButton } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 type StepId = "services" | "highlights" | "team" | "express";
@@ -41,7 +42,6 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
   const cardTopRef = useRef<HTMLDivElement>(null);
   const [showAllServices, setShowAllServices] = useState(false);
   const [showAllChecklist, setShowAllChecklist] = useState(false);
-  const [showAllAspects, setShowAllAspects] = useState(false);
 
   const stepOrder = useMemo<StepId[]>(() => {
     const list: StepId[] = [];
@@ -92,8 +92,6 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
   const hiddenServicesCount = Math.max(0, s.matchingServices.length - visibleServiceCards.length);
   const shownChecklistItems = showAllChecklist ? s.visibleChecklist : s.visibleChecklist.slice(0, 8);
   const hiddenChecklistCount = Math.max(0, s.visibleChecklist.length - shownChecklistItems.length);
-  const shownAspects = showAllAspects ? s.dynamicAspects : s.dynamicAspects.slice(0, 6);
-  const hiddenAspectsCount = Math.max(0, s.dynamicAspects.length - shownAspects.length);
 
   const stepMeta: Record<StepId, { label: string; done: boolean }> = {
     services: { label: "What you got", done: s.serviceIds.length > 0 },
@@ -320,27 +318,7 @@ export function StepByStepStyle({ s }: { s: ReviewWriterState }) {
               </div>
             )}
 
-            {s.dynamicAspects.length > 0 && (
-              <div className="grid gap-2.5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{s.copy.aspectsPrompt}</p>
-                <div className="flex flex-wrap gap-2">
-                  {shownAspects.map((a) => {
-                    const on = s.pickedAspects.includes(a.label);
-                    return (
-                      <button key={a.id} type="button" aria-pressed={on} onClick={() => s.toggleAspect(a.label)} className={cn(chipBase, on ? chipOn : chipOff)}>
-                        {on ? <Check className="size-3.5 text-primary" aria-hidden /> : <Plus className="size-3.5 text-primary/70" aria-hidden />}
-                        <span>{a.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {(hiddenAspectsCount > 0 || showAllAspects) && s.dynamicAspects.length > 6 && (
-                  <button type="button" onClick={() => setShowAllAspects((v) => !v)} className="justify-self-start text-xs font-medium text-primary hover:underline">
-                    {showAllAspects ? "Fewer highlights" : `More highlights (+${hiddenAspectsCount})`}
-                  </button>
-                )}
-              </div>
-            )}
+            <HighlightsSection s={s} initialCount={10} />
 
           </>
         )}

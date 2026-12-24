@@ -5,15 +5,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MAX_AI_LOG_RETENTION_DAYS, MIN_AI_LOG_RETENTION_DAYS } from "./log-rules";
-import { deletionVerified, storageRemovalCounts } from "./deletion-rules";
+import { deletionVerified } from "./deletion-rules";
+import { removeBusinessBucketFiles, type CleanupStorageBucket } from "./storage-cleanup.server";
 import type { UntypedDbClient } from "./untyped-db";
 
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
-type StorageBucket = {
-  remove: (paths: string[]) => PromiseLike<{ error: { message: string } | null }>;
-  list: (path?: string, options?: { limit?: number }) => PromiseLike<{ data: Array<{ name: string }> | null; error: { message: string } | null }>;
-};
-type AnyDb = UntypedDbClient & { storage: { from: (bucket: string) => StorageBucket } };
+type AnyDb = UntypedDbClient & { storage: { from: (bucket: string) => CleanupStorageBucket } };
 
 async function perm(context: { supabase: unknown }, p: string) {
   const { data } = await (context.supabase as Rpc).rpc("has_platform_permission", { _perm: p });
@@ -50,27 +47,27 @@ export const forcePurgeBusiness = createServerFn({ method: "POST" })
       const { error: rmError } = await db.storage.from("hr-documents").remove(chunk);
       if (rmError) filesLeft += chunk.length;
     }
-    let receiptsLeft = 0; let receiptsRemoved = 0;
-    const { data: receipts, error: receiptListError } = await db.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
-    const receiptPaths = ((receipts ?? []) as { name: string }[]).map((f) => `${data.businessId}/${f.name}`);
-    if (receiptPaths.length) {
-      const { error: recError } = await db.storage.from("finance-receipts").remove(receiptPaths);
-      const outcome = storageRemovalCounts(receiptPaths.length, recError);
-      receiptsLeft = outcome.left; receiptsRemoved = outcome.removed;
-    }
+    const [receipts, designAssets] = await Promise.all([
+      removeBusinessBucketFiles(db, "finance-receipts", data.businessId),
+      removeBusinessBucketFiles(db, "design-assets", data.businessId),
+    ]);
     // Verify nothing came back.
     const verification = await db.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
+    const totalFilesLeft = filesLeft + receipts.left + designAssets.left;
     return {
       reference: r.reference ?? "",
       verified: deletionVerified(verification),
-      hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft + receiptsLeft === 0,
+      hrAndReceiptCleanupVerified: filesLeft === 0 && receipts.verified,
+      designAssetsRemoved: designAssets.removed,
+      designAssetsLeft: designAssets.left,
+      designAssetsCleanupVerified: designAssets.verified,
       qrRetired: r.qr_retired ?? 0,
       aiLogsCleared: r.ai_logs_cleared ?? 0,
       aiKeysRevoked: r.ai_keys_revoked ?? 0,
       credentialsRevoked: r.credentials_revoked ?? 0,
       bypassedWindow: !!r.bypassed_window,
-      filesRemoved: paths.length - filesLeft + receiptsRemoved,
-      filesLeft: filesLeft + receiptsLeft,
+      filesRemoved: paths.length - filesLeft + receipts.removed + designAssets.removed,
+      filesLeft: totalFilesLeft,
     };
   });
 

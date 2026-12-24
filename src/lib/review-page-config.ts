@@ -6,6 +6,12 @@
 // Zero hardcoded fake offerings: customers only ever see what the business actually configured.
 
 import type { BusinessTypeId } from "./business-types";
+import {
+  getCategoryLibrary,
+  UNIVERSAL_SERVICE_VARIANT_RULES,
+  type HighlightGroup,
+  type LibraryHighlight,
+} from "./highlight-library";
 import type { ChecklistItem, ServiceItem, StaffMember } from "./review-rules";
 
 export type DynamicAspectOption = {
@@ -997,80 +1003,129 @@ function ruleMatchesBusinessType(rule: ServiceTriggeredAspectRule, businessType:
 export function resolveDynamicAspects(input: {
   businessType?: string | null | undefined;
   industryCategory?: string | null | undefined;
+  industrySubcategory?: string | null | undefined;
+  industryItem?: string | null | undefined;
+  customSubcategory?: string | null | undefined;
   selectedServices?: readonly ServiceItem[] | null | undefined;
   selectedSubServices?: readonly string[] | null | undefined;
   ownerChecklist?: readonly ChecklistItem[] | null | undefined;
   maxItems?: number;
 }): DynamicAspectOption[] {
+  const activeOwner = (input.ownerChecklist ?? []).filter((c) => c.enabled);
   const ownerSections = new Set(
-    (input.ownerChecklist ?? []).filter((c) => c.enabled).map((c) => c.section.trim().toLowerCase()),
+    activeOwner.map((c) => c.section.trim().toLowerCase()),
   );
-  // If the owner already set up a full custom checklist (4+ items), prefer theirs directly.
-  const activeOwnerCount = (input.ownerChecklist ?? []).filter((c) => c.enabled).length;
-  if (activeOwnerCount >= 4) return [];
+  const ownerLabels = new Set(
+    activeOwner.map((c) => c.label.trim().toLowerCase()),
+  );
+  const activeOwnerCount = activeOwner.length;
 
   const bt = (input.businessType ?? "").trim().toLowerCase();
   const cat = (input.industryCategory ?? "").trim().toLowerCase();
 
-  let base: readonly DynamicAspectOption[] =
-    (CATEGORY_ASPECTS as Record<string, readonly DynamicAspectOption[]>)[bt] ??
-    CATEGORY_ASPECTS.custom;
-  if (cat === "sports_fitness_wellness") {
-    base = [
-      aspect("Training & Facility", "Supportive trainers & guidance"),
-      aspect("Training & Facility", "Clean equipment & space"),
-      aspect("Training & Facility", "Well-maintained atmosphere"),
-      aspect("Experience", "Flexible timings & easy check-in"),
-      aspect("Experience", "Motivating environment"),
-    ];
-  } else if (cat === "transport_logistics_delivery") {
-    base = [
-      aspect("Delivery & Care", "Safe handling of items"),
-      aspect("Delivery & Care", "On-time pickup & delivery"),
-      aspect("Communication", "Clear tracking & updates"),
-      aspect("Communication", "Polite & helpful crew"),
-    ];
-  } else if (cat === "electronics_technology_retail") {
-    base = CATEGORY_ASPECTS.retail_ecommerce;
-  }
+  // Structured universal library across all 50 categories and 28 base business types,
+  // stably sorted so highest-relevance attributes appear first.
+  const base: readonly LibraryHighlight[] = [...getCategoryLibrary(cat, bt)].sort(
+    (a, b) => (b.priority ?? 1) - (a.priority ?? 1),
+  );
 
-  const chosenText = [
+  const chosenTokens = [
     ...(input.selectedServices ?? []).flatMap((s) => [s.name, s.description]),
     ...(input.selectedSubServices ?? []),
-  ].join(" ");
+    input.industrySubcategory ?? "",
+    input.industryItem ?? "",
+    input.customSubcategory ?? "",
+  ]
+    .map((x) => x.replace(/_/g, " ").trim())
+    .filter(Boolean);
+  const chosenText = chosenTokens.join(" ");
 
   const max = input.maxItems ?? 9;
-  const maxTriggered = Math.min(6, Math.max(0, max - 3));
+  const maxTriggered = activeOwnerCount >= 4 ? max : Math.max(0, max - Math.min(4, Math.floor(max / 3)));
+
+  // Score and rank matched variant/service rules so:
+  // - Exact clinical/service rules (SERVICE_TRIGGERED_ASPECTS) stay first for tight specificity.
+  // - Shared highlights (e.g. Edited Photographs, Digital Photo Gallery, Premium Photo Album)
+  //   appear once and get boosted when shared across multiple selected services/variants.
   const triggered: DynamicAspectOption[] = [];
   if (chosenText.trim()) {
-    const matched = SERVICE_TRIGGERED_ASPECTS.filter(
+    const legacyMatched = SERVICE_TRIGGERED_ASPECTS.filter(
       (rule) => ruleMatchesBusinessType(rule, bt) && rule.match.test(chosenText),
     );
-    // Round-robin across matched rules so picking 2 services (e.g. RCT + Crown or Biryani + Takeaway)
-    // surfaces concise words from each without crowding out the rest or creating a bulk list.
-    for (let idx = 0; triggered.length < maxTriggered; idx++) {
+    const variantMatched = UNIVERSAL_SERVICE_VARIANT_RULES.filter((rule) => {
+      if (rule.allowTypes?.length && bt && !rule.allowTypes.includes(bt as BusinessTypeId)) return false;
+      if (rule.excludeTypes?.length && bt && rule.excludeTypes.includes(bt as BusinessTypeId)) return false;
+      return rule.match.test(chosenText);
+    }).sort((a, b) => b.priority - a.priority);
+
+    // 1. Round-robin exact SERVICE_TRIGGERED_ASPECTS first (preserves tight clinical/service order).
+    const hitLimit = Math.min(maxTriggered, max <= 9 ? Math.min(6, maxTriggered) : maxTriggered);
+    const pushedKeys = new Set<string>();
+    const pushUnique = (opt: DynamicAspectOption) => {
+      const k = opt.label.trim().toLowerCase();
+      if (ownerLabels.has(k) || pushedKeys.has(k)) return false;
+      pushedKeys.add(k);
+      triggered.push({ id: opt.id, label: opt.label, section: opt.section });
+      return true;
+    };
+
+    for (let idx = 0; triggered.length < hitLimit; idx++) {
       let added = false;
-      for (const rule of matched) {
+      for (const rule of legacyMatched) {
         const opt = rule.options[idx];
         if (!opt) continue;
-        triggered.push(opt);
-        added = true;
-        if (triggered.length >= maxTriggered) break;
+        if (pushUnique(opt)) added = true;
+        if (triggered.length >= hitLimit) break;
       }
       if (!added) break;
     }
+
+    // 2. Merge UNIVERSAL_SERVICE_VARIANT_RULES ranked by rule priority + cross-variant sharing count.
+    if (variantMatched.length > 0 && triggered.length < maxTriggered) {
+      const scored = new Map<string, { opt: LibraryHighlight; score: number }>();
+      for (const rule of variantMatched) {
+        for (const opt of rule.options) {
+          const k = opt.label.trim().toLowerCase();
+          if (ownerLabels.has(k) || pushedKeys.has(k)) continue;
+          const prev = scored.get(k);
+          const pts = rule.priority * 2 + (opt.priority ?? 1);
+          if (prev) {
+            // Boost items shared across multiple matched services/variants (e.g. Photo Album / Edited Photos).
+            prev.score += pts + 3;
+          } else {
+            scored.set(k, { opt, score: pts });
+          }
+        }
+      }
+      const rankedVariants = [...scored.values()].sort((a, b) => b.score - a.score);
+      // When max <= 9 (compact mode), avoid letting variant rules push out base highlights or leak
+      // unrelated dental words (only append variant highlights when legacy rules didn't already fill).
+      const allowAppend = max > 9 || legacyMatched.length === 0;
+      if (allowAppend) {
+        for (const { opt } of rankedVariants) {
+          if (triggered.length >= maxTriggered) break;
+          pushUnique(opt);
+        }
+      }
+    }
   }
+
+  // When the owner already built a custom checklist (4+ items), defer to it if nothing service-specific
+  // matched; otherwise add the unique service-triggered highlights for what the customer picked so
+  // "What stood out?" adapts dynamically instead of showing the exact same static list every time.
+  if (activeOwnerCount >= 4 && triggered.length === 0) return [];
 
   const seen = new Set<string>();
   const out: DynamicAspectOption[] = [];
-  // Service-triggered aspects appear first so choosing e.g. RCT/Braces/Album/Delivery surfaces the most specific chips.
-  for (const item of [...triggered, ...base]) {
-    if (ownerSections.has(item.section.trim().toLowerCase())) continue;
+  const cap = input.maxItems === undefined && triggered.length === 0 ? Math.min(6, max) : max;
+  const source: readonly DynamicAspectOption[] = activeOwnerCount >= 4 ? triggered : [...triggered, ...base];
+  for (const item of source) {
+    if (activeOwnerCount < 4 && ownerSections.has(item.section.trim().toLowerCase())) continue;
     const key = item.label.trim().toLowerCase();
-    if (seen.has(key)) continue;
+    if (ownerLabels.has(key) || seen.has(key)) continue;
     seen.add(key);
-    out.push(item);
-    if (out.length >= max) break;
+    out.push({ id: item.id, label: item.label, section: item.section as HighlightGroup });
+    if (out.length >= cap) break;
   }
   return out;
 }

@@ -9,6 +9,7 @@ import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
@@ -149,28 +150,7 @@ export function ClassicFormStyle({ s }: { s: ReviewWriterState }) {
         </fieldset>
       )}
 
-      {s.dynamicAspects.length > 0 && (
-        <fieldset className="grid gap-2.5">
-          <legend className="text-sm font-semibold">{s.copy.aspectsPrompt}</legend>
-          <div className="flex flex-wrap gap-2">
-            {s.dynamicAspects.map((a) => {
-              const on = s.pickedAspects.includes(a.label);
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => s.toggleAspect(a.label)}
-                  className={cn(chipBase, on ? chipOn : chipOff)}
-                >
-                  {on && <Check className="size-3.5 text-primary" aria-hidden />}
-                  <span>{a.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
+      <HighlightsSection s={s} initialCount={10} />
 
       {staff.length > 0 && (
         <fieldset className="grid gap-2.5">

@@ -8,6 +8,7 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
@@ -114,47 +115,34 @@ export function InteractiveCardsStyle({ s }: { s: ReviewWriterState }) {
       ))}
 
       {(s.visibleChecklist.length > 0 || s.dynamicAspects.length > 0) && (
-        <fieldset className="grid gap-2.5">
-          <legend className="text-sm font-semibold">Highlight cards (optional)</legend>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {s.visibleChecklist.slice(0, 6).map((c) => {
-              const on = s.ticked.includes(c.id);
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => s.toggleChecklist(c.id)}
-                  className={cn(
-                    "flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-sm font-medium transition-colors",
-                    on ? "border-primary bg-primary/14 text-foreground" : "border-border/70 bg-card/70 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                  )}
-                >
-                  <span className="min-w-0 break-words">{c.label}</span>
-                  {on ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : <Plus className="size-4 shrink-0 opacity-60" aria-hidden />}
-                </button>
-              );
-            })}
-            {s.dynamicAspects.map((a) => {
-              const on = s.pickedAspects.includes(a.label);
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => s.toggleAspect(a.label)}
-                  className={cn(
-                    "flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-sm font-medium transition-colors",
-                    on ? "border-primary bg-primary/14 text-foreground" : "border-border/70 bg-card/70 text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                  )}
-                >
-                  <span className="min-w-0 break-words">{a.label}</span>
-                  {on ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : <Plus className="size-4 shrink-0 opacity-60" aria-hidden />}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
+        <div className="grid gap-3">
+          {s.visibleChecklist.length > 0 && (
+            <fieldset className="grid gap-2.5">
+              <legend className="text-sm font-semibold">Highlight cards (optional)</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {s.visibleChecklist.slice(0, 6).map((c) => {
+                  const on = s.ticked.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => s.toggleChecklist(c.id)}
+                      className={cn(
+                        "flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-left text-sm font-medium transition-colors",
+                        on ? "border-primary bg-primary/14 text-foreground" : "border-border/70 bg-card/70 text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                      )}
+                    >
+                      <span className="min-w-0 break-words">{c.label}</span>
+                      {on ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : <Plus className="size-4 shrink-0 opacity-60" aria-hidden />}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+          <HighlightsSection s={s} initialCount={10} />
+        </div>
       )}
 
       {staff.length > 0 && (

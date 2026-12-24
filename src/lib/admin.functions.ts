@@ -12,7 +12,8 @@ import {
   TEMP_PASSWORD_DAYS,
 } from "./account-rules";
 import { EMAIL_RE } from "./review-rules";
-import { deletionVerified, storageRemovalCounts } from "./deletion-rules";
+import { deletionVerified } from "./deletion-rules";
+import { removeBusinessBucketFiles, type CleanupStorageDb } from "./storage-cleanup.server";
 
 const businessId = z.string().regex(BUSINESS_ID_RE);
 
@@ -293,16 +294,22 @@ export const purgeBusiness = createServerFn({ method: "POST" })
       if (rmError) { filesLeft += chunk.length; console.error("purgeBusiness: storage cleanup failed", rmError.message); }
     }
     const hrRemoved = paths.length - filesLeft;
-    const { data: receipts, error: receiptListError } = await admin.storage.from("finance-receipts").list(data.businessId, { limit: 1000 });
-    const receiptPaths = (receipts ?? []).map((f) => `${data.businessId}/${f.name}`);
-    let receiptsRemoved = 0;
-    if (receiptPaths.length) {
-      const result = await admin.storage.from("finance-receipts").remove(receiptPaths);
-      const outcome = storageRemovalCounts(receiptPaths.length, result.error);
-      filesLeft += outcome.left; receiptsRemoved = outcome.removed;
-    }
+    const [receipts, designAssets] = await Promise.all([
+      removeBusinessBucketFiles(admin as unknown as CleanupStorageDb, "finance-receipts", data.businessId),
+      removeBusinessBucketFiles(admin as unknown as CleanupStorageDb, "design-assets", data.businessId),
+    ]);
     const verification = await admin.from("businesses").select("id", { count: "exact", head: true }).eq("id", data.businessId);
-    return { qrRetired: qr ?? 0, filesRemoved: hrRemoved + receiptsRemoved, filesLeft, verified: deletionVerified(verification), hrAndReceiptCleanupVerified: !receiptListError && receipts != null && receipts.length < 1000 && filesLeft === 0 };
+    const totalFilesLeft = filesLeft + receipts.left + designAssets.left;
+    return {
+      qrRetired: qr ?? 0,
+      filesRemoved: hrRemoved + receipts.removed + designAssets.removed,
+      filesLeft: totalFilesLeft,
+      verified: deletionVerified(verification),
+      hrAndReceiptCleanupVerified: filesLeft === 0 && receipts.verified,
+      designAssetsRemoved: designAssets.removed,
+      designAssetsLeft: designAssets.left,
+      designAssetsCleanupVerified: designAssets.verified,
+    };
   });
 
 const PRIMARY_ROOT_ADMIN_EMAIL = "gujarathivenkatesh5@gmail.com";

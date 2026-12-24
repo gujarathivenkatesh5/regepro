@@ -53,6 +53,9 @@ export type ReviewWriterProps = {
   initialStaffName?: string | null;
   businessType?: string | null;
   industryCategory?: string | null;
+  industrySubcategory?: string | null;
+  industryItem?: string | null;
+  customSubcategory?: string | null;
   checklist: ChecklistItem[];
   settings: ReviewSettings;
   options: WriterOptions;
@@ -344,6 +347,9 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     initialStaffName = null,
     businessType,
     industryCategory,
+    industrySubcategory,
+    industryItem,
+    customSubcategory,
     checklist,
     settings,
     options,
@@ -359,6 +365,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
   const [showAllStaff, setShowAllStaff] = useState(false);
   const [ticked, setTicked] = useState<string[]>([]);
   const [pickedAspects, setPickedAspects] = useState<string[]>([]);
+  const [otherHighlight, setOtherHighlight] = useState("");
   const [experience, setExperience] = useState("");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [reviewForMode, setReviewForMode] = useState<ReviewForMode>("");
@@ -399,12 +406,15 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       resolveDynamicAspects({
         businessType,
         industryCategory,
+        industrySubcategory,
+        industryItem,
+        customSubcategory,
         selectedServices: chosen,
         selectedSubServices: subs,
         ownerChecklist: visibleChecklist,
-        maxItems: 9,
+        maxItems: 24,
       }),
-    [businessType, industryCategory, chosen, subs, visibleChecklist],
+    [businessType, industryCategory, industrySubcategory, industryItem, customSubcategory, chosen, subs, visibleChecklist],
   );
   const activeAspects = useMemo(
     () => pickedAspects.filter((label) => dynamicAspects.some((a) => a.label === label)),
@@ -419,8 +429,12 @@ export function useReviewWriterState(props: ReviewWriterProps) {
         .join(" "),
     [selectedStaff, staffNotes],
   );
-  const hasWords = experience.trim().length >= MIN_EXPERIENCE_LENGTH || staffNotesText.length >= MIN_EXPERIENCE_LENGTH;
-  const highlightCount = tickedVisible.length + activeAspects.length;
+  const hasWords =
+    experience.trim().length >= MIN_EXPERIENCE_LENGTH ||
+    staffNotesText.length >= MIN_EXPERIENCE_LENGTH ||
+    otherHighlight.trim().length >= 3;
+  const highlightCount =
+    tickedVisible.length + activeAspects.length + (otherHighlight.trim().length > 0 ? 1 : 0);
   const ready = hasEnoughToWrite(serviceIds.length, experience, highlightCount, staffNotesText);
 
   const staffMatch = useMemo(
@@ -531,6 +545,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     setSubs([]);
     setTicked([]);
     setPickedAspects([]);
+    setOtherHighlight("");
     setSelectedStaff(initialStaffName ? [initialStaffName] : []);
     setStaffNotes({});
     setStaffServiceMap({});
@@ -571,7 +586,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
               : {}),
           }
         : {}),
-      experience: experience.trim(),
+      experience: [experience.trim(), otherHighlight.trim()].filter(Boolean).join(". ").slice(0, 1000),
     };
   }
 
@@ -594,6 +609,8 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     setShowAllStaff,
     ticked,
     pickedAspects,
+    otherHighlight,
+    setOtherHighlight,
     experience,
     setExperience,
     reviewForMode,

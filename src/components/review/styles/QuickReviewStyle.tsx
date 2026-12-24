@@ -1,6 +1,6 @@
 // Style 2: Quick Review — ultra-fast one-screen sprint for busy counters and walk-ins.
 import { useState } from "react";
-import { Check, ChevronDown, ChevronUp, Plus, Zap } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Zap } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { VoiceInput } from "@/components/manage/VoiceInput";
@@ -8,16 +8,14 @@ import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const [showAllAspects, setShowAllAspects] = useState(false);
   const { services, staff, options } = s.props;
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const topServices = services.slice(0, 6);
-  const topHighlights = showAllAspects ? s.dynamicAspects : s.dynamicAspects.slice(0, 6);
-  const hiddenAspectsCount = Math.max(0, s.dynamicAspects.length - topHighlights.length);
 
   return (
     <section
@@ -68,36 +66,7 @@ export function QuickReviewStyle({ s }: { s: ReviewWriterState }) {
         </div>
       )}
 
-      {topHighlights.length > 0 && (
-        <div className="grid gap-1.5">
-          <div className="flex flex-wrap gap-1.5">
-            {topHighlights.map((a) => {
-              const on = s.pickedAspects.includes(a.label);
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => s.toggleAspect(a.label)}
-                  className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
-                >
-                  {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
-                  <span>{a.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {(hiddenAspectsCount > 0 || (showAllAspects && s.dynamicAspects.length > 6)) && (
-            <button
-              type="button"
-              onClick={() => setShowAllAspects((v) => !v)}
-              className="justify-self-start text-xs font-medium text-primary hover:underline"
-            >
-              {showAllAspects ? "Fewer highlights" : `More highlights (+${hiddenAspectsCount})`}
-            </button>
-          )}
-        </div>
-      )}
+      <HighlightsSection s={s} compact initialCount={8} />
 
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">

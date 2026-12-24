@@ -51,11 +51,14 @@ export function ForceDeleteBusinessDialog({ business, onClose, onDone }: Props) 
     onSuccess: (r) => {
       for (const key of ["recovery-center", "admin-businesses", "deleted-businesses", "data-management"]) void qc.invalidateQueries({ queryKey: [key] });
       const notice = `Reference ${r.reference}. ${r.qrRetired} QR code(s) retired, ${r.aiKeysRevoked + r.credentialsRevoked} credential(s) revoked, ${r.aiLogsCleared} AI log(s) cleared, ${r.filesRemoved} file(s) confirmed removed.`;
-      if (r.verified && r.hrAndReceiptCleanupVerified) toast.success(`Business record deletion verified; HR and receipt cleanup checked. ${notice}`);
-      else toast.warning(`Deletion was processed, but completion could not be fully verified. ${notice} Do not repeat deletion; check the deletion record and remaining files first.`);
+      if (r.verified && r.hrAndReceiptCleanupVerified && r.designAssetsCleanupVerified) {
+        toast.success(`Business deletion verified — HR, receipts, and Design Studio files checked. ${notice} Backup copies follow the configured retention schedule.`);
+      } else {
+        toast.warning(`Deletion was processed, but completion could not be fully verified. ${notice} Do not repeat deletion; check the deletion record and remaining files first.`);
+      }
       if (r.filesLeft) toast.error(`${r.filesLeft} known file(s) could not be removed.`);
       if (!r.hrAndReceiptCleanupVerified) toast.warning("HR and receipt cleanup is incomplete or could not be checked.");
-      toast.warning("Design Studio files, other stored files and backup copies were not verified or erased by this cleanup. This is not confirmation of complete data erasure.");
+      if (!r.designAssetsCleanupVerified) toast.warning("Design Studio files could not be fully verified or erased. Check the design-assets bucket for this business ID.");
       onDone?.();
       onClose();
     },

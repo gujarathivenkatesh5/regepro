@@ -9,7 +9,8 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { defaultChecklist } from "@/lib/checklist-defaults";
-import { checklistForServices } from "@/lib/review-rules";
+import { resolveDynamicAspects } from "@/lib/review-page-config";
+import { checklistForServices, type ServiceItem } from "@/lib/review-rules";
 import { ServiceIcon } from "@/components/icons/CategoryIcon";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 
@@ -22,13 +23,14 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   const { data, isLoading } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [items, services] = await Promise.all([
+      const [items, services, biz] = await Promise.all([
         supabase.from("checklist_items").select("id, section, label, service_id, enabled, position").eq("business_id", businessId).order("position"),
-        supabase.from("business_services").select("id, name, emoji").eq("business_id", businessId).order("position"),
+        supabase.from("business_services").select("id, name, emoji, description, service_type, service_category, sub_services, department_id").eq("business_id", businessId).order("position"),
+        supabase.from("businesses").select("industry_category, industry_subcategory, industry_item, custom_subcategory").eq("id", businessId).maybeSingle(),
       ]);
       if (items.error) throw items.error;
       if (services.error) throw services.error;
-      return { items: items.data as Item[], services: services.data ?? [] };
+      return { items: items.data as Item[], services: (services.data ?? []) as ServiceItem[], biz: biz.data };
     },
   });
   const items = data?.items ?? [];
@@ -93,6 +95,20 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
   }
 
   const preview = checklistForServices(items, previewService);
+  const autoPreview = useMemo(
+    () =>
+      resolveDynamicAspects({
+        businessType,
+        industryCategory: data?.biz?.industry_category,
+        industrySubcategory: data?.biz?.industry_subcategory,
+        industryItem: data?.biz?.industry_item,
+        customSubcategory: data?.biz?.custom_subcategory,
+        selectedServices: services.filter((s) => previewService.includes(s.id)),
+        ownerChecklist: preview,
+        maxItems: 24,
+      }),
+    [businessType, data?.biz, services, previewService, preview],
+  );
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
@@ -208,19 +224,38 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
           })}
         </div>
         <div className="border-t border-border pt-3">
-          {preview.length === 0 ? (
+          {preview.length === 0 && autoPreview.length === 0 ? (
             <p className="text-xs text-muted-foreground">No options shown.</p>
           ) : (
-            [...new Set(preview.map((p) => p.section))].map((sec) => (
-              <div key={sec} className="mb-2">
-                <p className="mb-1 text-xs font-medium">{sec}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {preview.filter((p) => p.section === sec).map((p) => (
-                    <span key={p.id} className="rounded-full border border-border bg-secondary/40 px-2.5 py-1 text-xs">{p.label}</span>
+            <>
+              {[...new Set(preview.map((p) => p.section))].map((sec) => (
+                <div key={sec} className="mb-2">
+                  <p className="mb-1 text-xs font-medium">{sec}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {preview.filter((p) => p.section === sec).map((p) => (
+                      <span key={p.id} className="rounded-full border border-border bg-secondary/40 px-2.5 py-1 text-xs">{p.label}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {autoPreview.length > 0 && (
+                <div className="mt-3 border-t border-dashed border-border/80 pt-2.5">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Auto industry highlights ({autoPreview.length})
+                  </p>
+                  {[...new Set(autoPreview.map((p) => p.section))].map((sec) => (
+                    <div key={sec} className="mb-2">
+                      <p className="mb-1 text-[11px] font-medium text-muted-foreground">{sec}</p>
+                      <div className="flex flex-wrap gap-1">
+                        {autoPreview.filter((p) => p.section === sec).map((p) => (
+                          <span key={p.id} className="rounded-full border border-primary/25 bg-primary/5 px-2 py-0.5 text-[11px]">{p.label}</span>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
-              </div>
-            ))
+              )}
+            </>
           )}
         </div>
       </aside>

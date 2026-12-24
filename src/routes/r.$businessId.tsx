@@ -603,6 +603,9 @@ function ReviewPage() {
           initialStaffName={scanned?.name ?? null}
           businessType={business.business_type}
           industryCategory={business.industry_category}
+          industrySubcategory={business.industry_subcategory}
+          industryItem={business.industry_item}
+          customSubcategory={business.custom_subcategory}
           checklist={checklist}
           settings={settings}
           options={options}

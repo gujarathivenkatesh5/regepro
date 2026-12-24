@@ -29,7 +29,7 @@ export async function loadPublicReviewConfig(id: string): Promise<PublicReviewCo
   const [bizRes, teamRes, svcRes, checklistRes, locations, fullSettings, journey] = await Promise.all([
     sb
       .from("businesses")
-      .select("id, business_type, industry_category, industry_subcategory, is_gender_specific")
+      .select("id, business_type, industry_category, industry_subcategory, industry_item, custom_subcategory, is_gender_specific")
       .eq("id", id)
       .maybeSingle(),
     sb.from("business_team").select("name, gender, role").eq("business_id", id).order("position"),
@@ -82,9 +82,12 @@ export async function loadPublicReviewConfig(id: string): Promise<PublicReviewCo
   const dynamicAspects = resolveDynamicAspects({
     businessType: biz.business_type,
     industryCategory: biz.industry_category,
+    industrySubcategory: biz.industry_subcategory,
+    industryItem: biz.industry_item,
+    customSubcategory: biz.custom_subcategory,
     selectedServices: services,
     ownerChecklist: checklist,
-    maxItems: 9,
+    maxItems: 24,
   });
 
   return { config, dynamicAspects };

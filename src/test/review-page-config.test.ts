@@ -97,6 +97,110 @@ describe("universal review page configuration engine", () => {
     ).toEqual([]);
   });
 
+  it("covers all 50 industry categories, all 28 starter checklists, and unlocks service-specific highlights even with 4+ owner checklist items", async () => {
+    const { INDUSTRY_CATEGORIES } = await import("@/lib/industry-directory.data");
+    const {
+      findDuplicateHighlightLabels,
+      getCategoryLibrary,
+      UNIVERSAL_CATEGORY_LIBRARIES,
+      UNIVERSAL_TYPE_FALLBACK_MAP,
+    } = await import("@/lib/highlight-library");
+    const { DEFAULT_CHECKLISTS } = await import("@/lib/checklist-defaults");
+
+    expect(INDUSTRY_CATEGORIES).toHaveLength(50);
+    for (const cat of INDUSTRY_CATEGORIES) {
+      const lib = UNIVERSAL_CATEGORY_LIBRARIES[cat.id] ?? [];
+      expect(lib.length).toBeGreaterThanOrEqual(6);
+      expect(findDuplicateHighlightLabels(lib)).toEqual([]);
+      const resolved = resolveDynamicAspects({ businessType: cat.baseType, industryCategory: cat.id, maxItems: 24 });
+      expect(resolved.length).toBeGreaterThanOrEqual(6);
+      // Medical & healthcare categories never promise a cure or guaranteed recovery.
+      if (/health|medical|dental|senior/i.test(cat.id)) {
+        expect(resolved.every((a) => !/\b(cure|guaranteed|100%\s*recovery|permanent\s*relief)\b/i.test(a.label))).toBe(true);
+      }
+    }
+
+    for (const bt of BUSINESS_TYPES) {
+      expect(DEFAULT_CHECKLISTS[bt.id]?.length ?? 0).toBeGreaterThanOrEqual(6);
+      expect(UNIVERSAL_TYPE_FALLBACK_MAP[bt.id]).toBeTruthy();
+      expect(getCategoryLibrary(null, bt.id).length).toBeGreaterThanOrEqual(6);
+    }
+
+    // Same photographer business receives distinct relevant highlights per selected service variant.
+    const wedding = resolveDynamicAspects({
+      businessType: "photography_videography",
+      industryCategory: "photography_videography_creative_production",
+      selectedServices: [svc("p1", "Wedding Photography")],
+      maxItems: 24,
+    }).map((a) => a.label);
+    const birthday = resolveDynamicAspects({
+      businessType: "photography_videography",
+      industryCategory: "photography_videography_creative_production",
+      selectedServices: [svc("p2", "Birthday Photography")],
+      maxItems: 24,
+    }).map((a) => a.label);
+    const maternity = resolveDynamicAspects({
+      businessType: "photography_videography",
+      industryCategory: "photography_videography_creative_production",
+      selectedServices: [svc("p3", "Maternity Photography")],
+      maxItems: 24,
+    }).map((a) => a.label);
+    expect(wedding).toEqual(expect.arrayContaining(["Premium Photo Album", "Candid Photography", "Wedding Teaser"]));
+    expect(birthday).toEqual(expect.arrayContaining(["Birthday Album", "Cake Smash Photos", "Party Highlights"]));
+    expect(maternity).toEqual(expect.arrayContaining(["Maternity Portraits", "Couple Moments", "Creative Poses"]));
+    expect(birthday).not.toContain("Wedding Teaser");
+    expect(maternity).not.toContain("Cake Smash Photos");
+    // Shared photo deliverables stay deduplicated.
+    expect(wedding.filter((l) => l === "Edited Photographs").length).toBe(1);
+
+    // Zero cross-industry leakage.
+    const restaurant = resolveDynamicAspects({ businessType: "food_beverage", industryCategory: "food_restaurants_beverages", maxItems: 24 }).map((a) => a.label);
+    expect(restaurant.some((l) => /delicious food|excellent taste/i.test(l))).toBe(true);
+    expect(restaurant.some((l) => /photo album|drone|root canal|bridal makeup/i.test(l))).toBe(false);
+
+    const salon = resolveDynamicAspects({ businessType: "beauty_personal_care", industryCategory: "beauty_salon_personal_care", maxItems: 24 }).map((a) => a.label);
+    expect(salon.some((l) => /haircut|styling|hygiene standards/i.test(l))).toBe(true);
+    expect(salon.some((l) => /prescription|medical reports|engine repair/i.test(l))).toBe(false);
+
+    const hotel = resolveDynamicAspects({ businessType: "travel_tourism", industryCategory: "travel_tourism_hospitality", maxItems: 24 }).map((a) => a.label);
+    expect(hotel.some((l) => /clean rooms|smooth check-in|housekeeping/i.test(l))).toBe(true);
+
+    const auto = resolveDynamicAspects({ businessType: "automotive", industryCategory: "automotive_vehicles", maxItems: 24 }).map((a) => a.label);
+    expect(auto.some((l) => /accurate fault check|genuine spare parts/i.test(l))).toBe(true);
+
+    const pharmacy = resolveDynamicAspects({ businessType: "healthcare_wellness", selectedServices: [svc("ph", "Pharmacy & Medicines")], maxItems: 24 }).map((a) => a.label);
+    expect(pharmacy.some((l) => /genuine medicines|batch & expiry/i.test(l))).toBe(true);
+
+    const optical = resolveDynamicAspects({ businessType: "retail_ecommerce", selectedServices: [svc("op", "Optical Store & Eyeglasses")], maxItems: 24 }).map((a) => a.label);
+    expect(optical.some((l) => /eye testing|frame fit/i.test(l))).toBe(true);
+
+    // Even when owner configured 4+ checklist items, picking a specific service unlocks tailored chips.
+    const custom: ChecklistItem[] = [1, 2, 3, 4].map((i) => ({
+      id: `c${i}`,
+      section: "Experience",
+      label: `Owner option ${i}`,
+      service_id: null,
+      enabled: true,
+    }));
+    const solarHighlights = resolveDynamicAspects({
+      businessType: "manufacturing_industrial",
+      industryCategory: "energy_power_renewables",
+      selectedServices: [svc("s1", "Solar Panel Installation")],
+      ownerChecklist: custom,
+      maxItems: 24,
+    });
+    expect(solarHighlights.length).toBeGreaterThan(0);
+    expect(solarHighlights.some((a) => /backup|wiring|solar|net-metering|savings/i.test(a.label))).toBe(true);
+
+    const securityBySubcat = resolveDynamicAspects({
+      businessType: "custom",
+      industryCategory: "security_safety_services",
+      industrySubcategory: "cctv_surveillance",
+      maxItems: 24,
+    });
+    expect(securityBySubcat.some((a) => /camera|coverage|cabling|app/i.test(a.label))).toBe(true);
+  });
+
   it("whitelists dynamic aspect labels strictly against server-allowed options", () => {
     const allowed = resolveDynamicAspects({ businessType: "food_beverage" });
     const first = allowed[0]!.label;

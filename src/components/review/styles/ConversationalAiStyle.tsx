@@ -10,6 +10,7 @@ import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, QuickPhraseChips, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import type { ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 function BotBubble({ children }: { children: React.ReactNode }) {
@@ -108,27 +109,16 @@ export function ConversationalAiStyle({ s }: { s: ReviewWriterState }) {
 
         {(turn >= 1 || s.chosen.length > 0 || services.length === 0) && s.dynamicAspects.length > 0 && (
           <BotBubble>
-            <p className="font-medium">Nice! What stood out most?</p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {s.dynamicAspects.map((a) => {
-                const on = s.pickedAspects.includes(a.label);
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => {
-                      s.toggleAspect(a.label);
-                      if (turn < 2) setTurn(2);
-                    }}
-                    className={cn(chipBase, "min-h-9 px-3 text-xs", on ? chipOn : chipOff)}
-                  >
-                    {on ? <Check className="size-3 text-primary" aria-hidden /> : <Plus className="size-3 text-primary/70" aria-hidden />}
-                    <span>{a.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <p className="mb-2 font-medium">Nice! What stood out most?</p>
+            <HighlightsSection
+              s={s}
+              compact
+              hidePrompt
+              initialCount={10}
+              onPick={() => {
+                if (turn < 2) setTurn(2);
+              }}
+            />
           </BotBubble>
         )}
 

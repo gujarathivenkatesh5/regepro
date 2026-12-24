@@ -20,11 +20,11 @@ import { cardSurfaceClass } from "@/lib/review-page-styles";
 import { joinList, MAX_SELECTED_STAFF } from "@/lib/review-rules";
 import { cn } from "@/lib/utils";
 import { chipBase, chipOff, chipOn, LanguagePillSelect, SelectedStaffDetails, StaffSpecialistToggle, StickyReviewFooter } from "@/components/review/styles/shared";
+import { HighlightsSection } from "@/components/review/HighlightsSection";
 import { staffInitials, type ReviewWriterState } from "@/components/review/useReviewWriterState";
 
 const INITIAL_SERVICES_SHOWN = 6;
 const INITIAL_CHECKLIST_SHOWN = 6;
-const INITIAL_ASPECTS_SHOWN = 5;
 
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -35,7 +35,6 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
   const surface = cardSurfaceClass(s.props.cardStyle ?? "glass");
   const [showAllServices, setShowAllServices] = useState(false);
   const [showAllChecklist, setShowAllChecklist] = useState(false);
-  const [showAllAspects, setShowAllAspects] = useState(false);
   const [staffOpen, setStaffOpen] = useState(Boolean(initialStaffName));
 
   const visibleServiceCards = useMemo(() => {
@@ -57,15 +56,6 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
     return pinned.length ? [...base, ...pinned] : base;
   }, [s.visibleChecklist, showAllChecklist, s.ticked]);
   const hiddenChecklistCount = Math.max(0, s.visibleChecklist.length - shownChecklistItems.length);
-
-  const shownAspects = useMemo(() => {
-    if (showAllAspects || s.dynamicAspects.length <= INITIAL_ASPECTS_SHOWN) return s.dynamicAspects;
-    const base = s.dynamicAspects.slice(0, INITIAL_ASPECTS_SHOWN);
-    const seen = new Set(base.map((a) => a.label));
-    const pinned = s.dynamicAspects.filter((a) => s.activeAspects.includes(a.label) && !seen.has(a.label));
-    return pinned.length ? [...base, ...pinned] : base;
-  }, [s.dynamicAspects, showAllAspects, s.activeAspects]);
-  const hiddenAspectsCount = Math.max(0, s.dynamicAspects.length - shownAspects.length);
 
   const steps = useMemo(() => {
     const items: { id: string; target: string; label: string; done: boolean }[] = [
@@ -299,27 +289,7 @@ export function InteractiveStudioStyle({ s }: { s: ReviewWriterState }) {
               )}
             </fieldset>
           )}
-          {s.dynamicAspects.length > 0 && (
-            <fieldset className="grid gap-2.5">
-              <legend className="text-sm font-semibold">{s.copy.aspectsPrompt}</legend>
-              <div className="flex flex-wrap gap-2">
-                {shownAspects.map((a) => {
-                  const on = s.pickedAspects.includes(a.label);
-                  return (
-                    <button key={a.id} type="button" aria-pressed={on} onClick={() => s.toggleAspect(a.label)} className={cn(chipBase, on ? chipOn : chipOff)}>
-                      {on ? <Check className="size-3.5 text-primary" aria-hidden /> : <Plus className="size-3.5 text-primary/70" aria-hidden />}
-                      <span>{a.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {(hiddenAspectsCount > 0 || (showAllAspects && s.dynamicAspects.length > INITIAL_ASPECTS_SHOWN)) && (
-                <button type="button" onClick={() => setShowAllAspects((v) => !v)} className="justify-self-start text-xs font-medium text-primary hover:underline">
-                  {showAllAspects ? "Fewer highlights" : `More highlights (+${hiddenAspectsCount})`}
-                </button>
-              )}
-            </fieldset>
-          )}
+          <HighlightsSection s={s} initialCount={10} />
         </div>
       )}
 

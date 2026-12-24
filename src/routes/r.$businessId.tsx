@@ -490,7 +490,8 @@ function ReviewPage() {
     );
   }
 
-  const showRating = !askGender || genderAnswered;
+  // Never block the star rating behind an optional gender service filter.
+  const showRating = true;
   // The owner's journey for the chosen rating decides what opens first and what else is offered.
   const step = stepFor(journey, rating);
   const actions = step ? actionsFor(step) : null;
@@ -523,17 +524,22 @@ function ReviewPage() {
       )}
 
       {askGender && (
-        <section className="glass mb-4 animate-rise rounded-3xl p-5 text-center motion-reduce:animate-none">
-          <h2 className="text-lg font-semibold">Which services should we show?</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Optional — this only filters the list.</p>
-          <div className="mt-4 grid grid-cols-3 gap-2">
+        <section className="glass mb-4 animate-rise rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
+            <p className="text-xs text-muted-foreground sm:text-sm">
+              Optional — filters services only{genderAnswered && gender ? ` (${visibleServices.length} shown)` : ""}. You can rate first or anytime.
+            </p>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
             {(["Male", "Female", ""] as const).map((g) => {
-              const on = genderAnswered && gender === g;
+              const on = genderAnswered ? gender === g : g === "";
               return (
                 <Button
                   key={g || "skip"}
                   variant={on ? "hero" : "glass"}
-                  size="lg"
+                  size="default"
+                  className="min-w-0 whitespace-nowrap"
                   onClick={() => {
                     setGender(g);
                     setGenderAnswered(true);
@@ -545,6 +551,21 @@ function ReviewPage() {
               );
             })}
           </div>
+          {genderAnswered && gender && services.length > 0 && visibleServices.length === 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-secondary/30 px-3 py-2 text-xs text-muted-foreground">
+              <span>No {gender === "Male" ? "Men's" : "Women's"}-only services are listed.</span>
+              <button
+                type="button"
+                className="font-medium text-primary hover:underline"
+                onClick={() => {
+                  setGender("");
+                  setGenderAnswered(true);
+                }}
+              >
+                Show all services
+              </button>
+            </div>
+          )}
         </section>
       )}
 

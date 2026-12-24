@@ -88,21 +88,34 @@ export function classifySetup(b: { name: string; setup_completed: boolean }): Se
   return "Partially Setup";
 }
 
-const FEMALE_WORDS = /\b(women|woman|womens|female|ladies|lady)\b/i;
-const MALE_WORDS = /\b(men|man|mens|male|gents|gent)\b/i;
+const FEMALE_WORDS = /\b(women|woman|womens|female|ladies|lady|bridal|bride|saree|lehenga|mehendi|maternity|gynec\w*|girls?)\b/i;
+const MALE_WORDS = /\b(men|man|mens|male|gents|gent|groom|beard|shav(?:e|ing)|moustache|mustache|boys?)\b/i;
+const UNISEX_OVERRIDE = /\b(unisex|all\s+genders?|both\s+men\s+(?:and|&)\s+women|men\s+(?:and|&)\s+women|women\s+(?:and|&)\s+men|couples?|family|bridal\s*(?:and|&)\s*groom|groom\s*(?:and|&)\s*bridal)\b/i;
+
+/** Returns "female", "male", or "unisex" for a service based on its name/category without guessing. */
+export function classifyServiceGender(service: { name: string; service_category?: string | null }): "male" | "female" | "unisex" {
+  const combined = `${service.service_category ?? ""} ${service.name}`.trim();
+  if (!combined || UNISEX_OVERRIDE.test(combined)) return "unisex";
+  const hasFemale = FEMALE_WORDS.test(combined);
+  const hasMale = MALE_WORDS.test(combined);
+  if (hasFemale && !hasMale) return "female";
+  if (hasMale && !hasFemale) return "male";
+  return "unisex";
+}
 
 /**
  * For gender-specific businesses, hide services clearly meant for the other gender.
- * Uses whole words so "women" is never mistaken for "men". Never re-introduces excluded services.
+ * Keeps unisex / shared / dual-gender services visible to everyone, and uses whole words
+ * so "women" is never mistaken for "men". Never re-introduces excluded services.
  */
-export function filterServicesForGender<T extends { name: string }>(
+export function filterServicesForGender<T extends { name: string; service_category?: string | null }>(
   services: T[],
   gender: Gender,
   isGenderSpecific: boolean,
 ): T[] {
   if (!isGenderSpecific || !gender) return services;
-  const exclude = gender === "Male" ? FEMALE_WORDS : MALE_WORDS;
-  return services.filter((s) => !exclude.test(s.name));
+  const exclude: "male" | "female" = gender === "Male" ? "female" : "male";
+  return services.filter((s) => classifyServiceGender(s) !== exclude);
 }
 
 /**

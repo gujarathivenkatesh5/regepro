@@ -59,7 +59,15 @@ import {
   type TransitionStyle,
 } from "@/lib/review-page-styles";
 import { contrastRatio } from "@/lib/theme";
-import { DEFAULT_REVIEW_SETTINGS, type ChecklistItem, type ReviewSettings, type ServiceItem, type StaffMember } from "@/lib/review-rules";
+import {
+  DEFAULT_REVIEW_SETTINGS,
+  filterServicesForGender,
+  type ChecklistItem,
+  type Gender,
+  type ReviewSettings,
+  type ServiceItem,
+  type StaffMember,
+} from "@/lib/review-rules";
 import type { Json } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 
@@ -200,14 +208,20 @@ function StyleThumbnail({ id }: { id: ReviewPageStyleId }) {
   }
 }
 
+const HEX_6_RE = /^#[0-9a-fA-F]{6}$/;
+
 export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const [design, setDesign] = useState<ReviewPageDesignConfig>(DEFAULT_PAGE_DESIGN);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>("");
+  const [isGenderSpecific, setIsGenderSpecific] = useState(false);
+  const [previewGender, setPreviewGender] = useState<Gender>("");
   const [previewStyle, setPreviewStyle] = useState<ReviewPageStyleId | null>(null);
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "tablet" | "desktop">("mobile");
   const [previewOpts, setPreviewOpts] = useState<WriterOptions>(DEFAULT_WRITER_OPTIONS);
   const [previewReplay, setPreviewReplay] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [genderBusy, setGenderBusy] = useState(false);
 
   const q = useQuery({
     queryKey: ["public-review-design", businessId],
@@ -215,7 +229,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       const [bizRes, journeyRes, aiRes, svcRes, teamRes, checkRes, locRes] = await Promise.all([
         supabase
           .from("businesses")
-          .select("id, name, location, logo_url, business_type, industry_category")
+          .select("id, name, location, logo_url, business_type, industry_category, industry_subcategory, industry_item, custom_subcategory, is_gender_specific")
           .eq("id", businessId)
           .maybeSingle(),
         supabase.from("review_journeys").select("config").eq("business_id", businessId).maybeSingle(),
@@ -282,14 +296,25 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     },
   });
 
+  const isDirty = savedSnapshot !== "" && JSON.stringify(design) !== savedSnapshot;
+
   useEffect(() => {
-    if (q.data?.journey.pageDesign) {
-      setDesign(q.data.journey.pageDesign);
+    if (!q.data) return;
+    if (q.data.journey.pageDesign) {
+      const nextSnap = JSON.stringify(q.data.journey.pageDesign);
+      // Avoid overwriting in-progress unsaved edits on background React Query refetches.
+      if (!isDirty) {
+        setDesign(q.data.journey.pageDesign);
+        setSavedSnapshot(nextSnap);
+      }
     }
-    if (q.data?.reviewSettings) {
+    if (typeof q.data.business?.is_gender_specific === "boolean") {
+      setIsGenderSpecific(q.data.business.is_gender_specific);
+    }
+    if (q.data.reviewSettings) {
       setPreviewOpts(writerDefaults(q.data.reviewSettings));
     }
-  }, [q.data]);
+  }, [q.data, isDirty]);
 
   const activeMeta = useMemo(() => getStyleMeta(design.style), [design.style]);
   const recommendedId = useMemo(
@@ -298,17 +323,49 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   );
   const customVars = useMemo(() => reviewDesignCssVars(design.custom), [design.custom]);
   const lowContrastWarning = useMemo(() => {
-    if (design.custom.primaryColor && design.custom.secondaryColor) {
+    if (HEX_6_RE.test(design.custom.primaryColor) && HEX_6_RE.test(design.custom.secondaryColor)) {
       const ratio = contrastRatio(design.custom.primaryColor, design.custom.secondaryColor);
       if (ratio < 1.25) return "Primary and secondary colours are very similar — try slightly more contrast for richer gradients.";
     }
     return null;
   }, [design.custom.primaryColor, design.custom.secondaryColor]);
+  const previewServices = useMemo(
+    () => filterServicesForGender(q.data?.services ?? [], previewGender, isGenderSpecific),
+    [q.data?.services, previewGender, isGenderSpecific],
+  );
+
+  async function toggleGenderSpecific(next: boolean) {
+    setGenderBusy(true);
+    try {
+      const { error } = await supabase
+        .from("businesses")
+        .update({ is_gender_specific: next })
+        .eq("id", businessId);
+      if (error) throw error;
+      setIsGenderSpecific(next);
+      if (!next) setPreviewGender("");
+      toast.success(next ? "Gender service filter enabled" : "Gender service filter turned off");
+      void invalidateBusinessConfig(qc, businessId, ["setup"]);
+      void qc.invalidateQueries({ queryKey: ["public-review-design", businessId] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't update gender filter");
+    } finally {
+      setGenderBusy(false);
+    }
+  }
 
   async function saveDesign(next: ReviewPageDesignConfig = design, toastMsg = "Public review page design saved") {
     const cover = next.custom.coverImageUrl.trim();
     if (cover && !/^https:\/\/[^\s<>"]+$/i.test(cover)) {
       toast.error("Cover image link must start with https://");
+      return;
+    }
+    if (next.custom.primaryColor && !HEX_6_RE.test(next.custom.primaryColor.trim())) {
+      toast.error("Primary colour must be a 6-digit hex code like #5574ff (or leave blank for theme default).");
+      return;
+    }
+    if (next.custom.secondaryColor && !HEX_6_RE.test(next.custom.secondaryColor.trim())) {
+      toast.error("Secondary colour must be a 6-digit hex code like #26d9e8 (or leave blank for theme default).");
       return;
     }
     setBusy(true);
@@ -330,6 +387,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       });
       if (error) throw error;
       setDesign(cleanDesign);
+      setSavedSnapshot(JSON.stringify(cleanDesign));
       toast.success(toastMsg);
       void invalidateBusinessConfig(qc, businessId, ["journey"]);
       void qc.invalidateQueries({ queryKey: ["public-review-design", businessId] });
@@ -400,9 +458,14 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
             <Badge className="gap-1 bg-primary/15 text-primary hover:bg-primary/15">
               <Check className="size-3" aria-hidden /> Active: {activeMeta.name}
             </Badge>
+            {isDirty && (
+              <Badge variant="outline" className="border-warning/50 bg-warning/10 text-foreground">
+                Unsaved changes
+              </Badge>
+            )}
           </div>
           <p className="text-sm text-muted-foreground">
-            Choose from 9 customer-facing experiences (including the previous studio layout). Every style connects to the same universal AI review engine, QR codes, NFC links and public URL.
+            Choose from {REVIEW_PAGE_STYLES.length} customer-facing experiences (including the previous studio layout). Every style connects to the same universal AI review engine, QR codes, NFC links and public URL.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -418,7 +481,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
         </div>
       </section>
 
-      {/* 8 Selectable Style Cards */}
+      {/* Selectable Style Cards */}
       <section className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -517,7 +580,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               <Input
                 id="pd-primary"
                 type="color"
-                value={design.custom.primaryColor || "#5574ff"}
+                value={HEX_6_RE.test(design.custom.primaryColor) ? design.custom.primaryColor : "#5574ff"}
                 onChange={(e) => updateCustom("primaryColor", e.target.value)}
                 className="h-9 w-12 shrink-0 cursor-pointer p-1"
               />
@@ -526,8 +589,13 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 onChange={(e) => updateCustom("primaryColor", e.target.value)}
                 placeholder="Theme default"
                 maxLength={7}
-                className="h-9 font-mono text-xs"
+                className="h-9 min-w-0 font-mono text-xs"
               />
+              {design.custom.primaryColor && (
+                <Button type="button" variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("primaryColor", "")}>
+                  Reset
+                </Button>
+              )}
             </div>
           </div>
 
@@ -537,7 +605,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               <Input
                 id="pd-secondary"
                 type="color"
-                value={design.custom.secondaryColor || "#26d9e8"}
+                value={HEX_6_RE.test(design.custom.secondaryColor) ? design.custom.secondaryColor : "#26d9e8"}
                 onChange={(e) => updateCustom("secondaryColor", e.target.value)}
                 className="h-9 w-12 shrink-0 cursor-pointer p-1"
               />
@@ -546,8 +614,13 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 onChange={(e) => updateCustom("secondaryColor", e.target.value)}
                 placeholder="Theme default"
                 maxLength={7}
-                className="h-9 font-mono text-xs"
+                className="h-9 min-w-0 font-mono text-xs"
               />
+              {design.custom.secondaryColor && (
+                <Button type="button" variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-xs" onClick={() => updateCustom("secondaryColor", "")}>
+                  Reset
+                </Button>
+              )}
             </div>
           </div>
 
@@ -681,6 +754,21 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               <span className="font-medium">Ask who the review is for (Myself / Someone else)</span>
               <span className="text-xs text-muted-foreground">
                 Off by default. Turn on to let customers optionally pick whether the visit or service was for themselves or someone else (such as a child, parent, spouse, or friend) so the AI keeps pronouns and perspective accurate.
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-xl border border-border/70 bg-secondary/20 px-3 py-2.5 text-sm sm:col-span-2">
+            <Switch
+              checked={isGenderSpecific}
+              disabled={genderBusy}
+              onCheckedChange={(v) => void toggleGenderSpecific(v)}
+              className="mt-0.5"
+            />
+            <span className="grid gap-0.5">
+              <span className="font-medium">Different services for men and women? (Gender filter)</span>
+              <span className="text-xs text-muted-foreground">
+                Saves immediately and syncs with Business Setup. Shows an optional Men&apos;s / Women&apos;s / Show all filter on your review page without hiding rating stars.
               </span>
             </span>
           </label>
@@ -844,7 +932,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
       <Dialog open={previewStyle !== null} onOpenChange={(o) => !o && setPreviewStyle(null)}>
         <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-4xl overflow-y-auto overscroll-contain rounded-3xl p-4 sm:p-6">
           <DialogHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
               <div>
                 <DialogTitle>{previewStyle ? getStyleMeta(previewStyle).name : ""} — Live Preview</DialogTitle>
                 <DialogDescription>
@@ -881,7 +969,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 {...reviewMotionAttrs(design.custom)}
                 style={previewStyleVars}
                 className={cn(
-                  "mx-auto w-full rounded-3xl border border-border p-4 transition-all",
+                  "mx-auto w-full overflow-x-clip rounded-3xl border border-border p-4 transition-all",
                   previewWidthClass,
                   design.custom.backgroundMode === "light" && "light bg-background text-foreground",
                   design.custom.backgroundMode === "dark" && "dark bg-background text-foreground",
@@ -916,13 +1004,36 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   )}
                 </div>
 
+                {isGenderSpecific && (
+                  <div className="mb-3 rounded-2xl border border-border/70 bg-card/70 p-3 text-center">
+                    <p className="text-xs font-semibold">Which services should we show?</p>
+                    <div className="mt-2 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
+                      {(["Male", "Female", ""] as const).map((g) => (
+                        <Button
+                          key={g || "all"}
+                          type="button"
+                          size="sm"
+                          variant={previewGender === g ? "hero" : "outline"}
+                          className="h-8 min-w-0 whitespace-nowrap text-xs"
+                          onClick={() => setPreviewGender(g)}
+                        >
+                          {g === "Male" ? "Men's" : g === "Female" ? "Women's" : "Show all"}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <ReviewWriter
                   styleId={previewStyle}
-                  services={q.data?.services ?? []}
+                  services={previewServices}
                   staff={q.data?.staff ?? []}
                   checklist={q.data?.checklist ?? []}
                   businessType={q.data?.business?.business_type ?? null}
                   industryCategory={q.data?.business?.industry_category ?? null}
+                  industrySubcategory={q.data?.business?.industry_subcategory ?? null}
+                  industryItem={q.data?.business?.industry_item ?? null}
+                  customSubcategory={q.data?.business?.custom_subcategory ?? null}
                   settings={q.data?.reviewSettings ?? DEFAULT_REVIEW_SETTINGS}
                   options={previewOpts}
                   onOptionsChange={setPreviewOpts}

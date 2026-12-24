@@ -557,18 +557,24 @@ export function useReviewWriterState(props: ReviewWriterProps) {
   }
 
   function buildPayload(): WriterInput {
+    const visibleServiceIds = serviceIds.filter((id) => services.some((s) => s.id === id));
+    const visibleIdSet = new Set(visibleServiceIds);
+    const allowedSubs = new Set(
+      services.filter((s) => visibleIdSet.has(s.id)).flatMap((s) => s.sub_services),
+    );
+    const cleanSubs = subs.filter((label) => allowedSubs.has(label));
     const cleanNotes: Record<string, string> = {};
     const cleanMap: Record<string, string[]> = {};
     for (const name of selectedStaff) {
       const note = (staffNotes[name] ?? "").trim();
       if (note) cleanNotes[name] = note;
-      const mapped = (staffServiceMap[name] ?? []).filter((id) => serviceIds.includes(id));
+      const mapped = (staffServiceMap[name] ?? []).filter((id) => visibleIdSet.has(id));
       if (mapped.length > 0) cleanMap[name] = mapped;
     }
     const includeReviewFor = Boolean(props.askReviewFor) && reviewForMode !== "";
     return {
-      serviceIds,
-      subServices: subs,
+      serviceIds: visibleServiceIds,
+      subServices: cleanSubs,
       checklistIds: tickedVisible,
       ...(activeAspects.length > 0 ? { experienceAspects: activeAspects } : {}),
       staffName: selectedStaff[0] ?? null,

@@ -18,6 +18,7 @@ import {
   includeAllIndianLanguages,
   INDIAN_REVIEW_LANGUAGES,
   aiGatePassed,
+  classifyServiceGender,
   isMixedLanguage,
   isPrivateFeedbackRating,
   languagesFor,
@@ -479,5 +480,39 @@ describe("international language opt-in preserves Indian languages", () => {
     expect(restored).toContain("Arabic");
     for (const l of INDIAN_REVIEW_LANGUAGES) expect(restored).toContain(l);
     expect(includeAllIndianLanguages(["English", "Telugu"], true)).toEqual([]);
+  });
+});
+
+describe("gender-specific service classification & filtering", () => {
+  const catalog = [
+    { id: "1", name: "Men's Haircut" },
+    { id: "2", name: "Beard Trim" },
+    { id: "3", name: "Women's Haircut" },
+    { id: "4", name: "Bridal Makeup" },
+    { id: "5", name: "Hair Spa" },
+    { id: "6", name: "Men & Women Facial" },
+    { id: "7", name: "Bridal & Groom Package" },
+  ];
+
+  it("classifies male, female, and shared/unisex services without hiding dual-gender items", () => {
+    expect(classifyServiceGender({ name: "Men's Haircut" })).toBe("male");
+    expect(classifyServiceGender({ name: "Beard Trim" })).toBe("male");
+    expect(classifyServiceGender({ name: "Women's Haircut" })).toBe("female");
+    expect(classifyServiceGender({ name: "Bridal Makeup" })).toBe("female");
+    expect(classifyServiceGender({ name: "Hair Spa" })).toBe("unisex");
+    expect(classifyServiceGender({ name: "Men & Women Facial" })).toBe("unisex");
+    expect(classifyServiceGender({ name: "Bridal & Groom Package" })).toBe("unisex");
+  });
+
+  it("filters cleanly for Male/Female while keeping unisex and shared packages visible", () => {
+    const male = filterServicesForGender(catalog, "Male", true).map((s) => s.name);
+    expect(male).toEqual(expect.arrayContaining(["Men's Haircut", "Beard Trim", "Hair Spa", "Men & Women Facial", "Bridal & Groom Package"]));
+    expect(male).not.toContain("Women's Haircut");
+    expect(male).not.toContain("Bridal Makeup");
+
+    const female = filterServicesForGender(catalog, "Female", true).map((s) => s.name);
+    expect(female).toEqual(expect.arrayContaining(["Women's Haircut", "Bridal Makeup", "Hair Spa", "Men & Women Facial", "Bridal & Groom Package"]));
+    expect(female).not.toContain("Men's Haircut");
+    expect(female).not.toContain("Beard Trim");
   });
 });

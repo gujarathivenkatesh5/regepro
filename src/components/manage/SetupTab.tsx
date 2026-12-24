@@ -57,6 +57,7 @@ import { LocationsTab } from "@/components/manage/LocationsTab";
 import { MediaUploader } from "@/components/media/MediaUploader";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { mergeStarterPack, starterPacksForBusinessType } from "@/lib/vertical-starter-packs";
+import { classifyServiceGender } from "@/lib/review-rules";
 import {
   discoverOperationalModules,
   evaluateSetupReadiness,
@@ -1225,19 +1226,38 @@ export function SetupTab({
                 </div>
               </Field>
             </div>
-            <label className="flex items-center justify-between gap-4 rounded-xl border border-border bg-surface-alt/40 p-3.5">
-              <div>
-                <span className="text-sm font-medium">Different services for men and women?</span>
-                <p className="text-xs text-muted-foreground">
-                  Lets customers filter services by Men&apos;s / Women&apos;s / Show all (optional
-                  for them).
-                </p>
-              </div>
-              <Switch
-                checked={b.is_gender_specific}
-                onCheckedChange={(v) => set("is_gender_specific", v)}
-              />
-            </label>
+            <div className="rounded-xl border border-border bg-surface-alt/40 p-3.5">
+              <label className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <span className="text-sm font-medium">Different services for men and women?</span>
+                  <p className="text-xs text-muted-foreground">
+                    Adds an optional Men&apos;s / Women&apos;s / Show all filter on your review page without hiding your rating stars.
+                  </p>
+                </div>
+                <Switch
+                  checked={b.is_gender_specific}
+                  onCheckedChange={(v) => set("is_gender_specific", v)}
+                />
+              </label>
+              {b.is_gender_specific && (() => {
+                const counts = services.reduce(
+                  (acc, svc) => {
+                    acc[classifyServiceGender(svc)]++;
+                    return acc;
+                  },
+                  { male: 0, female: 0, unisex: 0 },
+                );
+                return (
+                  <p className="mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+                    Auto-detected from service names:{" "}
+                    <strong className="text-foreground">{counts.male}</strong> Men&apos;s ·{" "}
+                    <strong className="text-foreground">{counts.female}</strong> Women&apos;s ·{" "}
+                    <strong className="text-foreground">{counts.unisex}</strong> All / Unisex.
+                    Use the quick tag buttons in your Services list below to mark any service cleanly.
+                  </p>
+                );
+              })()}
+            </div>
           </div>
         </div>
       </Section>
@@ -1513,6 +1533,47 @@ export function SetupTab({
                       onChange={(next) => upd({ sub_services: next })}
                     />
                   </div>
+                  {b.is_gender_specific && (() => {
+                    const gTag = classifyServiceGender(s);
+                    const applyTag = (target: "male" | "female" | "unisex") => {
+                      const stripped = s.name
+                        .replace(/^(?:men'?s|mens|gents'?|women'?s|womens|ladies'?)\s+/i, "")
+                        .trim();
+                      const nextName =
+                        target === "male"
+                          ? `Men's ${stripped}`
+                          : target === "female"
+                            ? `Women's ${stripped}`
+                            : stripped;
+                      upd({ name: nextName.slice(0, 120) });
+                    };
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="text-muted-foreground">Audience:</span>
+                        {(
+                          [
+                            ["unisex", "All / Unisex"],
+                            ["male", "Men's"],
+                            ["female", "Women's"],
+                          ] as const
+                        ).map(([val, text]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            aria-pressed={gTag === val}
+                            onClick={() => applyTag(val)}
+                            className={`rounded-full border px-2.5 py-0.5 font-medium transition-colors ${
+                              gTag === val
+                                ? "border-primary bg-primary/15 text-foreground"
+                                : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                            }`}
+                          >
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {s.sub_services.length > 0 && (
                     <div className="flex flex-wrap gap-1.5" aria-label="Items with their icons">
                       {s.sub_services.map((x) => (

@@ -403,7 +403,9 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const effectiveServiceCategory = resolveEffectiveServiceCategory(picked);
     const staffList = buildStaffList(business.owner_name, business.owner_gender, team);
     const mergedStaffList = qr.state === "ok" ? withQrStaff(staffList, qr.staff) : staffList;
-    const effectiveStaffList = filterStaffForGender(mergedStaffList, gender, business.is_gender_specific);
+    const effectiveStaffList = data.includeOtherGenderStaff
+      ? mergedStaffList
+      : filterStaffForGender(mergedStaffList, gender, business.is_gender_specific);
     const requestedStaffNames =
       data.staffNames && data.staffNames.length > 0
         ? data.staffNames

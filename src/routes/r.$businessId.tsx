@@ -220,6 +220,7 @@ function ReviewPage() {
   const askGender = business.is_gender_specific;
   const [gender, setGender] = useState<Gender>("");
   const [genderAnswered, setGenderAnswered] = useState(false);
+  const [showAllGenderStaff, setShowAllGenderStaff] = useState(false);
   const [rating, setRating] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -257,6 +258,7 @@ function ReviewPage() {
     prevBusinessIdRef.current = business.id;
     setGender("");
     setGenderAnswered(false);
+    setShowAllGenderStaff(false);
     setRating(0);
     setDialogOpen(false);
     setLoading(false);
@@ -404,10 +406,13 @@ function ReviewPage() {
     () => buildStaffList(business.owner_name, business.owner_gender, team),
     [business.owner_name, business.owner_gender, team],
   );
-  const writerStaff = useMemo(
-    () => filterStaffForGender(withQrStaff(staffList, scanned), gender, business.is_gender_specific),
-    [staffList, scanned, gender, business.is_gender_specific],
+  const fullWriterStaff = useMemo(() => withQrStaff(staffList, scanned), [staffList, scanned]);
+  const genderFilteredStaff = useMemo(
+    () => filterStaffForGender(fullWriterStaff, gender, business.is_gender_specific),
+    [fullWriterStaff, gender, business.is_gender_specific],
   );
+  const hiddenGenderStaffCount = fullWriterStaff.length - genderFilteredStaff.length;
+  const writerStaff = showAllGenderStaff ? fullWriterStaff : genderFilteredStaff;
   const scannedStaffVisible = Boolean(
     scanned && writerStaff.some((m) => m.name.trim().toLowerCase() === scanned.name.trim().toLowerCase()),
   );
@@ -459,6 +464,7 @@ function ReviewPage() {
       id: requestKey,
       input: {
         businessId: business.id, rating, gender, ...input, ...opts, source, answers, staffCode: scanned?.code || null, requestKey,
+        ...(showAllGenderStaff && hiddenGenderStaffCount > 0 ? { includeOtherGenderStaff: true } : {}),
         locationId: place.kind === "location" ? place.id : null, locationOther: place.kind === "other", locationNote: place.kind === "other" ? place.note.trim() : "",
       },
     });
@@ -600,6 +606,7 @@ function ReviewPage() {
                 className="animate-stagger min-w-0 whitespace-nowrap motion-reduce:animate-none"
                 onClick={() => {
                   setGender(g);
+                  setShowAllGenderStaff(false);
                   setGenderAnswered(true);
                   requestAnimationFrame(() => {
                     document.getElementById("review-rating-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -633,9 +640,21 @@ function ReviewPage() {
             <button
               type="button"
               className="text-xs font-medium text-primary hover:underline"
-              onClick={() => setGender("")}
+              onClick={() => {
+                setShowAllGenderStaff(false);
+                setGender("");
+              }}
             >
               {visibleServices.length === 0 ? "No matches — Show all" : `Show all (${departmentServices.length})`}
+            </button>
+          )}
+          {gender && hiddenGenderStaffCount > 0 && (
+            <button
+              type="button"
+              className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => setShowAllGenderStaff((v) => !v)}
+            >
+              {showAllGenderStaff ? "Matched staff only" : `Show other staff (+${hiddenGenderStaffCount})`}
             </button>
           )}
         </div>
@@ -714,6 +733,15 @@ function ReviewPage() {
           showLanguageChoice={pageDesign.custom.allowCustomerLanguageChoice}
           askReviewFor={pageDesign.custom.askReviewFor}
           onWrite={(v) => placeOk() && answersOk() && write(v)}
+          {...(gender && hiddenGenderStaffCount > 0
+            ? {
+                staffGenderToggle: {
+                  hiddenCount: hiddenGenderStaffCount,
+                  showingAll: showAllGenderStaff,
+                  onToggle: () => setShowAllGenderStaff((v) => !v),
+                },
+              }
+            : {})}
         />
       )}
 

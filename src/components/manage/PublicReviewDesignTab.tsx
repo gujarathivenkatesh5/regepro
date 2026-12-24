@@ -220,6 +220,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [isGenderSpecific, setIsGenderSpecific] = useState(false);
   const [previewGender, setPreviewGender] = useState<Gender>("");
   const [previewGenderAnswered, setPreviewGenderAnswered] = useState(false);
+  const [previewShowAllStaff, setPreviewShowAllStaff] = useState(false);
   const [previewRating, setPreviewRating] = useState(5);
   const [inlineDemoRating, setInlineDemoRating] = useState(5);
   const [inlineDemoKey, setInlineDemoKey] = useState(0);
@@ -312,6 +313,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     setSavedSnapshot("");
     setPreviewGender("");
     setPreviewGenderAnswered(false);
+    setPreviewShowAllStaff(false);
     setPreviewStyle(null);
   }, [businessId]);
 
@@ -358,10 +360,13 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     () => Boolean(previewGender) && previewServices.some((s) => serviceIncludesKids(s)),
     [previewGender, previewServices],
   );
-  const previewStaff = useMemo(
-    () => filterStaffForGender(q.data?.staff ?? [], previewGender, isGenderSpecific),
-    [q.data?.staff, previewGender, isGenderSpecific],
+  const fullPreviewStaff = q.data?.staff ?? [];
+  const genderPreviewStaff = useMemo(
+    () => filterStaffForGender(fullPreviewStaff, previewGender, isGenderSpecific),
+    [fullPreviewStaff, previewGender, isGenderSpecific],
   );
+  const hiddenPreviewStaffCount = fullPreviewStaff.length - genderPreviewStaff.length;
+  const previewStaff = previewShowAllStaff ? fullPreviewStaff : genderPreviewStaff;
 
   async function toggleGenderSpecific(next: boolean) {
     setGenderBusy(true);
@@ -1096,6 +1101,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                           className="h-9 min-w-0 whitespace-nowrap text-xs"
                           onClick={() => {
                             setPreviewGender(g);
+                            setPreviewShowAllStaff(false);
                             setPreviewGenderAnswered(true);
                           }}
                         >
@@ -1126,7 +1132,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                       <button
                         type="button"
                         className="text-xs font-medium text-primary hover:underline"
-                        onClick={() => setPreviewGender("")}
+                        onClick={() => {
+                          setPreviewShowAllStaff(false);
+                          setPreviewGender("");
+                        }}
                       >
                         Show all ({q.data!.services.length})
                       </button>
@@ -1164,6 +1173,15 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                     showLanguageChoice={design.custom.allowCustomerLanguageChoice}
                     askReviewFor={design.custom.askReviewFor}
                     onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
+                    {...(previewGender && hiddenPreviewStaffCount > 0
+                      ? {
+                          staffGenderToggle: {
+                            hiddenCount: hiddenPreviewStaffCount,
+                            showingAll: previewShowAllStaff,
+                            onToggle: () => setPreviewShowAllStaff((v) => !v),
+                          },
+                        }
+                      : {})}
                   />
                 )}
               </div>

@@ -20,10 +20,17 @@ import { ReviewForCard } from "@/components/review/styles/shared";
 
 export type { WriterInput };
 
+export type StaffGenderToggle = {
+  hiddenCount: number;
+  showingAll: boolean;
+  onToggle: () => void;
+};
+
 export function ReviewWriter({
   styleId = DEFAULT_REVIEW_PAGE_STYLE,
+  staffGenderToggle,
   ...rest
-}: ReviewWriterProps & { styleId?: ReviewPageStyleId }) {
+}: ReviewWriterProps & { styleId?: ReviewPageStyleId; staffGenderToggle?: StaffGenderToggle }) {
   const s = useReviewWriterState(rest);
 
   let content;
@@ -62,6 +69,19 @@ export function ReviewWriter({
     <>
       <ReviewForCard s={s} />
       {content}
+      {staffGenderToggle && staffGenderToggle.hiddenCount > 0 && (
+        <div className="mt-2.5 flex justify-center">
+          <button
+            type="button"
+            onClick={staffGenderToggle.onToggle}
+            className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            {staffGenderToggle.showingAll
+              ? "Show matched-gender staff only"
+              : `Need to mention someone else? Show all staff (+${staffGenderToggle.hiddenCount})`}
+          </button>
+        </div>
+      )}
     </>
   );
 }

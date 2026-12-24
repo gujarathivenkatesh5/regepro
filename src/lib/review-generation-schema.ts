@@ -25,6 +25,8 @@ export const reviewGenerationInputSchema = z.object({
   reviewForMode: z.enum(["", "self", "someone"]).optional(),
   reviewForRelation: z.string().trim().max(60).optional(),
   reviewForNote: z.string().trim().max(80).optional(),
+  /** Optional customer override to include staff outside the selected gender filter. */
+  includeOtherGenderStaff: z.boolean().optional(),
   staffCode: z.string().max(40).nullable().optional(),
   experience: z.string().trim().max(1000),
   language: z.enum(REVIEW_LANGUAGES),

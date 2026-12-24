@@ -232,3 +232,11 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/24-roles-ac
   echo "[migrate] Applying platform roles, permission catalog & grant sync patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/24-roles-access-sync.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/25-master-admin-qr-logs-perms.sql" ]]; then
+  echo "[migrate] Applying Master Admin QR deletion, log cleanup & permissions patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/25-master-admin-qr-logs-perms.sql" >/dev/null
+fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/26-checkout-vouchers-discounts-trial.sql" ]]; then
+  echo "[migrate] Applying checkout vouchers, auto-discounts & new-user offers patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/26-checkout-vouchers-discounts-trial.sql" >/dev/null
+fi

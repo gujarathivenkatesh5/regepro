@@ -90,6 +90,7 @@ export type SelectedServiceGroup = {
   /** Specific sub-services / sub-menu items the customer selected under this service (empty if none picked). */
   items: string[];
   serviceType?: string;
+  serviceCategory?: string;
 };
 
 export type PromptInput = {
@@ -311,11 +312,15 @@ export function buildReviewPrompt(p: PromptInput): string {
         )
       : [];
 
-  const groupLines = shuffledGroups.map((g) =>
-    g.items.length
-      ? `  • Context / Purpose / Occasion: "${g.service}" — sub-items/options to weave naturally into the experience: ${g.items.join(" · ")} (use "${g.service}" to understand *why* the customer chose them and name the occasion naturally — without putting a duplicate parent label directly beside a child item, and do NOT dump all sub-items in sentence 1)`
-      : `  • ${g.service}`,
-  );
+  const groupLines = shuffledGroups.map((g) => {
+    const meta: string[] = [];
+    if (g.serviceCategory === "Veg" || g.serviceCategory === "Non-Veg") meta.push(g.serviceCategory);
+    if (p.serviceType === "mixed" && (g.serviceType === "one-time" || g.serviceType === "repeat")) meta.push(g.serviceType);
+    const metaNote = meta.length ? ` [background: ${meta.join(", ")} — never print tags verbatim]` : "";
+    return g.items.length
+      ? `  • Context / Purpose / Occasion: "${g.service}"${metaNote} — sub-items/options to weave naturally into the experience: ${g.items.join(" · ")} (use "${g.service}" to understand *why* the customer chose them and name the occasion naturally — without putting a duplicate parent label directly beside a child item, and do NOT dump all sub-items in sentence 1)`
+      : `  • ${g.service}${metaNote}`;
+  });
 
   const serviceLines = groupLines.length
     ? [
@@ -385,10 +390,21 @@ export function buildReviewPrompt(p: PromptInput): string {
   const experience = p.experience.trim();
   if (experience) context.push(`**Customer's Own Words (highest priority source):** "${experience.replace(/"/g, "'")}"`);
 
+  let dietaryNote = "";
+  if (p.serviceCategory === "Veg") {
+    dietaryNote = "Dietary Accuracy (STRICT): Selected items are vegetarian (Veg). NEVER mention meat, chicken, mutton, fish, seafood, or egg, and never describe them as non-veg unless the customer's own words explicitly say so.";
+  } else if (p.serviceCategory === "Non-Veg") {
+    dietaryNote = "Dietary Accuracy (STRICT): Selected items are non-vegetarian (Non-Veg). NEVER call them vegetarian or pure-veg, and do NOT invent specific meats or dishes not chosen by the customer.";
+  } else if (p.serviceCategory === "Veg & Non-Veg") {
+    dietaryNote = "Dietary Accuracy (STRICT): Customer selected both Veg and Non-Veg items. Keep every item accurately aligned with its own category — never label a Veg item as Non-Veg or vice versa.";
+  }
+  if (dietaryNote) context.push(`**${dietaryNote}**`);
+
   let industry = INDUSTRY_INSTRUCTIONS[p.businessType] ?? DEFAULT_INDUSTRY_INSTRUCTION;
   if (p.isGenderSpecific) {
-    if (p.reviewerGender === "Male") industry += " Keep the focus on the men's service or option the customer chose.";
-    else if (p.reviewerGender === "Female") industry += " Keep the focus on the women's service or option the customer chose.";
+    if (p.reviewerGender === "Male" || p.reviewerGender === "Female") {
+      industry += " Keep the focus on the exact service or option the customer chose (men's, women's, kids', or unisex as named — never mislabel a kids' or unisex service).";
+    }
   }
 
   const voiceLine = isIndianStyle
@@ -445,7 +461,7 @@ ${ownerNote ? `- ${ownerNote}\n` : ""}
 1. **Facts Only — Zero Invention:** Use ONLY facts from Review Context and the customer's own words. Never invent dishes, ingredients, products, prices, results, people, family members, referral stories (e.g. "a friend/relative told us"), emotional reassurance clichés (e.g. "giving courage / dhairyam isthu"), events, extra-time favors, or non-professional gestures (like carrying bags or offering rides). If facts are few, still hit the requested length using the quality lens and feeling — never shrink below the range or invent details.
 2. **One Combined Experience — Never a Front-Loaded List or Rigid Formula:** Treat ALL selected services/items as ONE combined order, booking, purchase, or experience — NEVER say you chose them for just the first service and tack on the rest with "also" or "in addition", and NEVER dump every selected service into the first sentence. Follow the randomized **Item blending style** (merged combined sentences, natural pairs, spotlight+merged rest, outcome-first weave, or brief individual beats) so consecutive reviews NEVER follow the same item-by-item pattern. Only mention a specific occasion or person if the service name or customer's own words explicitly name it.
 3. **Exact Timeline & Who Went To Whom:** Strictly obey "Who Went To Whom (STRICT)" and the Business Writing Skill verbs above. Never create a contradictory timeline (never say you "went here for a service you already booked").
-4. **One-Time vs Repeat Closing:** For 'one-time' services, recommend the business to *other* people (${skill.recommendStyle}) in the **chosen language** (do not imply returning for the same one-time event, and avoid stiff filler like "this special occasion"). For 'repeat' services, a natural return line fits when appropriate.
+4. **One-Time vs Repeat Closing:** For 'one-time' services, recommend the business to *other* people (${skill.recommendStyle}) in the **chosen language** (do not imply returning for the same one-time event, and avoid stiff filler like "this special occasion"). For 'repeat' services, a natural return line fits when appropriate. For 'mixed' selections (both one-time and repeat services together), recommend the business to others for the one-time service/event and only suggest returning for the repeat service(s) — never imply repeating a one-time event.
 5. **Name Each Item Once, Specifically:** Use the parent service label to capture the real **purpose, occasion, or need** naturally (never vague filler when the occasion is clearly known from the service name). Never print a broad parent category label right beside a child item that already contains it. Afterwards refer to items naturally ("it", "they", "the items", "the services"). Never print background category labels.
 6. **Perspective, Pronouns & No Repetitive Pronoun Openers:** ${buildPerspectiveRule(p)} Do **NOT** automatically begin sentence 1 with "I", "My", "We", "Our" (or their equivalents in the chosen language like "Nenu/Naa/Memu/Maa", "Main/Hum", "Naan/Naanga", "Naanu/Naavu", "Njaan/Njangal", "Ami/Amra", "Mi/Amhi", "Hu/Ame", "Assi", "Moi", "Mi experiencia/Yo", "Mon expérience/Je", "Meine Erfahrung/Ich", "Minha experiência/Eu", "La mia esperienza/Io", "Mijn ervaring/Ik", "Мой опыт/Я", "تجربتي/أنا", "Deneyimim/Ben", "Pengalaman saya/Saya", "Trải nghiệm của tôi/Tôi", "ประสบการณ์ของฉัน", "私は/私の", "저는/저희는", "我的/我", "Ang karanasan ko", "Uzoefu wangu") — prefer opening directly with the service, outcome, observation, or detail instead. Avoid tired default openers such as "My experience...", "My visit...", "My recent visit...", "My overall experience...", "Our experience...", "Our visit...", "Our recent visit...", "I had a great experience...", "I visited...", "I recently visited...", "I am very happy...", "I would like to...", and "I highly recommend...". When you *do* use first-person pronouns anywhere inside the draft, keep them consistent — either singular ("I/my") OR exclusive plural ("we/our", meaning your group without the stranger reading the review${clusiveExample}). ${pronouns} ${IDENTITY_GRAMMAR_RULES}
 7. **Zero Clichés & Human Burstiness (No AI Fingerprints):** Write like an ordinary customer typing naturally — do NOT introduce fake spelling errors, bad grammar, or forced slang to sound human. Never use uniform sentence lengths — mix short direct sentences (5–9 words) with medium/longer ones naturally. Avoid rule-of-three adjective stacks (like "warm, welcoming, and attentive"), em-dash chains, formal adverbs ("Moreover", "Furthermore", "Additionally", "Overall, it was"), marketing slogans, and overused/stiff phrases: ${banned}. Avoid repetitive slang/filler openings ("Seriously", "Honestly", "I tell you") and cheesy endings ("trust me", "for sure", "believe me"). Keep any recommendation short and natural in the **chosen language** — NEVER paste a stock English closing line into a non-English or Romanized review.

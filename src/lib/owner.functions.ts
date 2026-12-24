@@ -11,6 +11,7 @@ import { BUSINESS_MODELS, INDUSTRY_CATEGORIES, OPERATING_STRUCTURES } from "./in
 import { CUSTOM_LINK_TYPES } from "./custom-links";
 import { LOCATION_TYPES } from "./review-locations";
 import { cleanServiceEmoji } from "./service-emoji";
+import { normalizeServiceCategory, normalizeServiceType } from "./review-rules";
 
 export type { AiBusinessConfig, AiBusinessConfigCustomLink, AiBusinessConfigLocation } from "./business-config-draft";
 
@@ -108,7 +109,8 @@ Rules:
 - Put the main contact / lead person under "owner" with their actual "role" (never force "Owner" when the description specifies another role such as Founder, Director, Partner, Doctor, Manager, or any custom role). Put all other named staff members under "team" with their exact roles. When gender is unclear use "Non-binary".
 - For "services": include every service, product, or offering mentioned by the owner. Aim for 10 to 50 services total by adding typical services for this business only if fewer than 10 were listed.
 - IMPORTANT for "subServices": EVERY service MUST include 3 to 8 concrete sub-items/variants/packages/menu items/treatments/plans/classes/rooms/repair types/products in the "subServices" string array (always include every item mentioned by the owner first, then add realistic matching items for that business category — never leave "subServices" empty [] for a normal service).
-- Use "Veg"/"Non-Veg" only for food & beverage items; for every other business type always set serviceCategory to "General". When repeat vs one-time is unclear use "repeat".
+- Use "Veg"/"Non-Veg" only for food, beverage, or catering items; for every other business type always set serviceCategory to "General". When repeat vs one-time is unclear use "repeat".
+- When "isGenderSpecificBusiness" is true, label gender-specific services clearly with prefixes like "Men's", "Women's", "Kids", "Boys", "Girls", or "Unisex" so automatic customer filtering works accurately.
 - Put any extra links (booking, menu, store, catalog, payment, portfolio, Telegram, app) into "customLinks" instead of duplicating standard social links.
 - Put every mentioned branch, showroom, office, home-service zone, online channel, or service area into "locations".
 - Keep every generated description, service, and sub-service professional, respectful, and accurate (never include profanity, inappropriate language, or fake claims).
@@ -163,7 +165,7 @@ const saveSetupSchema = z.object({
   team: z.array(z.object({ name: z.string().trim().min(1).max(100), gender: z.string().max(30), role: z.string().max(100) })).max(500),
   services: z.array(z.object({
     emoji: z.unknown().transform(cleanServiceEmoji), name: z.string().trim().min(1).max(120), description: z.string().max(2000),
-    service_type: z.enum(["repeat", "one-time"]), service_category: z.enum(["General", "Veg", "Non-Veg"]), sub_services: z.array(z.string().max(200)).max(100),
+    service_type: z.unknown().transform(normalizeServiceType), service_category: z.unknown().transform(normalizeServiceCategory), sub_services: z.array(z.string().max(200)).max(100),
   })).max(500),
 });
 

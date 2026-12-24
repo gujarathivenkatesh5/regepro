@@ -59,7 +59,7 @@ import {
   type StarStep,
 } from "@/lib/review-journey";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
-import { resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
+import { classifyServiceGender, resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
 
 export const Route = createFileRoute("/r/$businessId")({
   staticData: { sitemap: false },
@@ -342,9 +342,21 @@ function ReviewPage() {
   }, [business.id]); // Read-only and silent: opening or reloading the page never opens the writer or starts generation.
 
 
+  const departmentServices = useMemo(
+    () => filterServicesForDepartment(services, scanned?.departmentId),
+    [services, scanned?.departmentId],
+  );
+  const hasKidsServices = useMemo(
+    () => departmentServices.some((s) => classifyServiceGender(s) === "kids"),
+    [departmentServices],
+  );
   const visibleServices = useMemo(
-    () => filterServicesForGender(filterServicesForDepartment(services, scanned?.departmentId), gender, business.is_gender_specific),
-    [services, scanned?.departmentId, gender, business.is_gender_specific],
+    () => filterServicesForGender(departmentServices, gender, business.is_gender_specific),
+    [departmentServices, gender, business.is_gender_specific],
+  );
+  const showingKids = useMemo(
+    () => Boolean(gender) && visibleServices.some((s) => classifyServiceGender(s) === "kids"),
+    [gender, visibleServices],
   );
   const staffList = useMemo(
     () => buildStaffList(business.owner_name, business.owner_gender, team),
@@ -528,7 +540,7 @@ function ReviewPage() {
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              Optional — pick one to filter services and continue to rating.
+              Optional — pick one to show only matching services and continue to rating.{hasKidsServices ? " Kids services are included where they fit." : ""}
             </p>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
@@ -562,17 +574,21 @@ function ReviewPage() {
             className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs transition-colors hover:border-primary/45 hover:text-foreground"
           >
             <span>
-              {gender === "Male" ? "Men's services" : gender === "Female" ? "Women's services" : "All services"}
+              {gender === "Male"
+                ? showingKids ? "Men's & Kids" : "Men's services"
+                : gender === "Female"
+                  ? showingKids ? "Women's & Kids" : "Women's services"
+                  : "All services"}
             </span>
             <span className="text-primary">· Change</span>
           </button>
-          {gender && services.length > 0 && visibleServices.length === 0 && (
+          {gender && departmentServices.length > visibleServices.length && (
             <button
               type="button"
               className="text-xs font-medium text-primary hover:underline"
               onClick={() => setGender("")}
             >
-              No matches — Show all
+              {visibleServices.length === 0 ? "No matches — Show all" : `Show all (${departmentServices.length})`}
             </button>
           )}
         </div>

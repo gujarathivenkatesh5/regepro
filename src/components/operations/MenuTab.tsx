@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import QRCode from "qrcode";
 import { Loader2, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { normalizeServiceCategory } from "@/lib/review-rules";
 import type { Database } from "@/integrations/supabase/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,12 +106,10 @@ export function MenuTab({
           business_id: businessId,
           name: s.name.trim().slice(0, 120),
           description: (s.description ?? "").slice(0, 400),
-          diet:
-            s.service_category === "Veg"
-              ? "veg"
-              : s.service_category === "Non-Veg"
-                ? "non_veg"
-                : "",
+          diet: (() => {
+            const cat = normalizeServiceCategory(s.service_category);
+            return cat === "Veg" ? "veg" : cat === "Non-Veg" ? "non_veg" : "";
+          })(),
           price: 0,
           is_available: false,
           position: items.length + i,

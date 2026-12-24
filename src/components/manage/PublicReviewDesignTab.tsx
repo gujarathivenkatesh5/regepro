@@ -61,6 +61,7 @@ import {
 } from "@/lib/review-page-styles";
 import { contrastRatio } from "@/lib/theme";
 import {
+  classifyServiceGender,
   DEFAULT_REVIEW_SETTINGS,
   filterServicesForGender,
   type ChecklistItem,
@@ -338,6 +339,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
     () => filterServicesForGender(q.data?.services ?? [], previewGender, isGenderSpecific),
     [q.data?.services, previewGender, isGenderSpecific],
   );
+  const previewShowsKids = useMemo(
+    () => Boolean(previewGender) && previewServices.some((s) => classifyServiceGender(s) === "kids"),
+    [previewGender, previewServices],
+  );
 
   async function toggleGenderSpecific(next: boolean) {
     setGenderBusy(true);
@@ -348,7 +353,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
         .eq("id", businessId);
       if (error) throw error;
       setIsGenderSpecific(next);
-      if (!next) setPreviewGender("");
+      if (!next) {
+        setPreviewGender("");
+        setPreviewGenderAnswered(false);
+      }
       toast.success(next ? "Gender service filter enabled" : "Gender service filter turned off");
       void invalidateBusinessConfig(qc, businessId, ["setup"]);
       void qc.invalidateQueries({ queryKey: ["public-review-design", businessId] });
@@ -544,7 +552,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                     variant="outline"
                     size="sm"
                     className="h-8 text-xs"
-                    onClick={() => setPreviewStyle(style.id)}
+                    onClick={() => {
+                      setPreviewGenderAnswered(false);
+                      setPreviewStyle(style.id);
+                    }}
                   >
                     <Eye className="size-3.5" aria-hidden /> Preview
                   </Button>
@@ -1077,15 +1088,30 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                 )}
 
                 {isGenderSpecific && previewGenderAnswered && (
-                  <div className="mb-3 flex justify-center animate-pop-in motion-reduce:animate-none">
+                  <div className="mb-3 flex flex-wrap items-center justify-center gap-2 animate-pop-in motion-reduce:animate-none">
                     <button
                       type="button"
                       onClick={() => setPreviewGenderAnswered(false)}
                       className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/85 px-3 py-1 text-xs font-medium text-muted-foreground hover:border-primary/45 hover:text-foreground"
                     >
-                      <span>{previewGender === "Male" ? "Men's services" : previewGender === "Female" ? "Women's services" : "All services"}</span>
+                      <span>
+                        {previewGender === "Male"
+                          ? previewShowsKids ? "Men's & Kids" : "Men's services"
+                          : previewGender === "Female"
+                            ? previewShowsKids ? "Women's & Kids" : "Women's services"
+                            : "All services"}
+                      </span>
                       <span className="text-primary">· Change</span>
                     </button>
+                    {previewGender && (q.data?.services.length ?? 0) > previewServices.length && (
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-primary hover:underline"
+                        onClick={() => setPreviewGender("")}
+                      >
+                        Show all ({q.data!.services.length})
+                      </button>
+                    )}
                   </div>
                 )}
 

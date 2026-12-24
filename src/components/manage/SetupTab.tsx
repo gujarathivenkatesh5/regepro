@@ -57,7 +57,7 @@ import { LocationsTab } from "@/components/manage/LocationsTab";
 import { MediaUploader } from "@/components/media/MediaUploader";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { mergeStarterPack, starterPacksForBusinessType } from "@/lib/vertical-starter-packs";
-import { classifyServiceGender } from "@/lib/review-rules";
+import { classifyServiceGender, normalizeServiceCategory, normalizeServiceType } from "@/lib/review-rules";
 import {
   discoverOperationalModules,
   evaluateSetupReadiness,
@@ -487,10 +487,8 @@ export function SetupTab({
           emoji: cleanServiceEmoji(s.emoji),
           name: s.name.trim(),
           description: s.description,
-          service_type: s.serviceType === "one-time" ? "one-time" : "repeat",
-          service_category: ["Veg", "Non-Veg"].includes(s.serviceCategory)
-            ? s.serviceCategory
-            : "General",
+          service_type: normalizeServiceType(s.serviceType),
+          service_category: normalizeServiceCategory(s.serviceCategory),
           sub_services: s.subServices.map((x) => x.trim()).filter(Boolean),
         }));
       setServices(nextServices);
@@ -676,11 +674,8 @@ export function SetupTab({
             ...service,
             emoji: cleanServiceEmoji(service.emoji),
             name: service.name.trim(),
-            service_type: service.service_type === "one-time" ? "one-time" : "repeat",
-            service_category:
-              service.service_category === "Veg" || service.service_category === "Non-Veg"
-                ? service.service_category
-                : "General",
+            service_type: normalizeServiceType(service.service_type),
+            service_category: normalizeServiceCategory(service.service_category),
           })),
         },
       });
@@ -1245,15 +1240,17 @@ export function SetupTab({
                     acc[classifyServiceGender(svc)]++;
                     return acc;
                   },
-                  { male: 0, female: 0, unisex: 0 },
+                  { male: 0, female: 0, kids: 0, unisex: 0, general: 0 },
                 );
                 return (
                   <p className="mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                    Auto-detected from service names:{" "}
+                    Auto-detected:{" "}
                     <strong className="text-foreground">{counts.male}</strong> Men&apos;s ·{" "}
                     <strong className="text-foreground">{counts.female}</strong> Women&apos;s ·{" "}
-                    <strong className="text-foreground">{counts.unisex}</strong> All / Unisex.
-                    Use the quick tag buttons in your Services list below to mark any service cleanly.
+                    <strong className="text-foreground">{counts.kids}</strong> Kids ·{" "}
+                    <strong className="text-foreground">{counts.unisex}</strong> Unisex ·{" "}
+                    <strong className="text-foreground">{counts.general}</strong> General.
+                    When a customer picks Men&apos;s or Women&apos;s, only matching services (plus Kids &amp; Unisex) appear; boys go under Men&apos;s, girls under Women&apos;s, and untagged General items stay in Show all.
                   </p>
                 );
               })()}
@@ -1535,16 +1532,21 @@ export function SetupTab({
                   </div>
                   {b.is_gender_specific && (() => {
                     const gTag = classifyServiceGender(s);
-                    const applyTag = (target: "male" | "female" | "unisex") => {
+                    const applyTag = (target: "general" | "unisex" | "male" | "female" | "kids") => {
                       const stripped = s.name
-                        .replace(/^(?:men'?s|mens|gents'?|women'?s|womens|ladies'?)\s+/i, "")
+                        .replace(/^(?:men'?s|mens|gents'?|women'?s|womens|ladies'?|kids'?|child(?:ren)?'?s|boys'?|girls'?|unisex)\s+/i, "")
                         .trim();
+                      const base = stripped || s.name.trim();
                       const nextName =
                         target === "male"
-                          ? `Men's ${stripped}`
+                          ? `Men's ${base}`
                           : target === "female"
-                            ? `Women's ${stripped}`
-                            : stripped;
+                            ? `Women's ${base}`
+                            : target === "kids"
+                              ? `Kids ${base}`
+                              : target === "unisex"
+                                ? `Unisex ${base}`
+                                : base;
                       upd({ name: nextName.slice(0, 120) });
                     };
                     return (
@@ -1552,9 +1554,11 @@ export function SetupTab({
                         <span className="text-muted-foreground">Audience:</span>
                         {(
                           [
-                            ["unisex", "All / Unisex"],
+                            ["general", "General"],
+                            ["unisex", "Unisex"],
                             ["male", "Men's"],
                             ["female", "Women's"],
+                            ["kids", "Kids"],
                           ] as const
                         ).map(([val, text]) => (
                           <button

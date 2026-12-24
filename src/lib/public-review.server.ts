@@ -23,7 +23,11 @@ import {
   filterServicesForGender,
   formatStaffNames,
   hasEnoughToWrite,
+  normalizeServiceCategory,
+  normalizeServiceType,
   pickedChecklistLabels,
+  resolveEffectiveServiceCategory,
+  resolveEffectiveServiceType,
   resolveWriterChoice,
   reviewDraftTextFits,
   type AccountStatus,
@@ -388,12 +392,12 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const selectedGroups = picked.map((service) => ({
       service: service.name,
       items: service.sub_services.filter((item) => subSet.has(item)),
-      serviceType: service.service_type,
+      serviceType: normalizeServiceType(service.service_type),
+      serviceCategory: normalizeServiceCategory(service.service_category),
     }));
     const main = picked[0];
-    const effectiveServiceType = picked.length > 0 && picked.every((s) => s.service_type === "one-time")
-      ? "one-time"
-      : main?.service_type ?? "";
+    const effectiveServiceType = resolveEffectiveServiceType(picked);
+    const effectiveServiceCategory = resolveEffectiveServiceCategory(picked);
     const staffList = buildStaffList(business.owner_name, business.owner_gender, team);
     const effectiveStaffList = qr.state === "ok" ? withQrStaff(staffList, qr.staff) : staffList;
     const requestedStaffNames =
@@ -460,7 +464,7 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
       combinedServices: combined,
       selectedGroups,
       serviceType: effectiveServiceType,
-      serviceCategory: main?.service_category ?? "",
+      serviceCategory: effectiveServiceCategory,
       staff,
       ...(verifiedStaffMembers.length > 0 ? { staffMembers: verifiedStaffMembers } : {}),
       ...(Object.keys(verifiedStaffNotes).length > 0 ? { staffNotes: verifiedStaffNotes } : {}),

@@ -6,6 +6,7 @@ import { BUSINESS_MODELS, INDUSTRY_CATEGORIES, OPERATING_STRUCTURES, findCategor
 import { CUSTOM_LINK_TYPES } from "./custom-links";
 import { LOCATION_TYPES } from "./review-locations";
 import { parseWhatsAppNumber } from "./whatsapp";
+import { normalizeServiceCategory, normalizeServiceType } from "./review-rules";
 
 /**
  * Shape of the "AI Business Assistant" setup draft. Models often leave out optional
@@ -182,16 +183,8 @@ const serviceSchema = z.preprocess(
     emoji: z.unknown().transform(cleanServiceEmoji),
     name: text(120),
     description: text(2000),
-    serviceType: z.unknown().transform((v): "repeat" | "one-time" => {
-      const s = typeof v === "string" ? v.trim().toLowerCase() : "";
-      return s === "one-time" || s === "onetime" || s === "one time" || s === "single" ? "one-time" : "repeat";
-    }),
-    serviceCategory: z.unknown().transform((v): "General" | "Veg" | "Non-Veg" => {
-      const s = typeof v === "string" ? v.trim().toLowerCase() : "";
-      if (s === "veg" || s === "vegetarian") return "Veg";
-      if (s === "non-veg" || s === "non veg" || s === "nonveg" || s === "non-vegetarian") return "Non-Veg";
-      return "General";
-    }),
+    serviceType: z.unknown().transform(normalizeServiceType),
+    serviceCategory: z.unknown().transform(normalizeServiceCategory),
     subServices: z.unknown().transform((v) => parseStringList(v, 100, 200)),
   }),
 );

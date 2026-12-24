@@ -60,30 +60,53 @@ describe("pricing page uses the admin's live plan prices", () => {
   it("keeps the listed price when the plan isn't in the database", () => {
     expect(mergePlanPrices(PUBLIC_PLANS, []).find((p) => p.id === "agency")?.price).toBe(4999);
   });
-  it("applies live DB name, description, limits, and features onto public pricing cards", () => {
+  it("uses Master Admin custom tagline and bullet list instead of auto-generated numeric limits", () => {
     const m = mergePlanPrices(PUBLIC_PLANS, [
       {
         id: "starter",
         name: "Starter Plus",
-        description: "Updated plan description for clinics",
+        description: "Updated plan description for clinics\n- QR posters & digital card\n- Staff review tracking\n- Priority onboarding",
         monthly_price: 599,
         annual_price: 5990,
         trial_days: 14,
         status: "active",
         is_public: true,
         support_level: "priority",
-        features: ["reviews", "bookings"],
-        max_staff: 10,
-        max_branches: 2,
-        max_ai_drafts_month: 500,
+        features: null,
+        max_staff: 200,
+        max_departments: 100,
+        max_ai_drafts_month: 1000,
       },
     ]);
     const starter = m.find((p) => p.id === "starter")!;
     expect(starter.name).toBe("Starter Plus");
     expect(starter.tagline).toBe("Updated plan description for clinics");
-    expect(starter.features.some((f) => f.includes("10 staff members"))).toBe(true);
-    expect(starter.features.some((f) => f.includes("2 branches"))).toBe(true);
-    expect(starter.features.some((f) => f.includes("500 AI review drafts / month"))).toBe(true);
-    expect(starter.features.some((f) => f.includes("Priority support"))).toBe(true);
+    expect(starter.features).toEqual([
+      "QR posters & digital card",
+      "Staff review tracking",
+      "Priority onboarding",
+    ]);
+    expect(starter.features.some((f) => f.includes("200 staff"))).toBe(false);
+    expect(starter.features.some((f) => f.includes("Includes every feature module"))).toBe(false);
+  });
+  it("falls back to default marketing bullets when no custom bullets are set in DB description", () => {
+    const m = mergePlanPrices(PUBLIC_PLANS, [
+      {
+        id: "growth",
+        description: "Simple custom tagline only",
+        monthly_price: 999,
+        annual_price: 11988,
+        trial_days: 7,
+        status: "active",
+        features: null,
+        max_staff: 200,
+        max_departments: 100,
+        max_ai_drafts_month: 1000,
+      },
+    ]);
+    const growth = m.find((p) => p.id === "growth")!;
+    expect(growth.tagline).toBe("Simple custom tagline only");
+    expect(growth.features).toEqual(PUBLIC_PLANS.find((p) => p.id === "growth")!.features);
+    expect(growth.features.some((f) => f.includes("200 staff"))).toBe(false);
   });
 });

@@ -17,8 +17,6 @@ export function planPriceLabel(p: PublicPlan): string {
   return `₹${p.price.toLocaleString("en-IN")}/month`;
 }
 
-import { FEATURE_KEYS } from "@/lib/entitlements";
-
 /** Public plan id → admin plan list id (the DB calls Professional "pro"). */
 export const DB_PLAN_ID: Record<string, string> = { free: "trial", starter: "starter", growth: "growth", professional: "pro", agency: "agency" };
 export type DbPrice = {
@@ -46,47 +44,54 @@ export type DbPrice = {
   max_nfc_chips?: number | null;
 };
 
-/** Builds clear customer-facing bullets from DB-managed plan limits, features, and support tier. */
-export function buildPlanBullets(row: Partial<DbPrice>, fallback: string[]): string[] {
-  const out: string[] = [];
-  const lim = (v: number | null | undefined, label: string) => {
-    if (v == null) return;
-    out.push(v === 0 ? `${label}: not included` : `Up to ${Number(v).toLocaleString("en-IN")} ${label}`);
-  };
-  lim(row.max_businesses, "businesses");
-  lim(row.max_branches, "branches");
-  lim(row.max_staff, "staff members");
-  lim(row.max_departments, "departments");
-  lim(row.max_ai_drafts_month, "AI review drafts / month");
-  lim(row.max_ai_requests_month, "AI requests / month");
-  lim(row.max_bookings_month, "bookings / month");
-  lim(row.max_quotations_month, "quotes / month");
-  lim(row.max_qr_codes, "QR codes");
-  lim(row.max_nfc_chips, "NFC chips");
-  if (row.max_storage_mb != null) out.push(`${Number(row.max_storage_mb).toLocaleString("en-IN")} MB storage`);
-  if (row.features === null) {
-    out.push("Includes every feature module");
-  } else if (Array.isArray(row.features) && row.features.length > 0) {
-    const names = row.features
-      .map((k) => FEATURE_KEYS.find((f) => f.key === k)?.label ?? k)
-      .slice(0, 6);
-    out.push(`Features: ${names.join(", ")}${row.features.length > 6 ? ` +${row.features.length - 6} more` : ""}`);
+const BULLET_PREFIX_RE = /^\s*(?:[-•*]|\d+\.)\s+/;
+
+/** Splits plans.description into a summary tagline and optional custom display bullets (lines starting with "- ", "• ", or "* "). */
+export function parsePlanDescription(raw: string | null | undefined): { tagline: string; bullets: string[] } {
+  const lines = (raw ?? "").split(/\r?\n/);
+  const summaryLines: string[] = [];
+  const bullets: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (BULLET_PREFIX_RE.test(trimmed)) {
+      const item = trimmed.replace(BULLET_PREFIX_RE, "").trim();
+      if (item) bullets.push(item);
+    } else {
+      summaryLines.push(trimmed);
+    }
   }
-  if (row.support_level && row.support_level !== "basic" && row.support_level !== "standard") {
-    out.push(`${row.support_level.charAt(0).toUpperCase()}${row.support_level.slice(1)} support`);
-  }
-  return out.length > 0 ? out : fallback;
+  return { tagline: summaryLines.join(" "), bullets };
 }
 
-/** Live prices, descriptions, limits, and availability from admin-configured plans override the marketing list. */
+/** Encodes Master Admin's tagline and custom display list cleanly into plans.description (works across VPS and Cloud without schema drift). */
+export function formatPlanDescription(tagline: string, bulletsText: string): string {
+  const summary = tagline.trim();
+  const items = bulletsText
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(BULLET_PREFIX_RE, "").trim())
+    .filter(Boolean);
+  const parts: string[] = [];
+  if (summary) parts.push(summary);
+  for (const item of items) parts.push(`- ${item}`);
+  return parts.join("\n").slice(0, 3000);
+}
+
+/** Uses Master Admin's custom display bullets only (never auto-generated numeric limits); falls back to marketing bullets when empty. */
+export function buildPlanBullets(row: Partial<DbPrice>, fallback: string[]): string[] {
+  const { bullets } = parsePlanDescription(row.description);
+  return bullets.length > 0 ? bullets : fallback;
+}
+
+/** Live prices, custom name, tagline, custom bullet list, and availability from admin-configured plans override the marketing list. */
 export function mergePlanPrices(plans: PublicPlan[], db: DbPrice[]): (PublicPlan & { annual: number | null; trialDays: number | null; active: boolean })[] {
   return plans.map((p) => {
     const row = db.find((d) => d.id === (DB_PLAN_ID[p.id] ?? p.id));
     if (!row) return { ...p, annual: null, trialDays: null, active: true };
     const name = row.name?.trim() ? row.name.trim() : p.name;
-    const tagline = row.description?.trim() ? row.description.trim() : p.tagline;
-    const hasLiveDetails = "features" in row || "max_staff" in row || "max_branches" in row || "max_ai_drafts_month" in row;
-    const features = hasLiveDetails ? buildPlanBullets(row, p.features) : p.features;
+    const parsed = parsePlanDescription(row.description);
+    const tagline = parsed.tagline || p.tagline;
+    const features = parsed.bullets.length > 0 ? parsed.bullets : p.features;
     if (row.status !== "active" || row.is_public === false) return { ...p, name, tagline, features, price: null, annual: null, trialDays: row.trial_days || null, active: false };
     if (p.cta === "contact") return { ...p, name, tagline, features, annual: null, trialDays: row.trial_days || null, active: true };
     const monthly = row.monthly_price == null ? null : Number(row.monthly_price);

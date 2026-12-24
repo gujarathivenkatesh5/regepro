@@ -16,6 +16,7 @@ import { errorMessage } from "@/lib/db";
 import { FEATURE_KEYS, LIMIT_KEYS, newPlanId } from "@/lib/entitlements";
 import { canDeletePlans, deletePlan, listPlansAdmin, savePlan, type PlanInput } from "@/lib/plans-admin.functions";
 import { deleteBlockers, findDuplicateGroups, nextCopyName, normalizePlanName, usageSummary } from "@/lib/plan-rules";
+import { formatPlanDescription, parsePlanDescription } from "@/lib/pricing";
 
 type PlanRow = Awaited<ReturnType<typeof listPlansAdmin>>[number];
 const EXTRA_LIMITS = [
@@ -31,7 +32,10 @@ const fmtLim = (v: number | null | undefined) => (v == null ? "∞" : String(v))
 
 export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved }: { initial: PlanInput; isNew: boolean; customBusinessId?: string | null; onClose: () => void; onSaved: () => void }) {
   const save = useServerFn(savePlan);
+  const parsedInit = parsePlanDescription(initial.description);
   const [p, setP] = useState<PlanInput>(initial);
+  const [tagline, setTagline] = useState(parsedInit.tagline);
+  const [bulletsText, setBulletsText] = useState(parsedInit.bullets.join("\n"));
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const num = (v: string) => (v.trim() === "" ? null : Math.max(0, Number(v) || 0));
@@ -39,7 +43,8 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
     if (sending.current) return; // a second click before the first save finishes must not create a second plan
     if (!p.name.trim()) { toast.error("Give the plan a name"); return; }
     sending.current = true; setBusy(true);
-    try { await save({ data: { plan: { ...p, name: p.name.replace(/\s+/g, " ").trim() }, isNew, customBusinessId: customBusinessId ?? null } }); toast.success("Plan saved"); onSaved(); onClose(); }
+    const description = formatPlanDescription(tagline, bulletsText);
+    try { await save({ data: { plan: { ...p, description, name: p.name.replace(/\s+/g, " ").trim() }, isNew, customBusinessId: customBusinessId ?? null } }); toast.success("Plan saved"); onSaved(); onClose(); }
     catch (e) { toast.error(errorMessage(e)); }
     sending.current = false; setBusy(false);
   }
@@ -58,7 +63,17 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
               <select id="pl-sup" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={p.support_level ?? "standard"} onChange={(e) => setP({ ...p, support_level: e.target.value as NonNullable<PlanInput["support_level"]> })}>
                 <option value="basic">Basic</option><option value="standard">Standard</option><option value="priority">Priority</option><option value="dedicated">Dedicated</option></select></div>
           </div>
-          <div className="grid gap-1.5"><Label htmlFor="pl-desc">Description &amp; details <span className="font-normal text-muted-foreground">(shown live on /pricing, Plan &amp; billing, and checkout)</span></Label><Textarea id="pl-desc" rows={3} maxLength={1000} value={p.description} onChange={(e) => setP({ ...p, description: e.target.value })} /></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="pl-desc">Tagline / short description <span className="font-normal text-muted-foreground">(shown under plan title)</span></Label>
+              <Textarea id="pl-desc" rows={3} maxLength={500} placeholder="e.g. For a single shop or clinic" value={tagline} onChange={(e) => setTagline(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="pl-bullets">Custom feature list <span className="font-normal text-muted-foreground">(one line per bullet — replaces defaults)</span></Label>
+              <Textarea id="pl-bullets" rows={4} maxLength={2400} placeholder={"Everything in Starter\nLanding pages & AI content\nLeads, pipeline & follow-ups\nGrowth reports"} value={bulletsText} onChange={(e) => setBulletsText(e.target.value)} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">Public /pricing and Plan &amp; billing display your custom tagline and bullet list above instead of raw numeric limits. Leave the list empty to keep the default highlights.</p>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5"><Label htmlFor="pl-m">Monthly price (₹)</Label><Input id="pl-m" inputMode="decimal" value={p.monthly_price ?? ""} onChange={(e) => setP({ ...p, monthly_price: num(e.target.value) })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-y">Yearly price (₹)</Label><Input id="pl-y" inputMode="decimal" placeholder="12 × monthly" value={p.annual_price ?? ""} onChange={(e) => setP({ ...p, annual_price: num(e.target.value) })} /></div>
@@ -179,7 +194,7 @@ export function PlansAdminPanel() {
       <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan &amp; description</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Limits summary</th><th>Features</th><th>Used by</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
-          <td className="py-1.5 max-w-[260px]"><p className="font-medium">{r.name}{r.is_public === false ? <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">(hidden)</span> : null}</p>{r.description && <p className="truncate text-xs text-muted-foreground">{r.description}</p>}<p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
+          <td className="py-1.5 max-w-[260px]"><p className="font-medium">{r.name}{r.is_public === false ? <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">(hidden)</span> : null}</p>{(() => { const pd = parsePlanDescription(r.description); return (pd.tagline || pd.bullets.length > 0) ? <p className="truncate text-xs text-muted-foreground">{pd.tagline || `${pd.bullets.length} custom bullet(s)`}{pd.tagline && pd.bullets.length > 0 ? ` · ${pd.bullets.length} item(s)` : ""}</p> : null; })()}<p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
           <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price != null && Number(r.annual_price) > 0 ? Number(r.annual_price) : r.monthly_price != null && Number(r.monthly_price) > 0 ? Number(r.monthly_price) * 12 : null)}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
           <td className="text-xs text-muted-foreground">Staff {fmtLim(r.max_staff)} · Br {fmtLim(r.max_branches)} · Dept {fmtLim(r.max_departments)} · AI {fmtLim(r.max_ai_drafts_month)}/{fmtLim(r.max_ai_requests_month)} · QR {fmtLim(r.max_qr_codes)} · {fmtLim(r.max_storage_mb)} MB</td>
           <td className="text-xs">{r.features === null ? "All" : `${r.features.length} / ${FEATURE_KEYS.length}`}</td><td className="text-xs">{usageSummary(r.usage)}</td>

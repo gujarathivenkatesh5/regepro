@@ -29,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ReviewWriter } from "@/components/review/ReviewWriter";
+import { StarPicker } from "@/components/review/StarPicker";
 import { DEFAULT_WRITER_OPTIONS, writerDefaults, type WriterOptions } from "@/components/review/ReviewOptions";
 import { supabase } from "@/integrations/supabase/client";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
@@ -216,6 +217,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const [savedSnapshot, setSavedSnapshot] = useState<string>("");
   const [isGenderSpecific, setIsGenderSpecific] = useState(false);
   const [previewGender, setPreviewGender] = useState<Gender>("");
+  const [previewGenderAnswered, setPreviewGenderAnswered] = useState(false);
+  const [previewRating, setPreviewRating] = useState(5);
+  const [inlineDemoRating, setInlineDemoRating] = useState(5);
+  const [inlineDemoKey, setInlineDemoKey] = useState(0);
   const [previewStyle, setPreviewStyle] = useState<ReviewPageStyleId | null>(null);
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "tablet" | "desktop">("mobile");
   const [previewOpts, setPreviewOpts] = useState<WriterOptions>(DEFAULT_WRITER_OPTIONS);
@@ -492,7 +497,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div
+          {...reviewMotionAttrs(design.custom)}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        >
           {REVIEW_PAGE_STYLES.map((style) => {
             const active = design.style === style.id;
             const recommended = style.id === recommendedId;
@@ -500,7 +508,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               <article
                 key={style.id}
                 className={cn(
-                  "flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all",
+                  "rgp-interactive-card flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all",
                   active
                     ? "border-primary bg-primary/[0.06] shadow-sm ring-2 ring-primary/25"
                     : "border-border/80 bg-card/85 hover:border-primary/45",
@@ -791,11 +799,51 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
               variant="outline"
               size="sm"
               onClick={() => {
+                setInlineDemoKey((n) => n + 1);
                 setPreviewReplay((n) => n + 1);
+                setPreviewGenderAnswered(false);
                 setPreviewStyle(design.style);
               }}
             >
               <RotateCcw className="size-3.5" aria-hidden /> Replay preview
+            </Button>
+          </div>
+
+          <div
+            {...reviewMotionAttrs(design.custom)}
+            key={`inline-${inlineDemoKey}-${design.custom.animationPreset}-${design.custom.transitionStyle}-${design.custom.animationSpeed}-${design.custom.starAnimation}-${design.custom.staggerItems}-${design.custom.buttonShimmer}-${design.custom.ambientGlow}`}
+            className="grid min-w-0 gap-3 rounded-xl border border-border/70 bg-background/80 p-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+          >
+            <div className="grid min-w-0 gap-2 animate-float-in motion-reduce:animate-none">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <span aria-hidden className="animate-breathe pointer-events-none absolute -inset-1 -z-10 rounded-full bg-primary/25 blur-sm motion-reduce:hidden" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                    <Sparkles className="size-3" aria-hidden /> Live feel
+                  </span>
+                </div>
+                {["Quality", "Fast service", "Friendly staff"].map((label, idx) => (
+                  <span
+                    key={label}
+                    style={{ "--stagger-i": idx } as CSSProperties}
+                    className="animate-stagger rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-foreground motion-reduce:animate-none"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <div className="scale-90 origin-left">
+                <StarPicker value={inlineDemoRating} onChange={setInlineDemoRating} />
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="hero"
+              size="sm"
+              className="btn-shimmer justify-self-start sm:justify-self-end"
+              onClick={() => setInlineDemoKey((n) => n + 1)}
+            >
+              <RotateCcw className="size-3.5" aria-hidden /> Replay motion
             </Button>
           </div>
 
@@ -1004,18 +1052,22 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   )}
                 </div>
 
-                {isGenderSpecific && (
-                  <div className="mb-3 rounded-2xl border border-border/70 bg-card/70 p-3 text-center">
-                    <p className="text-xs font-semibold">Which services should we show?</p>
-                    <div className="mt-2 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
+                {isGenderSpecific && !previewGenderAnswered && (
+                  <div className="mb-3 animate-float-in rounded-2xl border border-border/70 bg-card/75 p-4 text-center motion-reduce:animate-none">
+                    <p className="text-sm font-semibold">Which services should we show?</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Optional — pick one to reveal rating stars.</p>
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 min-[360px]:grid-cols-3">
                       {(["Male", "Female", ""] as const).map((g) => (
                         <Button
                           key={g || "all"}
                           type="button"
                           size="sm"
-                          variant={previewGender === g ? "hero" : "outline"}
-                          className="h-8 min-w-0 whitespace-nowrap text-xs"
-                          onClick={() => setPreviewGender(g)}
+                          variant={g === "" ? "glass" : "outline"}
+                          className="h-9 min-w-0 whitespace-nowrap text-xs"
+                          onClick={() => {
+                            setPreviewGender(g);
+                            setPreviewGenderAnswered(true);
+                          }}
                         >
                           {g === "Male" ? "Men's" : g === "Female" ? "Women's" : "Show all"}
                         </Button>
@@ -1024,31 +1076,62 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   </div>
                 )}
 
-                <ReviewWriter
-                  styleId={previewStyle}
-                  services={previewServices}
-                  staff={q.data?.staff ?? []}
-                  checklist={q.data?.checklist ?? []}
-                  businessType={q.data?.business?.business_type ?? null}
-                  industryCategory={q.data?.business?.industry_category ?? null}
-                  industrySubcategory={q.data?.business?.industry_subcategory ?? null}
-                  industryItem={q.data?.business?.industry_item ?? null}
-                  customSubcategory={q.data?.business?.custom_subcategory ?? null}
-                  settings={q.data?.reviewSettings ?? DEFAULT_REVIEW_SETTINGS}
-                  options={previewOpts}
-                  onOptionsChange={setPreviewOpts}
-                  busy={false}
-                  rating={5}
-                  buttonStyle={design.custom.buttonStyle}
-                  cardStyle={design.custom.cardStyle}
-                  showLanguageChoice={design.custom.allowCustomerLanguageChoice}
-                  askReviewFor={design.custom.askReviewFor}
-                  onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
-                />
+                {isGenderSpecific && previewGenderAnswered && (
+                  <div className="mb-3 flex justify-center animate-pop-in motion-reduce:animate-none">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewGenderAnswered(false)}
+                      className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/85 px-3 py-1 text-xs font-medium text-muted-foreground hover:border-primary/45 hover:text-foreground"
+                    >
+                      <span>{previewGender === "Male" ? "Men's services" : previewGender === "Female" ? "Women's services" : "All services"}</span>
+                      <span className="text-primary">· Change</span>
+                    </button>
+                  </div>
+                )}
+
+                {(!isGenderSpecific || previewGenderAnswered) && (
+                  <div
+                    key={`prev-stars-${previewGender || "all"}`}
+                    className="mb-3 animate-float-in rounded-2xl border border-border/70 bg-card/70 p-3 text-center motion-reduce:animate-none"
+                  >
+                    <StarPicker value={previewRating} onChange={setPreviewRating} />
+                  </div>
+                )}
+
+                {(!isGenderSpecific || previewGenderAnswered) && (
+                  <ReviewWriter
+                    styleId={previewStyle}
+                    services={previewServices}
+                    staff={q.data?.staff ?? []}
+                    checklist={q.data?.checklist ?? []}
+                    businessType={q.data?.business?.business_type ?? null}
+                    industryCategory={q.data?.business?.industry_category ?? null}
+                    industrySubcategory={q.data?.business?.industry_subcategory ?? null}
+                    industryItem={q.data?.business?.industry_item ?? null}
+                    customSubcategory={q.data?.business?.custom_subcategory ?? null}
+                    settings={q.data?.reviewSettings ?? DEFAULT_REVIEW_SETTINGS}
+                    options={previewOpts}
+                    onOptionsChange={setPreviewOpts}
+                    busy={false}
+                    rating={previewRating}
+                    buttonStyle={design.custom.buttonStyle}
+                    cardStyle={design.custom.cardStyle}
+                    showLanguageChoice={design.custom.allowCustomerLanguageChoice}
+                    askReviewFor={design.custom.askReviewFor}
+                    onWrite={() => toast.success("Preview only — real customers generate an AI review draft here!")}
+                  />
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setPreviewReplay((n) => n + 1)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setPreviewGenderAnswered(false);
+                    setPreviewReplay((n) => n + 1);
+                  }}
+                >
                   <RotateCcw className="size-3.5" aria-hidden /> Replay animation
                 </Button>
                 <div className="flex flex-wrap items-center gap-2">

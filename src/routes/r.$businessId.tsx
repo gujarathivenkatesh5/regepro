@@ -490,8 +490,8 @@ function ReviewPage() {
     );
   }
 
-  // Never block the star rating behind an optional gender service filter.
-  const showRating = true;
+  // Show the gender filter first when enabled; once picked, hide it and reveal the star rating & flow.
+  const showRating = !askGender || genderAnswered;
   // The owner's journey for the chosen rating decides what opens first and what else is offered.
   const step = stepFor(journey, rating);
   const actions = step ? actionsFor(step) : null;
@@ -523,57 +523,68 @@ function ReviewPage() {
         </p>
       )}
 
-      {askGender && (
-        <section className="glass mb-4 animate-rise rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
+      {askGender && !genderAnswered && (
+        <section className="glass mb-4 animate-float-in rounded-3xl p-4 text-center motion-reduce:animate-none sm:p-5">
           <div className="space-y-1">
             <h2 className="text-base font-semibold sm:text-lg">Which services should we show?</h2>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              Optional — filters services only{genderAnswered && gender ? ` (${visibleServices.length} shown)` : ""}. You can rate first or anytime.
+              Optional — pick one to filter services and continue to rating.
             </p>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
-            {(["Male", "Female", ""] as const).map((g) => {
-              const on = genderAnswered ? gender === g : g === "";
-              return (
-                <Button
-                  key={g || "skip"}
-                  variant={on ? "hero" : "glass"}
-                  size="default"
-                  className="min-w-0 whitespace-nowrap"
-                  onClick={() => {
-                    setGender(g);
-                    setGenderAnswered(true);
-                  }}
-                  aria-pressed={on}
-                >
-                  {g === "Male" ? "Men's" : g === "Female" ? "Women's" : "Show all"}
-                </Button>
-              );
-            })}
-          </div>
-          {genderAnswered && gender && services.length > 0 && visibleServices.length === 0 && (
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-secondary/30 px-3 py-2 text-xs text-muted-foreground">
-              <span>No {gender === "Male" ? "Men's" : "Women's"}-only services are listed.</span>
-              <button
-                type="button"
-                className="font-medium text-primary hover:underline"
+            {(["Male", "Female", ""] as const).map((g, idx) => (
+              <Button
+                key={g || "skip"}
+                variant={g === "" ? "glass" : "outline"}
+                size="default"
+                style={{ "--stagger-i": idx } as CSSProperties}
+                className="animate-stagger min-w-0 whitespace-nowrap motion-reduce:animate-none"
                 onClick={() => {
-                  setGender("");
+                  setGender(g);
                   setGenderAnswered(true);
+                  requestAnimationFrame(() => {
+                    document.getElementById("review-rating-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  });
                 }}
               >
-                Show all services
-              </button>
-            </div>
-          )}
+                {g === "Male" ? "Men's" : g === "Female" ? "Women's" : "Show all"}
+              </Button>
+            ))}
+          </div>
         </section>
+      )}
+
+      {askGender && genderAnswered && (
+        <div className="mb-3 flex flex-wrap items-center justify-center gap-2 animate-pop-in motion-reduce:animate-none">
+          <button
+            type="button"
+            onClick={() => setGenderAnswered(false)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs transition-colors hover:border-primary/45 hover:text-foreground"
+          >
+            <span>
+              {gender === "Male" ? "Men's services" : gender === "Female" ? "Women's services" : "All services"}
+            </span>
+            <span className="text-primary">· Change</span>
+          </button>
+          {gender && services.length > 0 && visibleServices.length === 0 && (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary hover:underline"
+              onClick={() => setGender("")}
+            >
+              No matches — Show all
+            </button>
+          )}
+        </div>
       )}
 
       {qrStaff.state !== "none" && <StaffQrCard lookup={qrStaff} />}
 
       {showRating && (
         <section
-          style={{ animationDelay: "60ms" }}
+          id="review-rating-card"
+          key={askGender ? `rating-${gender || "all"}` : "rating"}
+          style={{ animationDelay: "40ms" }}
           className={`glass animate-float-in rounded-3xl border border-border/70 text-center shadow-sm transition-[padding,box-shadow] duration-200 motion-reduce:animate-none motion-reduce:transition-none ${
             rating > 0 ? "p-4 sm:p-5" : "p-5 sm:p-6"
           }`}

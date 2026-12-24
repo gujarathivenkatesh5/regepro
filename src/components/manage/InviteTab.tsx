@@ -278,7 +278,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
         </div>
       )}
       {rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">No extra QR codes yet. Choose a type above to create one, or open your main QR poster in &ldquo;QR &amp; card&rdquo;.</div>
+        <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">No extra QR codes yet. Choose a type above to create one, or open your main QR poster and Design Studio in &ldquo;QR &amp; Design Studio&rdquo;.</div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[740px] text-sm">

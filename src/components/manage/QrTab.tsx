@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useBrand } from "@/hooks/use-brand";
 import { platformQrLine } from "@/lib/brand-contact";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { qrPermanentLink } from "@/lib/review-qr";
 import { toast } from "sonner";
-import { Copy, CreditCard, Download, ExternalLink, Image as ImageIcon, Loader2, MessageCircle, Save, Share2 } from "lucide-react";
+import { Copy, CreditCard, Download, ExternalLink, Image as ImageIcon, Loader2, MessageCircle, Palette, QrCode, Save, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { reviewLink } from "@/lib/bid";
@@ -17,12 +18,31 @@ import { drawPoster, POSTER_SIZES, POSTER_TEXTS, posterTextColor, type PosterOpt
 import { LogoAdjustButton } from "@/components/media/LogoAdjustDialog";
 import type { LogoFit, LogoShape } from "@/lib/logo-adjust";
 import { contrastRatio } from "@/lib/print-card/model";
+import type { TeamMember } from "@/lib/print-card/sources";
+import { PrintCardsTab } from "@/components/print-cards/PrintCardsTab";
 import { ColorField } from "@/components/print-cards/TextColors";
 import { publicOrigin } from "@/lib/public-origin";
 import { buildWhatsAppShareUrl, copyCanvasImage, downloadCanvasImage, shareQrAsset } from "@/lib/qr-share";
 
-export function QrTab({ business }: { business: Tables<"businesses"> }) {
+export function QrTab({
+  business,
+  team = [],
+  canUseStudio = true,
+  initialView,
+  studioLockedNotice,
+}: {
+  business: Tables<"businesses">;
+  team?: TeamMember[];
+  canUseStudio?: boolean;
+  initialView?: "studio" | "quick" | undefined;
+  studioLockedNotice?: ReactNode;
+}) {
   const qc = useQueryClient();
+  const [view, setView] = useState<"studio" | "quick">(initialView ?? (canUseStudio ? "studio" : "quick"));
+  useEffect(() => {
+    if (initialView) setView(initialView);
+    else if (!canUseStudio) setView("quick");
+  }, [initialView, canUseStudio, business.id]);
   const [origin, setOrigin] = useState("");
   const [message, setMessage] = useState(business.qr_message);
   const [primary, setPrimary] = useState("#0891b2");
@@ -138,39 +158,65 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
-          QR Codes &amp; poster studio
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Customise your printable review poster, digital card link, and download print sizes.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+            QR &amp; Design Studio
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Share your review link, create custom posters, QR stands &amp; NFC cards in Design Studio, or download an instant poster.
+          </p>
+        </div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-7">
-          <section className="rounded-xl border border-border bg-card p-5">
-            <h3 className="text-[15px] font-semibold text-foreground">Your review link</h3>
-            <div className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap">
-              <Input readOnly className="min-w-0 bg-surface-alt font-mono text-xs sm:text-sm" value={link} />
+
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your review link</p>
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+              <Input readOnly aria-label="Your review link" className="min-w-0 bg-surface-alt font-mono text-xs sm:text-sm" value={link} />
               <Button variant="outline" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied")).catch(() => toast.error("Could not copy link"))}><Copy /> Copy</Button>
               <Button asChild variant="outline"><a href={link} target="_blank" rel="noreferrer" aria-label="Open review link"><ExternalLink /></a></Button>
             </div>
-            <Button asChild variant="link" className="mt-2 px-0 text-primary">
-              <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
-                <CreditCard /> Open digital business card (for NFC tags)
-              </Link>
-            </Button>
-          </section>
+          </div>
+          <Button asChild variant="outline" className="shrink-0 self-start lg:self-end">
+            <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
+              <CreditCard /> Digital card (NFC)
+            </Link>
+          </Button>
+        </div>
+      </section>
 
-          <section className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
-            <h3 className="text-[15px] font-semibold text-foreground sm:col-span-2">Customise the poster</h3>
-            <div className="grid gap-1.5 sm:col-span-2">
-              <Label htmlFor="qr-poster-msg">Message (max 50 characters)</Label>
-              <div className="flex gap-2">
-                <Input id="qr-poster-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
-                <Button variant="outline" onClick={saveMessage}><Save /> Save</Button>
+      <Tabs value={view} onValueChange={(v) => setView(v as "studio" | "quick")} className="space-y-5">
+        <TabsList>
+          <TabsTrigger value="studio"><Palette className="size-4" /> Design Studio</TabsTrigger>
+          <TabsTrigger value="quick"><QrCode className="size-4" /> Quick Poster</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="studio" className="mt-0">
+          {canUseStudio ? (
+            <PrintCardsTab business={business} team={team} />
+          ) : (
+            studioLockedNotice ?? (
+              <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+                Design Studio is not enabled on this business&apos;s current plan. Use Quick Poster to customise and download your printable QR poster.
               </div>
-            </div>
+            )
+          )}
+        </TabsContent>
+
+        <TabsContent value="quick" className="mt-0">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-7">
+              <section className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+                <h3 className="text-[15px] font-semibold text-foreground sm:col-span-2">Customise instant poster</h3>
+                <div className="grid gap-1.5 sm:col-span-2">
+                  <Label htmlFor="qr-poster-msg">Message (max 50 characters)</Label>
+                  <div className="flex gap-2">
+                    <Input id="qr-poster-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
+                    <Button variant="outline" onClick={saveMessage}><Save /> Save</Button>
+                  </div>
+                </div>
           <div className="grid gap-1.5">
             <Label htmlFor="c1">Main colour</Label>
             <Input id="c1" type="color" className="h-10 p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} />
@@ -278,6 +324,8 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
         </div>
       </div>
       </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

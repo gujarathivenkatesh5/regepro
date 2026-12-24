@@ -21,7 +21,6 @@ import { AppHeader } from "@/components/AppHeader";
 import { FeedbackTab } from "@/components/manage/FeedbackTab";
 import { SetupTab } from "@/components/manage/SetupTab";
 import { QrTab } from "@/components/manage/QrTab";
-import { PrintCardsTab } from "@/components/print-cards/PrintCardsTab";
 import { DraftsTab } from "@/components/manage/DraftsTab";
 import { OverviewTab } from "@/components/manage/OverviewTab";
 import { ProfileTab } from "@/components/manage/ProfileTab";
@@ -165,9 +164,8 @@ const BASE_NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
       { id: "drafts", label: "Customer review drafts" },
       { id: "feedback", label: "Customer feedback" },
       { id: "insights", label: "Review insights" },
-      { id: "qr", label: "QR Codes" },
+      { id: "qr", label: "QR & Design Studio" },
       { id: "invite", label: "Staff QR & invitations" },
-      { id: "print_cards", label: "Design Studio" },
     ],
   },
   {
@@ -855,9 +853,10 @@ function ManagePage() {
                   <AssistPanel session={viewAs} business={data.business} />
                 )}
                 {(() => {
-                  const g = nav.find((x) => x.items.some((i) => i.id === current));
-                  const it = g?.items.find((i) => i.id === current);
-                  const customHeaderTabs = new Set(["overview", "insights", "qr", "invite"]);
+                  const navId = current === "print_cards" ? "qr" : current;
+                  const g = nav.find((x) => x.items.some((i) => i.id === navId));
+                  const it = g?.items.find((i) => i.id === navId);
+                  const customHeaderTabs = new Set(["overview", "insights", "qr", "print_cards", "invite"]);
                   return (
                     <div className="mb-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -965,9 +964,14 @@ function ManagePage() {
                         onOpenTab={(t) => go(t as Tab)}
                       />
                     )}
-                    {current === "qr" && <QrTab business={data.business} />}
-                    {current === "print_cards" && (
-                      <PrintCardsTab business={data.business} team={data.team} />
+                    {(current === "qr" || current === "print_cards") && (
+                      <QrTab
+                        business={data.business}
+                        team={data.team}
+                        canUseStudio={!sectionHidden("print_cards", moduleAccess) && capAllowed("print_cards")}
+                        {...(current === "print_cards" ? { initialView: "studio" as const } : {})}
+                        studioLockedNotice={<FeatureOffNotice />}
+                      />
                     )}
                     {current === "responses" && (
                       <ResponsesTab

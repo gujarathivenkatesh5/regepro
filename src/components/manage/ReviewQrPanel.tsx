@@ -84,7 +84,7 @@ export function QrCodeDialog({ qr, businessName, onClose, onChanged }: { qr: Rev
             <Button size="sm" variant="tile" disabled={!link || !!busy} onClick={() => void run("pdf", () => downloadQrPdf([art(qr, origin)], "single", `${businessName}_${qr.label}`))}>{busy === "pdf" ? <Loader2 className="animate-spin" /> : <FileText />} Print PDF</Button>
             <Button size="sm" variant="tile" disabled={!link} onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy /> Copy link</Button>
           </div>
-          <p className="text-center text-xs text-muted-foreground">Print at 3 cm or larger and keep the white border. Posters, table stands and staff cards with your logo and colours are in “QR & card” and Design Studio.</p>
+          <p className="text-center text-xs text-muted-foreground">Print at 3 cm or larger and keep the white border. Posters, table stands and staff cards with your logo and colours are in &ldquo;QR &amp; Design Studio&rdquo;.</p>
           {state !== "replaced" && state !== "deleted" && (replacing ? (
             <div className="grid gap-2 rounded-xl border border-border p-3">
               <Label htmlFor="qr-replace-reason">Why are you replacing this QR?</Label>

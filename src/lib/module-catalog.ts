@@ -85,9 +85,9 @@ export const MODULE_CATALOG: CatalogModule[] = [
       "Review sync and owner-approved reply publishing work once Master Admin configures an approved Google OAuth app and each business connects its own location; posts, offers and scheduling are not built yet.",
   }),
   // QR management
-  m("qr", "QR poster & card", "QR Management", "reviews"),
+  m("qr", "QR & Design Studio", "QR Management", "reviews"),
   m("invite", "Staff QR & invitations", "QR Management", "reviews"),
-  m("print_cards", "Design Studio", "QR Management", "marketing"),
+  m("print_cards", "Design Studio templates & bulk cards", "QR Management", "marketing"),
   m("appreciation_qr", "Employee QR codes", "QR Management", "staff"),
   // Website & marketing
   m("growth", "Growth dashboard", "Website & Marketing", "marketing"),

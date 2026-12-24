@@ -141,7 +141,7 @@ export function SiteHeader() {
               <Link to="/register" onClick={() => setMobileOpen(false)}>Start Free</Link>
             </Button>
           )}
-          <Button asChild variant="glass" size="sm">
+          <Button asChild variant="outline" size="sm">
             <Link to={user ? "/dashboard" : "/auth"} onClick={() => setMobileOpen(false)}>{user ? "Open dashboard" : "Sign in"}</Link>
           </Button>
         </nav>
@@ -223,7 +223,7 @@ export function BrandFloatingContact() {
           </a>
         )}
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-background/95 p-3 backdrop-blur md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-card p-3 md:hidden">
         {numbers.call && (
           <a href={telHref(numbers.call)} onClick={() => trackBrand("call_click")} className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-brand px-2.5 py-3 text-[13px] font-semibold text-primary-foreground tabular-nums">
             <Phone className="size-4 shrink-0" /> Call {displayPhone(numbers.call)}
@@ -267,8 +267,8 @@ export function PlatformSupportCta({ className = "" }: { className?: string }) {
       <div
         className={
           cta.style === "card"
-            ? "flex flex-col items-center justify-between gap-3 rounded-2xl border border-border/75 bg-card/80 px-4 py-3.5 text-center shadow-xs backdrop-blur-sm sm:flex-row sm:px-5 sm:text-left"
-            : "flex flex-col items-center justify-between gap-2.5 rounded-2xl border border-border/60 bg-card/55 px-4 py-3 text-center backdrop-blur-sm sm:flex-row sm:px-5 sm:text-left"
+            ? "flex flex-col items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-center sm:flex-row sm:px-5 sm:text-left"
+            : "flex flex-col items-center justify-between gap-2.5 rounded-xl border border-border bg-surface-alt px-4 py-3 text-center sm:flex-row sm:px-5 sm:text-left"
         }
       >
         <div className="min-w-0 space-y-0.5">
@@ -279,7 +279,7 @@ export function PlatformSupportCta({ className = "" }: { className?: string }) {
           href={cta.href}
           onClick={() => trackBrand("call_click", "support-cta")}
           aria-label={`${headline} Call ${formattedPhone}`}
-          className="inline-flex min-h-10 max-w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold whitespace-nowrap text-primary transition-colors hover:border-primary/55 hover:bg-primary/18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+          className="inline-flex min-h-10 max-w-full shrink-0 items-center justify-center gap-1.5 rounded-pill border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold whitespace-nowrap text-primary transition-colors hover:border-primary/55 hover:bg-primary/18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
         >
           <Phone className="size-3.5 shrink-0" aria-hidden />
           <span className="tabular-nums">{formattedPhone}</span>

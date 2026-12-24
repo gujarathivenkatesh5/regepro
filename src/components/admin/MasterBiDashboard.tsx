@@ -185,7 +185,7 @@ export function MasterBiDashboard({
           <button
             type="button"
             onClick={() => setLivePaused((p) => !p)}
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-pill border px-3 text-xs font-medium transition-colors ${
               livePaused
                 ? "border-border bg-surface-alt text-muted-foreground hover:text-foreground"
                 : "border-success/25 bg-success-container text-success"
@@ -247,7 +247,7 @@ export function MasterBiDashboard({
               <div className="mt-2 flex items-baseline gap-2.5">
                 <p className="font-display text-3xl font-normal leading-9 tabular-nums text-foreground">{c.value}</p>
                 {c.delta && c.delta.pct !== null && (
-                  <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${c.delta.direction === "down" ? "bg-destructive-container text-destructive" : "bg-success-container text-success"}`}>
+                  <span className={`inline-flex items-center gap-0.5 rounded-pill px-2 py-0.5 text-[11px] font-medium tabular-nums ${c.delta.direction === "down" ? "bg-destructive-container text-destructive" : "bg-success-container text-success"}`}>
                     {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
                     {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
                   </span>
@@ -367,7 +367,7 @@ export function MasterBiDashboard({
         <Card className="flex flex-col lg:col-span-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <CardTitle className="font-sans text-[15px] font-semibold">Pending Approvals</CardTitle>
-            <span className="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{data.pendingBusinesses.length}</span>
+            <span className="rounded-pill bg-surface-container px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{data.pendingBusinesses.length}</span>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
             {data.pendingBusinesses.length === 0 ? (

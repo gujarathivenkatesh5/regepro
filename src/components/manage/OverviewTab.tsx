@@ -227,7 +227,7 @@ export function OverviewTab({
                 Live operations pulse
               </h1>
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                className={`inline-flex items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-xs font-medium tabular-nums ${
                   business.account_status === "active"
                     ? "bg-success-container text-success"
                     : "bg-destructive-container text-destructive"
@@ -348,7 +348,7 @@ export function OverviewTab({
               {ops?.totalReviews ?? 0} total
             </span>
           </div>
-          <span className="w-fit rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground tabular-nums">
+          <span className="w-fit rounded-pill bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground tabular-nums">
             {ops?.unansweredCount ?? 0} awaiting reply
           </span>
         </div>
@@ -368,7 +368,7 @@ export function OverviewTab({
           </div>
           <div className="grid gap-1.5">
             <Progress value={copyRate} className="h-1.5" />
-            <span className="w-fit rounded-full bg-surface-alt px-2.5 py-0.5 text-xs font-medium text-primary tabular-nums">
+            <span className="w-fit rounded-pill bg-surface-alt px-2.5 py-0.5 text-xs font-medium text-primary tabular-nums">
               {copiedCount} copied ({copyRate}%)
             </span>
           </div>
@@ -389,7 +389,7 @@ export function OverviewTab({
             </span>
             <span className="text-xs text-muted-foreground">pass holders</span>
           </div>
-          <span className="w-fit rounded-full bg-success-container px-2.5 py-0.5 text-xs font-medium text-success tabular-nums">
+          <span className="w-fit rounded-pill bg-success-container px-2.5 py-0.5 text-xs font-medium text-success tabular-nums">
             {ops?.stampsToday ?? 0} stamps today
           </span>
         </div>
@@ -402,12 +402,12 @@ export function OverviewTab({
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-3xl font-bold tracking-tight tabular-nums">
+            <span className="font-display text-3xl font-normal tracking-tight tabular-nums">
               {opsQuery.isLoading ? "…" : (ops?.totalPraises ?? 0)}
             </span>
             <span className="text-xs text-muted-foreground">praises</span>
           </div>
-          <span className="max-w-full truncate rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+          <span className="max-w-full truncate rounded-pill bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
             {ops?.topStaffName ? `Top: ${ops.topStaffName}` : "No praises yet"}
           </span>
         </div>

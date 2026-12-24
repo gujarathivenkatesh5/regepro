@@ -36,18 +36,22 @@ export function Stat({
   icon?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-xl border border-border bg-card p-5">
+    <div className="flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-5 transition-colors hover:border-primary/50">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {label}
         </p>
-        {icon && <div className="shrink-0 text-primary">{icon}</div>}
+        {icon && (
+          <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
+            {icon}
+          </div>
+        )}
       </div>
-      <p className="mt-2 font-display text-2xl font-normal tracking-tight tabular-nums sm:text-3xl">
+      <p className="mt-2 font-display text-2xl font-normal tracking-tight tabular-nums text-foreground sm:text-3xl">
         {value}
       </p>
       {hint && (
-        <p className="mt-2 inline-flex w-fit rounded-full border border-border/70 bg-surface-alt px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+        <p className="mt-2 inline-flex w-fit rounded-pill border border-border/70 bg-surface-alt px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
           {hint}
         </p>
       )}
@@ -104,8 +108,9 @@ export function SectionCard({
     <section className="min-w-0 max-w-full overflow-x-clip rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-4">
         <div className="min-w-0">
-          <h3 className="font-display text-lg font-normal tracking-tight text-foreground">
-            {title}
+          <h3 className="flex items-center gap-2 font-display text-lg font-normal tracking-tight text-foreground">
+            <span className="h-4 w-1 shrink-0 rounded-pill bg-primary" aria-hidden />
+            <span>{title}</span>
           </h3>
           {description && (
             <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">

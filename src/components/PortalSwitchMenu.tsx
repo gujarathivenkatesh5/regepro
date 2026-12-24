@@ -161,7 +161,7 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
         aria-label="Switch wallet or workspace"
         title="Switch wallet, business or any portal"
         className={cn(
-          "h-7 gap-1 rounded-full border border-transparent px-2.5 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground sm:h-8 sm:px-3",
+          "h-7 gap-1 rounded-pill border border-transparent px-2.5 text-xs font-medium text-muted-foreground hover:bg-card hover:text-foreground sm:h-8 sm:px-3",
           compact && "border-border bg-card",
         )}
       >

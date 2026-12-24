@@ -306,7 +306,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                       <div className="font-mono text-[11px] font-normal text-muted-foreground">{c.code}</div>
                     </td>
                     <td className="px-4 py-3 align-middle">
-                      <span className="inline-flex rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-foreground">{qrTypeLabel(c.kind)}</span>
+                      <span className="inline-flex rounded-pill bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-foreground">{qrTypeLabel(c.kind)}</span>
                       {c.location_id && <div className="mt-1 text-[11px] text-muted-foreground">{placeName(c.location_id) || c.location_name}</div>}
                       {c.purpose && <div className="mt-0.5 max-w-[220px] break-words text-[11px] text-muted-foreground">{c.purpose}</div>}
                       {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
@@ -600,7 +600,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
           )}
         </div>
         <div className="grid min-w-0 content-start gap-4">
-          <div className="min-w-0 rounded-xl border border-border/70 bg-secondary/15 p-3.5">
+          <div className="min-w-0 rounded-xl border border-border bg-surface-alt p-3.5">
             <h4 className="mb-2 text-sm font-semibold">Opt-outs</h4>
             <div className="flex min-w-0 flex-wrap gap-2 sm:flex-nowrap">
               <Input
@@ -620,7 +620,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
             ) : (
               <ul className="mt-2.5 flex flex-wrap gap-2">
                 {(data?.optOuts ?? []).map((o) => (
-                  <li key={o.id} className="flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-xs">
+                  <li key={o.id} className="flex max-w-full items-center gap-1.5 rounded-pill border border-border bg-card px-3 py-1 text-xs">
                     <span className="min-w-0 break-all">{o.contact}</span>
                     <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${o.contact}`} onClick={async () => { const { error } = await supabase.from("contact_opt_outs").delete().eq("id", o.id); if (error) { toast.error(error.message); return; } void qc.invalidateQueries({ queryKey: key }); }}><Trash2 className="size-3" /></button>
                   </li>
@@ -628,7 +628,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
               </ul>
             )}
           </div>
-          <div className="min-w-0 rounded-xl border border-border/70 bg-secondary/15 p-3.5">
+          <div className="min-w-0 rounded-xl border border-border bg-surface-alt p-3.5">
             <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><QrCode className="size-4 shrink-0 text-primary" /> Invitation history {(data?.invitations ?? []).length > 0 ? `(${data!.invitations.length})` : ""}</h4>
             {isLoading ? (
               <p className="text-xs text-muted-foreground">Loading history…</p>
@@ -642,7 +642,7 @@ function Invitations({ business, origin }: { business: Tables<"businesses">; ori
                     <li key={i.id} className="grid min-w-0 gap-1 py-2.5">
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                         <span className="min-w-0 flex-1 break-all text-xs font-medium text-foreground">{i.recipient || "(general link)"}</span>
-                        <span className="shrink-0 rounded-full border border-border/70 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{statusLabel}</span>
+                        <span className="shrink-0 rounded-pill border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{statusLabel}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                         <span className="capitalize">{i.channel}</span>

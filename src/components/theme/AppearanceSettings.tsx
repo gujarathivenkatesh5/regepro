@@ -131,7 +131,7 @@ export function AppearanceSettings() {
             Changes apply across the whole app and save automatically to this device and your account.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-success-container px-2.5 py-1 text-xs font-medium text-success">
+        <span className="inline-flex items-center gap-1.5 rounded-pill bg-success-container px-2.5 py-1 text-xs font-medium text-success">
           <Check className="size-3.5" /> Auto-saved
         </span>
       </div>
@@ -165,7 +165,7 @@ export function AppearanceSettings() {
           <div className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-foreground">Sample Workspace Card</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-success-container px-2 py-0.5 text-[11px] font-medium text-success">
+              <span className="inline-flex items-center gap-1.5 rounded-pill bg-success-container px-2 py-0.5 text-[11px] font-medium text-success">
                 <span
                   className={cn(
                     "size-1.5 rounded-full bg-success",

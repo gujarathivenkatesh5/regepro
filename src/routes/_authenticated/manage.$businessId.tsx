@@ -599,10 +599,10 @@ function ManagePage() {
                         type="button"
                         aria-expanded={openGroup}
                         onClick={() => setOpenGroups({ ...openGroups, [g.group]: !openGroup })}
-                        className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 hover:text-sidebar-foreground"
+                        className="flex w-full items-center justify-between gap-2 px-2 pb-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 hover:text-sidebar-foreground"
                       >
-                        {g.group}
-                        <span aria-hidden className="text-xs font-normal opacity-75">
+                        <span>{g.group}</span>
+                        <span aria-hidden className="shrink-0 text-xs font-normal opacity-75">
                           {openGroup ? "−" : "+"}
                         </span>
                       </button>

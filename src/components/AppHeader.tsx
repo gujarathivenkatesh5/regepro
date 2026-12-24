@@ -61,11 +61,11 @@ export function AppHeader() {
           </div>
           <nav
             aria-label="Workspace switcher"
-            className="flex items-center gap-1 rounded-full border border-border bg-surface-alt p-1"
+            className="flex items-center gap-1 rounded-pill border border-border bg-surface-alt p-1"
           >
             <Link
               to="/dashboard"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -77,7 +77,7 @@ export function AppHeader() {
             {workplaces.length > 0 && (
               <Link
                 to="/work"
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+                className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
                 activeProps={{
                   className:
                     "border-border bg-card text-primary hover:text-primary",
@@ -89,7 +89,7 @@ export function AppHeader() {
             )}
             <Link
               to="/wallet"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -102,7 +102,7 @@ export function AppHeader() {
               to="/api-center"
               aria-label="API & Integrations"
               title="API & Integrations"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -114,7 +114,7 @@ export function AppHeader() {
             {showAdmin && (
               <Link
                 to="/admin"
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+                className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
                 activeProps={{
                   className:
                     "border-border bg-card text-primary hover:text-primary",
@@ -126,7 +126,7 @@ export function AppHeader() {
             )}
             <Link
               to="/account"
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              className="inline-flex h-7 items-center gap-1.5 rounded-pill border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
               activeProps={{
                 className:
                   "border-border bg-card text-primary hover:text-primary",
@@ -141,7 +141,7 @@ export function AppHeader() {
             {user && <NotificationBell userId={user.id} />}
             <ThemeToggle showAppearanceLink />
             <InstallApp compact />
-            <span className="hidden items-center gap-2 rounded-full border border-border bg-surface-alt py-1 pl-1.5 pr-3 text-xs text-muted-foreground xl:inline-flex">
+            <span className="hidden items-center gap-2 rounded-pill border border-border bg-surface-alt py-1 pl-1.5 pr-3 text-xs text-muted-foreground xl:inline-flex">
               <span className="grid size-6 place-items-center rounded-full bg-primary text-[11px] font-semibold uppercase text-primary-foreground">
                 {(user?.email ?? "U").slice(0, 1)}
               </span>

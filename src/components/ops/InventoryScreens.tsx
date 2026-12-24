@@ -539,9 +539,9 @@ export function StockScreen({ businessId }: ModuleProps) {
         description="Last 500 movements. Movements cannot be edited or deleted — record a correcting adjustment instead."
       >
         {data.moves.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            No stock movements yet. Use “Stock” on a tracked product.
-          </p>
+          <div className="rounded-lg border border-border/70 bg-surface-alt px-4 py-8 text-center text-sm text-muted-foreground">
+            No stock movements yet. Use &ldquo;Stock&rdquo; on a tracked product.
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">

@@ -121,7 +121,7 @@ export function StatusBadge({ value, label }: { value: string; label?: string | 
 
 export function NeedsSetup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-secondary/20 p-5 text-sm">
+    <div className="rounded-xl border border-dashed border-border bg-surface-alt p-5 text-sm">
       <p className="font-semibold">{title}</p>
       <div className="mt-1 text-muted-foreground">{children}</div>
     </div>

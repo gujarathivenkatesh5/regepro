@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
 import { createBusiness, type NewBusiness } from "@/lib/register-business";
-import { QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
+import { filterActionablePendingPayments, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { ArrowRight, Building2, Inbox, MessageSquareText, Star, Store, Users } from "lucide-react";
@@ -93,14 +93,50 @@ function Dashboard() {
     queryFn: async () => {
       const ids = data.map((b) => b.id);
       if (ids.length === 0) return [];
-      const { data: rows } = await supabase
-        .from("subscription_payments")
-        .select("id, business_id, plan_id, months, amount_paise, status, failure_reason, created_at")
-        .in("business_id", ids)
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(10);
-      return (rows ?? []) as (PendingPaymentRow & { business_id: string })[];
+      const sinceIso = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const [pendRes, paidRes, bizRes] = await Promise.all([
+        supabase
+          .from("subscription_payments")
+          .select("id, business_id, plan_id, months, amount_paise, status, change_kind, failure_reason, created_at")
+          .in("business_id", ids)
+          .eq("status", "pending")
+          .gte("created_at", sinceIso)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("subscription_payments")
+          .select("business_id, paid_at, created_at")
+          .in("business_id", ids)
+          .eq("status", "paid")
+          .order("paid_at", { ascending: false })
+          .limit(50),
+        supabase
+          .from("businesses")
+          .select("id, subscription_status, paid_until")
+          .in("id", ids),
+      ]);
+      const bizById = new Map((bizRes.data ?? []).map((b) => [b.id, b]));
+      const latestPaidByBiz = new Map<string, number>();
+      for (const p of paidRes.data ?? []) {
+        const ms = Date.parse(p.paid_at ?? p.created_at);
+        if (!Number.isFinite(ms)) continue;
+        const prev = latestPaidByBiz.get(p.business_id);
+        if (prev === undefined || ms > prev) latestPaidByBiz.set(p.business_id, ms);
+      }
+      const rows = (pendRes.data ?? []) as (PendingPaymentRow & { business_id: string })[];
+      const out: (PendingPaymentRow & { business_id: string })[] = [];
+      for (const bId of new Set(rows.map((r) => r.business_id))) {
+        const bRow = bizById.get(bId);
+        if (!bRow) continue;
+        out.push(
+          ...filterActionablePendingPayments(
+            bRow,
+            rows.filter((r) => r.business_id === bId),
+            latestPaidByBiz.get(bId) ?? null,
+          ),
+        );
+      }
+      return out;
     },
     enabled: !isLoading && data.length > 0,
     staleTime: 60_000,

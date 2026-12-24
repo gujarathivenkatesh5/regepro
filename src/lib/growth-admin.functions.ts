@@ -7,8 +7,9 @@ import { safeAffiliateRedirect } from "./affiliate-invite";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { COUPON_CODE_RE, normalizeCode, parseCouponCsv, parseRules } from "./growth-revenue";
 import { readAllPages } from "./complete-read";
-import { buildAffiliateClickCounts, buildGrowthOverview, generateBatchCouponCode } from "./growth-overview";
+import { buildAffiliateClickCounts, buildGrowthOverview, generateBatchCouponCode, type OverviewPayment } from "./growth-overview";
 import { requireGrowthAdmin, userBelongsToBusiness } from "./growth-admin-auth.server";
+import { asUntypedDb } from "./untyped-db";
 export type GrowthOverview = {
   coupons_total: number; coupons_active: number; coupons_expired: number; redemptions: number; pending_payments_with_coupon: number;
   discount_paise: number; credits_issued_paise: number; credits_used_paise: number; referrals_registered: number; referrals_successful: number;
@@ -43,7 +44,7 @@ export const growthAdminData = createServerFn({ method: "POST" })
       readAllPages((from, to) => db.from("affiliate_link_clicks").select("affiliate_id, created_at").order("id").range(from, to)),
       readAllPages((from, to) => db.from("referral_codes").select("id, code, affiliate_id").not("affiliate_id", "is", null).order("id").range(from, to)),
       readAllPages((from, to) => db.from("coupon_redemptions").select("id, coupon_id, payment_id, status, discount_paise, created_at").order("id").range(from, to)),
-      readAllPages((from, to) => db.from("subscription_payments").select("id, business_id, status, coupon_id, gross_paise, amount_paise, refunded_paise, discount_paise, referral_discount_paise, paid_at, created_at").order("id").range(from, to)),
+      readAllPages((from, to) => asUntypedDb(db).from<OverviewPayment>("subscription_payments").select("id, business_id, status, coupon_id, voucher_id, auto_discount_paise, gross_paise, amount_paise, refunded_paise, discount_paise, referral_discount_paise, paid_at, created_at").order("id").range(from, to)),
       readAllPages((from, to) => db.from("promo_wallet_ledger").select("entry_type, credit_type, amount_paise, created_at").order("id").range(from, to)),
     ]);
     fail(settings.error);

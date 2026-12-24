@@ -126,6 +126,28 @@ describe("buildGrowthOverview", () => {
     expect(inTimeWindow(null, null, null)).toBe(true);
     expect(inTimeWindow(null, Date.parse("2026-01-01T00:00:00Z"), null)).toBe(false);
   });
+
+  it("includes platform voucher and auto-discount payments in promo_revenue_paise", () => {
+    const overview = buildGrowthOverview({
+      coupons: [],
+      redemptions: [],
+      payments: [
+        { id: "v1", business_id: "BIZ1", status: "paid", coupon_id: null, voucher_id: "vid1", auto_discount_paise: 0, gross_paise: 99900, amount_paise: 69900, refunded_paise: 0, discount_paise: 30000, referral_discount_paise: 0, paid_at: "2026-12-20T00:00:00Z", created_at: "2026-12-20T00:00:00Z" },
+        { id: "a1", business_id: "BIZ2", status: "paid", coupon_id: null, voucher_id: null, auto_discount_paise: 15000, gross_paise: 99900, amount_paise: 84900, refunded_paise: 0, discount_paise: 15000, referral_discount_paise: 0, paid_at: "2026-12-21T00:00:00Z", created_at: "2026-12-21T00:00:00Z" },
+      ],
+      wallet: [],
+      referrals: [],
+      commissions: [],
+      fraudOpen: 0,
+      campaigns: [],
+      codes: [],
+      businessNames: new Map(),
+      groupNames: new Map(),
+      affiliateNames: new Map(),
+    });
+    expect(overview.discount_paise).toBe(45000);
+    expect(overview.promo_revenue_paise).toBe(154800);
+  });
 });
 
 describe("buildAffiliateClickCounts & generateBatchCouponCode", () => {

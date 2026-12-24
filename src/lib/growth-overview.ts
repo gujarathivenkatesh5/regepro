@@ -28,6 +28,8 @@ export type OverviewPayment = {
   business_id: string;
   status: string;
   coupon_id: string | null;
+  voucher_id?: string | null;
+  auto_discount_paise?: number | null;
   gross_paise: number | null;
   amount_paise: number;
   refunded_paise: number;
@@ -133,7 +135,7 @@ export function buildGrowthOverview(input: {
     collectedPaise += Number(p.amount_paise ?? 0);
     refundedPaise += Number(p.refunded_paise ?? 0);
     if (referredBusinesses.has(p.business_id)) referralRevenuePaise += net;
-    if (p.coupon_id !== null) promoRevenuePaise += net;
+    if (p.coupon_id !== null || Boolean(p.voucher_id) || Number(p.auto_discount_paise ?? 0) > 0) promoRevenuePaise += net;
   }
 
   let creditsIssuedPaise = 0;

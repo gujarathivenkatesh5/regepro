@@ -36,23 +36,72 @@ export type PendingPaymentRow = {
   months: number;
   amount_paise: number;
   status: string;
+  change_kind?: string | null;
   failure_reason?: string | null;
   created_at: string;
 };
+
+const STALE_PENDING_MS = 24 * 3600_000;
+const RENEWAL_MS = 7 * 86_400_000;
+
+/**
+ * Filters out abandoned or superseded pending orders so an active paid business
+ * never sees a false "Pending payment" banner or popup.
+ */
+export function filterActionablePendingPayments<T extends PendingPaymentRow>(
+  biz: {
+    subscription_status?: string | null;
+    paid_until?: string | null;
+  },
+  rows: readonly T[],
+  latestPaidAtMs: number | null,
+  now = Date.now(),
+): T[] {
+  const paidUntilMs = biz.paid_until ? Date.parse(biz.paid_until) : null;
+  const isActivePaid =
+    biz.subscription_status === "active" &&
+    (paidUntilMs === null || (Number.isFinite(paidUntilMs) && paidUntilMs > now));
+  const inRenewalWindow =
+    isActivePaid &&
+    paidUntilMs !== null &&
+    Number.isFinite(paidUntilMs) &&
+    paidUntilMs - now <= RENEWAL_MS;
+
+  return rows.filter((r) => {
+    if (r.status !== "pending") return false;
+    const createdMs = Date.parse(r.created_at);
+    if (!Number.isFinite(createdMs)) return false;
+    // Ignore abandoned attempts older than 24 hours.
+    if (now - createdMs > STALE_PENDING_MS) return false;
+    // Ignore pending rows created before or at the latest confirmed payment.
+    if (latestPaidAtMs !== null && Number.isFinite(latestPaidAtMs) && createdMs <= latestPaidAtMs) {
+      return false;
+    }
+    if (isActivePaid) {
+      // On an active paid plan, only surface an unfinished upgrade or a renewal inside the 7-day window.
+      if (r.change_kind === "upgrade") return true;
+      if (r.change_kind === "renewal" && inRenewalWindow) return true;
+      return false;
+    }
+    return true;
+  });
+}
 
 export function isPaymentActionNeeded(biz: {
   subscription_status?: string | null;
   demo_end_date?: string | null;
   paid_until?: string | null;
-}, pendingCount: number, now = Date.now()): "pending_order" | "trial_expired" | "plan_expired" | null {
-  if (pendingCount > 0) return "pending_order";
+}, actionablePendingCount: number, now = Date.now()): "pending_order" | "trial_expired" | "plan_expired" | null {
+  if (actionablePendingCount > 0) return "pending_order";
+  if (biz.subscription_status === "active") {
+    if (!biz.paid_until) return null;
+    const endMs = Date.parse(biz.paid_until);
+    if (Number.isFinite(endMs) && endMs < now) return "plan_expired";
+    return null;
+  }
   if (biz.subscription_status === "demo" && biz.demo_end_date) {
     const endMs = Date.parse(`${biz.demo_end_date}T23:59:59Z`);
     if (Number.isFinite(endMs) && endMs < now) return "trial_expired";
-  }
-  if (biz.subscription_status === "active" && biz.paid_until) {
-    const endMs = Date.parse(biz.paid_until);
-    if (Number.isFinite(endMs) && endMs < now) return "plan_expired";
   }
   return null;
 }

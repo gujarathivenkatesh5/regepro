@@ -211,7 +211,7 @@ function Coupons({ mode, rows: allRows, campaigns, onDone }: { mode: "coupon" | 
           <Input aria-label="Value" placeholder="Value" inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />
           {f.benefit === "percent" && <Input aria-label="Maximum discount ₹" placeholder="Max discount ₹ (optional)" inputMode="decimal" value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} />}
           <Input aria-label="Minimum purchase ₹" placeholder="Minimum purchase ₹" inputMode="decimal" value={f.min} onChange={(e) => setF({ ...f, min: e.target.value })} />
-          <Input aria-label="Plans" placeholder="Plan IDs, comma separated (blank = all)" value={f.plans} onChange={(e) => setF({ ...f, plans: e.target.value })} />
+          <Input aria-label="Plans" placeholder="Plan IDs e.g. starter, growth, pro (blank = all)" value={f.plans} onChange={(e) => setF({ ...f, plans: e.target.value })} />
           <select aria-label="Billing period" className={sel} value={f.interval} onChange={(e) => setF({ ...f, interval: e.target.value })}><option value="">Monthly or annual</option><option value="1">Monthly only</option><option value="12">Annual only</option></select>
           <select aria-label="Customers" className={sel} value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value })}><option value="any">Any customer</option><option value="new">New customers only</option><option value="existing">Existing customers only</option></select>
           <Input aria-label="Account types" placeholder="business, agency, enterprise" value={f.orgTypes} onChange={(e) => setF({ ...f, orgTypes: e.target.value })} />
@@ -489,7 +489,7 @@ function AffiliateCoupons({ coupons, affiliates, minPayout, onDone }: { coupons:
 type FraudRow = { id: string; kind: string; severity: string; business_id: string | null; details: unknown; resolved: boolean; created_at: string };
 function Fraud({ rows, onDone }: { rows: FraudRow[]; onDone: () => void }) {
   const resolve = useServerFn(resolveFraud);
-  const LABELS: Record<string, string> = { self_referral: "Tried to refer themselves", coupon_over_limit: "Coupon used beyond its limit", wallet_overspent: "Wallet spent twice at the same time", commission_paid_then_refunded: "Commission already paid, payment then refunded" };
+  const LABELS: Record<string, string> = { self_referral: "Tried to refer themselves", coupon_over_limit: "Coupon used beyond its limit", voucher_over_limit: "Voucher used beyond its limit", wallet_overspent: "Wallet spent twice at the same time", commission_paid_then_refunded: "Commission already paid, payment then refunded" };
   return (
     <SectionCard title="Fraud & abuse review" description="Automatic checks: self-referral, coupon over-use, double wallet spending and refunded payments after a commission payout.">
       {rows.length ? <ul className="grid gap-1 text-sm">{rows.map((r) => (

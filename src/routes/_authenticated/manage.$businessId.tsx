@@ -90,7 +90,7 @@ import { useIsAdmin, useSession, useViewAs } from "@/hooks/use-auth";
 import { hiddenInViewAs } from "@/lib/platform-admin";
 import { AssistPanel } from "@/components/view-as/AssistPanel";
 import { BillingTab } from "@/components/billing/BillingTab";
-import { isPaymentActionNeeded, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
+import { filterActionablePendingPayments, isPaymentActionNeeded, QuickPayDialog, type PendingPaymentRow } from "@/components/billing/QuickPayDialog";
 import { MenuTab } from "@/components/operations/MenuTab";
 import { OrdersTab } from "@/components/operations/OrdersTab";
 import { RoomsTab } from "@/components/operations/RoomsTab";
@@ -402,16 +402,30 @@ function ManagePage() {
   });
   const biz = data?.business;
   const { data: pendingPayments = [] } = useQuery({
-    queryKey: ["pending-payments", businessId],
+    queryKey: ["pending-payments", businessId, biz?.subscription_status, biz?.paid_until],
     queryFn: async () => {
-      const { data: rows } = await supabase
-        .from("subscription_payments")
-        .select("id, plan_id, months, amount_paise, status, failure_reason, created_at")
-        .eq("business_id", businessId)
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(5);
-      return (rows ?? []) as PendingPaymentRow[];
+      if (!biz) return [];
+      const sinceIso = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const [pendRes, paidRes] = await Promise.all([
+        supabase
+          .from("subscription_payments")
+          .select("id, plan_id, months, amount_paise, status, change_kind, failure_reason, created_at")
+          .eq("business_id", businessId)
+          .eq("status", "pending")
+          .gte("created_at", sinceIso)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("subscription_payments")
+          .select("paid_at, created_at")
+          .eq("business_id", businessId)
+          .eq("status", "paid")
+          .order("paid_at", { ascending: false })
+          .limit(1),
+      ]);
+      const latestPaidRaw = paidRes.data?.[0]?.paid_at ?? paidRes.data?.[0]?.created_at ?? null;
+      const latestPaidMs = latestPaidRaw ? Date.parse(latestPaidRaw) : null;
+      return filterActionablePendingPayments(biz, (pendRes.data ?? []) as PendingPaymentRow[], latestPaidMs);
     },
     enabled: !!biz && !!data?.allowed && !viewing,
     staleTime: 60_000,

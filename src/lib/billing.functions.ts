@@ -37,7 +37,12 @@ export const startPlanPayment = createServerFn({ method: "POST" })
     const gross = fullPrice - credit;
     const { priceCheckout } = await import("./growth-checkout.server");
     const quote = await priceCheckout(sa, { businessId: data.businessId, userId: context.userId, planId: planRow.id, months: data.months, grossPaise: gross, couponCode: data.couponCode, useWallet: data.useWallet });
-    if (data.couponCode && !quote.couponId && !quote.voucherId && quote.couponMessage && quote.referralPaise === 0 && quote.autoDiscountPaise === 0) throw new Error(quote.couponMessage);
+    const beatenByLarger =
+      quote.couponMessage?.startsWith("Your referral welcome discount") ||
+      quote.couponMessage?.startsWith("An active automatic offer");
+    if (data.couponCode && !quote.couponId && !quote.voucherId && quote.couponMessage && !beatenByLarger) {
+      throw new Error(quote.couponMessage);
+    }
     const amount = quote.netPaise;
     const totalDiscountPaise = quote.couponPaise + quote.voucherPaise + quote.autoDiscountPaise;
     const { razorpay, razorpayEnv } = await import("./razorpay.server");

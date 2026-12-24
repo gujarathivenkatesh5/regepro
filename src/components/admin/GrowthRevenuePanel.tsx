@@ -20,7 +20,7 @@ import { errorMessage } from "@/lib/db";
 import { formatInr } from "@/lib/billing-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AFFILIATE_STATUS_LABEL, affiliateTotals } from "@/lib/affiliate-rules";
-import { addAffiliate, adjustWallet, assignCouponAffiliate, clearFraudEvents, decideAffiliate, decidePayoutRequest, deleteAffiliate, deleteCampaign, deleteCoupons, deleteFraudEvent, deletePayoutRecord, deletePayoutRequest, deleteReferral, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
+import { addAffiliate, adjustWallet, assignCouponAffiliate, clearFraudEvents, decideAffiliate, decidePayoutRequest, deleteAffiliate, deleteAffiliateCommissions, deleteCampaign, deleteCoupons, deleteFraudEvent, deletePayoutRecord, deletePayoutRequest, deleteReferral, saveAffiliateMinPayout, decideCommissions, decideReferral, generateCouponBatch, growthAdminData, importCoupons, recordPayout, resolveFraud, saveCampaign, saveCoupon, saveGrowthSettings, setCouponStatus, walletLedger } from "@/lib/growth-admin.functions";
 import { ShareOfferDialog } from "@/components/admin/ShareOfferDialog";
 import type { OfferShareDetails } from "@/lib/offer-share";
 
@@ -368,7 +368,7 @@ type AffProps = { isMasterAdmin: boolean; affiliates: Aff[]; commissions: Comm[]
 const PAGE = 20;
 function Affiliates(props: AffProps) {
   const { isMasterAdmin, affiliates, commissions, payouts, requests, clicks, codes, referrals, onDone } = props;
-  const decide = useServerFn(decideAffiliate); const decideC = useServerFn(decideCommissions); const pay = useServerFn(recordPayout); const delAff = useServerFn(deleteAffiliate); const delPayout = useServerFn(deletePayoutRecord);
+  const decide = useServerFn(decideAffiliate); const decideC = useServerFn(decideCommissions); const pay = useServerFn(recordPayout); const delAff = useServerFn(deleteAffiliate); const delPayout = useServerFn(deletePayoutRecord); const delComm = useServerFn(deleteAffiliateCommissions);
   const [q, setQ] = useState(""); const [status, setStatus] = useState("all"); const [sort, setSort] = useState("newest"); const [page, setPage] = useState(0);
   const codeOf = new Map(codes.map((c) => [c.affiliate_id, c.code]));
   const clickOf = new Map(clicks.map((c) => [c.affiliate_id, c]));
@@ -451,6 +451,7 @@ function Affiliates(props: AffProps) {
                   {pending.length > 0 && <Button size="sm" variant="glass" onClick={() => void decideC({ data: { ids: pending.map((c) => c.id), approve: true, note: "" } }).then(onDone).catch((e) => toast.error(errorMessage(e)))}>Approve {pending.length} commission(s)</Button>}
                   {pending.length > 0 && <Button size="sm" variant="ghost" onClick={() => { const n = prompt("Reason for rejecting these commissions:"); if (n) void decideC({ data: { ids: pending.map((c) => c.id), approve: false, note: n } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Reject commission(s)</Button>}
                   {approved.length > 0 && <Button size="sm" variant="hero" onClick={() => { const ref = prompt("Bank/UPI transfer reference for this payout (the money is sent outside the app):"); if (ref) void pay({ data: { affiliateId: a.id, commissionIds: approved.map((c) => c.id), method: "bank_transfer", reference: ref } }).then(() => { toast.success("Payout recorded"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Record payout of {inr(approved.reduce((s, c) => s + c.amount_paise, 0))}</Button>}
+                  {isMasterAdmin && mine.length > 0 && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`Permanently delete all ${mine.length} commission record(s) for "${a.name}"? A snapshot is saved in Audit Logs.`)) void delComm({ data: { ids: mine.map((c) => c.id) } }).then((r) => { toast.success(`Deleted ${r.deleted} commission(s)`); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" />Delete {mine.length} commission(s)</Button>}
                   {isMasterAdmin && <Button size="sm" variant="destructive" onClick={() => { if (confirm(`Permanently delete affiliate "${a.name}" along with all their referral codes, referrals, commissions and payout history? A snapshot is saved in Audit Logs.`)) void delAff({ data: { id: a.id } }).then(() => { toast.success("Affiliate deleted"); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}><Trash2 className="size-3.5" />Delete member</Button>}
                 </div>
                 {a.admin_note && <p className="mt-1 text-xs text-muted-foreground">Admin note: {a.admin_note}</p>}

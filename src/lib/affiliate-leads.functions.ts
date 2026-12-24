@@ -42,14 +42,34 @@ export const myAffiliateLeads = createServerFn({ method: "POST" })
 export const adminAffiliateLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { db } = await requireGrowthAdmin(context);
-    return readAllPages((from, to) =>
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    const rows = await readAllPages((from, to) =>
       db.from("affiliate_leads")
         .select("*, affiliates(name, email), affiliate_lead_history(id, old_status, new_status, admin_remark, affiliate_note, created_at)")
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to),
     );
+    return { isMasterAdmin, rows };
+  });
+
+export const deleteAffiliateLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    if (!isMasterAdmin) throw new Error("Only Master Admin can delete affiliate leads.");
+    const { data: row, error: rErr } = await db.from("affiliate_leads").select("*").eq("id", data.id).maybeSingle();
+    if (rErr) throw new Error(rErr.message);
+    if (!row) throw new Error("Lead not found.");
+    const { error } = await db.from("affiliate_leads").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "growth.affiliate_lead_deleted",
+      details: { snapshot: row },
+    });
+    return { ok: true };
   });
 
 export const updateAffiliateLead = createServerFn({ method: "POST" })
@@ -65,7 +85,7 @@ export const updateAffiliateLead = createServerFn({ method: "POST" })
 export const couponReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { db } = await requireGrowthAdmin(context);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
     const [all, coupons] = await Promise.all([
       readAllPages((from, to) =>
         db.from("coupon_redemptions").select("coupon_id, status, discount_paise, payment_id").order("created_at").order("id").range(from, to),
@@ -82,20 +102,55 @@ export const couponReport = createServerFn({ method: "POST" })
       pays.push(...(data ?? []));
     }
     const perf = couponPerformance(all, pays);
-    return coupons.map((c) => ({ ...c, ...(perf[c.id] ?? { redemptions: 0, reversed: 0, discountPaise: 0, revenuePaise: 0 }) }));
+    return { isMasterAdmin, rows: coupons.map((c) => ({ ...c, ...(perf[c.id] ?? { redemptions: 0, reversed: 0, discountPaise: 0, revenuePaise: 0 }) })) };
   });
 
 export const attributionSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { db } = await requireGrowthAdmin(context);
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
     const [s, d] = await Promise.all([
       db.from("growth_settings").select("attribution_strategy, attribution_window_days, coupon_reminder_days").eq("id", 1).maybeSingle(),
       db.from("affiliate_attribution_decisions").select("id, business_id, coupon_code, strategy, reason, created_at, credited:affiliates!affiliate_attribution_decisions_credited_affiliate_id_fkey(name)").order("created_at", { ascending: false }).limit(200),
     ]);
     if (s.error) throw new Error(s.error.message);
     if (d.error) throw new Error(d.error.message);
-    return { strategy: s.data?.attribution_strategy ?? "link", windowDays: s.data?.attribution_window_days ?? 30, reminderDays: s.data?.coupon_reminder_days ?? [7, 1], decisions: d.data ?? [] };
+    return { isMasterAdmin, strategy: s.data?.attribution_strategy ?? "link", windowDays: s.data?.attribution_window_days ?? 30, reminderDays: s.data?.coupon_reminder_days ?? [7, 1], decisions: d.data ?? [] };
+  });
+
+export const deleteAttributionDecision = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    if (!isMasterAdmin) throw new Error("Only Master Admin can delete attribution decisions.");
+    const { data: row, error: rErr } = await db.from("affiliate_attribution_decisions").select("*").eq("id", data.id).maybeSingle();
+    if (rErr) throw new Error(rErr.message);
+    if (!row) throw new Error("Decision not found.");
+    const { error } = await db.from("affiliate_attribution_decisions").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: row.business_id,
+      action: "growth.attribution_decision_deleted",
+      details: { snapshot: row },
+    });
+    return { ok: true };
+  });
+
+export const clearAttributionDecisions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { db, isMasterAdmin } = await requireGrowthAdmin(context);
+    if (!isMasterAdmin) throw new Error("Only Master Admin can clear attribution decisions.");
+    const { count, error } = await db.from("affiliate_attribution_decisions").delete({ count: "exact" }).not("id", "is", null);
+    if (error) throw new Error(error.message);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "growth.attribution_decisions_cleared",
+      details: { deleted: count ?? 0 },
+    });
+    return { deleted: count ?? 0 };
   });
 
 export const saveAttributionSettings = createServerFn({ method: "POST" })

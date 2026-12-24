@@ -218,6 +218,8 @@ export const deleteCoupons = createServerFn({ method: "POST" })
     }
     if (canForce) {
       fail((await db.from("coupon_redemptions").delete().in("coupon_id", deletable)).error);
+      fail((await db.from("coupon_notice_log").delete().in("coupon_id", deletable)).error);
+      fail((await db.from("subscription_payments").update({ coupon_id: null }).in("coupon_id", deletable)).error);
     }
     fail((await db.from("coupons").delete().in("id", deletable)).error);
     await db.from("audit_logs").insert({
@@ -603,12 +605,23 @@ export const deleteAffiliate = createServerFn({ method: "POST" })
     ]);
     fail(rcErr);
     const codeIds = (refCodes ?? []).map((r) => r.id);
-    // Clear ON DELETE RESTRICT references cleanly before deleting the affiliate record.
+    // Clear ON DELETE RESTRICT / history references cleanly before deleting the affiliate record.
     fail((await db.from("affiliate_commissions").delete().eq("affiliate_id", data.id)).error);
     fail((await db.from("affiliate_payout_requests").delete().eq("affiliate_id", data.id)).error);
     fail((await db.from("payout_records").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_commission_rules").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_link_clicks").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_leads").delete().eq("affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_attribution_decisions").update({ link_affiliate_id: null }).eq("link_affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_attribution_decisions").update({ coupon_affiliate_id: null }).eq("coupon_affiliate_id", data.id)).error);
+    fail((await db.from("affiliate_attribution_decisions").update({ credited_affiliate_id: null }).eq("credited_affiliate_id", data.id)).error);
     fail((await db.from("coupons").update({ affiliate_id: null }).eq("affiliate_id", data.id)).error);
     if (codeIds.length > 0) {
+      const { data: refs } = await db.from("platform_referrals").select("id").in("code_id", codeIds);
+      const refIds = (refs ?? []).map((r) => r.id);
+      if (refIds.length > 0) {
+        fail((await db.from("affiliate_referral_corrections").update({ referral_id: null }).in("referral_id", refIds)).error);
+      }
       fail((await db.from("platform_referrals").delete().in("code_id", codeIds)).error);
       fail((await db.from("referral_codes").delete().in("id", codeIds)).error);
     }
@@ -630,6 +643,7 @@ export const deleteReferral = createServerFn({ method: "POST" })
     fail(rErr);
     if (!row) throw new Error("Referral not found.");
     fail((await db.from("affiliate_commissions").update({ referral_id: null }).eq("referral_id", data.id)).error);
+    fail((await db.from("affiliate_referral_corrections").update({ referral_id: null }).eq("referral_id", data.id)).error);
     fail((await db.from("platform_referrals").delete().eq("id", data.id)).error);
     await db.from("audit_logs").insert({ actor_id: context.userId, business_id: row.referred_business_id, action: "growth.referral_deleted", details: { snapshot: row } });
     return { ok: true };
@@ -688,4 +702,21 @@ export const clearFraudEvents = createServerFn({ method: "POST" })
     fail(error);
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.fraud_events_cleared", details: { mode: data.mode, deleted: count ?? 0 } });
     return { deleted: count ?? 0 };
+  });
+
+export const deleteAffiliateCommissions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { ids: string[] }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const db = await requireMasterGrowthAdmin(context);
+    const { data: rows, error: rErr } = await db.from("affiliate_commissions").select("*").in("id", data.ids);
+    fail(rErr);
+    if (!rows?.length) throw new Error("Commission record(s) not found.");
+    fail((await db.from("affiliate_commissions").delete().in("id", data.ids)).error);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "growth.affiliate_commissions_deleted",
+      details: { deleted: rows.length, snapshots: rows.slice(0, 50) },
+    });
+    return { deleted: rows.length };
   });

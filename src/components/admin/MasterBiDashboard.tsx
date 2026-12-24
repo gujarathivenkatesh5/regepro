@@ -109,78 +109,113 @@ export function MasterBiDashboard({
   if (error || !data) return <div className="glass rounded-2xl p-8 text-center text-sm text-destructive">{error ? errorMessage(error) : "Could not load BI dashboard."}</div>;
 
   const k = data.kpis;
-  const kpiCards = [
+  const primaryKpis = [
     { label: "Total Accounts", value: k.totalAccounts, tab: "accounts" },
-    { label: "Business Owners", value: k.totalBusinessOwners, tab: "businesses" },
-    { label: "Agencies", value: k.totalAgencies, tab: "orgs" },
-    { label: "Enterprises", value: k.totalEnterprises, tab: "orgs" },
     { label: "Registered Businesses", value: k.totalBusinesses, delta: k.deltas.businesses, tab: "businesses" },
-    { label: "Active Businesses", value: k.activeBusinesses, tab: "businesses" },
-    { label: "Inactive / Archived", value: k.inactiveBusinesses, tab: "deleted" },
-    { label: "Suspended Accounts", value: k.suspendedAccounts, tab: "accounts" },
-    { label: "Pending Approvals", value: k.pendingApprovals, tab: "accounts" },
     { label: "Active Subscriptions", value: k.activeSubscriptions, tab: "plans" },
+    { label: "AI Usage (30d)", value: k.totalAiUsage, tab: "ai" },
+  ];
+  const financialKpis = [
     { label: "MRR", value: inr(k.mrrPaise), tab: "finance" },
     { label: "ARR", value: inr(k.arrPaise), tab: "finance" },
     { label: "Total Revenue", value: inr(k.totalRevenuePaise), delta: k.deltas.revenue, tab: "finance" },
     { label: "Today's Revenue", value: inr(k.todayRevenuePaise), tab: "finance" },
-    { label: "Pending Payments", value: k.pendingPayments, tab: "finance" },
-    { label: "Failed Payments", value: k.failedPayments, tab: "finance" },
-    { label: "AI Usage (30d)", value: k.totalAiUsage, tab: "ai" },
+    { label: "Pending Payments", value: k.pendingPayments, tab: "finance", attention: k.pendingPayments > 0 ? "warning" : undefined },
+    { label: "Failed Payments", value: k.failedPayments, tab: "finance", attention: k.failedPayments > 0 ? "destructive" : undefined },
+  ];
+  const secondaryKpis = [
+    { label: "Business Owners", value: k.totalBusinessOwners, tab: "businesses" },
+    { label: "Agencies", value: k.totalAgencies, tab: "orgs" },
+    { label: "Enterprises", value: k.totalEnterprises, tab: "orgs" },
+    { label: "Active Businesses", value: k.activeBusinesses, tab: "businesses" },
+    { label: "Inactive / Archived", value: k.inactiveBusinesses, tab: "deleted" },
+    { label: "Suspended Accounts", value: k.suspendedAccounts, tab: "accounts" },
+    { label: "Pending Approvals", value: k.pendingApprovals, tab: "accounts" },
     { label: "Active Users Today", value: k.activeUsersToday, tab: "activity" },
   ];
+
+  const canJumpTo = (tabName: string) =>
+    Boolean(onJumpTab) &&
+    (tabName === "businesses"
+      ? (canBusinesses ?? (access ? canOpenTab(access, "businesses") : false))
+      : tabName === "deleted"
+        ? (canDeleted ?? (access ? canOpenTab(access, "deleted") : false))
+        : access
+          ? canOpenTab(access, tabName as AdminTab)
+          : false);
 
   const visibleAlerts = data.alerts.filter((a) => !dismissedAlerts.includes(a.id));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/80 bg-card p-3 shadow-[var(--shadow-card)]">
-        <Select value={preset} onValueChange={(v) => setPreset(v as DatePreset)}>
-          <SelectTrigger className="w-36" aria-label="Date range"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="yesterday">Yesterday</SelectItem>
-            <SelectItem value="7d">Last 7 days</SelectItem>
-            <SelectItem value="30d">Last 30 days</SelectItem>
-            <SelectItem value="90d">Last 90 days</SelectItem>
-            <SelectItem value="this_month">This month</SelectItem>
-            <SelectItem value="prev_month">Previous month</SelectItem>
-            <SelectItem value="this_year">This year</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={stateFilter} onValueChange={setStateFilter}>
-          <SelectTrigger className="w-36" aria-label="Filter by state"><SelectValue placeholder="All states" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All states</SelectItem>
-            {data.states.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-36" aria-label="Filter by status"><SelectValue placeholder="All statuses" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="suspended">Suspended</SelectItem>
-            <SelectItem value="archived">Archived</SelectItem>
-          </SelectContent>
-        </Select>
-        <span className="ml-auto" />
-        <Button size="sm" variant="glass" onClick={() => setLivePaused((p) => !p)}>
-          {livePaused ? <Play /> : <Pause />} {livePaused ? "Resume live" : "Live 30s"}
-        </Button>
-        <Button size="sm" variant="glass" onClick={() => void refetch()}><RefreshCw /> Refresh</Button>
-        <Button size="sm" variant="glass" onClick={() => { setHealthDraft(data.health.rules); setAlertDraft(data.alertRules); setRulesOpen(true); }}>
-          <SlidersHorizontal /> Rules
-        </Button>
-        <Button size="sm" variant="glass" onClick={exportReport}><Download /> Export CSV</Button>
-        <Button size="sm" variant="glass" onClick={() => window.print()}><Printer /> Print / PDF</Button>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Select value={preset} onValueChange={(v) => setPreset(v as DatePreset)}>
+            <SelectTrigger className="h-8.5 w-36 bg-surface-alt text-xs font-medium" aria-label="Date range"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="today">Today</SelectItem>
+              <SelectItem value="yesterday">Yesterday</SelectItem>
+              <SelectItem value="7d">Last 7 days</SelectItem>
+              <SelectItem value="30d">Last 30 days</SelectItem>
+              <SelectItem value="90d">Last 90 days</SelectItem>
+              <SelectItem value="this_month">This month</SelectItem>
+              <SelectItem value="prev_month">Previous month</SelectItem>
+              <SelectItem value="this_year">This year</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={stateFilter} onValueChange={setStateFilter}>
+            <SelectTrigger className="h-8.5 w-36 bg-surface-alt text-xs font-medium" aria-label="Filter by state"><SelectValue placeholder="All states" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All states</SelectItem>
+              {data.states.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="h-8.5 w-36 bg-surface-alt text-xs font-medium" aria-label="Filter by status"><SelectValue placeholder="All statuses" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="suspended">Suspended</SelectItem>
+              <SelectItem value="archived">Archived</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLivePaused((p) => !p)}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+              livePaused
+                ? "border-border bg-surface-alt text-muted-foreground hover:text-foreground"
+                : "border-success/25 bg-success-container text-success"
+            }`}
+          >
+            {livePaused ? (
+              <>
+                <Play className="size-3.5" /> Resume live
+              </>
+            ) : (
+              <>
+                <span className="size-2 rounded-full bg-success" aria-hidden />
+                <span>Live 30s</span>
+                <Pause className="ml-0.5 size-3 opacity-70" />
+              </>
+            )}
+          </button>
+          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => void refetch()}><RefreshCw className="size-3.5" /> Refresh</Button>
+          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => { setHealthDraft(data.health.rules); setAlertDraft(data.alertRules); setRulesOpen(true); }}>
+            <SlidersHorizontal className="size-3.5" /> Rules
+          </Button>
+          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={exportReport}><Download className="size-3.5" /> Export CSV</Button>
+          <Button size="sm" variant="outline" className="h-8 text-xs font-medium" onClick={() => window.print()}><Printer className="size-3.5" /> Print / PDF</Button>
+        </div>
       </div>
 
       {visibleAlerts.length > 0 && (
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {visibleAlerts.map((a) => (
-            <div key={a.id} className="relative flex items-start gap-2.5 rounded-xl border border-border bg-card p-3 pr-9 text-xs shadow-xs">
+            <div key={a.id} className="relative flex items-start gap-2.5 rounded-xl border border-border bg-card p-3.5 pr-9 text-xs">
               <AlertTriangle className={`mt-0.5 size-4 shrink-0 ${a.severity === "critical" ? "text-destructive" : "text-warning"}`} />
               <div className="min-w-0">
                 <p className="font-semibold text-foreground">{a.title}</p>
@@ -190,7 +225,7 @@ export function MasterBiDashboard({
                 type="button"
                 aria-label={`Dismiss ${a.title}`}
                 onClick={() => setDismissedAlerts((prev) => [...prev, a.id])}
-                className="absolute right-2 top-2 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="absolute right-2 top-2 grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-surface-alt hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -199,28 +234,75 @@ export function MasterBiDashboard({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {kpiCards.map((c) => {
-          const canJump =
-            Boolean(onJumpTab) &&
-            (c.tab === "businesses"
-              ? (canBusinesses ?? (access ? canOpenTab(access, "businesses") : false))
-              : c.tab === "deleted"
-                ? (canDeleted ?? (access ? canOpenTab(access, "deleted") : false))
-                : access
-                  ? canOpenTab(access, c.tab as AdminTab)
-                  : false);
-          const highlightAttention = (c.label === "Pending Payments" || c.label === "Failed Payments") && Number(c.value) > 0;
-          const content = (
+      {/* Tier 1: Primary Platform Counters */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {primaryKpis.map((c) => {
+          const canJump = canJumpTo(c.tab);
+          const inner = (
             <>
-              <div className="flex items-start justify-between gap-1">
-                <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{c.label}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
                 {canJump && <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary" aria-hidden />}
               </div>
-              <p className="mt-1.5 font-display text-xl font-bold tabular-nums">{c.value}</p>
+              <div className="mt-2 flex items-baseline gap-2.5">
+                <p className="font-display text-3xl font-normal leading-9 tabular-nums text-foreground">{c.value}</p>
+                {c.delta && c.delta.pct !== null && (
+                  <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${c.delta.direction === "down" ? "bg-destructive-container text-destructive" : "bg-success-container text-success"}`}>
+                    {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
+                    {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
+                  </span>
+                )}
+              </div>
+            </>
+          );
+          return canJump ? (
+            <button
+              key={c.label}
+              type="button"
+              onClick={() => onJumpTab?.(c.tab)}
+              className="group cursor-pointer rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary"
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={c.label} className="rounded-xl border border-border bg-card p-5 text-left">
+              {inner}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Tier 2: Financial & Revenue Health */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {financialKpis.map((c) => {
+          const canJump = canJumpTo(c.tab);
+          const surfaceCls =
+            c.attention === "warning"
+              ? "border-warning/35 bg-warning-container"
+              : c.attention === "destructive"
+                ? "border-destructive/35 bg-destructive-container"
+                : "border-border bg-card";
+          const labelCls =
+            c.attention === "warning"
+              ? "text-warning"
+              : c.attention === "destructive"
+                ? "text-destructive"
+                : "text-muted-foreground";
+          const valCls =
+            c.attention === "warning"
+              ? "text-warning"
+              : c.attention === "destructive"
+                ? "text-destructive"
+                : "text-foreground";
+          const inner = (
+            <>
+              <div className="flex items-start justify-between gap-1">
+                <p className={`truncate text-xs font-medium ${labelCls}`}>{c.label}</p>
+                {canJump && <ArrowUpRight className={`size-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${labelCls}`} aria-hidden />}
+              </div>
+              <p className={`mt-1.5 font-display text-2xl font-normal tabular-nums ${valCls}`}>{c.value}</p>
               {c.delta && c.delta.pct !== null && (
-                <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] tabular-nums ${c.delta.direction === "down" ? "text-destructive" : "text-success"}`}>
-                  {c.delta.direction === "down" ? <ArrowDownRight className="size-3" /> : <ArrowUpRight className="size-3" />}
+                <span className={`mt-1 inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${c.delta.direction === "down" ? "text-destructive" : "text-success"}`}>
                   {c.delta.pct > 0 ? `+${c.delta.pct}%` : `${c.delta.pct}%`} vs prev
                 </span>
               )}
@@ -231,34 +313,40 @@ export function MasterBiDashboard({
               key={c.label}
               type="button"
               onClick={() => onJumpTab?.(c.tab)}
-              className={`group cursor-pointer rounded-2xl border p-3.5 text-left transition-all hover:border-primary/50 ${highlightAttention ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"}`}
+              className={`group cursor-pointer rounded-xl border p-4 text-left transition-colors hover:border-primary ${surfaceCls}`}
             >
-              {content}
+              {inner}
             </button>
           ) : (
-            <div key={c.label} className={`rounded-2xl border p-3.5 text-left ${highlightAttention ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"}`}>
-              {content}
+            <div key={c.label} className={`rounded-xl border p-4 text-left ${surfaceCls}`}>
+              {inner}
             </div>
           );
         })}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Revenue &amp; Financial Analytics (Collected vs Gross)</CardTitle>
+      {/* Tier 3: Revenue Analytics & Pending Approvals */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <Card className="lg:col-span-8">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="font-sans text-[15px] font-semibold">Revenue &amp; Financial Analytics</CardTitle>
+              <p className="text-xs text-muted-foreground">Collected vs gross in selected window</p>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-6">
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Gross</p><p className="mt-0.5 font-semibold">{inr(data.finance.grossPaise)}</p></div>
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Net</p><p className="mt-0.5 font-semibold">{inr(data.finance.netPaise)}</p></div>
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Refunds</p><p className="mt-0.5 font-semibold">{inr(data.finance.refundsPaise)}</p></div>
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Discounts</p><p className="mt-0.5 font-semibold">{inr(data.finance.discountsPaise)}</p></div>
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">Tax</p><p className="mt-0.5 font-semibold">{inr(data.finance.taxPaise)}</p></div>
-              <div className="rounded-xl bg-surface-alt p-2.5"><p className="text-muted-foreground">ARPA</p><p className="mt-0.5 font-semibold">{inr(data.finance.arpaPaise)}</p></div>
+            <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums sm:grid-cols-6">
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Gross</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.grossPaise)}</p></div>
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Net</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.netPaise)}</p></div>
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Refunds</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.refundsPaise)}</p></div>
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Discounts</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.discountsPaise)}</p></div>
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">Tax</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.taxPaise)}</p></div>
+              <div className="rounded-lg border border-border/70 bg-surface-alt p-3"><p className="text-muted-foreground">ARPA</p><p className="mt-1 font-mono text-[13px] font-medium text-foreground">{inr(data.finance.arpaPaise)}</p></div>
             </div>
             {data.finance.revenueSeries.length === 0 ? (
-              <p className="py-10 text-center text-xs text-muted-foreground">No paid transactions in the selected period. Pending and failed payments are excluded from collected revenue.</p>
+              <div className="flex min-h-[180px] flex-col items-center justify-center rounded-lg border border-border/70 bg-surface-alt px-4 py-10 text-center">
+                <p className="max-w-md text-sm text-muted-foreground">No paid transactions in the selected period. Pending and failed payments are excluded from collected revenue.</p>
+              </div>
             ) : (
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -267,7 +355,7 @@ export function MasterBiDashboard({
                     <XAxis dataKey="date" tick={CHART_TICK} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
                     <YAxis tick={CHART_TICK} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
                     <Tooltip contentStyle={CHART_TOOLTIP_CONTENT} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} />
-                    <Area type="monotone" dataKey="net" name="Net (INR)" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.2} />
+                    <Area type="monotone" dataKey="net" name="Net (INR)" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.18} />
                     <Area type="monotone" dataKey="gross" name="Gross (INR)" stroke="var(--chart-2)" fill="var(--chart-2)" fillOpacity={0.1} />
                   </AreaChart>
                 </ResponsiveContainer>
@@ -276,28 +364,62 @@ export function MasterBiDashboard({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Pending Approvals ({data.pendingBusinesses.length})</CardTitle></CardHeader>
-          <CardContent className="max-h-72 space-y-2 overflow-y-auto text-xs">
+        <Card className="flex flex-col lg:col-span-4">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <CardTitle className="font-sans text-[15px] font-semibold">Pending Approvals</CardTitle>
+            <span className="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{data.pendingBusinesses.length}</span>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col">
             {data.pendingBusinesses.length === 0 ? (
-              <p className="py-8 text-center text-muted-foreground">No pending business registrations right now.</p>
+              <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-border/70 bg-surface-alt px-4 py-10 text-center">
+                <p className="text-sm text-muted-foreground">No pending business registrations right now.</p>
+              </div>
             ) : (
-              data.pendingBusinesses.map((p) => (
-                <div key={p.id} className="rounded-xl border border-border p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium">{p.name}</p>
-                    <Badge variant="outline">{p.ageHours}h ago</Badge>
+              <div className="max-h-72 space-y-2 overflow-y-auto text-xs">
+                {data.pendingBusinesses.map((p) => (
+                  <div key={p.id} className="rounded-lg border border-border bg-surface-alt/60 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-foreground">{p.name}</p>
+                      <Badge variant="outline">{p.ageHours}h ago</Badge>
+                    </div>
+                    <p className="mt-0.5 text-muted-foreground">{p.category} · {p.city || p.state || "Location pending"}</p>
+                    <div className="mt-2.5 flex gap-2">
+                      <Button size="sm" disabled={decisionMut.isPending} onClick={() => decisionMut.mutate({ businessId: p.id, decision: "approve" })}><Check className="size-3.5" /> Approve</Button>
+                      <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive-container hover:text-destructive" disabled={decisionMut.isPending} onClick={() => setRejectTarget({ id: p.id, name: p.name })}><X className="size-3.5" /> Reject</Button>
+                    </div>
                   </div>
-                  <p className="text-muted-foreground">{p.category} · {p.city || p.state || "Location pending"}</p>
-                  <div className="mt-2 flex gap-1.5">
-                    <Button size="sm" variant="hero" disabled={decisionMut.isPending} onClick={() => decisionMut.mutate({ businessId: p.id, decision: "approve" })}><Check /> Approve</Button>
-                    <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={decisionMut.isPending} onClick={() => setRejectTarget({ id: p.id, name: p.name })}><X /> Reject</Button>
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* Directory & Account Breakdown Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
+        {secondaryKpis.map((c) => {
+          const canJump = canJumpTo(c.tab);
+          const inner = (
+            <>
+              <p className="truncate text-[11px] font-medium text-muted-foreground">{c.label}</p>
+              <p className="mt-1 font-display text-lg font-normal tabular-nums text-foreground">{c.value}</p>
+            </>
+          );
+          return canJump ? (
+            <button
+              key={c.label}
+              type="button"
+              onClick={() => onJumpTab?.(c.tab)}
+              className="cursor-pointer rounded-xl border border-border bg-surface-alt p-3 text-left transition-colors hover:border-primary hover:bg-card"
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={c.label} className="rounded-xl border border-border bg-surface-alt p-3 text-left">
+              {inner}
+            </div>
+          );
+        })}
       </div>
 
       <ClientOnly fallback={<div className="glass h-80 rounded-2xl p-6 text-center text-sm text-muted-foreground">Loading interactive business map…</div>}>

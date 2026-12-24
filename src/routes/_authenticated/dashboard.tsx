@@ -244,30 +244,30 @@ function Dashboard() {
   );
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <AppHeader />
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-[1360px] px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">My businesses</h1>
+            <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">My businesses</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {isAdmin
                 ? "As admin you can open every business."
                 : "Every business you own or manage, with live numbers."}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="ghost">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
               <Link to="/my-qr">My activated QR</Link>
             </Button>
-            <Button asChild variant="ghost">
-              <Link to="/organizations">Agencies & enterprises</Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/organizations">Agencies &amp; enterprises</Link>
             </Button>
-            <Button asChild variant="ghost">
+            <Button asChild variant="outline" size="sm">
               <Link to="/affiliate">Affiliate programme</Link>
             </Button>
             {hasAdmin && (
-              <Button asChild variant="glass">
+              <Button asChild variant="outline" size="sm">
                 <Link to="/admin">{isAdmin ? "Admin: create for a client" : "Open Admin Control Tower"}</Link>
               </Button>
             )}
@@ -369,7 +369,7 @@ function Dashboard() {
         )}
 
         {data.length > 1 && (
-          <div className="mt-6 grid gap-3 sm:grid-cols-4">
+          <div className="mt-6 grid gap-4 sm:grid-cols-4">
             {[
               { icon: Inbox, label: "New private feedback", value: totals.feedbackNew },
               { icon: MessageSquareText, label: "AI review drafts", value: totals.drafts },
@@ -378,12 +378,12 @@ function Dashboard() {
             ].map((s) => (
               <div
                 key={s.label}
-                className="rgp-card-interactive rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]"
+                className="rounded-xl border border-border bg-card p-5"
               >
-                <div className="grid size-10 place-items-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20">
-                  <s.icon className="size-4.5" />
+                <div className="grid size-9 place-items-center rounded-lg bg-surface-alt text-primary">
+                  <s.icon className="size-4" />
                 </div>
-                <p className="mt-3.5 font-display text-3xl font-bold tracking-tight tabular-nums">
+                <p className="mt-3 font-display text-3xl font-normal tracking-tight tabular-nums text-foreground">
                   {s.value}
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-muted-foreground">{s.label}</p>
@@ -393,18 +393,18 @@ function Dashboard() {
         )}
 
         {isLoading ? (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="glass h-40 animate-pulse rounded-2xl" />
+              <div key={i} className="h-40 animate-pulse rounded-xl border border-border bg-card" />
             ))}
           </div>
         ) : error ? (
-          <div role="alert" className="alert-clear-error mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-sm">
+          <div role="alert" className="alert-clear-error mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm">
             <span>Couldn&apos;t load your businesses. Please retry.</span>
             <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
           </div>
         ) : data.length === 0 ? (
-          <div className="glass mt-6 rounded-2xl p-8 text-center">
+          <div className="mt-6 rounded-xl border border-border bg-card p-8 text-center">
             <Store className="mx-auto size-10 text-muted-foreground" />
             <h2 className="mt-3 text-xl font-semibold">No business linked to {user?.email} yet</h2>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -420,7 +420,7 @@ function Dashboard() {
             </div>
           </div>
         ) : (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data.map((b) => {
               const t = getBusinessType(b.business_type);
               const paused = ["suspended", "archived"].includes(b.account_status);
@@ -430,10 +430,10 @@ function Dashboard() {
                   key={b.id}
                   to="/manage/$businessId"
                   params={{ businessId: b.id }}
-                  className="rgp-card-interactive group min-w-0 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]"
+                  className="group min-w-0 rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20 transition-colors group-hover:bg-primary/15">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary transition-colors group-hover:bg-accent group-hover:text-accent-foreground">
                       <CategoryIcon id={t.id} className="size-5 text-primary" />
                     </span>
                     <div className="min-w-0 text-right">
@@ -442,14 +442,14 @@ function Dashboard() {
                         <Badge variant="secondary">{ROLE_LABEL[b.my_role] ?? b.my_role}</Badge>
                         {b.plan_name && <Badge variant="outline">{b.plan_name}</Badge>}
                         {(pendingByBiz.get(b.id) ?? 0) > 0 && (
-                          <Badge variant="outline" className="border-warning/60 bg-warning-container text-foreground tabular-nums">
+                          <Badge variant="warning" className="tabular-nums">
                             Pending payment ({pendingByBiz.get(b.id)})
                           </Badge>
                         )}
                       </div>
                     </div>
                   </div>
-                  <h2 className="mt-3 truncate text-lg font-semibold">{b.name || "Unnamed business"}</h2>
+                  <h2 className="mt-3 truncate text-[16px] font-semibold text-foreground">{b.name || "Unnamed business"}</h2>
                   <p className="truncate text-sm text-muted-foreground">{b.location || t.label}</p>
                   {paused ? (
                     <p className="mt-3 text-sm text-destructive">Account {b.account_status}</p>

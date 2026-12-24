@@ -83,7 +83,7 @@ export function InsightsTab({ businessId }: { businessId: string }) {
   async function copyRoiReport() {
     const lines = [
       `Reputation & Review Summary (${new Date().toISOString().slice(0, 10)})`,
-      `- Reviews in inbox: ${inbox.length}${avgRating !== null ? ` (avg ${avgRating}★)` : ""}`,
+      `- Reviews in inbox: ${inbox.length}${avgRating !== null ? ` (avg ${avgRating}/5)` : ""}`,
       `- Replies handled: ${repliedCount}/${inbox.length} (${replyRate}%)`,
       `- Unanswered reviews: ${inbox.length - repliedCount}`,
       `- Customer-approved drafts: ${drafts.filter((d) => d.approved).length}`,
@@ -107,43 +107,50 @@ export function InsightsTab({ businessId }: { businessId: string }) {
     }
   }
 
-  const lists: [string, [string, number][]][] = [
-    ["Most mentioned services / products", services],
-    ["Staff mentions", staff],
-    ["Private complaints by service (1–2★)", complaints],
+  const lists: { title: string; items: [string, number][]; isStaff?: boolean }[] = [
+    { title: "Most mentioned services / products", items: services },
+    { title: "Staff mentions", items: staff, isStaff: true },
+    { title: "Private complaints by service (1-2 stars)", items: complaints },
   ];
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+            Review insights
+          </h1>
+          <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
+            <span>Reply rate: <span className="font-medium text-foreground">{replyRate}%</span></span>
+            {avgRating !== null && (
+              <span className="inline-flex items-center gap-1">
+                · Average rating: <span className="font-medium text-foreground">{avgRating}</span>
+                <Star className="size-3.5 fill-star text-star" aria-hidden />
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <Button size="sm" variant="outline" onClick={() => void copyRoiReport()}>
+            <Copy className="size-4" /> Copy summary
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => window.print()}>
+            <Printer className="size-4" /> Print / PDF
+          </Button>
+          <Button size="sm" disabled={busy} onClick={run}>
+            {busy ? <Loader2 className="animate-spin" /> : <Sparkles className="size-4" />} {insights ? "Refresh insights" : "Analyse reviews"}
+          </Button>
+        </div>
+      </div>
+
       {isError && (
         <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
           <span>Review insights data could not be loaded cleanly.</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card px-5 py-3.5 shadow-[var(--shadow-card)] print:hidden">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">Shareable reputation report</p>
-          <p className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-            <span>Reply rate: <span className="font-semibold text-foreground">{replyRate}%</span></span>
-            {avgRating !== null && (
-              <span className="inline-flex items-center gap-1">
-                · Average rating: <span className="font-semibold text-foreground">{avgRating}</span>
-                <Star className="size-3.5 fill-star text-star" aria-hidden />
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => void copyRoiReport()}>
-            <Copy className="size-4" /> Copy summary
-          </Button>
-          <Button size="sm" variant="glass" onClick={() => window.print()}>
-            <Printer className="size-4" /> Print / PDF
-          </Button>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Reviews in inbox" value={isLoading ? "…" : inbox.length} />
         <Stat label="Unanswered" value={inbox.filter((r) => r.reply_status === "unanswered").length} />
         <Stat label="Private feedback" value={feedback.length} />
@@ -152,18 +159,18 @@ export function InsightsTab({ businessId }: { businessId: string }) {
 
       <SectionCard title="Rating trend" description="Reviews per month and average rating, from your reviews inbox.">
         {trend.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-alt/50 px-4 py-10 text-center">
+          <div className="flex flex-col items-center justify-center rounded-lg border border-border/70 bg-surface-alt px-4 py-12 text-center">
             <p className="text-sm font-medium text-foreground">No reviews in the inbox yet</p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">Sync Google reviews or import a CSV under Review platforms to visualize monthly rating trends.</p>
           </div>
         ) : (
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="month" fontSize={12} stroke="currentColor" />
-                <YAxis allowDecimals={false} fontSize={12} stroke="currentColor" />
-                <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 12 }} />
+              <BarChart data={trend} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="month" tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} axisLine={{ stroke: "var(--border)" }} tickLine={false} />
+                <YAxis domain={[0, "auto"]} allowDecimals={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8 }} />
                 <Bar dataKey="reviews" name="Reviews" fill="var(--primary)" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="avg" name="Avg rating" fill="var(--star)" radius={[6, 6, 0, 0]} />
               </BarChart>
@@ -172,24 +179,33 @@ export function InsightsTab({ businessId }: { businessId: string }) {
         )}
       </SectionCard>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        {lists.map(([title, items]) => {
+      <div className="grid gap-4 md:grid-cols-3">
+        {lists.map(({ title, items, isStaff }) => {
           const maxCount = Math.max(1, ...items.map(([, v]) => v));
           return (
-            <div key={title} className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
-              <h3 className="text-sm font-semibold">{title}</h3>
+            <div key={title} className="rounded-xl border border-border bg-card p-5">
+              <h3 className="text-sm font-semibold text-foreground">{title}</h3>
               {items.length === 0 ? (
-                <p className="mt-3 text-xs text-muted-foreground">No data yet.</p>
+                <div className="mt-4 rounded-lg border border-border/70 bg-surface-alt p-4 text-center text-xs text-muted-foreground">
+                  No data yet.
+                </div>
               ) : (
-                <ul className="mt-3 grid gap-2.5 text-sm">
+                <ul className="mt-4 grid gap-3 text-sm">
                   {items.map(([k, v]) => (
-                    <li key={k} className="space-y-1">
-                      <div className="flex justify-between gap-2 text-xs sm:text-sm">
-                        <span className="truncate font-medium">{k}</span>
+                    <li key={k} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                        <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                          {isStaff && (
+                            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold uppercase text-accent-foreground">
+                              {k.slice(0, 1)}
+                            </span>
+                          )}
+                          <span className="truncate">{k}</span>
+                        </span>
                         <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{v}</span>
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
-                        <div className="h-full rounded-full bg-primary/80" style={{ width: `${Math.max(8, Math.round((v / maxCount) * 100))}%` }} />
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(8, Math.round((v / maxCount) * 100))}%` }} />
                       </div>
                     </li>
                   ))}
@@ -203,16 +219,21 @@ export function InsightsTab({ businessId }: { businessId: string }) {
       <SectionCard
         title="AI insights"
         description="Suggestions from your real reviews and feedback (last 6 months). These are AI interpretations, not verified facts."
-        actions={<Button variant="hero" size="sm" disabled={busy} onClick={run}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {insights ? "Refresh insights" : "Analyse reviews"}</Button>}
+        actions={<Button size="sm" disabled={busy} onClick={run}>{busy ? <Loader2 className="animate-spin" /> : <Sparkles className="size-4" />} {insights ? "Refresh insights" : "Analyse reviews"}</Button>}
       >
         {!insights ? (
-          <p className="text-sm text-muted-foreground">Run an analysis to see themes and improvement ideas.</p>
+          <div className="flex items-center gap-3 rounded-lg border border-border/70 bg-surface-alt p-4 text-sm text-muted-foreground">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground">
+              <Lightbulb className="size-4" aria-hidden />
+            </span>
+            <span>Run an analysis to surface positive themes, friction points, and practical improvement ideas.</span>
+          </div>
         ) : (
           <div className="grid gap-4">
             <p className="text-sm leading-relaxed">{insights.summary}</p>
             <div className="grid gap-3 md:grid-cols-2">
               {([["What customers appreciate", insights.positiveThemes], ["What customers complain about", insights.negativeThemes], ["Often mentioned", insights.frequentlyMentioned], ["Improvement ideas", insights.opportunities]] as const).map(([t, list]) => (
-                <div key={t} className="rounded-xl border border-border/70 bg-surface-alt/40 p-3.5">
+                <div key={t} className="rounded-lg border border-border/70 bg-surface-alt p-4">
                   <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Lightbulb className="size-4 text-primary" /> {t}</h4>
                   {list.length ? <ul className="mt-2 grid gap-1 text-sm">{list.map((x) => <li key={x}>• {x}</li>)}</ul> : <p className="mt-2 text-xs text-muted-foreground">Nothing clear yet.</p>}
                 </div>

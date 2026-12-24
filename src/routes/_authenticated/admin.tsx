@@ -467,233 +467,235 @@ function AdminPage() {
   ].slice(0, 6);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <AppHeader />
-      <main className="mx-auto min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">Admin Control Tower</h1>
-            <p className="text-sm text-muted-foreground">
-              {isAdmin
-                ? "Every business, reseller, wallet, AI model, and platform system."
-                : `${access.role ?? "Admin"} — only the areas your role allows.`}
-            </p>
-          </div>
-          {(isAdmin || hasPerm(access, "bulk.notifications.view")) && (
-            <div className="flex flex-wrap gap-2">
-              <AdminNotificationBell
-                onOpen={() => {
-                  setTab("bulk");
-                  setBulkFocus({ section: "notifications", n: Date.now() });
-                }}
-              />
-              {isAdmin && (
-                <>
-                  <Button variant="glass" onClick={exportCsv} disabled={!data.length}>
-                    <Download /> Export CSV
-                  </Button>
-                  <Button variant="hero" onClick={() => setCreateOpen(true)}>
-                    <Plus /> New business
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => {
-            setTab(v);
-            setAccessTarget(undefined);
-          }}
-          className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start"
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setTab(v);
+          setAccessTarget(undefined);
+        }}
+        className="flex min-h-[calc(100dvh-4rem)] w-full flex-col lg:flex-row"
+      >
+        <aside
+          aria-label="Admin sections"
+          className="w-full shrink-0 border-b border-border bg-surface-alt p-4 lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
         >
-          <aside
-            aria-label="Admin sections"
-            className="glass rounded-2xl p-3 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
-          >
+          <div className="relative mb-4">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
             <Input
               aria-label="Search admin navigation"
-              placeholder="Find a module…"
+              placeholder="Find a module..."
               value={navSearch}
               onChange={(e) => setNavSearch(e.target.value)}
-              className="mb-3"
+              className="h-9 rounded-lg border-border bg-card pl-9 text-xs"
             />
-            <div className="lg:hidden">
-              <Label htmlFor="admin-mobile-nav" className="sr-only">
-                Admin section
-              </Label>
-              <select
-                id="admin-mobile-nav"
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                value={activeTab}
-                onChange={(e) => {
-                  setTab(e.target.value);
-                  setAccessTarget(undefined);
-                }}
-              >
-                {groupedTabs.map(([section, items]) => (
-                  <optgroup key={section} label={section}>
-                    {items.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-            <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
-              {groupedTabs.length === 0 && (
-                <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  No modules match &ldquo;{navSearch.trim()}&rdquo;.
-                </p>
-              )}
+          </div>
+          <div className="lg:hidden">
+            <Label htmlFor="admin-mobile-nav" className="sr-only">
+              Admin section
+            </Label>
+            <select
+              id="admin-mobile-nav"
+              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm"
+              value={activeTab}
+              onChange={(e) => {
+                setTab(e.target.value);
+                setAccessTarget(undefined);
+              }}
+            >
               {groupedTabs.map(([section, items]) => (
-                <details key={section} open>
-                  <summary className="cursor-pointer px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 hover:text-sidebar-foreground">
-                    {section}
-                  </summary>
-                  <div className="grid gap-0.5">
-                    {items.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setTab(t.id);
-                          setAccessTarget(undefined);
-                        }}
-                        aria-current={activeTab === t.id ? "page" : undefined}
+                <optgroup key={section} label={section}>
+                  {items.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
+            {groupedTabs.length === 0 && (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                No modules match &ldquo;{navSearch.trim()}&rdquo;.
+              </p>
+            )}
+            {groupedTabs.map(([section, items]) => (
+              <details key={section} open>
+                <summary className="cursor-pointer px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">
+                  {section}
+                </summary>
+                <div className="grid gap-0.5">
+                  {items.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setTab(t.id);
+                        setAccessTarget(undefined);
+                      }}
+                      aria-current={activeTab === t.id ? "page" : undefined}
+                      className={cn(
+                        "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
+                        activeTab === t.id
+                          ? "bg-accent font-medium text-accent-foreground"
+                          : "text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </nav>
+          {tabs.includes("growth") && (
+            <details open={activeTab === "growth"} className="mt-4 border-t border-border/70 pt-3">
+              <summary className="cursor-pointer px-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                Growth &amp; Revenue submodules
+              </summary>
+              <nav aria-label="Growth submodules" className="mt-1.5 grid gap-0.5">
+                {growthSectionsFor(access.permissions)
+                  .filter(
+                    (item) =>
+                      item.id !== "plans" &&
+                      (!navSearch.trim() ||
+                        item.label.toLowerCase().includes(navSearch.trim().toLowerCase())),
+                  )
+                  .map((item) => {
+                    const active = activeTab === "growth" && (urlSearch.section ?? "overview") === item.id;
+                    return (
+                      <Link
+                        key={item.id}
+                        to="/admin"
+                        search={{ tab: "growth", section: item.id }}
+                        aria-current={active ? "page" : undefined}
                         className={cn(
-                          "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
-                          activeTab === t.id
-                            ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                            : "text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
+                          "rounded-lg px-3 py-1.5 text-sm transition-colors",
+                          active
+                            ? "bg-accent font-medium text-accent-foreground"
+                            : "text-muted-foreground hover:bg-surface-container hover:text-foreground",
                         )}
                       >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </nav>
-            {tabs.includes("growth") && (
-              <details open={activeTab === "growth"} className="mt-4">
-                <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/80">
-                  Growth &amp; Revenue submodules
-                </summary>
-                <nav aria-label="Growth submodules" className="mt-1.5 grid gap-0.5">
-                  {growthSectionsFor(access.permissions)
-                    .filter(
-                      (item) =>
-                        item.id !== "plans" &&
-                        (!navSearch.trim() ||
-                          item.label.toLowerCase().includes(navSearch.trim().toLowerCase())),
-                    )
-                    .map((item) => {
-                      const active = activeTab === "growth" && (urlSearch.section ?? "overview") === item.id;
-                      return (
-                        <Link
-                          key={item.id}
-                          to="/admin"
-                          search={{ tab: "growth", section: item.id }}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1.5 text-sm transition-colors",
-                            active
-                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                              : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
-                          )}
-                        >
-                          {item.label}
-                        </Link>
-                      );
-                    })}
-                </nav>
-              </details>
-            )}
-            {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
-              <details open={activeTab === "ai"} className="mt-4">
-                <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/80">
-                  AI submodules
-                </summary>
-                <nav aria-label="AI submodules" className="mt-1.5 grid gap-0.5">
-                  {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
-                    .filter(
-                      (item) =>
-                        !navSearch.trim() ||
-                        item.label.toLowerCase().includes(navSearch.trim().toLowerCase()),
-                    )
-                    .map((item) => {
-                      const active = activeTab === "ai" && urlSearch.sub === item.id;
-                      return (
-                        <Link
-                          key={item.id}
-                          to="/admin"
-                          search={{ tab: "ai", sub: item.id }}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "rounded-lg px-2.5 py-1.5 text-sm transition-colors",
-                            active
-                              ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                              : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
-                          )}
-                        >
-                          {item.label}
-                        </Link>
-                      );
-                    })}
-                </nav>
-              </details>
-            )}
-            {access.master && (
-              <details className="mt-4">
-                <summary className="flex cursor-pointer items-center justify-between px-2 text-xs font-semibold text-sidebar-foreground/80">
-                  <span>API &amp; Integrations Center</span>
-                  <ExternalLink className="size-3 opacity-60" aria-hidden />
-                </summary>
-                <nav aria-label="Platform integration settings" className="mt-1.5 grid gap-0.5">
-                  {(
-                    [
-                      ["categories", "Integrations"],
-                      ["oauth", "Developer applications"],
-                      ["shortcuts", "Developer shortcuts"],
-                      ["places", "Place IDs"],
-                      ["credentials", "API credentials"],
-                      ["health", "Integration health"],
-                      ["tools", "ID lookup & routes"],
-                    ] as const
-                  )
-                    .filter(
-                      ([, label]) =>
-                        !navSearch.trim() ||
-                        label.toLowerCase().includes(navSearch.trim().toLowerCase()),
-                    )
-                    .map(([tab, label]) => (
-                      <Link
-                        key={tab}
-                        to="/api-center"
-                        search={{ tab }}
-                        className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
-                      >
-                        <span>{label}</span>
-                        <ExternalLink className="size-3 opacity-45" aria-hidden />
+                        {item.label}
                       </Link>
-                    ))}
-                </nav>
-              </details>
-            )}
-          </aside>
-          <div className="min-w-0">
-            {activeMeta && (
-              <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground">
-                <span>{activeMeta.section}</span>
-                <span>/</span>
-                <span className="font-medium text-foreground">{activeMeta.label}</span>
+                    );
+                  })}
+              </nav>
+            </details>
+          )}
+          {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
+            <details open={activeTab === "ai"} className="mt-3 border-t border-border/70 pt-3">
+              <summary className="cursor-pointer px-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                AI submodules
+              </summary>
+              <nav aria-label="AI submodules" className="mt-1.5 grid gap-0.5">
+                {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
+                  .filter(
+                    (item) =>
+                      !navSearch.trim() ||
+                      item.label.toLowerCase().includes(navSearch.trim().toLowerCase()),
+                  )
+                  .map((item) => {
+                    const active = activeTab === "ai" && urlSearch.sub === item.id;
+                    return (
+                      <Link
+                        key={item.id}
+                        to="/admin"
+                        search={{ tab: "ai", sub: item.id }}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "rounded-lg px-3 py-1.5 text-sm transition-colors",
+                          active
+                            ? "bg-accent font-medium text-accent-foreground"
+                            : "text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                        )}
+                      >
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+              </nav>
+            </details>
+          )}
+          {access.master && (
+            <details className="mt-3 border-t border-border/70 pt-3">
+              <summary className="flex cursor-pointer items-center justify-between px-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                <span>API &amp; Integrations Center</span>
+                <ExternalLink className="size-3 opacity-60" aria-hidden />
+              </summary>
+              <nav aria-label="Platform integration settings" className="mt-1.5 grid gap-0.5">
+                {(
+                  [
+                    ["categories", "Integrations"],
+                    ["oauth", "Developer applications"],
+                    ["shortcuts", "Developer shortcuts"],
+                    ["places", "Place IDs"],
+                    ["credentials", "API credentials"],
+                    ["health", "Integration health"],
+                    ["tools", "ID lookup & routes"],
+                  ] as const
+                )
+                  .filter(
+                    ([, label]) =>
+                      !navSearch.trim() ||
+                      label.toLowerCase().includes(navSearch.trim().toLowerCase()),
+                  )
+                  .map(([tabKey, label]) => (
+                    <Link
+                      key={tabKey}
+                      to="/api-center"
+                      search={{ tab: tabKey }}
+                      className="flex items-center justify-between rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-surface-container hover:text-foreground"
+                    >
+                      <span>{label}</span>
+                      <ExternalLink className="size-3 opacity-45" aria-hidden />
+                    </Link>
+                  ))}
+              </nav>
+            </details>
+          )}
+        </aside>
+        <main className="min-w-0 flex-1 p-5 sm:p-6 lg:p-8">
+          <div className="mx-auto max-w-[1360px] space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                {activeMeta && (
+                  <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span>{activeMeta.section}</span>
+                    <span>/</span>
+                    <span className="font-medium text-foreground">{activeMeta.label}</span>
+                  </nav>
+                )}
+                <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+                  {activeTab === "overview" ? "Platform overview" : activeMeta?.label ?? "Admin Control Tower"}
+                </h1>
               </div>
-            )}
+              {(isAdmin || hasPerm(access, "bulk.notifications.view")) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <AdminNotificationBell
+                    onOpen={() => {
+                      setTab("bulk");
+                      setBulkFocus({ section: "notifications", n: Date.now() });
+                    }}
+                  />
+                  {isAdmin && (
+                    <>
+                      <Button variant="outline" size="sm" onClick={exportCsv} disabled={!data.length}>
+                        <Download className="size-4" /> Export CSV
+                      </Button>
+                      <Button size="sm" onClick={() => setCreateOpen(true)}>
+                        <Plus className="size-4" /> New business
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
             <TabsContent value="overview">
               <MasterBiDashboard onJumpTab={(t) => setTab(t as AdminTab)} />
             </TabsContent>
@@ -1093,8 +1095,8 @@ function AdminPage() {
               </div>
             </TabsContent>
           </div>
-        </Tabs>
-      </main>
+        </main>
+      </Tabs>
       {controlFor && (
         <BusinessControlDialog
           key={controlFor.id}

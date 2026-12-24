@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw, Search, History, Trash2 } from "lucide-react";
+import { ChevronDown, History, RotateCcw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
@@ -54,6 +54,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not permanently delete"),
   });
+  const [archiveOpen, setArchiveOpen] = useState(!businessId);
   const query = useQuery({
     queryKey: ["deleted-review-qr", businessId ?? "all"],
     queryFn: () => readAllPages((from, to) => {
@@ -104,9 +105,26 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
   const now = new Date();
   const purgeRows = (query.data ?? []).filter((r) => purgeIds?.includes(r.id));
   const needsOverride = purgeRows.some((r) => r.deleted_at && !purgeEligible(r.deleted_at, r.recovery_until, now, days));
+  if (businessId && !archiveOpen) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt px-4 py-3 text-sm">
+        <span className="font-medium text-foreground">
+          Deleted QR Codes <span className="ml-1 font-mono text-xs text-muted-foreground">({rows.length})</span>
+        </span>
+        <Button size="sm" variant="ghost" className="h-8 gap-1.5 text-xs" onClick={() => setArchiveOpen(true)}>
+          View archive <ChevronDown className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
   return <SectionCard
     title={`Deleted QR Codes${!businessId ? " · Review links" : ""}`}
     description={`Deleted QR codes can be restored for ${days} days. After that they are permanently deleted automatically, and their QR IDs are never reused.`}
+    actions={businessId ? (
+      <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setArchiveOpen(false)}>
+        Hide archive
+      </Button>
+    ) : undefined}
   >
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">

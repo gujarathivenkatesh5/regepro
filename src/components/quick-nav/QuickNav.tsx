@@ -116,12 +116,16 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
       <Button
         variant="outline"
         size="sm"
-        className="h-8 rounded-lg border-border bg-surface-alt px-2.5 text-muted-foreground hover:bg-surface-high/70 hover:text-foreground"
+        className="h-8.5 gap-2 rounded-lg border-border bg-surface-alt px-3 text-xs font-normal text-muted-foreground hover:border-foreground/25 hover:bg-surface-container hover:text-foreground"
         onClick={() => setOpen(true)}
         aria-label="Quick navigation (Ctrl+K)"
         title="Search records, IDs and shortcuts (Ctrl+K)"
       >
-        <Search className="size-4" /> <span className="hidden md:inline">Search…</span> <kbd className="ml-1 hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline">Ctrl K</kbd>
+        <Search className="size-4" />
+        <span className="hidden md:inline">Search...</span>
+        <kbd className="hidden rounded-sm border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted-foreground md:inline">
+          Ctrl K
+        </kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl overflow-hidden p-0">

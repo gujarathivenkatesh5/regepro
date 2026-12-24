@@ -58,9 +58,11 @@ type ReviewFilter = "all" | "needs_reply" | "five_star" | "low";
 export function OverviewTab({
   business,
   onGo,
+  opsDesk,
 }: {
   business: Business;
   onGo: (tab: string, template?: string) => void;
+  opsDesk?: import("react").ReactNode;
 }) {
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("needs_reply");
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
@@ -198,96 +200,67 @@ export function OverviewTab({
   ];
 
   return (
-    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-5">
-      <InstallApp />
-
-      {!business.google_place_id?.trim() && !business.manual_review_url?.trim() && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/45 bg-warning-container p-4 text-sm"
-        >
-          <div className="min-w-0">
-            <p className="font-semibold text-foreground">Add your Google review link to start collecting reviews</p>
-            <p className="text-xs text-muted-foreground">
-              Set a Google Place ID or paste your “Ask for reviews” link in Business Setup so QR codes and review pages send customers straight to Google.
-            </p>
-          </div>
-          <Button size="sm" variant="hero" onClick={() => onGo("setup")}>
-            Add Google link <ArrowRight className="size-4" />
-          </Button>
-        </div>
-      )}
-
-      {/* Command Center Status & Quick Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-card p-6 shadow-[var(--shadow-card)]">
-        <div className="flex items-center gap-4">
-          <div className="grid justify-items-center gap-1.5">
-            {business.logo_url ? (
+    <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-6">
+      {/* Stitch Page Header + Quick Actions */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          {business.logo_url && (
+            <div className="grid justify-items-center gap-1">
               <img
                 src={business.logo_url}
                 alt=""
-                className="size-12 rounded-xl border border-border bg-card object-contain p-0.5"
+                className="size-11 rounded-lg border border-border bg-card object-contain p-0.5"
               />
-            ) : (
-              <div className="grid size-12 place-items-center rounded-xl border border-primary/25 bg-info-container text-primary">
-                <Sparkles className="size-5" aria-hidden />
-              </div>
-            )}
-            {business.logo_url && (
               <LogoAdjustButton
                 logoUrl={business.logo_url}
                 businessId={business.id}
                 label="Adjust"
                 variant="ghost"
                 size="sm"
-                className="h-6 px-1.5 text-[11px]"
+                className="h-5 px-1.5 text-[10px]"
               />
-            )}
-          </div>
-          <div className="grid gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant={business.account_status === "active" ? "success" : "destructive"}
-                className="capitalize"
-              >
-                {business.account_status}
-              </Badge>
-              <Badge variant="outline" className="font-mono text-xs tabular-nums">
-                {monthDrafts} drafts this month
-              </Badge>
-              <Badge variant="outline" className="text-xs tabular-nums">
-                {todayDrafts} today
-              </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {getBusinessType(business.business_type).label} · Real-time workspace command center
+          )}
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+                Live operations pulse
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                  business.account_status === "active"
+                    ? "bg-success-container text-success"
+                    : "bg-destructive-container text-destructive"
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    business.account_status === "active" ? "bg-success" : "bg-destructive"
+                  }`}
+                  aria-hidden
+                />
+                {business.account_status === "active" ? "Active" : business.account_status} · {monthDrafts} drafts this month
+              </span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Real-time status for active operations enabled on {business.name || "your business"} ({todayDrafts} today).
             </p>
           </div>
         </div>
-        <div className="flex min-w-0 max-w-full flex-nowrap gap-2 overflow-x-auto overscroll-x-contain pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => onGo("qr")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => onGo("qr")}>
             <QrCode className="size-4 text-primary" /> Review QR
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={() => onGo("invite")}
-          >
+          <Button variant="outline" size="sm" onClick={() => onGo("invite")}>
             <Send className="size-4 text-primary" /> Send invite
           </Button>
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => onGo("loyalty")}>
+          <Button variant="outline" size="sm" onClick={() => onGo("loyalty")}>
             <Stamp className="size-4 text-success" /> Loyalty stamps
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            onClick={() => onGo("responses")}
-          >
+          <Button variant="outline" size="sm" onClick={() => onGo("responses")}>
             <MessageSquarePlus className="size-4" /> Write reply
           </Button>
-          <Button asChild variant="hero" size="sm" className="shrink-0">
+          <Button asChild size="sm">
             <a href={`/review/${encodeURIComponent(business.bid || business.id)}`} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" /> Live page
             </a>
@@ -295,9 +268,43 @@ export function OverviewTab({
         </div>
       </div>
 
+      {/* Google Review Link Setup Blocker */}
+      {!business.google_place_id?.trim() && !business.manual_review_url?.trim() && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-warning/35 bg-warning-container p-4 text-sm"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-semibold text-warning">Add your Google review link to start collecting reviews</p>
+            <p className="text-xs text-warning/90">
+              Set a Google Place ID or paste your “Ask for reviews” link in Business Setup so QR codes and review pages send customers straight to Google.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <InstallApp />
+            <Button size="sm" onClick={() => onGo("setup")}>
+              Add Google link <ArrowRight className="size-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Live Operations Queue Cards */}
+      {opsDesk}
+
       {/* Refresh Control */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-display text-lg font-normal text-foreground">Workspace summary</h2>
+          <p className="text-xs text-muted-foreground">Updates every 30 seconds while visible.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          {isError && (
+            <p role="alert" className="text-xs text-destructive">
+              Couldn't update review statistics.{" "}
+              {data ? "Showing the last available figures." : "Statistics unavailable."}
+            </p>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -312,19 +319,12 @@ export function OverviewTab({
             />
             Refresh
           </Button>
-          <p className="text-xs text-muted-foreground">Updates every 30 seconds while visible.</p>
         </div>
-        {isError && (
-          <p role="alert" className="text-xs text-destructive">
-            Couldn't update review statistics.{" "}
-            {data ? "Showing the last available figures." : "Statistics unavailable."}
-          </p>
-        )}
       </div>
 
       {/* Row 1: 4 Cross-Module KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rgp-card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">Reviews in Inbox</span>
             <div className="grid size-9 place-items-center rounded-lg bg-warning/15 text-warning">
@@ -353,48 +353,48 @@ export function OverviewTab({
           </span>
         </div>
 
-        <div className="rgp-card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">AI Review Drafts</span>
-            <div className="grid size-9 place-items-center rounded-lg bg-primary/15 text-primary">
+            <div className="grid size-9 place-items-center rounded-lg bg-surface-alt text-primary">
               <Sparkles className="size-4" aria-hidden />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-3xl font-bold tracking-tight tabular-nums">
+            <span className="font-display text-3xl font-normal tracking-tight tabular-nums">
               {isLoading ? "…" : !data && isError ? "—" : rows.length}
             </span>
             <span className="text-xs text-muted-foreground">drafts</span>
           </div>
           <div className="grid gap-1.5">
             <Progress value={copyRate} className="h-1.5" />
-            <span className="w-fit rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary tabular-nums">
+            <span className="w-fit rounded-full bg-surface-alt px-2.5 py-0.5 text-xs font-medium text-primary tabular-nums">
               {copiedCount} copied ({copyRate}%)
             </span>
           </div>
         </div>
 
-        <div className="rgp-card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-primary/25 bg-surface-alt p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">
               Loyalty &amp; Retention
             </span>
-            <div className="grid size-9 place-items-center rounded-lg bg-success/15 text-success">
+            <div className="grid size-9 place-items-center rounded-lg bg-success-container text-success">
               <Award className="size-4" aria-hidden />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display text-3xl font-bold tracking-tight tabular-nums">
+            <span className="font-display text-3xl font-normal tracking-tight tabular-nums">
               {opsQuery.isLoading ? "…" : (ops?.activeCards ?? 0)}
             </span>
             <span className="text-xs text-muted-foreground">pass holders</span>
           </div>
-          <span className="w-fit rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success tabular-nums">
+          <span className="w-fit rounded-full bg-success-container px-2.5 py-0.5 text-xs font-medium text-success tabular-nums">
             {ops?.stampsToday ?? 0} stamps today
           </span>
         </div>
 
-        <div className="rgp-card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">Staff Appreciation</span>
             <div className="grid size-9 place-items-center rounded-lg bg-accent text-accent-foreground">

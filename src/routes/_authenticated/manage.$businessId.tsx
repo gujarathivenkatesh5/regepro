@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   MessageSquareText,
   QrCode,
+  Search,
   SlidersHorizontal,
   Users,
   X,
@@ -516,375 +517,390 @@ function ManagePage() {
     ["suspended", "archived"].includes(data.business.account_status);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <AppHeader />
-      <main className="mx-auto min-w-0 max-w-[1440px] px-4 py-6 pb-24 sm:px-6 lg:pb-8">
-        <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
-          <Link to="/dashboard">
-            <ArrowLeft /> All businesses
-          </Link>
-        </Button>
-        <BusinessSwitcher current={businessId} />
-        {isLoading ? (
-          <div className="glass h-40 animate-pulse rounded-2xl" />
-        ) : paused ? (
-          <div className="glass rounded-2xl p-8 text-center">
-            <h1 className="text-xl font-semibold">
-              This business account is {data?.business?.account_status}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Managing it is paused. Please contact your ReviewGeniePro admin.
-            </p>
-          </div>
-        ) : error || !data?.business || !data.allowed ? (
-          <div className="glass rounded-2xl p-8 text-center">
-            <h1 className="text-xl font-semibold">You don't have access to this business</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Ask your admin to register your email for it.
-            </p>
-          </div>
-        ) : (
-          <>
-            {viewing && (
-              <div
-                role="alert"
-                className="alert-clear-warning mb-4 rounded-2xl border p-3.5 text-sm"
-              >
-                <b>Read-only view.</b> You see this business as its owner does. Saving, payments,
-                publishing and deleting are blocked. Payroll, HR documents, staff advances, keys and
-                integrations are hidden.
-              </div>
-            )}
-            {data.business.account_status === "pending" && !approvalBannerDismissed && (
-              <div
-                role="alert"
-                className="alert-clear-warning mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-sm"
-              >
-                <span>
-                  <b>Waiting for approval.</b>{" "}
-                  {isAdmin
-                    ? "Admin notice: This business is waiting for approval before its public pages go live."
-                    : "You can finish setting up your business now. Your public review and booking pages will go live once an admin approves your account."}
-                </span>
-                <div className="flex items-center gap-2">
-                  {isAdmin && (
-                    <Button asChild size="sm" variant="outline">
-                      <Link to="/admin" search={{ tab: "businesses" }}>Review in Admin</Link>
-                    </Button>
-                  )}
-                  <Button size="icon" variant="ghost" aria-label="Close approval notice" onClick={() => setApprovalBannerDismissed(true)}>
-                    <X className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-            {(() => {
-              if (viewing || payBannerDismissed) return null;
-              if (pendingPayments.length > 0) {
-                return (
-                  <div
-                    role="status"
-                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/60 bg-warning/10 px-4 py-2.5 text-sm"
-                  >
-                    <span>
-                      {isAdmin ? (
-                        <><b>Admin notice:</b> {data.business.bid} has {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}.</>
-                      ) : (
-                        <><b>Pending payment:</b> You have {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}. Finish paying in one click.</>
-                      )}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isAdmin ? (
-                        <>
-                          <Button asChild size="sm" variant="outline">
-                            <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
-                          </Button>
-                          <Button size="sm" variant="glass" onClick={() => go("plan")}>
-                            Open billing
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <Button size="sm" variant="hero" onClick={() => setQuickPayOpen(true)}>
-                            Complete payment
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                            View plans
-                          </Button>
-                        </>
-                      )}
-                      <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
-                        <X className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                );
-              }
-              if (payReason === "plan_expired") {
-                return (
-                  <div
-                    role="status"
-                    className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
-                  >
-                    <span>
-                      {isAdmin
-                        ? "Admin notice: This business's paid plan period has ended."
-                        : "Your paid plan period has ended. Renew now to keep all features active."}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isAdmin ? (
-                        <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                          Open billing
-                        </Button>
-                      ) : (
-                        <>
-                          <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
-                            Pay now
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                            View plans
-                          </Button>
-                        </>
-                      )}
-                      <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
-                        <X className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                );
-              }
-              if (data.business.subscription_status !== "demo" || !data.business.demo_end_date) return null;
-              const daysLeft = Math.ceil((Date.parse(data.business.demo_end_date) - Date.now()) / 86_400_000);
-              if (!Number.isFinite(daysLeft) || daysLeft > 7) return null;
-              const expired = daysLeft <= 0;
-              return (
-                <div
-                  role="status"
-                  className={cn(
-                    "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-sm",
-                    expired ? "border-destructive/40 bg-destructive/10 text-destructive" : "alert-clear-warning",
-                  )}
-                >
-                  <span>
-                    {isAdmin
-                      ? expired
-                        ? "Admin notice: This business's free trial has ended."
-                        : `Admin notice: This business's free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`
-                      : expired
-                        ? "Your free trial has ended. Upgrade now to keep all growth tools active."
-                        : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {isAdmin ? (
-                      <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                        Open billing
-                      </Button>
-                    ) : (
-                      <>
-                        <Button size="sm" variant={expired ? "destructive" : "hero"} onClick={() => setQuickPayOpen(true)}>
-                          Pay now
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => go("plan")}>
-                          View plans
-                        </Button>
-                      </>
-                    )}
-                    <Button size="icon" variant="ghost" aria-label="Close trial notice" onClick={() => setPayBannerDismissed(true)}>
-                      <X className="size-4" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })()}
-            {!viewing && (
-              <QuickPayDialog
-                open={quickPayOpen}
-                onOpenChange={setQuickPayOpen}
-                businessId={businessId}
-                businessName={data.business.name || "your business"}
-                reason={payReason ?? (data.business.subscription_status === "demo" ? "trial_ending" : null)}
-                pendingPayments={pendingPayments}
-                {...(code ? { initialCode: code } : {})}
-                onOpenFullBilling={() => go("plan")}
-              />
-            )}
-            {viewing && viewAs?.mode === "assist" && (
-              <AssistPanel session={viewAs} business={data.business} />
-            )}
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-3xl font-bold tracking-tight">
-                    {data.business.name || "New business"}
-                  </h1>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-                      data.business.account_status === "active"
-                        ? "border-success/30 bg-success/10 text-success"
-                        : "border-warning/30 bg-warning/10 text-warning",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "size-1.5 rounded-full",
-                        data.business.account_status === "active" ? "bg-success" : "bg-warning",
-                      )}
-                      aria-hidden
-                    />
-                    {data.business.account_status === "active"
-                      ? "Live"
-                      : data.business.account_status}
-                  </span>
-                </div>
-                <p className="text-sm text-muted-foreground">{data.business.location}</p>
-              </div>
-              <Button asChild variant="glass">
-                <a href={`/review/${data.business.bid}`} target="_blank" rel="noreferrer">
-                  <ExternalLink /> Open review page
-                </a>
-              </Button>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
-              <nav aria-label="Business sections" className="print:hidden lg:sticky lg:top-20 lg:self-start">
-                <div className="lg:hidden">
-                  <Select value={current} onValueChange={(v) => go(v as Tab)}>
-                    <SelectTrigger aria-label="Section">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {nav.map((g) => (
-                        <SelectGroup key={g.group}>
-                          <SelectLabel>{g.group}</SelectLabel>
-                          {g.items.map((i) => (
-                            <SelectItem key={i.id} value={i.id}>
-                              {i.label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
+      <div className="flex min-h-[calc(100dvh-4rem)] w-full flex-col lg:flex-row">
+        {!isLoading && !paused && data?.business && data.allowed && (
+          <aside
+            aria-label="Business sections"
+            className="print:hidden w-full shrink-0 border-b border-border bg-surface-alt p-4 lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          >
+            <Link
+              to="/dashboard"
+              className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden /> All businesses
+            </Link>
+            <BusinessSwitcher
+              current={businessId}
+              fallbackName={data.business.name}
+              fallbackLocation={data.business.location}
+              accountStatus={data.business.account_status}
+            />
+            <div className="lg:hidden">
+              <Select value={current} onValueChange={(v) => go(v as Tab)}>
+                <SelectTrigger aria-label="Section" className="bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {nav.map((g) => (
+                    <SelectGroup key={g.group}>
+                      <SelectLabel>{g.group}</SelectLabel>
+                      {g.items.map((i) => (
+                        <SelectItem key={i.id} value={i.id}>
+                          {i.label}
+                        </SelectItem>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="rgp-scroll hidden max-h-[calc(100vh-6rem)] gap-2 overflow-y-auto rounded-2xl border border-sidebar-border bg-sidebar/95 p-3 text-sidebar-foreground shadow-[var(--shadow-card)] backdrop-blur-md lg:grid">
-                  <Input
-                    aria-label="Find a section"
-                    placeholder="Find a section…"
-                    value={menuQuery}
-                    onChange={(e) => setMenuQuery(e.target.value)}
-                    className="h-9 rounded-xl border-sidebar-border bg-background/60 text-xs"
-                  />
-                  {(() => {
-                    const q = menuQuery.trim().toLowerCase();
-                    const groups = nav.map((g) => ({
-                      g,
-                      items: q
-                        ? g.items.filter(
-                            (i) =>
-                              i.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q),
-                          )
-                        : g.items,
-                    })).filter((x) => x.items.length > 0);
-                    if (groups.length === 0) {
-                      return (
-                        <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                          No sections match &ldquo;{menuQuery.trim()}&rdquo;.
-                        </p>
-                      );
-                    }
-                    return groups.map(({ g, items }) => {
-                    const openGroup =
-                      !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
-                    return (
-                      <div key={g.group}>
-                        <button
-                          type="button"
-                          aria-expanded={openGroup}
-                          onClick={() => setOpenGroups({ ...openGroups, [g.group]: !openGroup })}
-                          className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 hover:text-sidebar-foreground"
-                        >
-                          {g.group}
-                          <span aria-hidden>{openGroup ? "−" : "+"}</span>
-                        </button>
-                        {openGroup && (
-                          <ul className="grid gap-0.5">
-                            {items.map((i) => (
-                              <li key={i.id}>
-                                <button
-                                  type="button"
-                                  onClick={() => go(i.id as Tab)}
-                                  aria-current={current === i.id ? "page" : undefined}
-                                  className={cn(
-                                    "w-full rounded-lg px-3 py-2 text-left text-[13px] transition-colors duration-150",
-                                    current === i.id
-                                      ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                                      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
-                                  )}
-                                >
-                                  {i.label}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  });
-                  })()}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="justify-start text-muted-foreground"
-                    onClick={() => setMenuOpen(true)}
-                  >
-                    <SlidersHorizontal /> Choose your tools
-                  </Button>
-                </div>
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="hidden flex-col gap-3 lg:flex">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+                <Input
+                  aria-label="Find a section"
+                  placeholder="Find a section..."
+                  value={menuQuery}
+                  onChange={(e) => setMenuQuery(e.target.value)}
+                  className="h-9 rounded-lg border-border bg-card pl-9 text-xs"
+                />
+              </div>
+              {(() => {
+                const q = menuQuery.trim().toLowerCase();
+                const groups = nav
+                  .map((g) => ({
+                    g,
+                    items: q
+                      ? g.items.filter(
+                          (i) =>
+                            i.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q),
+                        )
+                      : g.items,
+                  }))
+                  .filter((x) => x.items.length > 0);
+                if (groups.length === 0) {
+                  return (
+                    <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                      No sections match &ldquo;{menuQuery.trim()}&rdquo;.
+                    </p>
+                  );
+                }
+                return groups.map(({ g, items }, idx) => {
+                  const openGroup =
+                    !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
+                  return (
+                    <div key={g.group} className={idx > 0 ? "border-t border-border/70 pt-3" : ""}>
+                      <button
+                        type="button"
+                        aria-expanded={openGroup}
+                        onClick={() => setOpenGroups({ ...openGroups, [g.group]: !openGroup })}
+                        className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                      >
+                        {g.group}
+                        <span aria-hidden className="text-xs font-normal opacity-75">
+                          {openGroup ? "−" : "+"}
+                        </span>
+                      </button>
+                      {openGroup && (
+                        <ul className="mt-1 grid gap-0.5">
+                          {items.map((i) => (
+                            <li key={i.id}>
+                              <button
+                                type="button"
+                                onClick={() => go(i.id as Tab)}
+                                aria-current={current === i.id ? "page" : undefined}
+                                className={cn(
+                                  "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
+                                  current === i.id
+                                    ? "bg-accent font-medium text-accent-foreground"
+                                    : "text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                                )}
+                              >
+                                {i.label}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                });
+              })()}
+              <div className="border-t border-border/70 pt-3">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="mt-2 text-muted-foreground lg:hidden"
+                  className="w-full justify-start text-xs text-muted-foreground"
                   onClick={() => setMenuOpen(true)}
                 >
-                  <SlidersHorizontal /> Choose your tools
+                  <SlidersHorizontal className="size-3.5" /> Choose your tools
                 </Button>
-                {menuOpen && (
-                  <MenuToolsDialog
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mt-2 text-muted-foreground lg:hidden"
+              onClick={() => setMenuOpen(true)}
+            >
+              <SlidersHorizontal /> Choose your tools
+            </Button>
+            {menuOpen && (
+              <MenuToolsDialog
+                businessId={businessId}
+                businessType={data.business.business_type}
+                industryCategory={data.business.industry_category}
+                operatingStructures={data.business.operating_structures}
+                services={data.services}
+                overrides={data.business.tool_overrides}
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+              />
+            )}
+          </aside>
+        )}
+        <main className="min-w-0 flex-1 p-5 pb-24 sm:p-6 lg:p-8 lg:pb-8">
+          <div className="mx-auto max-w-[1360px]">
+            {isLoading ? (
+              <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
+            ) : paused ? (
+              <div className="rounded-xl border border-border bg-card p-8 text-center">
+                <h1 className="text-xl font-semibold">
+                  This business account is {data?.business?.account_status}
+                </h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Managing it is paused. Please contact your ReviewGeniePro admin.
+                </p>
+              </div>
+            ) : error || !data?.business || !data.allowed ? (
+              <div className="rounded-xl border border-border bg-card p-8 text-center">
+                <h1 className="text-xl font-semibold">You don't have access to this business</h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Ask your admin to register your email for it.
+                </p>
+              </div>
+            ) : (
+              <>
+                {viewing && (
+                  <div
+                    role="alert"
+                    className="alert-clear-warning mb-4 rounded-xl border p-3.5 text-sm"
+                  >
+                    <b>Read-only view.</b> You see this business as its owner does. Saving, payments,
+                    publishing and deleting are blocked. Payroll, HR documents, staff advances, keys and
+                    integrations are hidden.
+                  </div>
+                )}
+                {data.business.account_status === "pending" && !approvalBannerDismissed && (
+                  <div
+                    role="alert"
+                    className="alert-clear-warning mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm"
+                  >
+                    <span>
+                      <b>Waiting for approval.</b>{" "}
+                      {isAdmin
+                        ? "Admin notice: This business is waiting for approval before its public pages go live."
+                        : "You can finish setting up your business now. Your public review and booking pages will go live once an admin approves your account."}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {isAdmin && (
+                        <Button asChild size="sm" variant="outline">
+                          <Link to="/admin" search={{ tab: "businesses" }}>Review in Admin</Link>
+                        </Button>
+                      )}
+                      <Button size="icon" variant="ghost" aria-label="Close approval notice" onClick={() => setApprovalBannerDismissed(true)}>
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {(() => {
+                  if (viewing || payBannerDismissed) return null;
+                  if (pendingPayments.length > 0) {
+                    return (
+                      <div
+                        role="status"
+                        className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-container px-4 py-2.5 text-sm"
+                      >
+                        <span>
+                          {isAdmin ? (
+                            <><b>Admin notice:</b> {data.business.bid} has {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}.</>
+                          ) : (
+                            <><b>Pending payment:</b> You have {pendingPayments.length} unfinished plan checkout{pendingPayments.length === 1 ? "" : "s"}. Finish paying in one click.</>
+                          )}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isAdmin ? (
+                            <>
+                              <Button asChild size="sm" variant="outline">
+                                <Link to="/admin" search={{ tab: "finance" }}>Payments &amp; Renewals</Link>
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                                Open billing
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <Button size="sm" onClick={() => setQuickPayOpen(true)}>
+                                Complete payment
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                                View plans
+                              </Button>
+                            </>
+                          )}
+                          <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                            <X className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (payReason === "plan_expired") {
+                    return (
+                      <div
+                        role="status"
+                        className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive-container px-4 py-2.5 text-sm text-destructive"
+                      >
+                        <span>
+                          {isAdmin
+                            ? "Admin notice: This business's paid plan period has ended."
+                            : "Your paid plan period has ended. Renew now to keep all features active."}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isAdmin ? (
+                            <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                              Open billing
+                            </Button>
+                          ) : (
+                            <>
+                              <Button size="sm" variant="destructive" onClick={() => setQuickPayOpen(true)}>
+                                Pay now
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                                View plans
+                              </Button>
+                            </>
+                          )}
+                          <Button size="icon" variant="ghost" aria-label="Close payment notice" onClick={() => setPayBannerDismissed(true)}>
+                            <X className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (data.business.subscription_status !== "demo" || !data.business.demo_end_date) return null;
+                  const daysLeft = Math.ceil((Date.parse(data.business.demo_end_date) - Date.now()) / 86_400_000);
+                  if (!Number.isFinite(daysLeft) || daysLeft > 7) return null;
+                  const expired = daysLeft <= 0;
+                  return (
+                    <div
+                      role="status"
+                      className={cn(
+                        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm",
+                        expired ? "border-destructive/40 bg-destructive-container text-destructive" : "alert-clear-warning",
+                      )}
+                    >
+                      <span>
+                        {isAdmin
+                          ? expired
+                            ? "Admin notice: This business's free trial has ended."
+                            : `Admin notice: This business's free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`
+                          : expired
+                            ? "Your free trial has ended. Upgrade now to keep all growth tools active."
+                            : `Your free trial ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isAdmin ? (
+                          <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                            Open billing
+                          </Button>
+                        ) : (
+                          <>
+                            <Button size="sm" variant={expired ? "destructive" : "default"} onClick={() => setQuickPayOpen(true)}>
+                              Pay now
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => go("plan")}>
+                              View plans
+                            </Button>
+                          </>
+                        )}
+                        <Button size="icon" variant="ghost" aria-label="Close trial notice" onClick={() => setPayBannerDismissed(true)}>
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })()}
+                {!viewing && (
+                  <QuickPayDialog
+                    open={quickPayOpen}
+                    onOpenChange={setQuickPayOpen}
                     businessId={businessId}
-                    businessType={data.business.business_type}
-                    industryCategory={data.business.industry_category}
-                    operatingStructures={data.business.operating_structures}
-                    services={data.services}
-                    overrides={data.business.tool_overrides}
-                    open={menuOpen}
-                    onOpenChange={setMenuOpen}
+                    businessName={data.business.name || "your business"}
+                    reason={payReason ?? (data.business.subscription_status === "demo" ? "trial_ending" : null)}
+                    pendingPayments={pendingPayments}
+                    {...(code ? { initialCode: code } : {})}
+                    onOpenFullBilling={() => go("plan")}
                   />
                 )}
-              </nav>
-              <div className="min-w-0">
+                {viewing && viewAs?.mode === "assist" && (
+                  <AssistPanel session={viewAs} business={data.business} />
+                )}
                 {(() => {
                   const g = nav.find((x) => x.items.some((i) => i.id === current));
                   const it = g?.items.find((i) => i.id === current);
-                  return g && it ? (
-                    <div
-                      className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/80 px-3 py-1 text-xs text-muted-foreground shadow-xs"
-                      aria-label="Breadcrumb"
-                    >
-                      <span className="font-medium">{data.business.name || "Business"}</span>
-                      <span aria-hidden className="opacity-40">
-                        /
-                      </span>
-                      <span>{g.group}</span>
-                      <span aria-hidden className="opacity-40">
-                        /
-                      </span>
-                      <span className="font-semibold text-foreground">{it.label}</span>
+                  const customHeaderTabs = new Set(["overview", "insights", "qr", "invite"]);
+                  return (
+                    <div className="mb-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span className="font-medium text-foreground">{data.business.name || "Business"}</span>
+                          {g && (
+                            <>
+                              <span>/</span>
+                              <span>{g.group}</span>
+                            </>
+                          )}
+                          {it && (
+                            <>
+                              <span>/</span>
+                              <span className="font-medium text-foreground">{it.label}</span>
+                            </>
+                          )}
+                        </nav>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <BusinessIdentifiers id={data.business.id} bid={data.business.bid} compact />
+                          {!customHeaderTabs.has(current) && (
+                            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                              <a href={`/review/${data.business.bid}`} target="_blank" rel="noreferrer">
+                                <ExternalLink className="size-3.5" /> Open review page
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      {!customHeaderTabs.has(current) && (
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+                            {it?.label ?? data.business.name ?? "Manage business"}
+                          </h1>
+                          {data.business.location && (
+                            <span className="text-xs text-muted-foreground">{data.business.location}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ) : null;
+                  );
                 })()}
+                <div className="min-w-0">
                 {sectionHidden(current, moduleAccess) ? (
                   <FeatureOffNotice />
                 ) : current === "google_profile" && !googleQ.data?.configured ? null : !capAllowed(current) ? (
@@ -908,14 +924,19 @@ function ManagePage() {
                   <>
                     {current === "overview" && (
                       <div className="min-w-0 space-y-6">
-                        <LiveOpsDeskBanner
-                          businessId={businessId}
-                          allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
-                          onJump={(t) => go(t as Tab)}
-                          title="Live operations pulse"
-                          description="Real-time status for the active operations enabled on your business."
+                        <OverviewTab
+                          business={data.business}
+                          onGo={(t, tpl) => go(t as Tab, tpl)}
+                          opsDesk={
+                            <LiveOpsDeskBanner
+                              businessId={businessId}
+                              allowed={(target) => capAllowed(target) && !sectionHidden(target, moduleAccess)}
+                              onJump={(t) => go(t as Tab)}
+                              title="Active queues & tools"
+                              description="Updates every 30 seconds while visible."
+                            />
+                          }
                         />
-                        <OverviewTab business={data.business} onGo={(t, tpl) => go(t as Tab, tpl)} />
                       </div>
                     )}
                     {current === "profile" && (
@@ -1088,45 +1109,46 @@ function ManagePage() {
                   </>
                 )}
               </div>
-            </div>
-            <nav
-              aria-label="Quick mobile navigation"
-              className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-surface-alt/90 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-md lg:hidden"
-            >
-              <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
-                {(
-                  [
-                    { id: "overview", label: "Home", Icon: LayoutDashboard },
-                    { id: "responses", label: "Replies", Icon: MessageSquareText },
-                    { id: "qr", label: "QR", Icon: QrCode },
-                    { id: "loyalty", label: "Loyalty", Icon: Award },
-                    { id: "customers", label: "CRM", Icon: Users },
-                  ] as const
-                ).map(({ id, label, Icon }) => {
-                  const active = current === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => go(id as Tab)}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors duration-150",
-                        active
-                          ? "bg-primary/15 text-primary"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Icon className="size-4" aria-hidden />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          </>
-        )}
-      </main>
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+      <nav
+        aria-label="Quick mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-alt px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
+          {(
+            [
+              { id: "overview", label: "Home", Icon: LayoutDashboard },
+              { id: "responses", label: "Replies", Icon: MessageSquareText },
+              { id: "qr", label: "QR", Icon: QrCode },
+              { id: "loyalty", label: "Loyalty", Icon: Award },
+              { id: "customers", label: "CRM", Icon: Users },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = current === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => go(id as Tab)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors duration-150",
+                  active
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4" aria-hidden />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

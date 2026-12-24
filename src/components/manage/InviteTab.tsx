@@ -37,7 +37,15 @@ export function InviteTab({ business, team, services }: { business: Tables<"busi
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(invitationOrigin()), []);
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-5">
+      <div>
+        <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+          Review QR codes for staff, locations &amp; campaigns
+        </h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+          Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. Printed codes are permanent.
+        </p>
+      </div>
       <QrCodes businessId={business.id} businessBid={business.bid} businessName={business.name} businessType={business.business_type} origin={origin} team={team} services={services} />
       <DeletedQrCodes businessId={business.id} />
       <AssignedSmartQrCodes businessId={business.id} />
@@ -183,52 +191,58 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
   const places = data?.places ?? [];
   const placeName = (id: string | null) => places.find((x) => x.id === id)?.name ?? "";
   return (
-    <SectionCard title="Review QR codes for staff, locations, departments & campaigns" description="Each QR opens the same honest review page (all ratings welcome) and shows which QR brought each visit. A staff QR opens the page with that staff member already chosen; a QR linked to a location opens with that location already chosen. Printed codes are permanent.">
-      <div className="mb-4 grid min-w-0 gap-3 rounded-2xl border border-border/70 bg-secondary/20 p-3.5 md:grid-cols-[180px_minmax(0,1fr)_auto] md:items-end">
-        <SimpleSelect id="qr-kind" label="QR type" value={kind} onChange={(v) => { setKind(v); setLabel(""); setStaffId(""); }} options={CREATABLE_QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
-        {kind === "location" ? (
-          <SimpleSelect id="qr-place" label="Location" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: places.length ? "Choose a location…" : "Add a location first (Locations & Service Areas)" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
-        ) : kind === "staff" ? (
-          <SimpleSelect
-            id="qr-staff"
-            label="Team member"
-            value={staffId || "__none__"}
-            onChange={(v) => setStaffId(v === "__none__" ? "" : v)}
-            options={[
-              { value: "__none__", label: teamWithIds.length ? "Choose a team member…" : "Add staff in Business Setup → Team first" },
-              ...teamWithIds.map((t) => ({ value: t.id, label: t.name })),
-            ]}
-          />
-        ) : (
-          <div className="grid min-w-0 gap-1.5">
-            <Label htmlFor="qr-name">QR name</Label>
-            <Input id="qr-name" list="qr-suggest" placeholder={kind === "custom" ? "e.g. Reception desk" : placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
-          </div>
-        )}
+    <section className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 gap-3 rounded-xl border border-border bg-card p-5 md:grid-cols-12 md:items-end">
+        <div className="md:col-span-3">
+          <SimpleSelect id="qr-kind" label="QR type" value={kind} onChange={(v) => { setKind(v); setLabel(""); setStaffId(""); }} options={CREATABLE_QR_KINDS.map((k) => ({ value: k.id, label: k.label }))} />
+        </div>
+        <div className="min-w-0 md:col-span-4">
+          {kind === "location" ? (
+            <SimpleSelect id="qr-place" label="Location" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: places.length ? "Choose a location…" : "Add a location first (Locations & Service Areas)" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
+          ) : kind === "staff" ? (
+            <SimpleSelect
+              id="qr-staff"
+              label="Team member"
+              value={staffId || "__none__"}
+              onChange={(v) => setStaffId(v === "__none__" ? "" : v)}
+              options={[
+                { value: "__none__", label: teamWithIds.length ? "Choose a team member…" : "Add staff in Business Setup → Team first" },
+                ...teamWithIds.map((t) => ({ value: t.id, label: t.name })),
+              ]}
+            />
+          ) : (
+            <div className="grid min-w-0 gap-1.5">
+              <Label htmlFor="qr-name">QR name</Label>
+              <Input id="qr-name" list="qr-suggest" placeholder={kind === "custom" ? "e.g. Reception desk" : placeholder} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
+            </div>
+          )}
+        </div>
+        <div className="min-w-0 md:col-span-3">
+          {kind !== "location" && places.length > 0 && (
+            <SimpleSelect id="qr-place-opt" label="Location (optional)" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: "All / customer chooses" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
+          )}
+        </div>
         <datalist id="qr-suggest">{suggestions.map((s) => <option key={s} value={s} />)}</datalist>
-        <Button variant="hero" className="w-full md:w-auto" disabled={creating || (kind === "staff" && teamWithIds.length === 0) || (kind === "location" && places.length === 0)} onClick={() => void add()}>
-          {creating ? <Loader2 className="animate-spin" /> : <Plus />} {creating ? "Creating…" : "Create QR"}
-        </Button>
-        {kind !== "location" && places.length > 0 && (
-          <div className="min-w-0 md:col-span-3">
-            <SimpleSelect id="qr-place-opt" label="Location for this QR (optional)" value={placeId || "__none__"} onChange={(v) => setPlaceId(v === "__none__" ? "" : v)} options={[{ value: "__none__", label: "No location — customer chooses" }, ...places.map((x) => ({ value: x.id, label: x.name }))]} />
-          </div>
-        )}
+        <div className="md:col-span-2 md:flex md:justify-end">
+          <Button className="w-full md:w-auto" disabled={creating || (kind === "staff" && teamWithIds.length === 0) || (kind === "location" && places.length === 0)} onClick={() => void add()}>
+            {creating ? <Loader2 className="animate-spin" /> : <Plus className="size-4" />} {creating ? "Creating…" : "Create QR"}
+          </Button>
+        </div>
         {kind === "custom" && (
-          <div className="grid min-w-0 gap-1.5 md:col-span-3">
+          <div className="grid min-w-0 gap-1.5 md:col-span-12">
             <Label htmlFor="qr-purpose">What is this QR for? (optional)</Label>
             <Input id="qr-purpose" maxLength={200} value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="For example: printed on delivery boxes" />
           </div>
         )}
         {kind === "staff" && teamWithIds.length === 0 && (
-          <p className="text-xs text-muted-foreground md:col-span-3">
+          <p className="text-xs text-muted-foreground md:col-span-12">
             No saved team members yet. Add your staff under <strong>Business Setup → Team</strong> to create personal staff QR codes.
           </p>
         )}
       </div>
       {selected.size > 0 && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2">
-          <span className="text-xs font-medium text-foreground">{selected.size} QR code{selected.size === 1 ? "" : "s"} selected</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/25 bg-destructive-container px-3.5 py-2.5">
+          <span className="text-xs font-medium text-destructive">{selected.size} QR code{selected.size === 1 ? "" : "s"} selected</span>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
             <Button size="sm" variant="destructive" disabled={busyQr} onClick={() => setConfirmDeleteIds([...selected])}><Trash2 /> Delete selected</Button>
@@ -236,48 +250,48 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
         </div>
       )}
       {previewItem && (
-        <div className="mb-4 flex flex-col items-center gap-4 rounded-2xl border border-primary/25 bg-secondary/25 p-4 sm:flex-row sm:items-start">
-          <div className="shrink-0 rounded-xl bg-white p-3 shadow-sm">
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-primary/25 bg-surface-alt p-4 sm:flex-row sm:items-start">
+          <div className="shrink-0 rounded-lg bg-white p-3 border border-border">
             <canvas ref={previewCanvasRef} className="aspect-square size-44" aria-label={`QR preview for ${previewItem.label}`} />
           </div>
           <div className="min-w-0 flex-1 space-y-2.5 text-center sm:text-left">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-semibold">{previewItem.label}</p>
-                <p className="mt-0.5 break-all rounded-md bg-background/70 px-2 py-1 font-mono text-xs text-muted-foreground">{previewItem.url}</p>
+                <p className="mt-0.5 break-all rounded-md bg-card px-2 py-1 font-mono text-xs text-muted-foreground border border-border">{previewItem.url}</p>
               </div>
               <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Close preview" onClick={() => setPreviewItem(null)}><X className="size-4" /></Button>
             </div>
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-              <Button size="sm" variant="hero" onClick={() => void download(previewItem.label, previewItem.url).catch(() => toast.error("Couldn't download PNG"))}><Download /> PNG</Button>
-              <Button size="sm" variant="glass" onClick={() => previewCanvasRef.current && void downloadCanvasImage(previewCanvasRef.current, `${(businessName || "business").replace(/[^\w]+/g, "_")}_${previewItem.label.replace(/[^\w]+/g, "_")}_QR`, "jpg")}><Download /> JPG</Button>
-              <Button size="sm" variant="glass" onClick={async () => {
+              <Button size="sm" onClick={() => void download(previewItem.label, previewItem.url).catch(() => toast.error("Couldn't download PNG"))}><Download /> PNG</Button>
+              <Button size="sm" variant="outline" onClick={() => previewCanvasRef.current && void downloadCanvasImage(previewCanvasRef.current, `${(businessName || "business").replace(/[^\w]+/g, "_")}_${previewItem.label.replace(/[^\w]+/g, "_")}_QR`, "jpg")}><Download /> JPG</Button>
+              <Button size="sm" variant="outline" onClick={async () => {
                 const res = await shareQrAsset({ canvas: previewCanvasRef.current, url: previewItem.url, title: `${businessName} — ${previewItem.label}`, text: `Scan this QR code for ${previewItem.label}`, fileName: previewItem.code });
                 if (!res.shared && (await copyText(previewItem.url))) toast.success("Link copied");
               }}><Share2 /> Share QR</Button>
-              <Button size="sm" variant="glass" asChild>
+              <Button size="sm" variant="outline" asChild>
                 <a href={buildWhatsAppShareUrl(previewItem.url, `${businessName} — ${previewItem.label}`)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
               </Button>
-              <Button size="sm" variant="glass" onClick={async () => (await copyText(previewItem.url)) && toast.success("Link copied")}><Copy /> Copy link</Button>
+              <Button size="sm" variant="outline" onClick={async () => (await copyText(previewItem.url)) && toast.success("Link copied")}><Copy /> Copy link</Button>
             </div>
           </div>
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">No extra QR codes yet. Choose a type above to create one, or open your main QR poster in &ldquo;QR &amp; card&rdquo;.</p>
+        <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">No extra QR codes yet. Choose a type above to create one, or open your main QR poster in &ldquo;QR &amp; card&rdquo;.</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border/70">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[740px] text-sm">
-            <thead className="bg-secondary/35 text-left text-xs font-medium text-muted-foreground">
+            <thead className="border-b border-border bg-surface-alt text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-10 px-3 py-2.5"><Checkbox aria-label="Select all review QR codes" checked={rows.length > 0 && rows.every((r) => selected.has(r.id))} onCheckedChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
-                <th className="px-3 py-2.5">Name</th>
-                <th className="px-3 py-2.5">Type &amp; link</th>
-                <th className="px-2 py-2.5 text-right tabular-nums">Scans</th>
-                <th className="px-2 py-2.5 text-right tabular-nums">Drafts</th>
-                <th className="px-2 py-2.5 text-right tabular-nums">Feedback</th>
-                <th className="px-3 py-2.5 text-center">Active</th>
-                <th className="px-3 py-2.5 text-right">Actions</th>
+                <th className="w-10 px-4 py-3"><Checkbox aria-label="Select all review QR codes" checked={rows.length > 0 && rows.every((r) => selected.has(r.id))} onCheckedChange={(v) => setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Type &amp; link</th>
+                <th className="px-3 py-3 text-right tabular-nums">Scans</th>
+                <th className="px-3 py-3 text-right tabular-nums">Drafts</th>
+                <th className="px-3 py-3 text-right tabular-nums">Feedback</th>
+                <th className="px-4 py-3 text-center">Active</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/70">
@@ -285,29 +299,29 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
                 // Permanent link: it resolves this saved QR on every scan, so nothing needs reprinting after edits.
                 const link = qrPermanentLink(origin, c.public_id);
                 return (
-                  <tr key={c.id} className="transition-colors hover:bg-muted/30">
-                    <td className="px-3 py-2.5 align-middle"><Checkbox aria-label={`Select QR ${c.code}`} checked={selected.has(c.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(c.id); else next.delete(c.id); return next; })} /></td>
-                    <td className="px-3 py-2.5 align-middle font-medium">
+                  <tr key={c.id} className="transition-colors hover:bg-surface-alt/60">
+                    <td className="px-4 py-3 align-middle"><Checkbox aria-label={`Select QR ${c.code}`} checked={selected.has(c.id)} onCheckedChange={(v) => setSelected((old) => { const next = new Set(old); if (v) next.add(c.id); else next.delete(c.id); return next; })} /></td>
+                    <td className="px-4 py-3 align-middle font-medium text-foreground">
                       <span className="block max-w-[200px] truncate">{c.label}</span>
                       <div className="font-mono text-[11px] font-normal text-muted-foreground">{c.code}</div>
                     </td>
-                    <td className="px-3 py-2.5 align-middle">
-                      <span className="inline-flex rounded-full border border-border/70 bg-secondary/40 px-2 py-0.5 text-[11px] font-medium">{qrTypeLabel(c.kind)}</span>
+                    <td className="px-4 py-3 align-middle">
+                      <span className="inline-flex rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-medium text-foreground">{qrTypeLabel(c.kind)}</span>
                       {c.location_id && <div className="mt-1 text-[11px] text-muted-foreground">{placeName(c.location_id) || c.location_name}</div>}
                       {c.purpose && <div className="mt-0.5 max-w-[220px] break-words text-[11px] text-muted-foreground">{c.purpose}</div>}
                       {c.kind === "staff" && <StaffLinkCell qr={c} team={team} onSaved={() => void qc.invalidateQueries({ queryKey: key })} />}
                     </td>
-                    <td className="px-2 py-2.5 text-right align-middle tabular-nums">{data?.scans.get(c.code) ?? 0}</td>
-                    <td className="px-2 py-2.5 text-right align-middle tabular-nums">{data?.drafts.get(c.code) ?? 0}</td>
-                    <td className="px-2 py-2.5 text-right align-middle tabular-nums">{data?.feedback.get(c.code) ?? 0}</td>
-                    <td className="px-3 py-2.5 text-center align-middle"><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) { toast.error(failure.message); return; } toast.success(v ? "QR switched on" : "QR switched off"); void invalidateBusinessConfig(qc, businessId, ["locations"]); }} /></td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-middle">
+                    <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.scans.get(c.code) ?? 0}</td>
+                    <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.drafts.get(c.code) ?? 0}</td>
+                    <td className="px-3 py-3 text-right align-middle font-mono text-xs tabular-nums">{data?.feedback.get(c.code) ?? 0}</td>
+                    <td className="px-4 py-3 text-center align-middle"><Switch checked={c.active} aria-label={`Active ${c.code}`} onCheckedChange={async (v) => { const { error: failure } = await supabase.from("review_qr_codes").update({ active: v }).eq("id", c.id); if (failure) { toast.error(failure.message); return; } toast.success(v ? "QR switched on" : "QR switched off"); void invalidateBusinessConfig(qc, businessId, ["locations"]); }} /></td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right align-middle">
                       <div className="inline-flex items-center gap-1">
                         <Button variant="ghost" size="icon" className="size-8" title="Preview QR" aria-label="Preview QR" onClick={() => setPreviewItem({ label: c.label, code: c.code, url: link })}><Eye className="size-4" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" title="Copy link" aria-label="Copy link" onClick={async () => (await copyText(link)) && toast.success("Link copied")}><Copy className="size-4" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" title="Download PNG" aria-label="Download QR" onClick={() => void download(c.label, link).catch(() => toast.error("Couldn't download PNG"))}><Download className="size-4" /></Button>
                         <Button variant="ghost" size="icon" className="size-8" aria-label={`More downloads or replace QR ${c.code}`} title="SVG, print PDF or replace" onClick={() => setManage(c)}><Replace className="size-4" /></Button>
-                        <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="Delete QR" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => setConfirmDeleteIds([c.id])}><Trash2 className="size-4" /></Button>
+                        <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive-container hover:text-destructive" title="Delete QR" disabled={busyQr} aria-label={`Delete QR ${c.code}`} onClick={() => setConfirmDeleteIds([c.id])}><Trash2 className="size-4" /></Button>
                       </div>
                     </td>
                   </tr>
@@ -328,7 +342,7 @@ function QrCodes({ businessId, businessBid: _businessBid, businessName, business
         busy={busyQr}
         onConfirm={() => (confirmDeleteIds ? deleteCodes(confirmDeleteIds) : undefined)}
       />
-    </SectionCard>
+    </section>
   );
 }
 

@@ -137,31 +137,40 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      <div className="space-y-5 lg:col-span-7">
-        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
-          <h3 className="text-lg font-semibold">Your review link</h3>
-          <div className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap">
-            <Input readOnly className="min-w-0 font-mono text-xs sm:text-sm" value={link} />
-            <Button variant="glass" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied")).catch(() => toast.error("Could not copy link"))}><Copy /> Copy</Button>
-            <Button asChild variant="glass"><a href={link} target="_blank" rel="noreferrer" aria-label="Open review link"><ExternalLink /></a></Button>
-          </div>
-          <Button asChild variant="link" className="mt-2 px-0">
-            <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
-              <CreditCard /> Open digital business card (for NFC tags)
-            </Link>
-          </Button>
-        </section>
-
-        <section className="grid gap-4 rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)] sm:grid-cols-2">
-          <h3 className="text-lg font-semibold sm:col-span-2">Customise the poster</h3>
-          <div className="grid gap-1.5 sm:col-span-2">
-            <Label htmlFor="qr-poster-msg">Message (max 50 characters)</Label>
-            <div className="flex gap-2">
-              <Input id="qr-poster-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
-              <Button variant="glass" onClick={saveMessage}><Save /> Save</Button>
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-display text-[28px] font-normal leading-9 tracking-tight text-foreground">
+          QR Codes &amp; poster studio
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Customise your printable review poster, digital card link, and download print sizes.
+        </p>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-7">
+          <section className="rounded-xl border border-border bg-card p-5">
+            <h3 className="text-[15px] font-semibold text-foreground">Your review link</h3>
+            <div className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap">
+              <Input readOnly className="min-w-0 bg-surface-alt font-mono text-xs sm:text-sm" value={link} />
+              <Button variant="outline" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("Link copied")).catch(() => toast.error("Could not copy link"))}><Copy /> Copy</Button>
+              <Button asChild variant="outline"><a href={link} target="_blank" rel="noreferrer" aria-label="Open review link"><ExternalLink /></a></Button>
             </div>
-          </div>
+            <Button asChild variant="link" className="mt-2 px-0 text-primary">
+              <Link to="/card/$businessId" params={{ businessId: business.id }} target="_blank">
+                <CreditCard /> Open digital business card (for NFC tags)
+              </Link>
+            </Button>
+          </section>
+
+          <section className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+            <h3 className="text-[15px] font-semibold text-foreground sm:col-span-2">Customise the poster</h3>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="qr-poster-msg">Message (max 50 characters)</Label>
+              <div className="flex gap-2">
+                <Input id="qr-poster-msg" maxLength={50} value={message} onChange={(e) => setMessage(e.target.value)} />
+                <Button variant="outline" onClick={saveMessage}><Save /> Save</Button>
+              </div>
+            </div>
           <div className="grid gap-1.5">
             <Label htmlFor="c1">Main colour</Label>
             <Input id="c1" type="color" className="h-10 p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} />
@@ -229,11 +238,11 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           </details>
         </section>
 
-        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
-          <h3 className="text-lg font-semibold">Download for printing</h3>
+        <section className="rounded-xl border border-border bg-card p-5">
+          <h3 className="text-[15px] font-semibold text-foreground">Download for printing</h3>
           <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
             {POSTER_SIZES.map((s) => (
-              <Button key={s.label} variant="tile" className="h-auto justify-between py-2.5" disabled={!!busy || !url} onClick={() => download(s.label, s.w, s.h)}>
+              <Button key={s.label} variant="tile" className="h-auto justify-between rounded-lg py-2.5" disabled={!!busy || !url} onClick={() => download(s.label, s.w, s.h)}>
                 <span className="font-medium">{s.label}</span>
                 <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums">
                   {s.w}×{s.h} {busy === s.label ? <Loader2 className="animate-spin" /> : <Download />}
@@ -244,19 +253,30 @@ export function QrTab({ business }: { business: Tables<"businesses"> }) {
           <p className="mt-2.5 text-xs text-muted-foreground">Very large sizes may fail on phones — use a computer for wall and outdoor signs.</p>
         </section>
       </div>
-      <div className="lg:col-span-5 lg:sticky lg:top-20 lg:self-start">
-        <div className="rounded-2xl border border-border/80 bg-card p-5 shadow-[var(--shadow-card)]">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live Poster Preview</p>
-          <canvas ref={preview} className="w-full rounded-xl border border-border/60 shadow-xs" />
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Button size="sm" variant="hero" disabled={!link} onClick={sharePoster}><Share2 /> Share QR</Button>
-            <Button size="sm" variant="glass" disabled={!link} asChild>
-              <a href={buildWhatsAppShareUrl(link, business.name)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
-            </Button>
-            <Button size="sm" variant="glass" disabled={!link} onClick={copyImage}><ImageIcon /> Copy image</Button>
-            <Button size="sm" variant="glass" disabled={!link} onClick={downloadJpg}><Download /> JPG</Button>
+      <div className="space-y-3 lg:col-span-5 lg:sticky lg:top-20 lg:self-start">
+        <div className="rounded-xl border border-brand-2 bg-brand-2 p-5 text-white dark:border-border dark:bg-surface-alt dark:text-foreground">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-white/90 dark:text-muted-foreground">
+            Live Poster Preview
+          </p>
+          <div className="overflow-hidden rounded-lg bg-white p-2">
+            <canvas ref={preview} className="w-full rounded" />
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Button size="sm" disabled={!link} onClick={sharePoster}>
+            <Share2 /> Share QR
+          </Button>
+          <Button size="sm" variant="outline" disabled={!link} asChild>
+            <a href={buildWhatsAppShareUrl(link, business.name)} target="_blank" rel="noopener noreferrer"><MessageCircle /> WhatsApp</a>
+          </Button>
+          <Button size="sm" variant="outline" disabled={!link} onClick={copyImage}>
+            <ImageIcon /> Copy image
+          </Button>
+          <Button size="sm" variant="outline" disabled={!link} onClick={downloadJpg}>
+            <Download /> JPG
+          </Button>
+        </div>
+      </div>
       </div>
     </div>
   );

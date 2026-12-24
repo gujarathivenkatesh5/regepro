@@ -1,22 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  AlertTriangle,
-  ArrowUpRight,
+  ArrowRight,
   BedDouble,
   BellRing,
   Boxes,
   ChefHat,
   Clock,
   Headphones,
+  RefreshCw,
   Sparkles,
   Truck,
   Wine,
   Wrench,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SectionCard } from "@/components/manage/shared";
 import { getStaffOpsPulse } from "@/lib/ops-suite.functions";
 
 interface LiveOpsDeskBannerProps {
@@ -170,43 +168,57 @@ export function LiveOpsDeskBanner({
   if (visibleCards.length === 0) return null;
 
   return (
-    <SectionCard title={title} description={description}>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-normal text-foreground">{title}</h2>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span>{description}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs font-medium"
+            disabled={q.isFetching}
+            onClick={() => void q.refetch({ cancelRefetch: false })}
+          >
+            <RefreshCw className={`size-3.5 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {visibleCards.map((c) => {
           const Icon = c.icon;
+          const highlighted = c.alert && c.value > 0;
           return (
             <button
               key={c.id}
               type="button"
               onClick={() => onJump(c.target)}
-              className={`group flex h-full cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-150 hover:border-primary/50 hover:bg-surface-alt/80 ${
-                c.alert ? "border-warning/50 bg-warning-container/40" : "border-border/80 bg-card shadow-[var(--shadow-card)]"
+              className={`group flex h-full cursor-pointer flex-col justify-between rounded-xl border p-5 text-left transition-colors duration-150 hover:border-primary ${
+                highlighted
+                  ? "border-warning/40 bg-warning-container"
+                  : "border-border bg-card"
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <Icon className="size-3.5" aria-hidden />
-                  </span>
-                  {c.label}
+              <div className="flex items-center justify-between gap-2">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-alt text-primary">
+                  <Icon className="size-4" aria-hidden />
                 </span>
-                {c.alert && c.value > 0 && (
-                  <Badge variant="warning" className="text-[10px]">
-                    <AlertTriangle className="mr-0.5 size-2.5" /> Live
-                  </Badge>
-                )}
+                <ArrowRight
+                  className="size-4 shrink-0 text-primary transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </div>
-              <p className="mt-3 font-display text-2xl font-bold tabular-nums">{c.value}</p>
-              <div className="mt-1.5 flex items-center justify-between gap-2">
-                <span className="truncate text-xs text-muted-foreground">{c.hint}</span>
-                <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-primary opacity-80 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100">
-                  Open <ArrowUpRight className="size-3" aria-hidden />
-                </span>
+              <div className="mt-4">
+                <p className="text-xs font-medium text-muted-foreground">{c.label}</p>
+                <p className="mt-1 font-display text-2xl font-normal tabular-nums text-foreground">
+                  {c.value}
+                </p>
+                <p className="mt-1 truncate text-xs text-muted-foreground">{c.hint}</p>
               </div>
             </button>
           );
         })}
       </div>
-    </SectionCard>
+    </section>
   );
 }

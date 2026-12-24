@@ -48,114 +48,91 @@ export function AppHeader() {
     <div className="sticky top-0 z-30">
       <ViewAsBanner />
       <AdminAccessBanner />
-      <header className="border-b border-border bg-card/95 backdrop-blur-xl">
-        <div className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-0">
-          <div className="flex items-center gap-3">
+      <header className="border-b border-border bg-card">
+        <div className="flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-4 py-2 sm:h-16 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-0">
+          <div className="flex items-center gap-4 sm:gap-6">
             <Brand small home={home} />
-            <span className="hidden h-5 w-px bg-border sm:inline-block" aria-hidden />
             {user && (
               <div className="flex items-center">
                 <QuickNav isAdmin={showAdmin} />
               </div>
             )}
           </div>
-          <nav aria-label="Workspace switcher" className="flex items-center gap-1 rounded-full border border-border bg-surface-alt p-1">
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-8 rounded-full px-3 text-xs sm:text-sm"
+          <nav
+            aria-label="Workspace switcher"
+            className="flex items-center gap-1 rounded-full border border-border bg-surface-alt p-1"
+          >
+            <Link
+              to="/dashboard"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              activeProps={{
+                className:
+                  "border-border bg-card text-primary hover:text-primary",
+              }}
             >
-              <Link
-                to="/dashboard"
-                activeProps={{
-                  className:
-                    "bg-card text-primary font-semibold border border-border shadow-xs",
-                }}
-              >
-                <Store className="size-4" /> <span className="hidden sm:inline">Businesses</span>
-              </Link>
-            </Button>
+              <Store className="size-4 shrink-0" />
+              <span className="hidden sm:inline">Businesses</span>
+            </Link>
             {workplaces.length > 0 && (
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                className="h-8 rounded-full px-3 text-xs sm:text-sm"
-              >
-                <Link
-                  to="/work"
-                  activeProps={{
-                    className:
-                      "bg-card text-primary font-semibold border border-border shadow-xs",
-                  }}
-                >
-                  <Briefcase className="size-4" /> <span className="hidden sm:inline">My work</span>
-                </Link>
-              </Button>
-            )}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-8 rounded-full px-3 text-xs sm:text-sm"
-            >
               <Link
-                to="/api-center"
-                aria-label="API & Integrations"
+                to="/work"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
                 activeProps={{
                   className:
-                    "bg-card text-primary font-semibold border border-border shadow-xs",
+                    "border-border bg-card text-primary hover:text-primary",
                 }}
-                title="API & Integrations"
               >
-                <Cable className="size-4" /> <span className="hidden sm:inline">API</span>
+                <Briefcase className="size-4 shrink-0" />
+                <span className="hidden sm:inline">My work</span>
               </Link>
-            </Button>
+            )}
+            <Link
+              to="/api-center"
+              aria-label="API & Integrations"
+              title="API & Integrations"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              activeProps={{
+                className:
+                  "border-border bg-card text-primary hover:text-primary",
+              }}
+            >
+              <Cable className="size-4 shrink-0" />
+              <span className="hidden sm:inline">API</span>
+            </Link>
             {showAdmin && (
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                className="h-8 rounded-full px-3 text-xs sm:text-sm"
-              >
-                <Link
-                  to="/admin"
-                  activeProps={{
-                    className:
-                      "bg-card text-primary font-semibold border border-border shadow-xs",
-                  }}
-                >
-                  <Shield className="size-4" /> <span className="hidden sm:inline">Admin</span>
-                </Link>
-              </Button>
-            )}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-8 rounded-full px-3 text-xs sm:text-sm"
-            >
               <Link
-                to="/account"
+                to="/admin"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
                 activeProps={{
                   className:
-                    "bg-card text-primary font-semibold border border-border shadow-xs",
+                    "border-border bg-card text-primary hover:text-primary",
                 }}
               >
-                <UserCog className="size-4" /> <span className="hidden sm:inline">Account</span>
+                <Shield className="size-4 shrink-0" />
+                <span className="hidden sm:inline">Admin</span>
               </Link>
-            </Button>
+            )}
+            <Link
+              to="/account"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-transparent px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:h-8 sm:px-3.5"
+              activeProps={{
+                className:
+                  "border-border bg-card text-primary hover:text-primary",
+              }}
+            >
+              <UserCog className="size-4 shrink-0" />
+              <span className="hidden sm:inline">Account</span>
+            </Link>
           </nav>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {user && <NotificationBell userId={user.id} />}
             <ThemeToggle showAppearanceLink />
             <InstallApp compact />
-            <span className="hidden items-center gap-2 rounded-full border border-border bg-surface-alt py-1 pl-1 pr-3 text-xs text-muted-foreground lg:inline-flex">
-              <span className="grid size-6 place-items-center rounded-full bg-primary text-[11px] font-bold uppercase text-primary-foreground">
+            <span className="hidden items-center gap-2 rounded-full border border-border bg-surface-alt py-1 pl-1.5 pr-3 text-xs text-muted-foreground xl:inline-flex">
+              <span className="grid size-6 place-items-center rounded-full bg-primary text-[11px] font-semibold uppercase text-primary-foreground">
                 {(user?.email ?? "U").slice(0, 1)}
               </span>
-              <span className="max-w-36 truncate font-medium text-foreground">
+              <span className="max-w-40 truncate font-normal text-foreground">
                 {account?.mobile && account.login_email.endsWith(".invalid")
                   ? `+${account.mobile}`
                   : isMobileLoginEmail(user?.email ?? "")
@@ -163,8 +140,14 @@ export function AppHeader() {
                     : user?.email}
               </span>
             </span>
-            <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5" onClick={signOut}>
-              <LogOut className="size-4" /> <span className="hidden sm:inline">Sign out</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 rounded-lg px-3 text-xs font-medium"
+              onClick={signOut}
+            >
+              <LogOut className="size-4" />
+              <span className="hidden sm:inline">Sign out</span>
             </Button>
           </div>
         </div>

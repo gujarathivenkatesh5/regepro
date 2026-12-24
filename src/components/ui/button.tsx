@@ -9,22 +9,22 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90",
+        default: "bg-primary text-primary-foreground hover:bg-brand-2 dark:hover:bg-primary/90",
+        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline:
-          "border border-border bg-card text-foreground shadow-xs hover:bg-surface-alt hover:border-border",
-        secondary: "bg-secondary text-secondary-foreground shadow-xs hover:bg-surface-high",
-        ghost: "hover:bg-accent/70 hover:text-accent-foreground",
+          "border border-border bg-card text-foreground hover:bg-surface-alt hover:border-foreground/25",
+        secondary: "bg-surface-alt text-foreground border border-border hover:bg-surface-container",
+        ghost: "hover:bg-surface-container hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        hero: "bg-brand text-primary-foreground font-semibold shadow-xs hover:brightness-110 transition-all",
-        glass: "border border-border/80 bg-card/90 text-foreground shadow-xs hover:bg-surface-alt",
-        tile: "border border-border bg-surface-alt text-foreground hover:border-primary/50 hover:bg-surface-high/60",
+        hero: "bg-primary text-primary-foreground font-semibold hover:bg-brand-2 dark:hover:bg-primary/90 transition-colors",
+        glass: "border border-border bg-card text-foreground hover:bg-surface-alt",
+        tile: "border border-border bg-surface-alt text-foreground hover:border-primary/50 hover:bg-surface-container",
       },
       size: {
         default: "h-9 px-4 py-2",
         sm: "h-8 rounded-lg px-3 text-xs",
         lg: "h-10 rounded-lg px-6",
-        xl: "h-12 rounded-xl px-8 text-base",
+        xl: "h-11 rounded-xl px-7 text-base",
         icon: "h-9 w-9",
       },
     },

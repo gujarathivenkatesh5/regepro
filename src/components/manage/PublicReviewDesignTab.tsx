@@ -63,6 +63,7 @@ import { contrastRatio } from "@/lib/theme";
 import {
   DEFAULT_REVIEW_SETTINGS,
   filterServicesForGender,
+  filterStaffForGender,
   serviceIncludesKids,
   type ChecklistItem,
   type Gender,
@@ -356,6 +357,10 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
   const previewShowsKids = useMemo(
     () => Boolean(previewGender) && previewServices.some((s) => serviceIncludesKids(s)),
     [previewGender, previewServices],
+  );
+  const previewStaff = useMemo(
+    () => filterStaffForGender(q.data?.staff ?? [], previewGender, isGenderSpecific),
+    [q.data?.staff, previewGender, isGenderSpecific],
   );
 
   async function toggleGenderSpecific(next: boolean) {
@@ -1142,7 +1147,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
                   <ReviewWriter
                     styleId={previewStyle}
                     services={previewServices}
-                    staff={q.data?.staff ?? []}
+                    staff={previewStaff}
                     checklist={q.data?.checklist ?? []}
                     businessType={q.data?.business?.business_type ?? null}
                     industryCategory={q.data?.business?.industry_category ?? null}

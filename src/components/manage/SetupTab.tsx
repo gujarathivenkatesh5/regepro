@@ -1250,7 +1250,7 @@ export function SetupTab({
                     <strong className="text-foreground">{counts.kids}</strong> Kids ·{" "}
                     <strong className="text-foreground">{counts.unisex}</strong> Unisex ·{" "}
                     <strong className="text-foreground">{counts.general}</strong> General.
-                    When a customer picks Men&apos;s or Women&apos;s, only the other gender&apos;s services are hidden — Unisex, shared General services, and all Kids (including Boys &amp; Girls) services stay visible for both.
+                    When a customer picks Men&apos;s or Women&apos;s, only the other gender&apos;s services are hidden — Unisex, shared General services, and all Kids (including Boys &amp; Girls) services stay visible for both. Staff shown to customers is also filtered strictly to the selected gender for safety (keep each team member&apos;s gender set).
                   </p>
                 );
               })()}

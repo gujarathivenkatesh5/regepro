@@ -59,7 +59,7 @@ import {
   type StarStep,
 } from "@/lib/review-journey";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
-import { resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, reviewDestination, serviceIncludesKids, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
+import { resolveWriterChoice, buildStaffList, businessAvailability, filterServicesForDepartment, filterServicesForGender, filterStaffForGender, reviewDestination, serviceIncludesKids, type AccountStatus, type Gender, type ServiceItem, type SubscriptionStatus } from "@/lib/review-rules";
 
 export const Route = createFileRoute("/r/$businessId")({
   staticData: { sitemap: false },
@@ -404,7 +404,12 @@ function ReviewPage() {
     () => buildStaffList(business.owner_name, business.owner_gender, team),
     [business.owner_name, business.owner_gender, team],
   );
-  const writerStaff = useMemo(() => withQrStaff(staffList, scanned), [staffList, scanned]
+  const writerStaff = useMemo(
+    () => filterStaffForGender(withQrStaff(staffList, scanned), gender, business.is_gender_specific),
+    [staffList, scanned, gender, business.is_gender_specific],
+  );
+  const scannedStaffVisible = Boolean(
+    scanned && writerStaff.some((m) => m.name.trim().toLowerCase() === scanned.name.trim().toLowerCase()),
   );
   // Owner's own links only; the platform default appears just when there is none (same list for every rating).
   const platforms = useMemo(
@@ -636,7 +641,9 @@ function ReviewPage() {
         </div>
       )}
 
-      {qrStaff.state !== "none" && <StaffQrCard lookup={qrStaff} />}
+      {qrStaff.state !== "none" && (qrStaff.state !== "ok" || !gender || !business.is_gender_specific || scannedStaffVisible) && (
+        <StaffQrCard lookup={qrStaff} />
+      )}
 
       {showRating && (
         <section
@@ -690,7 +697,7 @@ function ReviewPage() {
           styleId={activePageStyle}
           services={visibleServices}
           staff={writerStaff}
-          initialStaffName={scanned?.name ?? null}
+          initialStaffName={scannedStaffVisible && scanned ? scanned.name : null}
           businessType={business.business_type}
           industryCategory={business.industry_category}
           industrySubcategory={business.industry_subcategory}

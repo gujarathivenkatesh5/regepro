@@ -206,6 +206,22 @@ export function filterServicesForGender<
 }
 
 /**
+ * For gender-specific businesses, shows ONLY staff whose configured gender matches the
+ * customer's selected gender (strict safety filter: hides opposite-gender, Non-binary,
+ * and unrecorded-gender staff whenever a specific gender is selected). Returns all staff
+ * when the business is not gender-specific or when the customer picks "Show all" ("").
+ */
+export function filterStaffForGender<T extends Pick<StaffMember, "gender">>(
+  staff: T[],
+  gender: Gender,
+  isGenderSpecific: boolean,
+): T[] {
+  if (!isGenderSpecific || !gender) return staff;
+  const target = gender.toLowerCase();
+  return staff.filter((m) => (m.gender ?? "").trim().toLowerCase() === target);
+}
+
+/**
  * When a scanned staff member belongs to a department, show only services assigned to that
  * department (plus business-wide services with no department set).
  */

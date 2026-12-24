@@ -21,6 +21,7 @@ import {
   describeSelection,
   filterServicesForDepartment,
   filterServicesForGender,
+  filterStaffForGender,
   formatStaffNames,
   hasEnoughToWrite,
   normalizeServiceCategory,
@@ -401,7 +402,8 @@ export async function generateReviewDraft(data: ReviewGenerationInput, stream?: 
     const effectiveServiceType = resolveEffectiveServiceType(picked);
     const effectiveServiceCategory = resolveEffectiveServiceCategory(picked);
     const staffList = buildStaffList(business.owner_name, business.owner_gender, team);
-    const effectiveStaffList = qr.state === "ok" ? withQrStaff(staffList, qr.staff) : staffList;
+    const mergedStaffList = qr.state === "ok" ? withQrStaff(staffList, qr.staff) : staffList;
+    const effectiveStaffList = filterStaffForGender(mergedStaffList, gender, business.is_gender_specific);
     const requestedStaffNames =
       data.staffNames && data.staffNames.length > 0
         ? data.staffNames

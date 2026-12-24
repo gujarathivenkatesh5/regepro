@@ -12,6 +12,7 @@ import {
   feedbackStats,
   filterServicesForDepartment,
   filterServicesForGender,
+  filterStaffForGender,
   filterStaffForServices,
   formatStaffNames,
   hasEnoughToWrite,
@@ -134,6 +135,27 @@ describe("gender-specific services", () => {
   });
   it("never re-introduces excluded services when all services are excluded", () => {
     expect(filterServicesForGender([{ name: "Women's Haircut" }], "Male", true)).toEqual([]);
+  });
+});
+
+describe("gender-specific staff safety filter", () => {
+  const team = [
+    { name: "Arjun", gender: "Male", role: "Stylist" },
+    { name: "Priya", gender: "Female", role: "Stylist" },
+    { name: "Sam", gender: "Non-binary", role: "Stylist" },
+    { name: "Alex", gender: "", role: "Receptionist" },
+  ];
+
+  it("shows only staff matching the selected gender for safety", () => {
+    expect(filterStaffForGender(team, "Male", true).map((m) => m.name)).toEqual(["Arjun"]);
+    expect(filterStaffForGender(team, "Female", true).map((m) => m.name)).toEqual(["Priya"]);
+    expect(filterStaffForGender(team, "", true)).toHaveLength(4);
+    expect(filterStaffForGender(team, "Female", false)).toHaveLength(4);
+  });
+
+  it("returns empty rather than leaking opposite-gender staff when no match exists", () => {
+    expect(filterStaffForGender([{ name: "Arjun", gender: "Male", role: "Barber" }], "Female", true)).toEqual([]);
+    expect(filterStaffForGender([{ name: "Alex", gender: "", role: "Helper" }], "Female", true)).toEqual([]);
   });
 });
 

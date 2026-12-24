@@ -421,13 +421,17 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     [pickedAspects, dynamicAspects],
   );
 
+  const visibleSelectedStaff = useMemo(
+    () => selectedStaff.filter((name) => staff.some((m) => m.name === name)),
+    [selectedStaff, staff],
+  );
   const staffNotesText = useMemo(
     () =>
-      selectedStaff
+      visibleSelectedStaff
         .map((name) => (staffNotes[name] ?? "").trim())
         .filter(Boolean)
         .join(" "),
-    [selectedStaff, staffNotes],
+    [visibleSelectedStaff, staffNotes],
   );
   const combinedExperience = [experience.trim(), otherHighlight.trim()].filter(Boolean).join(". ").slice(0, 1000);
   const hasWords =
@@ -455,10 +459,10 @@ export function useReviewWriterState(props: ReviewWriterProps) {
 
   const selectedStaffObjects = useMemo(
     () =>
-      selectedStaff
+      visibleSelectedStaff
         .map((name) => staff.find((m) => m.name === name))
         .filter((m): m is StaffMember => Boolean(m)),
-    [selectedStaff, staff],
+    [visibleSelectedStaff, staff],
   );
 
   const canConfigureOptions =
@@ -570,7 +574,7 @@ export function useReviewWriterState(props: ReviewWriterProps) {
     const cleanSubs = subs.filter((label) => allowedSubs.has(label));
     const cleanNotes: Record<string, string> = {};
     const cleanMap: Record<string, string[]> = {};
-    for (const name of selectedStaff) {
+    for (const name of visibleSelectedStaff) {
       const note = (staffNotes[name] ?? "").trim();
       if (note) cleanNotes[name] = note;
       const mapped = (staffServiceMap[name] ?? []).filter((id) => visibleIdSet.has(id));
@@ -582,8 +586,8 @@ export function useReviewWriterState(props: ReviewWriterProps) {
       subServices: cleanSubs,
       checklistIds: tickedVisible,
       ...(activeAspects.length > 0 ? { experienceAspects: activeAspects } : {}),
-      staffName: selectedStaff[0] ?? null,
-      ...(selectedStaff.length > 0 ? { staffNames: selectedStaff } : {}),
+      staffName: visibleSelectedStaff[0] ?? null,
+      ...(visibleSelectedStaff.length > 0 ? { staffNames: visibleSelectedStaff } : {}),
       ...(Object.keys(cleanNotes).length > 0 ? { staffNotes: cleanNotes } : {}),
       ...(Object.keys(cleanMap).length > 0 ? { staffServiceMap: cleanMap } : {}),
       ...(includeReviewFor

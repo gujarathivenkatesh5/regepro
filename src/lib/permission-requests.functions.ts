@@ -4,6 +4,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { planDefault, resolvePermission, type CatalogueEntry } from "./access-control";
 import { DEFAULT_ACCESS } from "./ai-hub-rules";
 import { readAllPages } from "./complete-read";
@@ -16,9 +17,8 @@ async function mustManage(ctx: { supabase: unknown }, businessId: string) {
   const { data, error } = await (ctx.supabase as Rpc).rpc("can_manage_business", { _business_id: businessId });
   if (error || data !== true) throw new Error("You can't manage this business.");
 }
-async function mustAccessAdmin(ctx: { supabase: unknown }) {
-  const { data } = await (ctx.supabase as Rpc).rpc("has_platform_permission", { _perm: "access.manage" });
-  if (data !== true) throw new Error("Missing permission: Access Control. Ask the Super Admin to add it to your admin role (Admin → Admin Team & Roles).");
+async function mustAccessAdmin(ctx: { supabase: unknown; userId: string }) {
+  if (!(await hasPlatformPermOrMaster(ctx, "access.manage"))) throw new Error("Missing permission: Access Control. Ask the Super Admin to add it to your admin role (Admin → Admin Team & Roles).");
 }
 
 export type AccessRow = { key: string; label: string; category: string; allowed: boolean; planIncludes: boolean; explanation: BlockExplanation; pending: boolean };

@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { generateTempPassword, TEMP_PASSWORD_DAYS } from "./account-rules";
 import { ASSIST_ACTIONS, lastSignInFromClaims, signedInRecently, VIEW_AS_MAX_MINUTES } from "./platform-admin";
 
@@ -27,8 +28,7 @@ export const startViewAs = createServerFn({ method: "POST" })
       actions: z.array(z.enum(actionKeys)).max(ASSIST_ACTIONS.length).default([]),
     }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("has_platform_permission", { _perm: "viewas.start" });
-    if (!allowed) throw new Error("Your admin role cannot open View-As sessions.");
+    if (!(await hasPlatformPermOrMaster(context, "viewas.start"))) throw new Error("Your admin role cannot open View-As sessions.");
     if (!signedInRecently(lastSignInFromClaims(context.claims))) {
       throw new Error("For safety, please sign out and sign in again before opening View-As.");
     }
@@ -65,8 +65,7 @@ export const assistAction = createServerFn({ method: "POST" })
     const s = raw as { id?: string; business_id?: string; mode?: string; allowed_actions?: string[] } | null;
     if (!s?.id || !s.business_id) throw new Error("Your View-As session has ended.");
     if (s.mode !== "assist" || !(s.allowed_actions ?? []).includes(data.action)) throw new Error("This action was not allowed for this session.");
-    const { data: canAssist } = await context.supabase.rpc("has_platform_permission", { _perm: "viewas.assist" });
-    if (!canAssist) throw new Error("Your admin role cannot use Support Assistance.");
+    if (!(await hasPlatformPermOrMaster(context, "viewas.assist"))) throw new Error("Your admin role cannot use Support Assistance.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const bid = s.business_id;
     const { data: before, error: be } = await supabaseAdmin.from("businesses")

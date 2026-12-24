@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { JOB_CATALOGUE, RUNNABLE_JOBS } from "./background-jobs";
 import type { UntypedDbClient } from "./untyped-db";
 
@@ -11,10 +12,8 @@ type Caller = UntypedDbClient & {
 };
 const jobSchema = z.object({ job: z.enum(RUNNABLE_JOBS) });
 
-async function requireJobsPermission(db: Caller) {
-  const { data, error } = await db.rpc("has_platform_permission", { _perm: "security.manage" });
-  if (error) throw new Error("Your permission couldn't be checked. Please try again.");
-  if (data !== true) throw new Error('You need the "Security & jobs" permission.');
+async function requireJobsPermission(context: { supabase: unknown; userId: string }) {
+  if (!(await hasPlatformPermOrMaster(context, "security.manage"))) throw new Error('You need the "Security & jobs" permission.');
 }
 
 export type JobRow = {
@@ -25,7 +24,7 @@ export type JobRow = {
 
 export const listBackgroundJobs = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }): Promise<JobRow[]> => {
   const db = context.supabase as unknown as Caller;
-  await requireJobsPermission(db);
+  await requireJobsPermission(context);
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [switches, recent, latest] = await Promise.all([
     db.from("background_job_settings").select("job,enabled"),
@@ -57,7 +56,7 @@ export const setBackgroundJobEnabled = createServerFn({ method: "POST" }).middle
 export const runBackgroundJobNow = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => jobSchema.parse(d))
   .handler(async ({ data, context }): Promise<{ status: "done" | "already_running" | "paused" | "failed"; summary: string }> => {
-    await requireJobsPermission(context.supabase as unknown as Caller);
+    await requireJobsPermission(context);
     const { runBackgroundJob } = await import("./background-job-runner.server");
     const outcome = await runBackgroundJob(data.job, "manual", context.userId);
     return { status: outcome.status, summary: "summary" in outcome ? outcome.summary : "" };

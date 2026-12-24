@@ -153,6 +153,22 @@ export const updateLead = auth.inputValidator((d: unknown) => z.object({
   return { ok: true };
 });
 
+export const deleteBulkQrLeads = auth.inputValidator((d: unknown) => z.object({
+  ids: z.array(uuid).min(1).max(200),
+  reason: z.string().trim().max(300).default(""),
+}).parse(d)).handler(async ({ data, context }) => {
+  const roleRes = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  if (roleRes.error || roleRes.data !== true) throw new Error("Only Master Admin can permanently delete Bulk QR leads.");
+  const client = context.supabase as unknown as {
+    rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  };
+  // Call directly on the authenticated client receiver so auth.uid() matches Master Admin in Postgres.
+  const r = await client.rpc("master_delete_bulk_qr_leads", { _ids: data.ids, _reason: data.reason });
+  if (r.error) throw new Error(r.error.message);
+  const res = (r.data && typeof r.data === "object" ? r.data : {}) as { deleted?: unknown; activityDeleted?: unknown };
+  return { deleted: Number(res.deleted ?? 0), activityDeleted: Number(res.activityDeleted ?? 0) };
+});
+
 // ---------- Recipient directory ----------
 const contactInput = z.object({
   name: z.string().trim().max(100).default(""), mobile: z.string().trim().max(20).refine((v) => !v || (/^\+?\d[\d\s\-()]{6,18}\d$/.test(v) && v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15), "Enter a valid mobile number (8–15 digits, country code allowed)").default(""),

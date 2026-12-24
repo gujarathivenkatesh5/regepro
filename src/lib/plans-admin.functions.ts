@@ -4,17 +4,13 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { extendUntil, newPlanId } from "./entitlements";
 import { nextCopyName, parseUsage, planErrorMessage, type PlanUsage } from "./plan-rules";
 
 type Ctx = { supabase: unknown; userId: string };
 async function perm(context: Ctx, p: "businesses.view" | "businesses.manage") {
-  const { data } = await (
-    context.supabase as {
-      rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }>;
-    }
-  ).rpc("has_platform_permission", { _perm: p });
-  if (!data)
+  if (!(await hasPlatformPermOrMaster(context, p)))
     throw new Error(
       "Missing permission: Plans & businesses. The Super Admin can add it in Admin → Admin Team & Roles.",
     );

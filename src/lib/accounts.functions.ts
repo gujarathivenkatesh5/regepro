@@ -7,15 +7,15 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { banDurationFor, canChangePersonStatus, PERSON_STATUSES, type AccountRow } from "./account-control";
 import { lastSignInFromClaims, signedInRecently } from "./platform-admin";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
-type Ctx = { supabase: SupabaseClient<Database> };
+type Ctx = { supabase: SupabaseClient<Database>; userId: string };
 
 async function perm(ctx: Ctx, p: string): Promise<boolean> {
-  const { data } = await ctx.supabase.rpc("has_platform_permission", { _perm: p });
-  return data === true;
+  return hasPlatformPermOrMaster(ctx, p);
 }
 async function need(ctx: Ctx, p: string) {
   if (!(await perm(ctx, p))) throw new Error("Your admin role can't do this.");

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { aiHubPermissionAllowed, classifyAiError, DEFAULT_ACCESS, estimateCost, modelAllowedForBusiness, providerAllowedForBusiness, redactErrorText, redactProviderCredential, type BusinessAiAccess } from "./ai-hub-rules";
 import { redactDiagnosticText, redactDiagnosticValue } from "./ai-diagnostic-redaction";
@@ -53,8 +54,7 @@ export const runAiPlayground = createServerFn({ method: "POST" }).middleware([re
     const businessId = data.scope === "business" ? data.businessId ?? null : null;
 
     if (data.scope === "platform") {
-      const { data: allowed } = await rpc("has_platform_permission", { _perm: "ai.manage" });
-      if (!allowed) throw new Error("Only an admin with AI access can use the platform Playground.");
+      if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Only an admin with AI access can use the platform Playground.");
     } else {
       if (!businessId) throw new Error("Business ID is required.");
       const { data: allowed } = await rpc("can_manage_business", { _business_id: businessId });

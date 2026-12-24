@@ -3,12 +3,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { refundableLeft } from "./billing-rules";
 
 type Ctx = { supabase: unknown; userId: string };
 async function perm(context: Ctx, p: "payments.view" | "payments.manage") {
-  const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_platform_permission", { _perm: p });
-  if (!data) throw new Error("Missing permission: Payments. The Super Admin can add it in Admin → Admin Team & Roles.");
+  if (!(await hasPlatformPermOrMaster(context, p))) throw new Error("Missing permission: Payments. The Super Admin can add it in Admin → Admin Team & Roles.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
 }

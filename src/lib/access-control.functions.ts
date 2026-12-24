@@ -6,11 +6,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { classifySearch } from "./access-control";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 
-type Ctx = { supabase: { rpc: (fn: "has_platform_permission", args: { _perm: string }) => PromiseLike<{ data: unknown }> } };
+type Ctx = { supabase: unknown; userId: string };
 async function need(context: Ctx, perm: "access.manage" | "businesses.view") {
-  const { data } = await context.supabase.rpc("has_platform_permission", { _perm: perm });
-  if (!data) throw new Error(`Missing permission: ${perm === "access.manage" ? "Access Control" : "See the business directory"}. The Super Admin can add it in Admin → Admin Team & Roles.`);
+  if (!(await hasPlatformPermOrMaster(context, perm))) throw new Error(`Missing permission: ${perm === "access.manage" ? "Access Control" : "See the business directory"}. The Super Admin can add it in Admin → Admin Team & Roles.`);
 }
 const bizId = z.string().regex(BUSINESS_ID_RE);
 const safe = (s: string) => s.replace(/[%,()*]/g, " ").trim();

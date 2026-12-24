@@ -3,13 +3,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { MODULE_CATALOG, catalogueRow, registeredModules, isPlanFeatureKey } from "./module-catalog";
 import { FEATURE_KEYS } from "./entitlements";
 
 type Rpc = { supabase: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown }> }; userId: string };
 async function canRead(ctx: Rpc) {
-  const { data } = await ctx.supabase.rpc("has_platform_permission", { _perm: "access.manage" });
-  if (!data) throw new Error("Missing permission: Access Control. The Super Admin can add it in Admin → Admin Team & Roles.");
+  if (!(await hasPlatformPermOrMaster(ctx, "access.manage"))) throw new Error("Missing permission: Access Control. The Super Admin can add it in Admin → Admin Team & Roles.");
 }
 async function isMaster(ctx: Rpc) {
   const { data } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });

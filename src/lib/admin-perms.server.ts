@@ -34,3 +34,33 @@ export async function requirePerm(context: Ctx, need: PlatformPermission | Platf
 export function holds(res: Pick<PermResult, "access">, perm: PlatformPermission): boolean {
   return res.access.master || res.access.permissions.includes(perm);
 }
+
+export type AnyRpcClient = {
+  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error?: { message: string } | null }>;
+};
+
+/**
+ * Checks whether the caller is a Master Admin (`has_role('admin')`) OR holds any of the requested
+ * platform permissions. Always calls `.rpc()` on the client receiver and never blocks a Master Admin
+ * if `has_platform_permission` fails or returns false.
+ */
+export async function hasPlatformPermOrMaster(
+  context: { supabase: unknown; userId: string },
+  perms: string | readonly string[],
+): Promise<boolean> {
+  const client = context.supabase as AnyRpcClient;
+  const list = Array.isArray(perms) ? perms : [perms];
+  const [roleRes, ...permRes] = await Promise.all([
+    client.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ...list.map((perm) => client.rpc("has_platform_permission", { _perm: perm })),
+  ]);
+  if (roleRes.data === true) return true;
+  if (permRes.some((r) => r.data === true)) return true;
+  if (permRes.length > 0 && permRes.every((r) => r.error)) {
+    throw new Error("Could not verify your admin permissions. Please try again.");
+  }
+  if (roleRes.error && permRes.length === 0) {
+    throw new Error("Could not verify your admin permissions. Please try again.");
+  }
+  return false;
+}

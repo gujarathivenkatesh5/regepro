@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { LIVE_STYLES, parseLivePrefs, type LiveStyle } from "./live-writing";
 
 const prefsSchema = z.object({
@@ -36,8 +37,7 @@ export const saveLiveWriting = createServerFn({ method: "POST" }).middleware([re
 export const saveLiveWritingDefault = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ prefs: prefsSchema }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: ok } = await context.supabase.rpc("has_platform_permission", { _perm: "ai.manage" });
-    if (!ok) throw new Error("Only an admin with AI access can do this.");
+    if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Only an admin with AI access can do this.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const r = await supabaseAdmin.from("ai_platform_settings").update({ live_writing_default: data.prefs }).eq("id", 1);
     if (r.error) throw new Error("The default couldn't be saved.");

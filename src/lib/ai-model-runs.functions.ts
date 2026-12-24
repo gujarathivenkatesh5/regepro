@@ -1,13 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { businessIdSchema } from "./business-id";
 import { DEFAULT_ACCESS, canManageBusinessAiKeys, type BusinessAiAccess } from "./ai-hub-rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
 const scope = z.object({ businessId: businessIdSchema.optional() });
-async function authorized(client: SupabaseClient<Database>, businessId: string | undefined) {
+async function authorized(client: SupabaseClient<Database>, userId: string, businessId: string | undefined) {
   if (businessId) {
     const manage = await client.rpc("can_manage_business", { _business_id: businessId });
     if (manage.error || !manage.data) throw new Error("Business access denied.");
@@ -16,8 +17,7 @@ async function authorized(client: SupabaseClient<Database>, businessId: string |
       if (check.error || !check.data) throw new Error("Model testing and routing permissions are required.");
     }
   } else {
-    const check = await client.rpc("has_platform_permission", { _perm: "ai.manage" });
-    if (check.error || !check.data) throw new Error("Admin AI access denied.");
+    if (!(await hasPlatformPermOrMaster({ supabase: client, userId }, "ai.manage"))) throw new Error("Admin AI access denied.");
   }
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   let access: BusinessAiAccess | null = null;
@@ -37,14 +37,14 @@ async function authorized(client: SupabaseClient<Database>, businessId: string |
 export const getAiModelRun = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.parse(data))
   .handler(async ({ data, context }) => {
-    const { db } = await authorized(context.supabase, data.businessId);
+    const { db } = await authorized(context.supabase, context.userId, data.businessId);
     const { latestModelRun } = await import("./ai-model-runs.server");
     return latestModelRun(db, context.userId, data.businessId ?? null);
   });
 export const runAiModelVerification = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.extend({ runId: z.string().uuid().optional() }).parse(data))
   .handler(async ({ data, context }) => {
-    const { db, access } = await authorized(context.supabase, data.businessId);
+    const { db, access } = await authorized(context.supabase, context.userId, data.businessId);
     const { startModelRun, stepModelRun } = await import("./ai-model-runs.server");
     return data.runId ? stepModelRun(db, context.userId, data.businessId ?? null, data.runId, access) : startModelRun(db, context.userId, data.businessId ?? null, access);
   });

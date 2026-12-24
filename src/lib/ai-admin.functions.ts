@@ -9,22 +9,20 @@ import { AI_FEATURE_IDS, KEY_STRATEGIES } from "./ai-features";
 import { AI_MODEL_TYPES, canSelectAiMode, classifyAiError, hasVerifiedActiveKey, isRunnableTextGenerationModel, isSecretHeaderName, isTransientAiFailure, redactErrorText, redactSecretHeaders, stripSecretHeaders, AI_HUB_PERMISSION_IDS, DEFAULT_AI_HUB_PERMISSIONS } from "./ai-hub-rules";
 import { providerConnectionChanged } from "./ai-discovery-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import type { UntypedDbClient } from "./untyped-db";
 
 type Ctx = { supabase: unknown; userId: string };
 type AdminDb = UntypedDbClient & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 async function admin(context: Ctx): Promise<AdminDb> {
   // Main admin, or a platform admin whose role includes "Manage AI providers".
-  const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_platform_permission", { _perm: "ai.manage" });
-  if (!data) throw new Error("Only an admin with AI access can do this.");
+  if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Only an admin with AI access can do this.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as unknown as AdminDb;
 }
 /** AI request history is readable with "Manage AI providers" or the narrower "View AI logs" / "Delete eligible AI logs". */
 async function logViewer(context: Ctx): Promise<AdminDb> {
-  const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
-  const checks = await Promise.all(["ai.manage", "ai_logs.view", "ai_logs.delete"].map((p) => rpc("has_platform_permission", { _perm: p })));
-  if (!checks.some((c) => c.data === true)) throw new Error('You need the "View AI logs" permission.');
+  if (!(await hasPlatformPermOrMaster(context, ["ai.manage", "ai_logs.view", "ai_logs.delete"]))) throw new Error('You need the "View AI logs" permission.');
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as unknown as AdminDb;
 }

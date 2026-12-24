@@ -5,6 +5,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { ALL_MODULE_KEYS, canonicalPromotionCode, generatePromotionCodes, randomCodeSuffix } from "./promotion-engine";
 import { businessPromotionAccess, platformPromotionAccess, promotionStatusAllowed, requirePromotionWrite } from "./promotion-access";
 import { createPublicClient } from "./public-client.server";
@@ -308,12 +309,7 @@ export const reversePromotion = createServerFn({ method: "POST" })
 export const getRoleInventoryMatrix = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const [isAdmin, canTeam] = await Promise.all([
-      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
-      context.supabase.rpc("has_platform_permission", { _perm: "admins.manage" }),
-    ]);
-    if (isAdmin.error || canTeam.error) throw new Error("Could not verify admin access.");
-    if (!isAdmin.data && !canTeam.data) throw new Error("Admin team permission required.");
+    if (!(await hasPlatformPermOrMaster(context, "admins.manage"))) throw new Error("Admin team permission required.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [appRoles, platformRoles, platformAdmins, bizMembers, staffRoles, orgMembers, affiliates, customers] = await Promise.all([
       readAllPages((from, to) => supabaseAdmin.from("user_roles").select("role").order("id").range(from, to)),

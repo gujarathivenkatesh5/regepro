@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { readAllPages } from "./complete-read";
 
 /** Smart Connect permission authorizes assignment references, not broader business records. */
@@ -8,8 +9,7 @@ export const smartConnectReferences = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ businessId: z.string().min(1).max(40).nullable() }).parse(input))
   .handler(async ({ data, context }) => {
-    const permission = await context.supabase.rpc("has_platform_permission", { _perm: "smart_connect.manage" });
-    if (permission.error || !permission.data) throw new Error("Smart Connect access denied");
+    if (!(await hasPlatformPermOrMaster(context, "smart_connect.manage"))) throw new Error("Smart Connect access denied");
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
     const id = data.businessId;
     if (!id) return { businesses: await readAllPages((from, to) => db.from("businesses").select("id,name").is("deleted_at", null).order("name").order("id").range(from, to)), branches: [], staff: [], landings: [], offers: [] };

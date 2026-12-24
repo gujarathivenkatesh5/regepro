@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { readAllPages } from "./complete-read";
 
 const scopeSchema = z.object({ businessId: z.string().regex(BUSINESS_ID_RE).optional() });
@@ -20,8 +21,7 @@ async function authorized(context: Context, scope: Scope) {
       if (result.error || !result.data) throw new Error("Key import permission denied.");
     }
   } else {
-    const permission = await context.supabase.rpc("has_platform_permission", { _perm: "ai.manage" });
-    if (permission.error || !permission.data) throw new Error("Admin AI access denied.");
+    if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Admin AI access denied.");
   }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   if (scope.businessId) {

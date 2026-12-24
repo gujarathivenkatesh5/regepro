@@ -5,13 +5,13 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { ACCESS_MODES, ACCOUNT_LEVELS, effectiveStoredMode, enabledModes, levelsForBusiness, modeBlockMessage, type ModePolicyRow, type StoredMode } from "./ai-access-modes";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import type { UntypedDbClient } from "./untyped-db";
 
 type Ctx = { supabase: unknown; userId: string };
 type Db = UntypedDbClient;
 async function aiAdmin(context: Ctx): Promise<Db> {
-  const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("has_platform_permission", { _perm: "ai.manage" });
-  if (!data) throw new Error("Only an admin with AI access can do this.");
+  if (!(await hasPlatformPermOrMaster(context, "ai.manage"))) throw new Error("Only an admin with AI access can do this.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as unknown as Db;
 }

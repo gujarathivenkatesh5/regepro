@@ -244,3 +244,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/27-realloca
   echo "[migrate] Applying Master Admin Business ID reallocation patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/27-reallocate-business-id.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/28-bulk-qr-lead-delete-and-master-perms.sql" ]]; then
+  echo "[migrate] Applying Bulk QR lead deletion & Master Admin permissions patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/28-bulk-qr-lead-delete-and-master-perms.sql" >/dev/null
+fi

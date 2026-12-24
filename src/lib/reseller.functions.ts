@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { asUntypedDb } from "./untyped-db";
 import { buildResellerPitch, normalizeCustomDomain } from "./reseller-rules";
 
@@ -13,25 +14,30 @@ const uuid = z.string().uuid();
 
 async function assertOrgAdmin(
   supabase: SupabaseClient<Database>,
+  userId: string,
   groupId: string,
 ): Promise<boolean> {
-  const [orgRoleRes, adminRes] = await Promise.all([
+  const [orgRoleRes, adminOk] = await Promise.all([
     supabase.rpc("org_role", { _group_id: groupId }),
-    supabase.rpc("has_platform_permission", { _perm: "businesses.manage" }),
+    hasPlatformPermOrMaster({ supabase, userId }, "businesses.manage"),
   ]);
   const role = String(orgRoleRes.data ?? "");
-  if (role === "owner" || role === "admin" || adminRes.data === true) return adminRes.data === true;
+  if (role === "owner" || role === "admin" || adminOk) return adminOk;
   throw new Error(
     "Only the organization owner/admin or Master Admin can manage reseller settings.",
   );
 }
 
-async function assertOrgMemberOrAdmin(supabase: SupabaseClient<Database>, groupId: string) {
-  const [orgRoleRes, viewRes] = await Promise.all([
+async function assertOrgMemberOrAdmin(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  groupId: string,
+) {
+  const [orgRoleRes, viewOk] = await Promise.all([
     supabase.rpc("org_role", { _group_id: groupId }),
-    supabase.rpc("has_platform_permission", { _perm: "businesses.view" }),
+    hasPlatformPermOrMaster({ supabase, userId }, "businesses.view"),
   ]);
-  if (!orgRoleRes.data && viewRes.data !== true)
+  if (!orgRoleRes.data && !viewOk)
     throw new Error("You don't have access to this organization.");
   return String(orgRoleRes.data ?? "");
 }
@@ -93,7 +99,7 @@ export const getResellerWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ groupId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertOrgMemberOrAdmin(context.supabase, data.groupId);
+    await assertOrgMemberOrAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
 
@@ -215,7 +221,7 @@ export const saveResellerBranding = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const domainCheck = normalizeCustomDomain(data.customDomain);
     if (!domainCheck.ok) throw new Error(domainCheck.error);
 
@@ -277,7 +283,7 @@ export const verifyResellerDomain = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ groupId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
     const { data: settings, error } = await db
@@ -339,7 +345,7 @@ export const saveResellerPlan = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
     const row = {
@@ -372,7 +378,7 @@ export const deleteResellerPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ groupId: uuid, id: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await asUntypedDb(supabaseAdmin)
       .from("reseller_plans")
@@ -409,7 +415,7 @@ export const saveResellerLead = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
     const row = {
@@ -454,7 +460,7 @@ export const updateResellerLeadStage = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await asUntypedDb(supabaseAdmin)
       .from("reseller_leads")
@@ -469,7 +475,7 @@ export const deleteResellerLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ groupId: uuid, id: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await asUntypedDb(supabaseAdmin)
       .from("reseller_leads")
@@ -484,7 +490,7 @@ export const sendResellerPitchEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ groupId: uuid, leadId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertOrgAdmin(context.supabase, data.groupId);
+    await assertOrgAdmin(context.supabase, context.userId, data.groupId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = asUntypedDb(supabaseAdmin);
     const [orgRes, setRes, leadRes] = await Promise.all([
@@ -593,10 +599,7 @@ export const adminUpdateResellerLimits = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("has_platform_permission", {
-      _perm: "businesses.manage",
-    });
-    if (!allowed) throw new Error("Missing Master Admin permission.");
+    if (!(await hasPlatformPermOrMaster(context, "businesses.manage"))) throw new Error("Missing Master Admin permission.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await asUntypedDb(supabaseAdmin).from("reseller_settings").upsert(
       {

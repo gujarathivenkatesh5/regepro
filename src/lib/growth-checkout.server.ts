@@ -73,7 +73,8 @@ export async function priceCheckout(
       .eq("business_id", input.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
     if ((failed ?? 0) >= MAX_FAILED_CODES_PER_HOUR) throw new Error("Too many wrong codes. Please try again in an hour.");
 
-    const { data: row } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    const { data: row, error: couponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    if (couponErr) throw new Error(`Couldn't check coupon code: ${couponErr.message}`);
     if (row) {
       const c = row as unknown as Coupon;
       const [{ count: usedTotal }, { count: usedMine }, { count: heldTotal }, { count: heldMine }] = await Promise.all([
@@ -100,11 +101,12 @@ export async function priceCheckout(
       }
     } else {
       // Fallback: check Master Admin platform_vouchers so generated vouchers work directly in checkout.
-      const { data: vRow } = await sa
+      const { data: vRow, error: voucherErr } = await sa
         .from("platform_vouchers")
         .select("id, code, name, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at, created_by")
         .ilike("code", code)
         .maybeSingle();
+      if (voucherErr) throw new Error(`Couldn't check voucher code: ${voucherErr.message}`);
 
       if (!vRow) {
         couponMessage = "This code doesn't exist";

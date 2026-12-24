@@ -222,7 +222,12 @@ export function referralQualifies(input: { status: string; amountPaise: number; 
 }
 
 export function normalizeCode(raw: string): string {
-  return raw.trim().toUpperCase().replace(/\s+/g, "");
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u2010-\u2015]/g, "-")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "");
 }
 export const COUPON_CODE_RE = /^[A-Z0-9-]{4,40}$/;
 

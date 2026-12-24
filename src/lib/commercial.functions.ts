@@ -83,10 +83,14 @@ export const createVouchers = createServerFn({ method: "POST" })
     if (cleanCustom && data.count === 1 && !COUPON_CODE_RE.test(cleanCustom)) {
       throw new Error("Custom code must be 4–40 letters, numbers or dashes.");
     }
+    const cleanPrefix = data.prefix.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 16);
+    if (!cleanCustom && cleanPrefix.length < 2) {
+      throw new Error("Prefix must contain at least 2 letters or numbers.");
+    }
     const rows = Array.from({ length: data.count }, () => {
       const code = cleanCustom && data.count === 1
         ? cleanCustom
-        : `${data.prefix.toUpperCase()}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+        : `${cleanPrefix}-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
       return {
         code,
         name: data.name,

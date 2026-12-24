@@ -138,10 +138,12 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
     const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
     if ((failed ?? 0) >= 10) throw new Error("Too many wrong codes. Please try again in an hour.");
     const code = normalizeCode(data.code);
-    const { data: row } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    const { data: row, error: couponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    if (couponErr) throw new Error(`Couldn't check coupon code: ${couponErr.message}`);
     const record = (ok: boolean) => sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
     if (!row) {
-      const { data: vRow } = await sa.from("platform_vouchers").select("code, name, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at").ilike("code", code).maybeSingle();
+      const { data: vRow, error: voucherErr } = await sa.from("platform_vouchers").select("code, name, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at").ilike("code", code).maybeSingle();
+      if (voucherErr) throw new Error(`Couldn't check voucher code: ${voucherErr.message}`);
       if (vRow) {
         const ev = evaluateVoucher({
           status: vRow.status, discount_type: vRow.discount_type as "fixed" | "percent",
@@ -200,7 +202,8 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
     if ((failed ?? 0) >= 10) return { mode: "ignored", code, reason: "Too many wrong codes" };
     const record = (ok: boolean) => sa.from("coupon_attempts").insert({ business_id: data.businessId, user_id: context.userId, ok });
 
-    const { data: row } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    const { data: row, error: sCouponErr } = await sa.from("coupons").select("*").ilike("code", code).maybeSingle();
+    if (sCouponErr) return { mode: "ignored", code, reason: `Couldn't check coupon code: ${sCouponErr.message}` };
     if (row) {
       const c = row as unknown as Coupon;
       if (c.benefit === "percent" || c.benefit === "fixed") {
@@ -224,7 +227,8 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
       return { mode: "redeemed", code: c.code, benefit: applied.benefit, value: applied.value };
     }
 
-    const { data: vRow } = await sa.from("platform_vouchers").select("code, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at").ilike("code", code).maybeSingle();
+    const { data: vRow, error: sVoucherErr } = await sa.from("platform_vouchers").select("code, status, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, expires_at").ilike("code", code).maybeSingle();
+    if (sVoucherErr) return { mode: "ignored", code, reason: `Couldn't check voucher code: ${sVoucherErr.message}` };
     if (!vRow) { await record(false); return { mode: "ignored", code, reason: "Code not found" }; }
     const ev = evaluateVoucher({
       status: vRow.status, discount_type: vRow.discount_type as "fixed" | "percent",

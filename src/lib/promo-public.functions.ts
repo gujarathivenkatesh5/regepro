@@ -52,11 +52,12 @@ export const previewPromoCode = createServerFn({ method: "POST" })
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const now = new Date();
 
-    const { data: coupon } = await sa
+    const { data: coupon, error: couponErr } = await sa
       .from("coupons")
       .select("code, kind, benefit, value, status, max_discount_paise, starts_at, expires_at, total_limit, used_count, customer_scope, business_ids, group_ids")
       .ilike("code", code)
       .maybeSingle();
+    if (couponErr) return { valid: false, code, reason: "Couldn't verify code right now. Please try again." };
 
     if (coupon) {
       if (coupon.status !== "active") return { valid: false, code, reason: "This code is not active." };
@@ -96,11 +97,12 @@ export const previewPromoCode = createServerFn({ method: "POST" })
       };
     }
 
-    const { data: voucher } = await sa
+    const { data: voucher, error: voucherErr } = await sa
       .from("platform_vouchers")
       .select("code, name, discount_type, value_paise, remaining_paise, percent_value, max_uses, used_count, target_business_id, status, expires_at")
       .ilike("code", code)
       .maybeSingle();
+    if (voucherErr) return { valid: false, code, reason: "Couldn't verify voucher right now. Please try again." };
 
     if (voucher) {
       if (voucher.target_business_id) {

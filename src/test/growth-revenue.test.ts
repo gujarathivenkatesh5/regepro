@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkoutQuote, commissionPaise, couponDiscountPaise, couponEligible, evalRule, parseCouponCsv, parseRules, referralQualifies, tierFor, unifiedCheckoutQuote, type Coupon, type Facts } from "@/lib/growth-revenue";
+import { checkoutQuote, commissionPaise, couponDiscountPaise, couponEligible, evalRule, normalizeCode, parseCouponCsv, parseRules, referralQualifies, tierFor, unifiedCheckoutQuote, type Coupon, type Facts } from "@/lib/growth-revenue";
 import { capturePromoCode, clearPromoCode, storedPromoCode } from "@/lib/promo-capture";
 
 const coupon = (o: Partial<Coupon> = {}): Coupon => ({
@@ -192,5 +192,6 @@ describe("unified checkout & promo capture (vouchers + auto-discounts + ₹1 PG 
     clearPromoCode(s);
     expect(storedPromoCode(s, 0)).toBeNull();
     expect(capturePromoCode("?code=<script>", s)).toBeNull();
+    expect(normalizeCode(" \u200Bgift\u2013ab12 cd34\uFEFF ")).toBe("GIFT-AB12CD34");
   });
 });

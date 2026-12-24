@@ -60,4 +60,30 @@ describe("pricing page uses the admin's live plan prices", () => {
   it("keeps the listed price when the plan isn't in the database", () => {
     expect(mergePlanPrices(PUBLIC_PLANS, []).find((p) => p.id === "agency")?.price).toBe(4999);
   });
+  it("applies live DB name, description, limits, and features onto public pricing cards", () => {
+    const m = mergePlanPrices(PUBLIC_PLANS, [
+      {
+        id: "starter",
+        name: "Starter Plus",
+        description: "Updated plan description for clinics",
+        monthly_price: 599,
+        annual_price: 5990,
+        trial_days: 14,
+        status: "active",
+        is_public: true,
+        support_level: "priority",
+        features: ["reviews", "bookings"],
+        max_staff: 10,
+        max_branches: 2,
+        max_ai_drafts_month: 500,
+      },
+    ]);
+    const starter = m.find((p) => p.id === "starter")!;
+    expect(starter.name).toBe("Starter Plus");
+    expect(starter.tagline).toBe("Updated plan description for clinics");
+    expect(starter.features.some((f) => f.includes("10 staff members"))).toBe(true);
+    expect(starter.features.some((f) => f.includes("2 branches"))).toBe(true);
+    expect(starter.features.some((f) => f.includes("500 AI review drafts / month"))).toBe(true);
+    expect(starter.features.some((f) => f.includes("Priority support"))).toBe(true);
+  });
 });

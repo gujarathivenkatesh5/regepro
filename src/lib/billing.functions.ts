@@ -152,11 +152,24 @@ export const payablePlans = createServerFn({ method: "POST" })
     const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
     if (!allowed) throw new Error("You can't manage this business");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows } = await supabaseAdmin.from("plans").select("id, name, description, monthly_price, annual_price, status, is_custom, custom_business_id, trial_days, position")
+    const { data: rows } = await supabaseAdmin
+      .from("plans")
+      .select("id, name, description, monthly_price, annual_price, status, is_custom, custom_business_id, trial_days, position, support_level, features, max_staff, max_branches, max_departments, max_ai_drafts_month, max_ai_requests_month, max_bookings_month, max_quotations_month, max_storage_mb, max_businesses, max_agency_clients, max_qr_codes, max_nfc_chips")
       .eq("status", "active").or("monthly_price.gt.0,annual_price.gt.0").order("position");
-    return ((rows ?? []) as { id: string; name: string; description: string; monthly_price: number | null; annual_price: number | null; is_custom: boolean; custom_business_id: string | null; trial_days: number }[])
+    return ((rows ?? []) as {
+      id: string; name: string; description: string; monthly_price: number | null; annual_price: number | null; is_custom: boolean; custom_business_id: string | null; trial_days: number;
+      support_level: string; features: string[] | null; max_staff: number | null; max_branches: number | null; max_departments: number | null;
+      max_ai_drafts_month: number | null; max_ai_requests_month: number | null; max_bookings_month: number | null; max_quotations_month: number | null;
+      max_storage_mb: number | null; max_businesses: number | null; max_agency_clients: number | null; max_qr_codes: number | null; max_nfc_chips: number | null;
+    }[])
       .filter((p) => !p.is_custom || p.custom_business_id === data.businessId)
-      .map((p) => ({ id: p.id, name: p.name, description: p.description, monthly_price: p.monthly_price, annual_price: p.annual_price, is_custom: p.is_custom }));
+      .map((p) => ({
+        id: p.id, name: p.name, description: p.description, monthly_price: p.monthly_price, annual_price: p.annual_price, is_custom: p.is_custom,
+        support_level: p.support_level, features: p.features, max_staff: p.max_staff, max_branches: p.max_branches, max_departments: p.max_departments,
+        max_ai_drafts_month: p.max_ai_drafts_month, max_ai_requests_month: p.max_ai_requests_month, max_bookings_month: p.max_bookings_month,
+        max_quotations_month: p.max_quotations_month, max_storage_mb: p.max_storage_mb, max_businesses: p.max_businesses,
+        max_agency_clients: p.max_agency_clients, max_qr_codes: p.max_qr_codes, max_nfc_chips: p.max_nfc_chips,
+      }));
   });
 
 /** Price preview before checkout for each plan option: coupon, referral welcome discount and wallet, all checked on the server. */

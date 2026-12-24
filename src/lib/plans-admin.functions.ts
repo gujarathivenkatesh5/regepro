@@ -36,12 +36,22 @@ const lim = z.number().int().min(0).max(10_000_000).nullable();
 const planSchema = z.object({
   id: z.string().regex(/^[a-z0-9_]{2,30}$/),
   name: z.string().trim().min(1).max(80),
-  description: z.string().max(500).default(""),
+  description: z.string().max(1000).default(""),
   position: z.number().int().min(0).max(1000).default(0),
   monthly_price: z.number().min(0).max(10_000_000).nullable(),
   annual_price: z.number().min(0).max(100_000_000).nullable(),
+  quarterly_price: z.number().min(0).max(100_000_000).nullable().optional(),
+  half_yearly_price: z.number().min(0).max(100_000_000).nullable().optional(),
+  lifetime_price: z.number().min(0).max(100_000_000).nullable().optional(),
+  setup_fee: z.number().min(0).max(10_000_000).optional(),
   trial_days: z.number().int().min(0).max(365),
   status: z.enum(["active", "inactive", "archived"]),
+  is_public: z.boolean().optional(),
+  tax_included: z.boolean().optional(),
+  api_access: z.boolean().optional(),
+  white_label: z.boolean().optional(),
+  grandfather_existing: z.boolean().optional(),
+  support_level: z.enum(["basic", "standard", "priority", "dedicated"]).optional(),
   features: z.array(z.string().max(40)).max(40).nullable(),
   max_staff: lim,
   max_branches: lim,
@@ -51,6 +61,10 @@ const planSchema = z.object({
   max_bookings_month: lim,
   max_quotations_month: lim,
   max_storage_mb: lim,
+  max_businesses: lim.optional(),
+  max_agency_clients: lim.optional(),
+  max_qr_codes: lim.optional(),
+  max_nfc_chips: lim.optional(),
 });
 export type PlanInput = z.infer<typeof planSchema>;
 
@@ -94,7 +108,41 @@ export const savePlan = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = await perm(context, "businesses.manage");
-    const row = { ...data.plan, updated_at: new Date().toISOString() };
+    const p = data.plan;
+    const row = {
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      position: p.position,
+      monthly_price: p.monthly_price,
+      annual_price: p.annual_price,
+      trial_days: p.trial_days,
+      status: p.status,
+      features: p.features,
+      max_staff: p.max_staff,
+      max_branches: p.max_branches,
+      max_departments: p.max_departments,
+      max_ai_drafts_month: p.max_ai_drafts_month,
+      max_ai_requests_month: p.max_ai_requests_month,
+      max_bookings_month: p.max_bookings_month,
+      max_quotations_month: p.max_quotations_month,
+      max_storage_mb: p.max_storage_mb,
+      ...(p.quarterly_price !== undefined ? { quarterly_price: p.quarterly_price } : {}),
+      ...(p.half_yearly_price !== undefined ? { half_yearly_price: p.half_yearly_price } : {}),
+      ...(p.lifetime_price !== undefined ? { lifetime_price: p.lifetime_price } : {}),
+      ...(p.setup_fee !== undefined ? { setup_fee: p.setup_fee } : {}),
+      ...(p.is_public !== undefined ? { is_public: p.is_public } : {}),
+      ...(p.tax_included !== undefined ? { tax_included: p.tax_included } : {}),
+      ...(p.api_access !== undefined ? { api_access: p.api_access } : {}),
+      ...(p.white_label !== undefined ? { white_label: p.white_label } : {}),
+      ...(p.grandfather_existing !== undefined ? { grandfather_existing: p.grandfather_existing } : {}),
+      ...(p.support_level !== undefined ? { support_level: p.support_level } : {}),
+      ...(p.max_businesses !== undefined ? { max_businesses: p.max_businesses } : {}),
+      ...(p.max_agency_clients !== undefined ? { max_agency_clients: p.max_agency_clients } : {}),
+      ...(p.max_qr_codes !== undefined ? { max_qr_codes: p.max_qr_codes } : {}),
+      ...(p.max_nfc_chips !== undefined ? { max_nfc_chips: p.max_nfc_chips } : {}),
+      updated_at: new Date().toISOString(),
+    };
     let action = "plan.created";
     if (data.isNew) {
       // Same id twice (double click / retry) hits the primary key; same name hits plans_active_name_uniq.

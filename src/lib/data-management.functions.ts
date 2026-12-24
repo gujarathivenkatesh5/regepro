@@ -114,6 +114,81 @@ export const releaseLegalHold = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export type RetiredBusinessIdItem = {
+  id: string;
+  bid: string;
+  name: string;
+  reason: string;
+  retiredAt: string;
+  action: string;
+};
+
+/** Lists retired/permanently-deleted business IDs so Master Admin can deliberately reallocate the same ID to a returning business. */
+export const listRetiredBusinessIds = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<RetiredBusinessIdItem[]> => {
+    await mainAdmin(context);
+    const db = await serviceDb();
+    const [retiredRes, logsRes] = await Promise.all([
+      db.from("retired_business_ids").select("id, retired_at").order("retired_at", { ascending: false }).limit(500),
+      db
+        .from("deletion_audit_logs")
+        .select("entity_id, entity_public_id, entity_name, reason, action, created_at")
+        .eq("entity_type", "business")
+        .in("action", ["force_delete", "purge"])
+        .order("created_at", { ascending: false })
+        .limit(500),
+    ]);
+    if (retiredRes.error) throw new Error(retiredRes.error.message);
+    const logById = new Map<string, { entity_public_id?: string | null; entity_name?: string; reason?: string; action?: string; created_at?: string }>();
+    for (const l of (logsRes.data ?? []) as { entity_id: string; entity_public_id?: string | null; entity_name?: string; reason?: string; action?: string; created_at?: string }[]) {
+      const k = l.entity_id.toUpperCase();
+      if (!logById.has(k)) logById.set(k, l);
+    }
+    return ((retiredRes.data ?? []) as { id: string; retired_at: string }[]).map((r) => {
+      const meta = logById.get(r.id.toUpperCase());
+      return {
+        id: r.id,
+        bid: meta?.entity_public_id ?? "",
+        name: meta?.entity_name ?? "",
+        reason: meta?.reason ?? "",
+        retiredAt: meta?.created_at ?? r.retired_at,
+        action: meta?.action ?? "retired",
+      };
+    });
+  });
+
+/** Master Admin deliberately reallocates a retired Business ID (and original BIZ-... code) when a removed business returns. */
+export const reallocateBusinessId = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId,
+        bid: z.string().trim().max(20).default(""),
+        name: z.string().trim().min(2, "Enter the business name").max(120),
+        ownerEmail: z.union([z.literal(""), z.string().trim().email().max(255)]).default(""),
+        businessType: z.string().trim().max(60).default("custom"),
+        startTrial: z.boolean().default(false),
+        reason: z.string().trim().min(5, "Give a reason (at least 5 characters)").max(500),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await mainAdmin(context);
+    const { data: res, error } = await (context.supabase as Rpc).rpc("admin_reallocate_business_id", {
+      _business_id: data.businessId,
+      _bid: data.bid,
+      _name: data.name,
+      _owner_email: data.ownerEmail,
+      _business_type: data.businessType,
+      _start_trial: data.startTrial,
+      _reason: data.reason,
+    });
+    if (error) throw new Error(error.message);
+    return (res ?? {}) as { id: string; bid: string; name: string; owner_email: string | null; subscription_status: string; was_retired: boolean };
+  });
+
 /** Clear eligible AI logs now. The database protects this month's billable requests and keeps totals. */
 export const clearAiLogs = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

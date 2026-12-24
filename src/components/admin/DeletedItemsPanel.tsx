@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowUpDown, Download, Loader2, RotateCcw, Search, Trash2 } from "lucide-react";
+import { ArrowUpDown, Download, Loader2, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ForceDeleteBusinessDialog } from "@/components/admin/ForceDeleteBusinessDialog";
 import { confirmIdMatches, retentionDaysLeft, retentionDeadline } from "@/lib/deletion-rules";
+import { listRetiredBusinessIds, reallocateBusinessId, type RetiredBusinessIdItem } from "@/lib/data-management.functions";
 import { bulkForceDeleteEntities, forceDeleteEntity, listRecoveryCenter, restoreRecoveryEntity, type RecoveryItem } from "@/lib/recovery.functions";
 import { errorMessage } from "@/lib/db";
 
@@ -27,6 +28,7 @@ type FilterTab =
   | "qr_nfc"
   | "feedback"
   | "expired"
+  | "reallocate"
   | "audit";
 
 /** Centralized admin-only Recovery Center for archived, soft-deleted, and permanently deleted records. */
@@ -44,8 +46,11 @@ export function DeletedItemsPanel() {
   const [purgingBiz, setPurgingBiz] = useState<RecoveryItem | null>(null);
   const [forceItem, setForceItem] = useState<RecoveryItem | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [reallocTarget, setReallocTarget] = useState<RetiredBusinessIdItem | null | "manual">(null);
 
   const { data, isLoading, error } = useQuery({ queryKey: ["recovery-center"], queryFn: () => fetchCenter() });
+  const fetchRetired = useServerFn(listRetiredBusinessIds);
+  const retiredQ = useQuery({ queryKey: ["retired-business-ids"], queryFn: () => fetchRetired(), enabled: tab === "reallocate" });
   const items = data?.items ?? [];
   const auditLogs = data?.auditLogs ?? [];
   const now = new Date();
@@ -175,6 +180,7 @@ export function DeletedItemsPanel() {
     { id: "qr_nfc", label: "QR & NFC" },
     { id: "feedback", label: "Reviews & Feedback" },
     { id: "expired", label: `Expired Recovery (${stats.expired})` },
+    { id: "reallocate", label: "Reallocate Business ID" },
     { id: "audit", label: `Deletion Audit (${auditLogs.length})` },
   ];
 
@@ -216,7 +222,7 @@ export function DeletedItemsPanel() {
         </Button>
       </div>
 
-      {tab !== "audit" && selectedList.length > 0 && (
+      {tab !== "audit" && tab !== "reallocate" && selectedList.length > 0 && (
         <div className="glass flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{selectedList.length} selected</Badge>
@@ -236,7 +242,62 @@ export function DeletedItemsPanel() {
         </div>
       )}
 
-      {tab === "audit" ? (
+      {tab === "reallocate" ? (
+        <div className="space-y-3">
+          <div className="glass flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm">
+            <div className="max-w-3xl space-y-1">
+              <p className="font-semibold">Reallocate a removed Business ID (even after 1 year)</p>
+              <p className="text-muted-foreground">
+                Archived or soft-deleted businesses keep their exact Business ID and can be restored anytime from <b>Deleted Businesses</b>.
+                If a business was <b>permanently deleted</b> and its ID retired, Master Admin can deliberately reallocate that same Business ID (and original <span className="font-mono">BIZ-XXXXXXXX</span> code) here.
+              </p>
+            </div>
+            <Button variant="hero" size="sm" onClick={() => setReallocTarget("manual")}>
+              <Plus className="size-4" /> Reallocate ID manually
+            </Button>
+          </div>
+          {retiredQ.isLoading ? (
+            <div className="glass p-6 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> Loading retired Business IDs…</div>
+          ) : retiredQ.error ? (
+            <p className="text-sm text-destructive">{errorMessage(retiredQ.error)}</p>
+          ) : (
+            <div className="glass overflow-x-auto rounded-2xl">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr className="border-b"><th className="p-3">Business ID</th><th className="p-3">Original BID</th><th className="p-3">Last known name</th><th className="p-3">Removed</th><th className="p-3">Reason</th><th className="p-3 text-right">Action</th></tr>
+                </thead>
+                <tbody>
+                  {(retiredQ.data ?? [])
+                    .filter((r) => !q.trim() || `${r.id} ${r.bid} ${r.name} ${r.reason}`.toLowerCase().includes(q.trim().toLowerCase()))
+                    .map((r) => (
+                      <tr key={r.id} className="border-b last:border-0">
+                        <td className="p-3 font-mono text-xs font-semibold">{r.id}</td>
+                        <td className="p-3 font-mono text-xs text-muted-foreground">{r.bid || "—"}</td>
+                        <td className="p-3">{r.name || "—"}</td>
+                        <td className="p-3 text-xs whitespace-nowrap">{new Date(r.retiredAt).toLocaleDateString("en-IN")}</td>
+                        <td className="p-3 text-xs text-muted-foreground max-w-56 truncate">{r.reason || "—"}</td>
+                        <td className="p-3 text-right">
+                          <Button size="sm" variant="outline" onClick={() => setReallocTarget(r)}>
+                            <RotateCcw className="size-3.5" /> Reallocate same ID
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  {(retiredQ.data ?? []).length === 0 && (
+                    <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No retired Business IDs found. Use &ldquo;Reallocate ID manually&rdquo; if you have an older ID.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {reallocTarget && (
+            <ReallocateBusinessIdDialog
+              preset={reallocTarget === "manual" ? null : reallocTarget}
+              onClose={() => setReallocTarget(null)}
+            />
+          )}
+        </div>
+      ) : tab === "audit" ? (
         <div className="glass overflow-x-auto rounded-2xl">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="text-left text-xs text-muted-foreground"><tr className="border-b"><th className="p-3">Reference</th><th className="p-3">Entity</th><th className="p-3">Action</th><th className="p-3">Actor</th><th className="p-3">Reason</th><th className="p-3">Date</th></tr></thead>
@@ -437,6 +498,77 @@ function ForceDeleteDialog({ item, onClose }: { item: RecoveryItem; onClose: () 
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="destructive" disabled={!confirmIdMatches(typed, expected) || !reason.trim() || mut.isPending} onClick={() => mut.mutate()}>
             {mut.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Force Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReallocateBusinessIdDialog({ preset, onClose }: { preset: RetiredBusinessIdItem | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const run = useServerFn(reallocateBusinessId);
+  const [businessId, setBusinessId] = useState(preset?.id ?? "");
+  const [bid, setBid] = useState(preset?.bid ?? "");
+  const [name, setName] = useState(preset?.name ?? "");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [startTrial, setStartTrial] = useState(true);
+  const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
+  const normId = businessId.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const mut = useMutation({
+    mutationFn: () => run({ data: { businessId: normId, bid: bid.trim().toUpperCase(), name: name.trim(), ownerEmail: ownerEmail.trim(), businessType: "custom", startTrial, reason: reason.trim() } }),
+    onSuccess: (res) => {
+      toast.success(`Reallocated ${res.id} (${res.bid}) for ${res.name}`);
+      void qc.invalidateQueries({ queryKey: ["retired-business-ids"] });
+      void qc.invalidateQueries({ queryKey: ["admin-businesses"] });
+      void qc.invalidateQueries({ queryKey: ["recovery-center"] });
+      onClose();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Reallocate Business ID {preset ? preset.id : ""}</DialogTitle>
+          <DialogDescription>Creates a fresh workspace using the exact retired Business ID (and original BIZ code). Previous purged data is not resurrected; every action is logged in Audit Logs.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 text-sm">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1">
+              <Label htmlFor="ra-id">Business ID (6 or 10 chars)</Label>
+              <Input id="ra-id" value={businessId} disabled={!!preset} onChange={(e) => setBusinessId(e.target.value.toUpperCase())} placeholder="e.g. MD8DSUJZS7" className="font-mono" />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="ra-bid">Original BIZ code (optional)</Label>
+              <Input id="ra-bid" value={bid} onChange={(e) => setBid(e.target.value.toUpperCase())} placeholder="Auto-restore or BIZ-XXXXXXXX" className="font-mono" />
+            </div>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ra-name">Business name</Label>
+            <Input id="ra-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Returning business name" maxLength={120} />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ra-email">Owner email (optional)</Label>
+            <Input id="ra-email" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="owner@business.com" />
+          </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={startTrial} onChange={(e) => setStartTrial(e.target.checked)} />
+            Start with a 7-day free trial (otherwise starts as inactive)
+          </label>
+          <div className="grid gap-1">
+            <Label htmlFor="ra-reason">Reason (required)</Label>
+            <Input id="ra-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Inactive customer returned after 1 year" maxLength={500} />
+          </div>
+          {normId.length >= 6 && (
+            <ConfirmIdInput id="ra-confirm" expected={normId} value={typed} onChange={setTyped} label="Type the Business ID to confirm:" />
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="hero" disabled={normId.length < 6 || !confirmIdMatches(typed, normId) || name.trim().length < 2 || reason.trim().length < 5 || mut.isPending} onClick={() => mut.mutate()}>
+            {mut.isPending ? <Loader2 className="animate-spin" /> : <RotateCcw className="size-4" />} Reallocate Business ID
           </Button>
         </DialogFooter>
       </DialogContent>

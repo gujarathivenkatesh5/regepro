@@ -18,9 +18,16 @@ import { canDeletePlans, deletePlan, listPlansAdmin, savePlan, type PlanInput } 
 import { deleteBlockers, findDuplicateGroups, nextCopyName, normalizePlanName, usageSummary } from "@/lib/plan-rules";
 
 type PlanRow = Awaited<ReturnType<typeof listPlansAdmin>>[number];
-const blank = (): PlanInput => ({ id: newPlanId("plan"), name: "", description: "", position: 10, monthly_price: null, annual_price: null, trial_days: 0, status: "inactive", features: null,
-  max_staff: null, max_branches: null, max_departments: null, max_ai_drafts_month: null, max_ai_requests_month: null, max_bookings_month: null, max_quotations_month: null, max_storage_mb: null });
+const EXTRA_LIMITS = [
+  { key: "businesses", label: "Businesses", column: "max_businesses" },
+  { key: "agency_clients", label: "Agency clients", column: "max_agency_clients" },
+  { key: "qr_codes", label: "QR codes", column: "max_qr_codes" },
+  { key: "nfc_chips", label: "NFC chips", column: "max_nfc_chips" },
+] as const;
+const blank = (): PlanInput => ({ id: newPlanId("plan"), name: "", description: "", position: 10, monthly_price: null, annual_price: null, quarterly_price: null, half_yearly_price: null, lifetime_price: null, setup_fee: 0, trial_days: 0, status: "inactive", is_public: true, tax_included: true, api_access: false, white_label: false, grandfather_existing: true, support_level: "standard", features: null,
+  max_staff: null, max_branches: null, max_departments: null, max_ai_drafts_month: null, max_ai_requests_month: null, max_bookings_month: null, max_quotations_month: null, max_storage_mb: null, max_businesses: null, max_agency_clients: null, max_qr_codes: null, max_nfc_chips: null });
 const inr = (n: number | null) => (n == null ? "—" : `₹${Number(n).toLocaleString("en-IN")}`);
+const fmtLim = (v: number | null | undefined) => (v == null ? "∞" : String(v));
 
 export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved }: { initial: PlanInput; isNew: boolean; customBusinessId?: string | null; onClose: () => void; onSaved: () => void }) {
   const save = useServerFn(savePlan);
@@ -41,25 +48,46 @@ export function PlanEditor({ initial, isNew, customBusinessId, onClose, onSaved 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>{isNew ? (customBusinessId ? "New custom plan" : "New plan") : `Edit ${p.name}`}</DialogTitle></DialogHeader>
-        <div className="grid gap-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4">
+          <div className="grid gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="pl-name">Name</Label><Input id="pl-name" maxLength={80} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-status">Status</Label>
               <select id="pl-status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={p.status} onChange={(e) => setP({ ...p, status: e.target.value as PlanInput["status"] })}>
                 <option value="active">Active (can be sold)</option><option value="inactive">Off (hidden)</option><option value="archived">Archived</option></select></div>
+            <div className="grid gap-1.5"><Label htmlFor="pl-sup">Support level</Label>
+              <select id="pl-sup" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={p.support_level ?? "standard"} onChange={(e) => setP({ ...p, support_level: e.target.value as NonNullable<PlanInput["support_level"]> })}>
+                <option value="basic">Basic</option><option value="standard">Standard</option><option value="priority">Priority</option><option value="dedicated">Dedicated</option></select></div>
           </div>
-          <div className="grid gap-1.5"><Label htmlFor="pl-desc">Description</Label><Textarea id="pl-desc" rows={2} maxLength={500} value={p.description} onChange={(e) => setP({ ...p, description: e.target.value })} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="pl-desc">Description &amp; details <span className="font-normal text-muted-foreground">(shown live on /pricing, Plan &amp; billing, and checkout)</span></Label><Textarea id="pl-desc" rows={3} maxLength={1000} value={p.description} onChange={(e) => setP({ ...p, description: e.target.value })} /></div>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="grid gap-1.5"><Label htmlFor="pl-m">Monthly price (₹)</Label><Input id="pl-m" inputMode="decimal" value={p.monthly_price ?? ""} onChange={(e) => setP({ ...p, monthly_price: num(e.target.value) })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-y">Yearly price (₹)</Label><Input id="pl-y" inputMode="decimal" placeholder="12 × monthly" value={p.annual_price ?? ""} onChange={(e) => setP({ ...p, annual_price: num(e.target.value) })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="pl-q">Quarterly price (₹)</Label><Input id="pl-q" inputMode="decimal" placeholder="Optional" value={p.quarterly_price ?? ""} onChange={(e) => setP({ ...p, quarterly_price: num(e.target.value) })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="pl-hy">Half-yearly price (₹)</Label><Input id="pl-hy" inputMode="decimal" placeholder="Optional" value={p.half_yearly_price ?? ""} onChange={(e) => setP({ ...p, half_yearly_price: num(e.target.value) })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="pl-life">Lifetime price (₹)</Label><Input id="pl-life" inputMode="decimal" placeholder="Optional" value={p.lifetime_price ?? ""} onChange={(e) => setP({ ...p, lifetime_price: num(e.target.value) })} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="pl-setup">Setup fee (₹)</Label><Input id="pl-setup" inputMode="decimal" value={p.setup_fee ?? 0} onChange={(e) => setP({ ...p, setup_fee: num(e.target.value) ?? 0 })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-t">Free trial (days)</Label><Input id="pl-t" inputMode="numeric" value={p.trial_days} onChange={(e) => setP({ ...p, trial_days: Math.min(365, Math.max(0, Number(e.target.value) || 0)) })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="pl-pos">Order</Label><Input id="pl-pos" inputMode="numeric" value={p.position} onChange={(e) => setP({ ...p, position: Math.max(0, Number(e.target.value) || 0) })} /></div>
           </div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.is_public ?? true} onChange={(e) => setP({ ...p, is_public: e.target.checked })} /> Shown on public pricing</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.tax_included ?? true} onChange={(e) => setP({ ...p, tax_included: e.target.checked })} /> GST included</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.api_access ?? false} onChange={(e) => setP({ ...p, api_access: e.target.checked })} /> API access</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.white_label ?? false} onChange={(e) => setP({ ...p, white_label: e.target.checked })} /> White-label</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={p.grandfather_existing ?? true} onChange={(e) => setP({ ...p, grandfather_existing: e.target.checked })} /> Grandfather existing buyers</label>
+          </div>
           <div>
             <p className="mb-1 text-sm font-medium">Limits <span className="font-normal text-muted-foreground">(leave empty for unlimited)</span></p>
-            <div className="grid gap-2 sm:grid-cols-4">{LIMIT_KEYS.map((l) => (
-              <div key={l.key} className="grid gap-1"><Label htmlFor={`pl-${l.key}`} className="text-xs">{l.label}</Label>
-                <Input id={`pl-${l.key}`} inputMode="numeric" placeholder="Unlimited" value={p[l.column] ?? ""} onChange={(e) => setP({ ...p, [l.column]: num(e.target.value) })} /></div>))}</div>
+            <div className="grid gap-2 sm:grid-cols-4">
+              {LIMIT_KEYS.map((l) => (
+                <div key={l.key} className="grid gap-1"><Label htmlFor={`pl-${l.key}`} className="text-xs">{l.label}</Label>
+                  <Input id={`pl-${l.key}`} inputMode="numeric" placeholder="Unlimited" value={p[l.column] ?? ""} onChange={(e) => setP({ ...p, [l.column]: num(e.target.value) })} /></div>
+              ))}
+              {EXTRA_LIMITS.map((l) => (
+                <div key={l.key} className="grid gap-1"><Label htmlFor={`pl-${l.key}`} className="text-xs">{l.label}</Label>
+                  <Input id={`pl-${l.key}`} inputMode="numeric" placeholder="Unlimited" value={p[l.column] ?? ""} onChange={(e) => setP({ ...p, [l.column]: num(e.target.value) })} /></div>
+              ))}
+            </div>
           </div>
           <div>
             <label className="mb-1 flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={allFeatures} onChange={(e) => setP({ ...p, features: e.target.checked ? null : FEATURE_KEYS.map((f) => f.key) })} /> Includes every feature</label>
@@ -84,10 +112,28 @@ export function PlansAdminPanel() {
   const [delRow, setDelRow] = useState<PlanRow | null>(null);
   const [confirmName, setConfirmName] = useState("");
   const [reason, setReason] = useState("");
-  const reload = () => qc.invalidateQueries({ queryKey: ["admin-plans"] });
-  const toInput = (r: PlanRow): PlanInput => ({ id: r.id, name: r.name, description: r.description ?? "", position: r.position ?? 0, monthly_price: r.monthly_price, annual_price: r.annual_price, trial_days: r.trial_days ?? 0,
-    status: r.status, features: r.features, max_staff: r.max_staff, max_branches: r.max_branches, max_departments: r.max_departments, max_ai_drafts_month: r.max_ai_drafts_month,
-    max_ai_requests_month: r.max_ai_requests_month, max_bookings_month: r.max_bookings_month, max_quotations_month: r.max_quotations_month, max_storage_mb: r.max_storage_mb });
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: ["payable-plans"] });
+    void qc.invalidateQueries({ queryKey: ["plan-prices"] });
+    return qc.invalidateQueries({ queryKey: ["admin-plans"] });
+  };
+  const toInput = (r: PlanRow): PlanInput => ({
+    id: r.id, name: r.name, description: r.description ?? "", position: r.position ?? 0,
+    monthly_price: r.monthly_price, annual_price: r.annual_price,
+    quarterly_price: r.quarterly_price ?? null, half_yearly_price: r.half_yearly_price ?? null,
+    lifetime_price: r.lifetime_price ?? null, setup_fee: r.setup_fee ?? 0,
+    trial_days: r.trial_days ?? 0, status: r.status,
+    is_public: r.is_public ?? true, tax_included: r.tax_included ?? true,
+    api_access: r.api_access ?? false, white_label: r.white_label ?? false,
+    grandfather_existing: r.grandfather_existing ?? true,
+    support_level: (r.support_level ?? "standard") as NonNullable<PlanInput["support_level"]>,
+    features: r.features, max_staff: r.max_staff, max_branches: r.max_branches,
+    max_departments: r.max_departments, max_ai_drafts_month: r.max_ai_drafts_month,
+    max_ai_requests_month: r.max_ai_requests_month, max_bookings_month: r.max_bookings_month,
+    max_quotations_month: r.max_quotations_month, max_storage_mb: r.max_storage_mb,
+    max_businesses: r.max_businesses ?? null, max_agency_clients: r.max_agency_clients ?? null,
+    max_qr_codes: r.max_qr_codes ?? null, max_nfc_chips: r.max_nfc_chips ?? null,
+  });
   async function setStatus(r: PlanRow, status: PlanInput["status"], done: string) {
     if (pending) return;
     setPending(r.id);
@@ -129,13 +175,14 @@ export function PlansAdminPanel() {
     );
   };
   const Table = ({ rows }: { rows: PlanRow[] }) => (
-    <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm">
-      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Staff</th><th>AI drafts</th><th>Used by</th><th>Status</th><th /></tr></thead>
+    <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-sm">
+      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan &amp; description</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Limits summary</th><th>Features</th><th>Used by</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
-          <td className="py-1.5"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
+          <td className="py-1.5 max-w-[260px]"><p className="font-medium">{r.name}{r.is_public === false ? <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">(hidden)</span> : null}</p>{r.description && <p className="truncate text-xs text-muted-foreground">{r.description}</p>}<p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
           <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price != null && Number(r.annual_price) > 0 ? Number(r.annual_price) : r.monthly_price != null && Number(r.monthly_price) > 0 ? Number(r.monthly_price) * 12 : null)}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
-          <td>{r.max_staff ?? "∞"}</td><td>{r.max_ai_drafts_month ?? "∞"}</td><td className="text-xs">{usageSummary(r.usage)}</td>
+          <td className="text-xs text-muted-foreground">Staff {fmtLim(r.max_staff)} · Br {fmtLim(r.max_branches)} · Dept {fmtLim(r.max_departments)} · AI {fmtLim(r.max_ai_drafts_month)}/{fmtLim(r.max_ai_requests_month)} · QR {fmtLim(r.max_qr_codes)} · {fmtLim(r.max_storage_mb)} MB</td>
+          <td className="text-xs">{r.features === null ? "All" : `${r.features.length} / ${FEATURE_KEYS.length}`}</td><td className="text-xs">{usageSummary(r.usage)}</td>
           <td><StatusBadge value={r.status === "active" ? "active" : r.status === "archived" ? "failed" : "pending"} label={r.status} /></td>
           {actions(r)}
         </tr>))}</tbody>

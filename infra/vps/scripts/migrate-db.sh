@@ -240,3 +240,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/26-checkout
   echo "[migrate] Applying checkout vouchers, auto-discounts & new-user offers patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/26-checkout-vouchers-discounts-trial.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/27-reallocate-business-id.sql" ]]; then
+  echo "[migrate] Applying Master Admin Business ID reallocation patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/27-reallocate-business-id.sql" >/dev/null
+fi

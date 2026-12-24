@@ -6,7 +6,7 @@ import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
-import { PUBLIC_PLANS } from "@/lib/pricing";
+import { PUBLIC_PLANS, buildPlanBullets } from "@/lib/pricing";
 import { formatInr, planChargePaise, GST_INCLUDED, type PayMonths } from "@/lib/billing-rules";
 import { PlanUsageCard } from "@/components/plans/PlanUsageCard";
 import { cancelScheduledChange, confirmPlanPayment, payablePlans, paymentsReady, previewPlanPrices, scheduleDowngrade, startPlanPayment, subscriptionStatus } from "@/lib/billing.functions";
@@ -193,7 +193,8 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
       </section>}
       <section className="grid gap-4 md:grid-cols-3">
         {plans.map((p) => {
-          const features = PUBLIC_PLANS.find((x) => x.id === p.id || (x.id === "professional" && p.id === "pro"))?.features ?? [];
+          const fallback = PUBLIC_PLANS.find((x) => x.id === p.id || (x.id === "professional" && p.id === "pro"))?.features ?? [];
+          const features = buildPlanBullets(p, fallback);
           return (
             <div key={p.id} className="glass flex flex-col rounded-2xl p-5">
               <h3 className="font-semibold">{p.name}{p.is_custom ? " · your custom plan" : ""}</h3>

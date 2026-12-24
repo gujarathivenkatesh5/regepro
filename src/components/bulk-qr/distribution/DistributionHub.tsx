@@ -57,7 +57,7 @@ export function DistributionHub({ brand, focus }: { brand: BulkBrand; focus?: Hu
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
       <aside
         aria-label="Distribution sections"
-        className="rounded-2xl border border-border bg-card p-3 shadow-sm lg:self-start"
+        className="rounded-xl border border-sidebar-border bg-sidebar p-3 text-sidebar-foreground lg:self-start"
       >
         <div className="lg:hidden">
           <Label htmlFor="dist-section" className="sr-only">
@@ -65,7 +65,7 @@ export function DistributionHub({ brand, focus }: { brand: BulkBrand; focus?: Hu
           </Label>
           <select
             id="dist-section"
-            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+            className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-card-foreground"
             value={section}
             onChange={(e) => setSection(e.target.value)}
           >
@@ -83,7 +83,7 @@ export function DistributionHub({ brand, focus }: { brand: BulkBrand; focus?: Hu
         <nav className="hidden max-h-[78vh] space-y-4 overflow-y-auto pr-1 lg:block">
           {groups.map(([g, items]) => (
             <div key={g}>
-              <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65">
                 {g}
               </p>
               <div className="space-y-0.5">
@@ -95,8 +95,8 @@ export function DistributionHub({ brand, focus }: { brand: BulkBrand; focus?: Hu
                     onClick={() => setSection(i.id)}
                     className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
                       section === i.id
-                        ? "bg-primary text-primary-foreground font-medium shadow-sm"
-                        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground"
                     }`}
                   >
                     {i.label}

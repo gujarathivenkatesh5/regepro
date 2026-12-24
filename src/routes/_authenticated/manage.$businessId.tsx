@@ -523,11 +523,11 @@ function ManagePage() {
         {!isLoading && !paused && data?.business && data.allowed && (
           <aside
             aria-label="Business sections"
-            className="print:hidden w-full shrink-0 border-b border-border bg-surface-alt p-4 lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+            className="print:hidden w-full shrink-0 border-b border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r"
           >
             <Link
               to="/dashboard"
-              className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-sidebar-foreground/75 transition-colors hover:text-sidebar-foreground"
             >
               <ArrowLeft className="size-3.5" aria-hidden /> All businesses
             </Link>
@@ -539,7 +539,7 @@ function ManagePage() {
             />
             <div className="lg:hidden">
               <Select value={current} onValueChange={(v) => go(v as Tab)}>
-                <SelectTrigger aria-label="Section" className="bg-card">
+                <SelectTrigger aria-label="Section" className="bg-card text-card-foreground">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -567,7 +567,7 @@ function ManagePage() {
                   placeholder="Find a section..."
                   value={menuQuery}
                   onChange={(e) => setMenuQuery(e.target.value)}
-                  className="h-9 rounded-lg border-border bg-card pl-9 text-xs"
+                  className="h-9 rounded-lg border-border bg-card pl-9 text-xs text-card-foreground"
                 />
               </div>
               {(() => {
@@ -585,7 +585,7 @@ function ManagePage() {
                   .filter((x) => x.items.length > 0);
                 if (groups.length === 0) {
                   return (
-                    <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                    <p className="px-2 py-4 text-center text-xs text-sidebar-foreground/70">
                       No sections match &ldquo;{menuQuery.trim()}&rdquo;.
                     </p>
                   );
@@ -594,12 +594,12 @@ function ManagePage() {
                   const openGroup =
                     !!q || g.items.some((i) => i.id === current) || !!openGroups[g.group];
                   return (
-                    <div key={g.group} className={idx > 0 ? "border-t border-border/70 pt-3" : ""}>
+                    <div key={g.group} className={idx > 0 ? "border-t border-sidebar-border pt-3" : ""}>
                       <button
                         type="button"
                         aria-expanded={openGroup}
                         onClick={() => setOpenGroups({ ...openGroups, [g.group]: !openGroup })}
-                        className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                        className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 hover:text-sidebar-foreground"
                       >
                         {g.group}
                         <span aria-hidden className="text-xs font-normal opacity-75">
@@ -617,8 +617,8 @@ function ManagePage() {
                                 className={cn(
                                   "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
                                   current === i.id
-                                    ? "bg-accent font-medium text-accent-foreground"
-                                    : "text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
                                 )}
                               >
                                 {i.label}
@@ -631,12 +631,12 @@ function ManagePage() {
                   );
                 });
               })()}
-              <div className="border-t border-border/70 pt-3">
+              <div className="border-t border-sidebar-border pt-3">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="w-full justify-start text-xs text-muted-foreground"
+                  className="w-full justify-start text-xs text-sidebar-foreground/75 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground"
                   onClick={() => setMenuOpen(true)}
                 >
                   <SlidersHorizontal className="size-3.5" /> Choose your tools
@@ -647,7 +647,7 @@ function ManagePage() {
               type="button"
               variant="ghost"
               size="sm"
-              className="mt-2 text-muted-foreground lg:hidden"
+              className="mt-2 text-sidebar-foreground/75 lg:hidden"
               onClick={() => setMenuOpen(true)}
             >
               <SlidersHorizontal /> Choose your tools

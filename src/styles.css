@@ -33,13 +33,13 @@
   --font-display: "Alata", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2.5);
+  --radius-4xl: calc(var(--radius) * 3);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -316,24 +316,60 @@
 :root.light[data-palette="monochrome"], :root:not(.dark)[data-palette="monochrome"] { --primary: oklch(0.25 0 0); --ring: oklch(0.25 0 0); --sidebar-primary: oklch(0.25 0 0); }
 
 /* Corners, density, side menu style. */
-:root[data-radius="standard"] { --radius: 0.375rem; }
-:root[data-radius="square"] { --radius: 0.2rem; }
-:root[data-density="compact"] { font-size: 93.75%; }
-:root[data-sidebar="plain"] { --sidebar: var(--card); --sidebar-accent: var(--muted); }
-:root[data-sidebar="brand"] { --sidebar: oklch(0.3 calc(var(--brand-c) * 0.6) var(--brand-h)); --sidebar-foreground: oklch(0.97 0.01 var(--brand-h)); --sidebar-accent: oklch(0.38 calc(var(--brand-c) * 0.7) var(--brand-h)); --sidebar-accent-foreground: oklch(0.99 0 0); --sidebar-border: oklch(1 0 0 / 12%); }
+:root[data-radius="rounded"] { --radius: 0.5rem; }
+:root[data-radius="standard"] { --radius: 0.25rem; }
+:root[data-radius="square"] { --radius: 0px; }
+:root[data-density="compact"] {
+  font-size: 91%;
+  --spacing: 0.205rem;
+}
+:root[data-sidebar="tinted"] {
+  --sidebar: var(--surface-alt);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+}
+:root[data-sidebar="plain"] {
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--surface-alt);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+}
+:root[data-sidebar="brand"] {
+  --sidebar: oklch(0.31 calc(var(--brand-c) * 0.85) var(--brand-h));
+  --sidebar-foreground: oklch(0.98 0.005 var(--brand-h));
+  --sidebar-accent: oklch(0.42 calc(var(--brand-c) * 0.85) var(--brand-h));
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(1 0 0 / 16%);
+}
 
 /* Reduced motion: the person's own choice, or their device setting. */
-:root[data-motion="reduce"], :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+:root[data-motion="reduce"],
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation: none !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
   scroll-behavior: auto !important;
+}
+:root[data-motion="reduce"] button:hover,
+:root[data-motion="reduce"] button:active,
+:root[data-motion="reduce"] .rgp-card-interactive:hover,
+:root[data-motion="reduce"] .rgp-interactive-card:hover {
+  transform: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    animation: none !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
 }
@@ -690,7 +726,7 @@
   background: var(--card) !important;
   color: var(--foreground) !important;
   border: 1px solid var(--border) !important;
-  border-radius: 12px !important;
+  border-radius: var(--radius-xl) !important;
   padding: 14px 40px 14px 16px !important;
   box-shadow: 0 12px 32px -12px rgb(0 0 0 / 26%) !important;
   opacity: 1 !important;

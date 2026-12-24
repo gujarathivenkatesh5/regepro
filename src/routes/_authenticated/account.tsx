@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -102,7 +102,17 @@ function AccountPage() {
     queryFn: () => loadIds(),
   });
 
-  const [tab, setTab] = useState("security");
+  const { hash, searchStr } = useLocation();
+  const initialTabFromLocation = () => {
+    if (hash === "appearance" || /[?&]tab=appearance\b/.test(searchStr)) return "appearance";
+    if (hash === "sessions" || /[?&]tab=sessions\b/.test(searchStr)) return "sessions";
+    return "security";
+  };
+  const [tab, setTab] = useState(initialTabFromLocation);
+  useEffect(() => {
+    if (hash === "appearance" || /[?&]tab=appearance\b/.test(searchStr)) setTab("appearance");
+    else if (hash === "sessions" || /[?&]tab=sessions\b/.test(searchStr)) setTab("sessions");
+  }, [hash, searchStr]);
   const [linkCountryIso, setLinkCountryIso] = useState("IN");
   const [linkMobile, setLinkMobile] = useState("");
   const [linkPassword, setLinkPassword] = useState("");

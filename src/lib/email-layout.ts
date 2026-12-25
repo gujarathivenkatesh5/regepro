@@ -48,7 +48,7 @@ export function renderBrandedEmailHtml(opts: BrandedEmailOptions): string {
   const heading = escapeEmailHtml(opts.heading);
   const body = escapeEmailHtml(opts.body);
   const preheader = escapeEmailHtml(opts.previewText || opts.heading);
-  const logoUrl = `${BRAND.website.replace(/\/+$/, "")}/android-chrome-192x192.png`;
+  const logoUrl = `${BRAND.website.replace(/\/+$/, "")}/android-chrome-192x192.png?v=3`;
   const href = opts.cta ? safeHref(opts.cta.url) : null;
   const isPlatform = !opts.whiteLabel && brandName === BRAND.name;
 

@@ -36,6 +36,7 @@ export default defineConfig({
         globPatterns: [
           "assets/**/*.{css,woff2}",
           "offline.html",
+          "favicon.svg",
           "android-chrome-*.png",
           "apple-touch-icon.png",
           "site.webmanifest",

@@ -13,7 +13,7 @@ export const siteOrigin = () => (process.env["APP_ORIGIN"]?.trim() || BRAND.webs
 export const cardUrl = (code: string) => `${siteOrigin()}/stamp-card/${code}`;
 export const packUrl = (code: string) => `${siteOrigin()}/visit-pack/${code}`;
 export const voucherUrl = (code: string) => `${siteOrigin()}/my-voucher/${code}`;
-export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png`;
+export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png?v=3`;
 
 async function loadBusinessLocations(
   sa: Admin,

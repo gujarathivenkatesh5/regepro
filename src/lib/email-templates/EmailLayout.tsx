@@ -26,7 +26,7 @@ export interface EmailLayoutProps {
 }
 
 const SITE_ORIGIN = BRAND.website.replace(/\/+$/, '')
-const LOGO_URL = `${SITE_ORIGIN}/android-chrome-192x192.png`
+const LOGO_URL = `${SITE_ORIGIN}/android-chrome-192x192.png?v=3`
 
 export function EmailLayout({
   previewText,

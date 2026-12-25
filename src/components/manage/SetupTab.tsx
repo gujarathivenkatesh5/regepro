@@ -154,10 +154,10 @@ function Field({
   className?: string;
 }) {
   return (
-    <div className={`grid gap-1.5 ${className}`}>
-      <span className="text-sm font-medium leading-none">{label}</span>
+    <div className={`grid content-start gap-1.5 ${className}`}>
+      <span className="text-sm font-medium leading-snug">{label}</span>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -1744,7 +1744,7 @@ export function SetupTab({
         description="Phone numbers, WhatsApp, social profiles, and custom links shown to customers."
       >
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Primary phone" hint="Shown with Call &amp; Copy buttons.">
               <Input
                 type="tel"
@@ -1804,9 +1804,7 @@ export function SetupTab({
             </div>
           </div>
 
-          <div className="border-t border-border/60 pt-5">
-            <CustomLinksEditor links={customLinks} onChange={setCustomLinks} />
-          </div>
+          <CustomLinksEditor links={customLinks} onChange={setCustomLinks} />
         </div>
       </Section>
 

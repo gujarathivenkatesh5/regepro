@@ -413,6 +413,10 @@
     font-family: var(--font-display);
     letter-spacing: -0.015em;
   }
+
+  select {
+    line-height: normal;
+  }
 }
 
 /* Prevent iOS Safari / mobile browser forced auto-zoom on focused form fields (<16px),

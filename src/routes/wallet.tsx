@@ -346,7 +346,7 @@ function WalletAuthPanel({
       )}
 
       <div
-        className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-alt p-1"
+        className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-alt p-1"
         role="tablist"
         aria-label="Sign in method"
       >
@@ -355,30 +355,33 @@ function WalletAuthPanel({
           role="tab"
           aria-selected={method === "mobile"}
           variant={method === "mobile" ? "default" : "ghost"}
+          className="h-9 whitespace-nowrap px-2.5 text-sm"
           onClick={() => {
             setMethod("mobile");
             setSent(false);
           }}
         >
-          <Phone className="size-4" /> Mobile number
+          <Phone className="size-4 shrink-0" /> Mobile number
         </Button>
         <Button
           type="button"
           role="tab"
           aria-selected={method === "email"}
           variant={method === "email" ? "default" : "ghost"}
+          className="h-9 whitespace-nowrap px-2.5 text-sm"
           onClick={() => setMethod("email")}
         >
-          <Mail className="size-4" /> Email link
+          <Mail className="size-4 shrink-0" /> Email link
         </Button>
       </div>
 
       {method === "mobile" ? (
-        <form onSubmit={submitMobile} className="grid gap-3 rounded-xl border border-border bg-card p-5">
-          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-surface-alt p-1">
+        <form onSubmit={submitMobile} className="grid gap-3.5 rounded-xl border border-border bg-card p-4 text-left sm:p-5">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-alt p-1">
             <Button
               type="button"
               size="sm"
+              className="h-8 whitespace-nowrap"
               variant={mobileMode === "signin" ? "secondary" : "ghost"}
               onClick={() => setMobileMode("signin")}
             >
@@ -387,6 +390,7 @@ function WalletAuthPanel({
             <Button
               type="button"
               size="sm"
+              className="h-8 whitespace-nowrap"
               variant={mobileMode === "signup" ? "secondary" : "ghost"}
               onClick={() => setMobileMode("signup")}
             >
@@ -407,30 +411,37 @@ function WalletAuthPanel({
           )}
           <div className="grid gap-1.5">
             <Label htmlFor="w-mobile">Mobile number</Label>
-            <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2">
-              <select
-                aria-label="Country dial code"
-                className="h-9 rounded-lg border border-input bg-card px-2 text-sm"
-                value={countryIso}
-                onChange={(e) => setCountryIso(e.target.value)}
-              >
-                {ALL_COUNTRY_OPTIONS.map((c) => (
-                  <option key={c.iso} value={c.iso}>
-                    {c.iso} (+{c.dialCode})
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+              <div className="relative">
+                <select
+                  aria-label="Country dial code"
+                  className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-7 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm"
+                  value={countryIso}
+                  onChange={(e) => setCountryIso(e.target.value)}
+                >
+                  {ALL_COUNTRY_OPTIONS.map((c) => (
+                    <option key={c.iso} value={c.iso}>
+                      {c.iso} (+{c.dialCode})
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
               <Input
                 id="w-mobile"
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel"
+                className="h-9 py-0 leading-normal"
                 placeholder={countryIso === "IN" ? "98765 43210" : "Phone number"}
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-left text-xs leading-relaxed text-muted-foreground">
               Works for India and international numbers (you can also type +country code).
             </p>
           </div>
@@ -439,25 +450,26 @@ function WalletAuthPanel({
             <Input
               id="w-password"
               type="password"
+              className="h-9 py-0 leading-normal"
               autoComplete={mobileMode === "signup" ? "new-password" : "current-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
             {mobileMode === "signup" ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-left text-xs leading-relaxed text-muted-foreground">
                 At least 8 characters with a letter and a number.
               </p>
             ) : (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-left text-xs leading-relaxed text-muted-foreground">
                 Forgot your password? Contact the business or platform support to reset it.
               </p>
             )}
           </div>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" className="h-10" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />}{" "}
             {mobileMode === "signup" ? "Create wallet & continue" : "Sign in to this wallet"}
           </Button>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-left text-xs leading-relaxed text-muted-foreground">
             Cards are added strictly with your private card code so nobody can inspect your wallet just by knowing a number.
           </p>
         </form>
@@ -537,18 +549,19 @@ function WalletAuthPanel({
           </div>
         </form>
       ) : (
-        <form onSubmit={submitEmail} className="grid gap-3 rounded-xl border border-border bg-card p-5">
+        <form onSubmit={submitEmail} className="grid gap-3.5 rounded-xl border border-border bg-card p-4 text-left sm:p-5">
           <div className="grid gap-1.5">
             <Label htmlFor="w-email">Email</Label>
             <Input
               id="w-email"
               type="email"
               autoComplete="email"
+              className="h-9 py-0 leading-normal"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" className="h-10" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Email me a sign-in link &amp; code
           </Button>
           <button
@@ -561,7 +574,7 @@ function WalletAuthPanel({
           >
             I already have a 6-digit code
           </button>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-left text-xs leading-relaxed text-muted-foreground">
             No password needed. You don&apos;t need an account to collect stamps; the wallet just keeps your cards together.
           </p>
         </form>
@@ -896,36 +909,48 @@ function WalletHome({
                 placeholder="Search business, reward, or pass code..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8.5 pl-8 text-xs"
+                className="h-9 pl-8 text-base md:text-xs"
               />
             </div>
             {businessesInWallet.length > 1 && (
-              <select
-                aria-label="Filter by business"
-                className="h-8.5 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
-                value={selectedBusiness}
-                onChange={(e) => setSelectedBusiness(e.target.value)}
-              >
-                <option value="__all__">All businesses ({businessesInWallet.length})</option>
-                {businessesInWallet.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  aria-label="Filter by business"
+                  className="h-9 appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
+                  value={selectedBusiness}
+                  onChange={(e) => setSelectedBusiness(e.target.value)}
+                >
+                  <option value="__all__">All businesses ({businessesInWallet.length})</option>
+                  {businessesInWallet.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
             )}
             {cards.length > 1 && (passFilter === "all" || passFilter === "stamp") && (
-              <select
-                aria-label="Filter card status"
-                className="h-8.5 rounded-lg border border-input bg-surface-alt px-2.5 text-xs font-medium"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as WalletStatusFilter)}
-              >
-                <option value="all">All statuses</option>
-                <option value="reward_ready">Rewards ready</option>
-                <option value="active">Active</option>
-                <option value="paused">Paused / On hold</option>
-              </select>
+              <div className="relative">
+                <select
+                  aria-label="Filter card status"
+                  className="h-9 appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as WalletStatusFilter)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="reward_ready">Rewards ready</option>
+                  <option value="active">Active</option>
+                  <option value="paused">Paused / On hold</option>
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden
+                />
+              </div>
             )}
           </div>
         )}
@@ -1046,18 +1071,28 @@ function WalletHome({
 
       {/* Multi-Wallet Account Switcher Modal */}
       <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>
-        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
-          <DialogHeader>
+        <DialogContent
+          className="max-h-[90dvh] max-w-md overflow-y-auto"
+          onOpenAutoFocus={(e) => {
+            if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+              e.preventDefault();
+            }
+          }}
+        >
+          <DialogHeader className="text-left">
             <DialogTitle className="font-display text-lg font-normal">
               Switch wallet account
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              Currently signed in as <strong>{walletLabel}</strong>. Sign in with another mobile
+            <DialogDescription className="text-xs leading-relaxed">
+              Currently signed in as <strong className="break-all">{walletLabel}</strong>. Sign in with another mobile
               number, email, or create a separate wallet.
             </DialogDescription>
           </DialogHeader>
           <WalletAuthPanel
             onSignedIn={() => {
+              if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
               setSwitchOpen(false);
               void qc.invalidateQueries({ queryKey: ["wallet-cards"] });
             }}

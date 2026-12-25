@@ -9,6 +9,7 @@ import {
   Building2,
   Cable,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Copy,
   Eye,
@@ -373,26 +374,32 @@ function AccountPage() {
                     <p className="text-xs text-muted-foreground">
                       Sign in with either your email or mobile number using the same account and password.
                     </p>
-                    <div className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] gap-2">
-                      <select
-                        aria-label="Country dial code"
-                        className="h-9 rounded-md border border-input bg-background px-2 text-xs"
-                        value={linkCountryIso}
-                        onChange={(e) => setLinkCountryIso(e.target.value)}
-                      >
-                        {ALL_COUNTRY_OPTIONS.map((c) => (
-                          <option key={c.iso} value={c.iso}>
-                            {c.iso} (+{c.dialCode})
-                          </option>
-                        ))}
-                      </select>
+                    <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+                      <div className="relative">
+                        <select
+                          aria-label="Country dial code"
+                          className="h-9 w-full appearance-none rounded-lg border border-input bg-background py-0 pl-2.5 pr-7 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-xs"
+                          value={linkCountryIso}
+                          onChange={(e) => setLinkCountryIso(e.target.value)}
+                        >
+                          {ALL_COUNTRY_OPTIONS.map((c) => (
+                            <option key={c.iso} value={c.iso}>
+                              {c.iso} (+{c.dialCode})
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                          aria-hidden
+                        />
+                      </div>
                       <Input
                         type="tel"
                         inputMode="tel"
                         placeholder={linkCountryIso === "IN" ? "98765 43210" : "Phone number"}
                         value={linkMobile}
                         onChange={(e) => setLinkMobile(e.target.value)}
-                        className="h-9"
+                        className="h-9 py-0 leading-normal"
                       />
                     </div>
                     {loginIds.requiresPasswordConfirm && (

@@ -440,8 +440,8 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <div className="text-xs text-muted-foreground mt-0.5">{v.discount_type === "percent" ? <>Discount: <strong>{v.percent_value}%</strong></> : <>Balance: <strong>{formatInr(Number(v.remaining_paise))}</strong> / {formatInr(Number(v.value_paise))}</>} · Used {v.used_count}/{v.max_uses}</div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="outline">{v.voucher_kind === "gift" ? "Gift Card" : v.voucher_kind}</Badge>
-                  <Badge variant={v.status === "active" ? "default" : "secondary"}>{v.status}</Badge>
+                  <Badge variant="outline" className="capitalize">{v.voucher_kind === "gift" ? "Gift Card" : v.voucher_kind}</Badge>
+                  <Badge variant={v.status === "active" ? "success" : v.status === "paused" ? "warning" : "outline"} className="capitalize">{v.status}</Badge>
                   <Button
                     size="sm"
                     variant="hero"
@@ -524,7 +524,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <span className="font-medium">{d.name}</span>
                   <Badge variant="outline">{d.discount_category}</Badge>
                   <Badge variant="secondary">{d.discount_type === "fixed" ? `₹${d.discount_value}` : `${d.discount_value}%`}</Badge>
-                  <Badge variant={d.status === "active" ? "default" : "secondary"}>{d.status}</Badge>
+                  <Badge variant={d.status === "active" ? "success" : d.status === "paused" ? "warning" : "outline"} className="capitalize">{d.status}</Badge>
                   {d.stackable && <Badge variant="outline">Stackable</Badge>}
                   {d.auto_apply && <Badge variant="outline">Auto</Badge>}
                 </div>
@@ -593,7 +593,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
             {marketingPlans.map((m) => (
               <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <div>
-                  <strong>{m.name}</strong> <Badge variant={m.status === "active" ? "default" : "secondary"} className="ml-1">{m.status}</Badge>
+                  <strong>{m.name}</strong> <Badge variant={m.status === "active" ? "success" : m.status === "inactive" ? "warning" : "outline"} className="ml-1 capitalize">{m.status}</Badge>
                   <p className="text-muted-foreground">Vouchers {m.voucher_limit ?? "Uncapped"} · Coupons {m.coupon_limit ?? "Uncapped"} · Campaigns {m.campaign_limit ?? "Uncapped"} · QR {m.qr_limit ?? "Uncapped"}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -612,7 +612,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
               <div key={a.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>Business <strong>#{a.business_id}</strong> → {(a.marketing_plans as { name?: string } | null)?.name ?? a.marketing_plan_id}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant={a.status === "active" ? "default" : "secondary"}>{a.status}</Badge>
+                  <Badge variant={a.status === "active" ? "success" : a.status === "paused" ? "warning" : "outline"} className="capitalize">{a.status}</Badge>
                   <Button variant="outline" size="sm" disabled={mpAssignStatusMut.isPending} onClick={() => mpAssignStatusMut.mutate({ id: a.id, status: a.status === "active" ? "paused" : "active" })}>{a.status === "active" ? "Pause" : "Resume"}</Button>
                   {a.status !== "cancelled" && <Button variant="ghost" size="sm" disabled={mpAssignStatusMut.isPending} onClick={() => mpAssignStatusMut.mutate({ id: a.id, status: "cancelled" })}>Cancel</Button>}
                   <Button variant="destructive" size="sm" disabled={removeMpAssignMut.isPending} onClick={() => { if (window.confirm(`Remove marketing plan from business #${a.business_id}?`)) removeMpAssignMut.mutate(a.id); }}>Remove</Button>
@@ -657,7 +657,7 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                   <span className="font-medium mr-2">{d.title}</span>
                   {d.business_id && <Badge variant="outline">Biz #{d.business_id}</Badge>}
                   <Badge variant="secondary" className="ml-2">{d.billing_cycle}</Badge>
-                  <Badge variant={d.status === "active" ? "default" : "secondary"} className="ml-2">{d.status}</Badge>
+                  <Badge variant={d.status === "active" ? "success" : d.status === "cancelled" ? "destructive" : "outline"} className="ml-2 capitalize">{d.status}</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold mr-2">{formatInr(Number(d.custom_price_paise))}</span>

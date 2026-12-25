@@ -105,8 +105,8 @@ export function MasterBiDashboard({
     URL.revokeObjectURL(a.href);
   }
 
-  if (isLoading) return <div className="glass rounded-2xl p-8 text-center text-sm text-muted-foreground">Loading Master Admin Intelligence…</div>;
-  if (error || !data) return <div className="glass rounded-2xl p-8 text-center text-sm text-destructive">{error ? errorMessage(error) : "Could not load BI dashboard."}</div>;
+  if (isLoading) return <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Loading Master Admin Intelligence…</div>;
+  if (error || !data) return <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-destructive">{error ? errorMessage(error) : "Could not load BI dashboard."}</div>;
 
   const k = data.kpis;
   const primaryKpis = [
@@ -313,12 +313,12 @@ export function MasterBiDashboard({
               key={c.label}
               type="button"
               onClick={() => onJumpTab?.(c.tab)}
-              className={`group cursor-pointer rounded-xl border p-4 text-left transition-colors hover:border-primary ${surfaceCls}`}
+              className={`group flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border p-4 text-left transition-colors hover:border-primary ${surfaceCls}`}
             >
               {inner}
             </button>
           ) : (
-            <div key={c.label} className={`rounded-xl border p-4 text-left ${surfaceCls}`}>
+            <div key={c.label} className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 text-left ${surfaceCls}`}>
               {inner}
             </div>
           );
@@ -422,7 +422,7 @@ export function MasterBiDashboard({
         })}
       </div>
 
-      <ClientOnly fallback={<div className="glass h-80 rounded-2xl p-6 text-center text-sm text-muted-foreground">Loading interactive business map…</div>}>
+      <ClientOnly fallback={<div className="h-80 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">Loading interactive business map…</div>}>
         <LiveBusinessMap pins={data.geo.pins} missingCoords={data.geo.missingCoords} byState={data.geo.byState} byCity={data.geo.byCity} />
       </ClientOnly>
 
@@ -431,8 +431,8 @@ export function MasterBiDashboard({
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">Business Health Monitoring</CardTitle>
             <div className="flex gap-1.5 text-xs">
-              <Badge variant="default">Healthy {data.health.summary.healthy}</Badge>
-              <Badge variant="secondary">Attention {data.health.summary.needsAttention}</Badge>
+              <Badge variant="success">Healthy {data.health.summary.healthy}</Badge>
+              <Badge variant="warning">Attention {data.health.summary.needsAttention}</Badge>
               <Badge variant="destructive">At Risk {data.health.summary.atRisk + data.health.summary.inactive}</Badge>
             </div>
           </CardHeader>

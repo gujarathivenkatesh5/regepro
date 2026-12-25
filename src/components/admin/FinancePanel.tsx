@@ -89,10 +89,13 @@ export function FinancePanel() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Collected (last 500)", formatInr(totals.paid)], ["Waiting for payment", totals.pending], ["Failed", totals.failed],
           ["Bills outstanding", formatInr(Math.round((bills.data ?? []).reduce((a, b) => a + Number(b.amount) + Number(b.tax), 0) * 100))]].map(([l, v]) => (
-          <div key={String(l)} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 font-display text-2xl font-bold tabular-nums">{v}</p></div>
+          <div key={String(l)} className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4">
+            <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">{l}</p>
+            <p className="font-display text-2xl font-normal tabular-nums text-foreground sm:text-3xl">{v}</p>
+          </div>
         ))}
       </div>
-      <section className="glass rounded-2xl p-4">
+      <section className="rounded-xl border border-border bg-card p-4">
         <h3 className="font-semibold">Renewals due in the next 15 days</h3>
         {(renewals.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">None.</p> : (
           <ul className="mt-2 grid gap-1 text-sm tabular-nums">{(renewals.data ?? []).map((r) => <li key={r.id}>{r.name} — {r.daysLeft < 0 ? `ended ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</li>)}</ul>
@@ -102,18 +105,18 @@ export function FinancePanel() {
         <h3 className="font-semibold">Plan payments</h3>
         <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
       </div>
-      <div className="glass overflow-x-auto rounded-2xl">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full min-w-[760px] text-sm tabular-nums">
-          <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Business</th><th className="p-3">Plan</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Paid until</th></tr></thead>
+          <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Business</th><th className="p-3">Plan</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Paid until</th></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No plan payments yet.</td></tr>}
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0">
+              <tr key={r.id} className="border-b border-border/60 transition-colors last:border-0 hover:bg-surface-alt/40">
                 <td className="p-3 whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
                 <td className="p-3">{r.business_name}</td>
                 <td className="p-3">{r.plan_id} · {r.months === 12 ? "1 year" : "1 month"}</td>
                 <td className="p-3">{formatInr(r.amount_paise)}</td>
-                <td className="p-3"><Badge variant={r.status === "paid" ? "default" : r.status === "failed" ? "destructive" : "outline"}>{r.status}</Badge>{r.failure_reason && <span className="block text-xs text-muted-foreground">{r.failure_reason}</span>}</td>
+                <td className="p-3"><Badge variant={r.status === "paid" ? "success" : r.status === "failed" ? "destructive" : r.status === "pending" ? "warning" : "outline"} className="capitalize">{r.status}</Badge>{r.failure_reason && <span className="block text-xs text-muted-foreground">{r.failure_reason}</span>}</td>
                 <td className="p-3">{r.period_end ? new Date(r.period_end).toLocaleDateString() : "—"}</td>
               </tr>
             ))}

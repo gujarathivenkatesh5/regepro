@@ -6,8 +6,10 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   Loader2,
@@ -16,6 +18,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -171,13 +174,20 @@ type Row = {
   feedback_count: number;
 };
 
-const STATUS_TONE: Record<SubscriptionStatus, "default" | "secondary" | "destructive" | "outline"> =
-  {
-    active: "default",
-    demo: "secondary",
-    expired: "destructive",
-    inactive: "outline",
-  };
+const ACCOUNT_STATUS_TONE: Record<AccountStatus, "success" | "warning" | "destructive" | "outline"> = {
+  active: "success",
+  pending: "warning",
+  suspended: "destructive",
+  inactive: "outline",
+  archived: "outline",
+};
+
+const STATUS_TONE: Record<SubscriptionStatus, "info" | "warning" | "destructive" | "outline"> = {
+  active: "info",
+  demo: "warning",
+  expired: "destructive",
+  inactive: "outline",
+};
 
 function AdminPage() {
   const { user } = useSession();
@@ -498,25 +508,31 @@ function AdminPage() {
             <Label htmlFor="admin-mobile-nav" className="sr-only">
               Admin section
             </Label>
-            <select
-              id="admin-mobile-nav"
-              className="h-9 w-full rounded-lg border border-input bg-card px-3 text-sm text-card-foreground"
-              value={activeTab}
-              onChange={(e) => {
-                setTab(e.target.value);
-                setAccessTarget(undefined);
-              }}
-            >
-              {groupedTabs.map(([section, items]) => (
-                <optgroup key={section} label={section}>
-                  {items.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                id="admin-mobile-nav"
+                className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-3 pr-8 text-base leading-normal text-card-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm"
+                value={activeTab}
+                onChange={(e) => {
+                  setTab(e.target.value);
+                  setAccessTarget(undefined);
+                }}
+              >
+                {groupedTabs.map(([section, items]) => (
+                  <optgroup key={section} label={section}>
+                    {items.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+            </div>
           </div>
           <nav aria-label="Master Admin modules" className="hidden space-y-4 lg:block">
             {groupedTabs.length === 0 && (
@@ -525,11 +541,15 @@ function AdminPage() {
               </p>
             )}
             {groupedTabs.map(([section, items]) => (
-              <details key={section} open>
-                <summary className="cursor-pointer px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 hover:text-sidebar-foreground">
-                  {section}
+              <details key={section} open className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                  <ChevronDown
+                    className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                    aria-hidden
+                  />
+                  <span className="leading-tight">{section}</span>
                 </summary>
-                <div className="grid gap-0.5">
+                <div className="mt-1 grid gap-0.5">
                   {items.map((t) => (
                     <button
                       key={t.id}
@@ -540,7 +560,7 @@ function AdminPage() {
                       }}
                       aria-current={activeTab === t.id ? "page" : undefined}
                       className={cn(
-                        "w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors duration-150",
+                        "w-full rounded-lg px-3 py-1.5 text-left text-sm leading-snug transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                         activeTab === t.id
                           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                           : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
@@ -554,9 +574,13 @@ function AdminPage() {
             ))}
           </nav>
           {tabs.includes("growth") && (
-            <details open={activeTab === "growth"} className="mt-4 border-t border-sidebar-border pt-3">
-              <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/70 hover:text-sidebar-foreground">
-                Growth &amp; Revenue submodules
+            <details open={activeTab === "growth"} className="group mt-4 border-t border-sidebar-border pt-3">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                <ChevronDown
+                  className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                  aria-hidden
+                />
+                <span>Growth &amp; Revenue submodules</span>
               </summary>
               <nav aria-label="Growth submodules" className="mt-1.5 grid gap-0.5">
                 {growthSectionsFor(access.permissions)
@@ -575,7 +599,7 @@ function AdminPage() {
                         search={{ tab: "growth", section: item.id }}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "rounded-lg px-3 py-1.5 text-sm transition-colors",
+                          "rounded-lg px-3 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                           active
                             ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
@@ -589,9 +613,13 @@ function AdminPage() {
             </details>
           )}
           {tabs.includes("ai") && access.permissions.includes("ai.manage") && (
-            <details open={activeTab === "ai"} className="mt-3 border-t border-sidebar-border pt-3">
-              <summary className="cursor-pointer px-2 text-xs font-semibold text-sidebar-foreground/70 hover:text-sidebar-foreground">
-                AI submodules
+            <details open={activeTab === "ai"} className="group mt-3 border-t border-sidebar-border pt-3">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                <ChevronDown
+                  className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                  aria-hidden
+                />
+                <span>AI submodules</span>
               </summary>
               <nav aria-label="AI submodules" className="mt-1.5 grid gap-0.5">
                 {ADMIN_AI_AREAS.flatMap((area) => [...area.sections])
@@ -609,7 +637,7 @@ function AdminPage() {
                         search={{ tab: "ai", sub: item.id }}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "rounded-lg px-3 py-1.5 text-sm transition-colors",
+                          "rounded-lg px-3 py-1.5 text-sm leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                           active
                             ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/45 hover:text-sidebar-foreground",
@@ -623,10 +651,16 @@ function AdminPage() {
             </details>
           )}
           {access.master && (
-            <details className="mt-3 border-t border-sidebar-border pt-3">
-              <summary className="flex cursor-pointer items-center justify-between px-2 text-xs font-semibold text-sidebar-foreground/70 hover:text-sidebar-foreground">
-                <span>API &amp; Integrations Center</span>
-                <ExternalLink className="size-3 opacity-60" aria-hidden />
+            <details className="group mt-3 border-t border-sidebar-border pt-3">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-1.5">
+                  <ChevronDown
+                    className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                    aria-hidden
+                  />
+                  <span>API &amp; Integrations Center</span>
+                </span>
+                <ExternalLink className="size-3 shrink-0 opacity-60" aria-hidden />
               </summary>
               <nav aria-label="Platform integration settings" className="mt-1.5 grid gap-0.5">
                 {(
@@ -862,20 +896,33 @@ function AdminPage() {
                 }
               />
             </TabsContent>
-            <TabsContent value="businesses">
-              <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+            <TabsContent value="businesses" className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {stats.map((s) => (
-                  <div key={s.label} className="rounded-2xl border border-border/80 bg-card p-4 shadow-[var(--shadow-card)]">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{s.label}</p>
-                    <p className="mt-1.5 font-display text-2xl font-bold tabular-nums">{s.value}</p>
+                  <div
+                    key={s.label}
+                    className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4"
+                  >
+                    <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">
+                      {s.label}
+                    </p>
+                    <p className="font-display text-2xl font-normal tabular-nums text-foreground sm:text-3xl">
+                      {s.value}
+                    </p>
                   </div>
                 ))}
               </div>
 
               {alerts.length > 0 && !alertsDismissed && (
-                <div className="relative mt-4 rounded-2xl border border-warning/40 bg-warning-container p-4 pr-11 text-sm">
-                  <p className="font-semibold text-foreground">Alerts</p>
-                  <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                <div
+                  role="alert"
+                  className="relative rounded-xl border border-warning/40 bg-warning-container p-4 pr-11 text-sm"
+                >
+                  <div className="flex items-center gap-2 font-semibold text-foreground">
+                    <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+                    <span>Alerts ({alerts.length})</span>
+                  </div>
+                  <ul className="mt-1.5 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-6 text-xs leading-relaxed text-foreground/85">
                     {alerts.map((a) => (
                       <li key={a}>{a}</li>
                     ))}
@@ -884,16 +931,15 @@ function AdminPage() {
                     type="button"
                     aria-label="Dismiss alerts"
                     onClick={() => setAlertsDismissed(true)}
-                    className="absolute right-3 top-3 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground"
+                    className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <Ban className="hidden" aria-hidden />
-                    <span aria-hidden className="text-base leading-none">×</span>
+                    <X className="size-4" aria-hidden />
                   </button>
                 </div>
               )}
 
               {businessesError && (
-                <div role="alert" className="alert-clear-error mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-sm">
+                <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-sm">
                   <span>Registered businesses could not be loaded.</span>
                   <Button size="sm" variant="outline" onClick={() => void refetchBusinesses()}>
                     Retry
@@ -901,18 +947,18 @@ function AdminPage() {
                 </div>
               )}
 
-              <div className="mt-6 flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3">
                 <div className="relative min-w-56 flex-1">
-                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                   <Input
-                    className="pl-9"
+                    className="h-9 bg-surface-alt pl-9"
                     placeholder="Search by ID, name or owner email"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
                 <Select value={filter} onValueChange={setFilter}>
-                  <SelectTrigger className="w-48">
+                  <SelectTrigger className="h-9 w-48 bg-surface-alt">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -923,7 +969,7 @@ function AdminPage() {
                   </SelectContent>
                 </Select>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-44" aria-label="Account status filter">
+                  <SelectTrigger className="h-9 w-44 bg-surface-alt" aria-label="Account status filter">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -937,9 +983,9 @@ function AdminPage() {
                 </Select>
               </div>
 
-              <div className="glass mt-4 overflow-x-auto rounded-2xl">
-                <table className="w-full min-w-[900px] text-sm">
-                  <thead className="border-b border-border text-left text-xs text-muted-foreground">
+              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <table className="w-full min-w-[920px] text-sm">
+                  <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     <tr>
                       <th className="p-3">ID</th>
                       <th className="p-3">Business</th>
@@ -947,9 +993,9 @@ function AdminPage() {
                       <th className="p-3">Status</th>
                       <th className="p-3">Setup</th>
                       <th className="p-3">Subscription</th>
-                      <th className="p-3">Feedback</th>
+                      <th className="p-3 text-right">Feedback</th>
                       <th className="p-3">Created</th>
-                      <th className="p-3" />
+                      <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -968,30 +1014,33 @@ function AdminPage() {
                       </tr>
                     )}
                     {rows.map((r) => (
-                      <tr key={r.id} className="border-b border-border/60 last:border-0">
-                        <td className="p-3 font-mono text-xs">{r.id}</td>
-                        <td className="p-3">
-                          <p className="font-medium">
+                      <tr key={r.id} className="border-b border-border/60 transition-colors last:border-0 hover:bg-surface-alt/40">
+                        <td className="whitespace-nowrap p-3 font-mono text-xs text-muted-foreground">{r.id}</td>
+                        <td className="max-w-[260px] p-3">
+                          <p className="flex items-center gap-1.5 truncate font-medium text-foreground">
                             <CategoryIcon
                               id={getBusinessType(r.business_type).id}
-                              className="mr-1 inline size-4 align-[-2px] text-primary"
+                              className="size-4 shrink-0 text-primary"
                             />
-                            {r.name || "Unnamed business"}
+                            <span className="truncate">{r.name || "Unnamed business"}</span>
                           </p>
-                          <p className="text-xs text-muted-foreground">
+                          <p
+                            className="truncate pl-[22px] text-xs text-muted-foreground"
+                            title={r.location || getBusinessType(r.business_type).label}
+                          >
                             {r.location || getBusinessType(r.business_type).label}
                           </p>
                         </td>
-                        <td className="p-3 text-xs">
+                        <td className="max-w-[220px] p-3 text-xs">
                           {r.owner_account ? (
                             <>
-                              <p>
+                              <p className="truncate font-medium text-foreground">
                                 {r.owner_account.full_name ||
                                   (isMobileLoginEmail(r.owner_account.login_email)
                                     ? ""
                                     : r.owner_account.login_email)}
                               </p>
-                              <p className="text-muted-foreground">
+                              <p className="truncate text-muted-foreground">
                                 {r.owner_account.mobile ? `+${r.owner_account.mobile} · ` : ""}
                                 {r.owner_account.must_change_password
                                   ? "temp password"
@@ -1000,30 +1049,24 @@ function AdminPage() {
                             </>
                           ) : r.owner_email ? (
                             <span>
-                              {r.owner_email}
+                              <span className="block truncate font-medium text-foreground">{r.owner_email}</span>
                               <span className="block text-muted-foreground">own login</span>
                             </span>
                           ) : (
                             <span className="text-muted-foreground">Not set</span>
                           )}
                         </td>
-                        <td className="p-3">
+                        <td className="whitespace-nowrap p-3">
                           <Badge
-                            variant={
-                              r.account_status === "active"
-                                ? "default"
-                                : r.account_status === "suspended"
-                                  ? "destructive"
-                                  : "outline"
-                            }
+                            variant={ACCOUNT_STATUS_TONE[r.account_status]}
                             className="capitalize"
                           >
                             {r.account_status}
                           </Badge>
                         </td>
-                        <td className="p-3 text-xs">{classifySetup(r)}</td>
-                        <td className="p-3">
-                          <Badge variant={STATUS_TONE[r.subscription_status]}>
+                        <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">{classifySetup(r)}</td>
+                        <td className="whitespace-nowrap p-3">
+                          <Badge variant={STATUS_TONE[r.subscription_status]} className="capitalize">
                             {r.subscription_status}
                           </Badge>
                           {r.subscription_status === "demo" && r.demo_end_date && (
@@ -1032,60 +1075,64 @@ function AdminPage() {
                             </p>
                           )}
                         </td>
-                        <td className="p-3 font-mono tabular-nums">{r.feedback_count}</td>
+                        <td className="p-3 text-right font-mono tabular-nums">{r.feedback_count}</td>
                         <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">
                           {new Date(r.created_at).toLocaleDateString("en-IN")}
                         </td>
                         <td className="whitespace-nowrap p-3 text-right">
-                          <Button asChild variant="ghost" size="icon" aria-label="Open review page">
+                          <Button asChild variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground" aria-label="Open review page">
                             <a href={`/r/${r.id}`} target="_blank" rel="noreferrer">
-                              <ExternalLink />
+                              <ExternalLink className="size-4" />
                             </a>
                           </Button>
-                          <Button asChild variant="ghost" size="icon" aria-label="Manage">
+                          <Button asChild variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground" aria-label="Manage">
                             <Link to="/manage/$businessId" params={{ businessId: r.id }}>
-                              <Settings2 />
+                              <Settings2 className="size-4" />
                             </Link>
                           </Button>
                           <Button
                             variant="ghost"
                             size="icon"
+                            className="size-8 text-muted-foreground hover:text-foreground"
                             title="Subscription, setup, plan & owner login"
                             aria-label="Manage subscription, setup, plan and owner login"
                             onClick={() => setControlFor(r)}
                           >
-                            <SlidersHorizontal />
+                            <SlidersHorizontal className="size-4" />
                           </Button>
                           {r.account_status === "suspended" ? (
                             <Button
                               variant="ghost"
                               size="icon"
+                              className="size-8 text-success hover:bg-success-container hover:text-success"
                               aria-label="Reactivate"
                               onClick={() =>
                                 setAccountStatus.mutate({ id: r.id, status: "active" })
                               }
                             >
-                              <CheckCircle2 />
+                              <CheckCircle2 className="size-4" />
                             </Button>
                           ) : (
                             <Button
                               variant="ghost"
                               size="icon"
+                              className="size-8 text-muted-foreground hover:bg-warning-container hover:text-warning"
                               aria-label="Suspend"
                               onClick={() =>
                                 setAccountStatus.mutate({ id: r.id, status: "suspended" })
                               }
                             >
-                              <Ban />
+                              <Ban className="size-4" />
                             </Button>
                           )}
                           <Button
                             variant="ghost"
                             size="icon"
+                            className="size-8 text-muted-foreground hover:bg-destructive-container hover:text-destructive"
                             aria-label="Delete"
                             onClick={() => setDeleting(r)}
                           >
-                            <Trash2 />
+                            <Trash2 className="size-4" />
                           </Button>
                         </td>
                       </tr>

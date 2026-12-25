@@ -187,11 +187,11 @@ export function DeletedItemsPanel() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Archived</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.archived}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Soft Deleted</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.softDeleted}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Recoverable</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.recoverable}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Expired Recovery</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.expired}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs text-muted-foreground">Permanently Deleted</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats.permanent}</p></div>
+        <div className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-3.5"><p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">Archived</p><p className="font-display text-2xl font-normal tabular-nums text-foreground">{stats.archived}</p></div>
+        <div className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-3.5"><p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">Soft Deleted</p><p className="font-display text-2xl font-normal tabular-nums text-foreground">{stats.softDeleted}</p></div>
+        <div className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-3.5"><p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">Recoverable</p><p className="font-display text-2xl font-normal tabular-nums text-foreground">{stats.recoverable}</p></div>
+        <div className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-3.5"><p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">Expired Recovery</p><p className="font-display text-2xl font-normal tabular-nums text-foreground">{stats.expired}</p></div>
+        <div className="flex min-w-0 flex-col justify-between gap-1.5 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-3.5"><p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">Permanently Deleted</p><p className="font-display text-2xl font-normal tabular-nums text-foreground">{stats.permanent}</p></div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">

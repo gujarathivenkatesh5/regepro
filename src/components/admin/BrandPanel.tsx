@@ -120,7 +120,10 @@ export function BrandPanel() {
     <div className="grid gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["QR scans", stats.scans], ["Call clicks", stats.calls], ["WhatsApp clicks", stats.whatsapp], ["Enquiries", stats.enquiries]].map(([l, v]) => (
-          <div key={l} className="glass rounded-2xl p-4"><p className="text-xs text-muted-foreground">{l} · 30 days</p><p className="text-2xl font-bold tabular-nums">{v}</p></div>
+          <div key={l} className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4">
+            <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted-foreground">{l} · 30 days</p>
+            <p className="font-display text-2xl font-normal tabular-nums text-foreground sm:text-3xl">{v}</p>
+          </div>
         ))}
       </div>
 

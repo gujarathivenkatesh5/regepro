@@ -103,17 +103,17 @@ export function ActivityPanel() {
           <span>{error instanceof Error ? error.message : "Activity log could not be loaded."}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
-      ) : hidden ? <div className="glass rounded-2xl p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
-        <div className="glass overflow-x-auto rounded-2xl">
+      ) : hidden ? <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[640px] text-sm tabular-nums">
-        <thead className="border-b border-border text-left text-xs text-muted-foreground">
+        <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           <tr><th className="p-3">When</th><th className="p-3">Business</th><th className="p-3">Activity</th><th className="p-3">Details</th></tr>
         </thead>
         <tbody>
           {isLoading && <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">Loading…</td></tr>}
           {!isLoading && data.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">No activity yet.</td></tr>}
           {data.map((r) => (
-            <tr key={r.id} className="border-b border-border/60 last:border-0">
+            <tr key={r.id} className="border-b border-border/60 transition-colors last:border-0 hover:bg-surface-alt/40">
               <td className="whitespace-nowrap p-3 text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</td>
               <td className="p-3 font-mono text-xs">{r.business_id ?? "—"}</td>
               <td className="p-3">{LABELS[r.action] ?? r.action}</td>

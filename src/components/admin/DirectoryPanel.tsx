@@ -66,19 +66,24 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
-      <div className="glass overflow-x-auto rounded-2xl">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full min-w-[900px] text-sm tabular-nums">
-          <thead className="border-b border-border text-left text-xs text-muted-foreground">
-            <tr><th className="p-3">Business</th><th className="p-3">Owner</th><th className="p-3">Plan</th><th className="p-3">Status</th><th className="p-3">Branches / staff</th><th className="p-3">Last activity</th><th className="p-3" /></tr>
+          <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <tr><th className="p-3">Business</th><th className="p-3">Owner</th><th className="p-3">Plan</th><th className="p-3">Status</th><th className="p-3">Branches / staff</th><th className="p-3">Last activity</th><th className="p-3 text-right">Actions</th></tr>
           </thead>
           <tbody>
             {!isFetching && data.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">No businesses match.</td></tr>}
             {data.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0">
+              <tr key={r.id} className="border-b border-border/60 transition-colors last:border-0 hover:bg-surface-alt/40">
                 <td className="p-3"><p className="font-medium">{r.name || "Unnamed"}</p><p className="font-mono text-xs text-muted-foreground">Business ID {r.bid} · {r.city || "—"}</p></td>
                 <td className="p-3"><p>{r.owner_name || "—"}</p><p className="text-xs text-muted-foreground">{r.owner_email}{r.owner_mobile ? ` · ${r.owner_mobile}` : ""}</p></td>
                 <td className="p-3"><p>{r.plan_id}</p>{r.paid_until && <p className="text-xs text-muted-foreground">Paid until {new Date(r.paid_until).toLocaleDateString()}</p>}</td>
-                <td className="p-3"><Badge variant={r.account_status === "active" ? "default" : "outline"}>{r.account_status}</Badge> <span className="text-xs text-muted-foreground">{r.subscription_status}</span></td>
+                <td className="whitespace-nowrap p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant={r.account_status === "active" ? "success" : r.account_status === "pending" ? "warning" : r.account_status === "suspended" ? "destructive" : "outline"} className="capitalize">{r.account_status}</Badge>
+                    <Badge variant={r.subscription_status === "active" ? "info" : r.subscription_status === "demo" ? "warning" : r.subscription_status === "expired" ? "destructive" : "outline"} className="capitalize">{r.subscription_status}</Badge>
+                  </div>
+                </td>
                 <td className="p-3">{Number(r.branches)} / {Number(r.staff)}</td>
                 <td className="p-3 text-xs">{r.last_activity ? new Date(r.last_activity).toLocaleString() : "—"}</td>
                 <td className="p-3 text-right whitespace-nowrap">

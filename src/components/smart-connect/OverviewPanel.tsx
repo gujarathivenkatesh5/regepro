@@ -244,8 +244,8 @@ export function OverviewPanel() {
             ) : (
               <ul className="divide-y divide-border/60 text-sm">
                 {top.map(({ c, n }) => (
-                  <li key={c?.id} className="flex items-center justify-between gap-2 py-2">
-                    <div className="min-w-0">
+                  <li key={c?.id} className="flex min-w-0 items-center justify-between gap-2 py-2">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate font-mono text-xs font-semibold">{c?.code}</p>
                       <p className="truncate text-[11px] text-muted-foreground">
                         {bizName(c?.business_id ?? null)}
@@ -273,8 +273,8 @@ export function OverviewPanel() {
             ) : (
               <ul className="divide-y divide-border/60 text-sm">
                 {perBusiness.map(({ business_id: id, count: n }) => (
-                  <li key={id} className="flex items-center justify-between gap-2 py-2">
-                    <span className="truncate text-xs font-medium">{bizName(id)}</span>
+                  <li key={id} className="flex min-w-0 items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium">{bizName(id)}</span>
                     <Badge variant="outline" className="shrink-0 tabular-nums">
                       {n}
                     </Badge>
@@ -304,8 +304,8 @@ export function OverviewPanel() {
             ) : (
               <ul className="divide-y divide-border/60 text-sm">
                 {low.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-2 py-2">
-                    <span className="truncate text-xs font-medium">{p.name}</span>
+                  <li key={p.id} className="flex min-w-0 items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium">{p.name}</span>
                     <Badge variant="destructive" className="shrink-0 tabular-nums">
                       {p.stock_on_hand} left
                     </Badge>

@@ -261,12 +261,12 @@ export function QueueScreen({ businessId, perms }: ModuleProps) {
               const now = mine.filter((t) => t["status"] === "called").at(-1);
               const waiting = mine.filter((t) => t["status"] === "waiting");
               return (
-                <div key={c.id} className="rounded-2xl border border-border p-4">
-                  <div className="flex items-center justify-between"><p className="font-semibold">{String(c["name"])}</p><span className="text-xs text-muted-foreground">{waiting.length} waiting</span></div>
+                <div key={c.id} className="min-w-0 overflow-hidden rounded-2xl border border-border p-4">
+                  <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 flex-1 truncate font-semibold">{String(c["name"])}</p><span className="shrink-0 text-xs text-muted-foreground">{waiting.length} waiting</span></div>
                   <p className="my-3 text-center font-mono text-4xl font-bold">{now ? String(now["display"]) : "—"}</p>
                   {write && <Button className="w-full" variant="hero" disabled={busy === c.id} onClick={() => next(c.id)}>{busy === c.id ? <Loader2 className="animate-spin" /> : <Megaphone />} Call next</Button>}
                   {waiting.length > 0 && (
-                    <ul className="mt-3 grid gap-1 text-sm">{waiting.slice(0, 8).map((t) => <li key={t.id} className="flex items-center justify-between"><span className="font-mono">{String(t["display"])}</span><span className="truncate text-muted-foreground">{String(t["name"] || "")}</span>{write && <Button size="icon" variant="ghost" aria-label={`Skip ${String(t["display"])}`} onClick={() => skip(t.id)}><SkipForward /></Button>}</li>)}</ul>
+                    <ul className="mt-3 grid min-w-0 gap-1 text-sm">{waiting.slice(0, 8).map((t) => <li key={t.id} className="flex min-w-0 items-center justify-between gap-2"><span className="shrink-0 font-mono">{String(t["display"])}</span><span className="min-w-0 flex-1 truncate text-muted-foreground">{String(t["name"] || "")}</span>{write && <Button className="shrink-0" size="icon" variant="ghost" aria-label={`Skip ${String(t["display"])}`} onClick={() => skip(t.id)}><SkipForward /></Button>}</li>)}</ul>
                   )}
                 </div>
               );

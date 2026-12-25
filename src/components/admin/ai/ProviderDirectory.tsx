@@ -35,7 +35,7 @@ export function ProviderDirectory({ onConnect }: { onConnect?: (() => void) | un
     <p className="text-sm text-muted-foreground">{rows.length} providers. "Native" and "OpenAI compatible" providers can be connected with an API key; "Directory only" ones need extra setup and can't be called yet.</p>
     {shown.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No provider matches these filters.</p> :
     <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {shown.map((p) => <li key={p.slug} className="grid gap-2 rounded-xl border bg-card p-4">
+      {shown.map((p) => <li key={p.slug} className="grid min-w-0 gap-2 overflow-hidden rounded-xl border bg-card p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
           <h3 className="truncate font-medium">{p.name}</h3>
           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${p.integration === "listed" ? "bg-muted text-muted-foreground" : "bg-primary/15 text-foreground"}`}>{INTEGRATION_LABEL[p.integration]}</span>

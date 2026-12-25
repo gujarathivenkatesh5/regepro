@@ -279,10 +279,10 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
             <tbody>{r.businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.codes}</td><td>{b.requests}</td><td>{b.failures}</td><td>{b.sessions}</td></tr>)}</tbody></table>
           {!r.businesses.length && <p className="text-sm text-muted-foreground">No business has QR codes yet.</p>}
         </div>
-        <div>
+        <div className="min-w-0">
           <h4 className="mb-2 text-sm font-semibold">Unusual activity</h4>
           <p className="mb-2 text-xs text-muted-foreground">QR codes opened 200 times or more in this period without one review session.</p>
-          {(r.diagnostics.busy_without_sessions ?? []).length ? <ul className="grid gap-1 text-sm">{(r.diagnostics.busy_without_sessions ?? []).map((x, i) => <li key={`${x.business_id}-${i}`} className="flex justify-between gap-2 border-b border-border py-1"><span className="truncate">{x.label} · {x.business_name}</span><span className="shrink-0">{x.requests} requests</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing unusual in this period.</p>}
+          {(r.diagnostics.busy_without_sessions ?? []).length ? <ul className="grid min-w-0 gap-1 text-sm">{(r.diagnostics.busy_without_sessions ?? []).map((x, i) => <li key={`${x.business_id}-${i}`} className="flex min-w-0 justify-between gap-2 border-b border-border py-1"><span className="min-w-0 flex-1 truncate">{x.label} · {x.business_name}</span><span className="shrink-0">{x.requests} requests</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing unusual in this period.</p>}
         </div>
       </div>}
     </SectionCard>

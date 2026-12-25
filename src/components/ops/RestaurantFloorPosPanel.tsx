@@ -697,9 +697,9 @@ export function RestaurantFloorPosPanel({
               ) : (
                 <ul className="divide-y divide-border">
                   {cart.map((c) => (
-                    <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-xs">
-                      <span className="truncate font-medium">{c.name}</span>
-                      <div className="flex items-center gap-1">
+                    <li key={c.id} className="flex min-w-0 items-center justify-between gap-2 py-2 text-xs">
+                      <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                      <div className="flex shrink-0 items-center gap-1">
                         <Button
                           size="icon"
                           variant="outline"

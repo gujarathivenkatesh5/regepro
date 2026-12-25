@@ -130,7 +130,7 @@ function RecordPage() {
             <CardHeader className="pb-2"><CardTitle className="text-base">Google Place IDs</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-sm">
               {data.places.length === 0 && <p className="text-muted-foreground">No Place IDs saved.</p>}
-              {data.places.map((p) => <div key={p.place_id} className="flex items-center justify-between gap-2"><span className="truncate">{p.label || p.place_id}</span><VerificationBadge status={p.verification_status} /></div>)}
+              {data.places.map((p) => <div key={p.place_id} className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0 flex-1 truncate">{p.label || p.place_id}</span><VerificationBadge status={p.verification_status} /></div>)}
               {r.business_id && <Button asChild size="sm" variant="outline"><Link to="/api-center" search={{ tab: "places", business: r.business_id }}>Manage Place IDs</Link></Button>}
             </CardContent>
           </Card>

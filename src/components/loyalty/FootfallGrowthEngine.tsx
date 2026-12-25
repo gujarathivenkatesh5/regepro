@@ -1896,8 +1896,8 @@ export function FootfallGrowthEngine({
             )}
             <ul className="mt-4 divide-y divide-border text-xs">
               {(d.notifications ?? []).slice(0, 10).map((n) => (
-                <li key={n.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="truncate">
+                <li key={n.id} className="flex min-w-0 items-center justify-between gap-2 py-2">
+                  <span className="min-w-0 flex-1 truncate">
                     <strong>{n.channel}</strong> · {n.recipient} · {n.subject}
                   </span>
                   <Badge

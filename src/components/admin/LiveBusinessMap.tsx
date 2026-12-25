@@ -131,13 +131,13 @@ export function LiveBusinessMap({
             <div>
               <p className="mb-1 font-medium text-muted-foreground">Top States</p>
               {byState.length === 0 ? <p className="text-muted-foreground">No state data</p> : (
-                <ul className="space-y-1">{byState.slice(0, 5).map((s) => <li key={s.name} className="flex justify-between"><span>{s.name}</span><span className="font-mono font-medium tabular-nums">{s.count}</span></li>)}</ul>
+                <ul className="space-y-1">{byState.slice(0, 5).map((s) => <li key={s.name} className="flex min-w-0 justify-between gap-2"><span className="min-w-0 flex-1 truncate">{s.name}</span><span className="shrink-0 font-mono font-medium tabular-nums">{s.count}</span></li>)}</ul>
               )}
             </div>
             <div>
               <p className="mb-1 font-medium text-muted-foreground">Top Cities</p>
               {byCity.length === 0 ? <p className="text-muted-foreground">No city data</p> : (
-                <ul className="space-y-1">{byCity.slice(0, 5).map((c) => <li key={c.name} className="flex justify-between"><span>{c.name}</span><span className="font-mono font-medium tabular-nums">{c.count}</span></li>)}</ul>
+                <ul className="space-y-1">{byCity.slice(0, 5).map((c) => <li key={c.name} className="flex min-w-0 justify-between gap-2"><span className="min-w-0 flex-1 truncate">{c.name}</span><span className="shrink-0 font-mono font-medium tabular-nums">{c.count}</span></li>)}</ul>
               )}
             </div>
           </CardContent>
@@ -152,8 +152,8 @@ export function LiveBusinessMap({
               <p className="text-muted-foreground">All businesses have verified coordinates.</p>
             ) : (
               missingCoords.slice(0, 12).map((m) => (
-                <div key={m.id} className="flex items-center justify-between gap-2">
-                  <Link to="/manage/$businessId" params={{ businessId: m.id }} className="truncate font-medium text-primary hover:underline">{m.name}</Link>
+                <div key={m.id} className="flex min-w-0 items-center justify-between gap-2">
+                  <Link to="/manage/$businessId" params={{ businessId: m.id }} className="min-w-0 flex-1 truncate font-medium text-primary hover:underline">{m.name}</Link>
                   <span className="shrink-0 text-muted-foreground">{m.city || m.state || "No address"}</span>
                 </div>
               ))

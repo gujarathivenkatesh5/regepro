@@ -637,18 +637,20 @@ export function OverviewTab({
 
       <div className="grid gap-3 md:grid-cols-3">
         {lists.map((l) => (
-          <div key={l.title} className="rounded-2xl border border-border bg-card p-4">
+          <div key={l.title} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4">
             <h3 className="text-sm font-semibold">{l.title}</h3>
             {l.items.length === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 {!data && isError ? "Statistics unavailable." : "No data yet."}
               </p>
             ) : (
-              <ul className="mt-2 grid gap-1 text-sm">
+              <ul className="mt-2 grid min-w-0 gap-1 text-sm">
                 {l.items.map(([k, v]) => (
-                  <li key={k} className="flex justify-between gap-2">
-                    <span className="truncate">{k}</span>
-                    <span className="tabular-nums text-muted-foreground">{v}</span>
+                  <li key={k} className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate" title={k}>
+                      {k}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{v}</span>
                   </li>
                 ))}
               </ul>

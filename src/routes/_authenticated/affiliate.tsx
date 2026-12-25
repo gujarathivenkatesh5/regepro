@@ -191,9 +191,9 @@ function Dashboard({ data }: { data: Data }) {
 
       <TabsContent value="payouts" className="mt-0 grid gap-4">
         <PayoutRequest data={data} approved={t.approved} />
-        <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid gap-1 text-sm tabular-nums">{data.commissions.map((c) => <li key={c.id} className="flex justify-between border-t border-border py-1"><span>{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span>{formatInr(c.amount_paise)}</span></li>)}</ul>
+        <SectionCard title="Commissions">{data.commissions.length ? <ul className="grid min-w-0 gap-1 text-sm tabular-nums">{data.commissions.map((c) => <li key={c.id} className="flex min-w-0 items-baseline justify-between gap-2 border-t border-border py-1"><span className="min-w-0 flex-1 break-words">{date(c.created_at)} · {c.status}{c.status === "pending" && c.hold_until ? ` · expected approval ${date(c.hold_until)}` : ""}</span><span className="shrink-0">{formatInr(c.amount_paise)}</span></li>)}</ul>
           : <p className="text-sm text-muted-foreground">No commissions yet. They appear automatically when a business you referred pays.</p>}</SectionCard>
-        {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid gap-1 text-sm tabular-nums">{data.payouts.map((p) => <li key={p.id} className="flex justify-between border-t border-border py-1"><span>{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span>{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
+        {data.payouts.length > 0 && <SectionCard title="Payouts received"><ul className="grid min-w-0 gap-1 text-sm tabular-nums">{data.payouts.map((p) => <li key={p.id} className="flex min-w-0 items-baseline justify-between gap-2 border-t border-border py-1"><span className="min-w-0 flex-1 break-words">{p.paid_on} · {p.method.replace("_", " ")} · {p.reference}</span><span className="shrink-0">{formatInr(p.amount_paise)}</span></li>)}</ul></SectionCard>}
       </TabsContent>
     </Tabs>
   );

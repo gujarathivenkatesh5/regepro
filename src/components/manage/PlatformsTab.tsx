@@ -168,7 +168,7 @@ export function PlatformsTab({
   const customs = globalRows.filter((r) => r.is_custom);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Platforms with reviews" value={isLoading ? "…" : stats.length} />
         <Stat label="Reviews, all platforms" value={total} />

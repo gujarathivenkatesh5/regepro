@@ -299,7 +299,7 @@ export function IndustryPicker({
   const showCategoryGrid = !cat || changingCat;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {/* Stepper */}
       <div className="flex flex-wrap items-center gap-1.5" aria-label="Business type steps">
         <StepPill

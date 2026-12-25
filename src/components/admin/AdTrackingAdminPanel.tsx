@@ -238,7 +238,7 @@ export function AdTrackingAdminPanel() {
   const f = data.funnel;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard
         title="Universal Advertising Pixel, CAPI & Attribution"
         description={`Master Admin only · Active domain: https://${PRIMARY_TRACKED_DOMAIN} (${EXCLUDED_LEGACY_DOMAIN} excluded) · Server-verified revenue only.`}
@@ -290,7 +290,7 @@ export function AdTrackingAdminPanel() {
         </div>
       </SectionCard>
 
-      <Tabs defaultValue="overview" className="grid gap-4">
+      <Tabs defaultValue="overview" className="grid min-w-0 grid-cols-1 gap-4">
         <TabsList className="flex h-auto flex-wrap justify-start gap-1">
           <TabsTrigger value="overview"><BarChart3 className="mr-1.5 size-3.5" />Overview &amp; Funnel</TabsTrigger>
           <TabsTrigger value="pixels">Pixel Installation Manager</TabsTrigger>
@@ -301,7 +301,7 @@ export function AdTrackingAdminPanel() {
         </TabsList>
 
         {/* 1. Overview & Funnel */}
-        <TabsContent value="overview" className="grid gap-4">
+        <TabsContent value="overview" className="grid min-w-0 grid-cols-1 gap-4">
           <div className="flex flex-wrap gap-2">
             <Input
               placeholder="Filter platform (e.g. meta, google_ads)"
@@ -380,7 +380,7 @@ export function AdTrackingAdminPanel() {
         </TabsContent>
 
         {/* 2. Pixel Installation Manager */}
-        <TabsContent value="pixels" className="grid gap-4">
+        <TabsContent value="pixels" className="grid min-w-0 grid-cols-1 gap-4">
           <div className="grid gap-3 md:grid-cols-2">
             {data.integrations.map((row) => {
               const spec = AD_PLATFORM_SPECS[row.platform];
@@ -506,7 +506,7 @@ export function AdTrackingAdminPanel() {
         </TabsContent>
 
         {/* 3. Attribution & Journey */}
-        <TabsContent value="attribution" className="grid gap-4">
+        <TabsContent value="attribution" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard title="Campaign Attribution Breakdown">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-xs tabular-nums">
@@ -535,7 +535,7 @@ export function AdTrackingAdminPanel() {
         </TabsContent>
 
         {/* 4. Campaign Performance */}
-        <TabsContent value="campaigns" className="grid gap-4">
+        <TabsContent value="campaigns" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard
             title="Official Ad Account Campaign Performance"
             description="Spend, impressions, reach, clicks, CPC, CPM, CTR, CPA & ROAS are displayed ONLY when imported from an authorized advertising account API."
@@ -599,7 +599,7 @@ export function AdTrackingAdminPanel() {
         </TabsContent>
 
         {/* 5. Diagnostics & Delivery Logs */}
-        <TabsContent value="diagnostics" className="grid gap-4">
+        <TabsContent value="diagnostics" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard title="Smart Tracking Diagnostics">
             <ul className="grid gap-2 text-xs">
               {data.diagnostics.map((issue, idx) => (
@@ -732,7 +732,7 @@ export function AdTrackingAdminPanel() {
         </TabsContent>
 
         {/* 6. Domain & Privacy Settings */}
-        <TabsContent value="settings" className="grid gap-4">
+        <TabsContent value="settings" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard title="Domain Lock, Consent & Data Retention">
             <div className="grid max-w-xl gap-4 text-sm">
               <label className="flex items-center justify-between gap-3">

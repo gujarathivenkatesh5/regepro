@@ -302,7 +302,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="glass flex flex-wrap items-end justify-between gap-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-end gap-3">
           <SimpleSelect
@@ -384,7 +384,7 @@ export function GrowthTab({ businessId }: { businessId: string }) {
         </div>
       )}
 
-      <Tabs defaultValue="overview" className="grid gap-4">
+      <Tabs defaultValue="overview" className="grid min-w-0 grid-cols-1 gap-4">
         <div className="overflow-x-auto pb-1">
           <TabsList className="min-w-full sm:min-w-0">
             <TabsTrigger value="overview">

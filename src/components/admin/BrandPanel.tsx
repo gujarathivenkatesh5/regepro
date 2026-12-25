@@ -117,7 +117,7 @@ export function BrandPanel() {
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["QR scans", stats.scans], ["Call clicks", stats.calls], ["WhatsApp clicks", stats.whatsapp], ["Enquiries", stats.enquiries]].map(([l, v]) => (
           <div key={l} className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4">

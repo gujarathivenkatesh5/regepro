@@ -61,7 +61,7 @@ export function ContentTab({ businessId }: { businessId: string }) {
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title="AI content studio" description="Captions, ads, WhatsApp messages, FAQs and SEO text from your business details. Always check before using — the AI only uses facts you give it.">
         <div className="mb-4 flex flex-wrap gap-2">
           {CONTENT_TOOLS.map((t) => (

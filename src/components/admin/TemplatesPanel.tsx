@@ -68,7 +68,7 @@ export function TemplatesPanel() {
   }, [libraryItems, libraryGroup, librarySearch]);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="glass grid gap-4 rounded-2xl p-5">
         <div>
           <h2 className="text-lg font-semibold">Checklist templates</h2>

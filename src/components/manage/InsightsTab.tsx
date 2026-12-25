@@ -229,7 +229,7 @@ export function InsightsTab({ businessId }: { businessId: string }) {
             <span>Run an analysis to surface positive themes, friction points, and practical improvement ideas.</span>
           </div>
         ) : (
-          <div className="grid gap-4">
+          <div className="grid min-w-0 grid-cols-1 gap-4">
             <p className="text-sm leading-relaxed">{insights.summary}</p>
             <div className="grid gap-3 md:grid-cols-2">
               {([["What customers appreciate", insights.positiveThemes], ["What customers complain about", insights.negativeThemes], ["Often mentioned", insights.frequentlyMentioned], ["Improvement ideas", insights.opportunities]] as const).map(([t, list]) => (

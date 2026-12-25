@@ -42,7 +42,7 @@ export function BranchAiSettings({ businessId, providers, models }: { businessId
   }
 
   return <SectionCard title="Branch AI settings">
-    {query.error ? <div role="alert"><p className="text-destructive">Branch settings unavailable.</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></div> : query.isLoading ? <Loader2 className="animate-spin" /> : <div className="grid gap-4">
+    {query.error ? <div role="alert"><p className="text-destructive">Branch settings unavailable.</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></div> : query.isLoading ? <Loader2 className="animate-spin" /> : <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="flex flex-wrap items-center gap-2"><select aria-label="AI branch" className={selector} value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Choose branch</option>{query.data?.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>{branchId && <span className="text-sm text-muted-foreground">{existing ? "Branch overrides" : "Inherited business defaults"}</span>}</div>
       {branchId && <>
         <label className="flex flex-wrap items-center gap-2 text-sm">Key selection<select aria-label="Branch key strategy" className={selector} value={draft.key_strategy ?? ""} onChange={(e) => { const strategy = KEY_STRATEGIES.find((strategy) => strategy === e.target.value) ?? null; setDraft((value) => ({ ...value, key_strategy: strategy })); }}><option value="">Inherit business strategy</option>{KEY_STRATEGIES.map((strategy) => <option key={strategy} value={strategy}>{strategy.replaceAll("_", " ")}</option>)}</select></label>

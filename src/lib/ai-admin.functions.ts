@@ -135,7 +135,17 @@ export const duplicateAiProvider = createServerFn({ method: "POST" }).middleware
 
 export const deleteAiProvider = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => ({ id: z.string().uuid().parse(d.id) }))
-  .handler(async ({ data, context }) => { const db = await admin(context); check(await db.from("ai_providers").delete().eq("id", data.id)); return { ok: true }; });
+  .handler(async ({ data, context }) => {
+    const db = await admin(context);
+    const { deleteAiProviderSafely } = await import("./ai-provider-delete.server");
+    const removed = await deleteAiProviderSafely(db, data.id);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      action: "ai_provider.delete",
+      details: { id: removed.id, name: removed.name, slug: removed.slug },
+    });
+    return { ok: true };
+  });
 
 export const addAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100), monthlyLimit: z.number().int().positive().nullable(), role: z.enum(["primary", "backup"]).default("primary") }).parse(d))
@@ -165,7 +175,8 @@ export const updateAiKey = createServerFn({ method: "POST" }).middleware([requir
       if (key.last_test_ok !== true) throw new Error("Test this key successfully before enabling it.");
     }
     if (data.remove) {
-      check(await db.from("ai_provider_keys").delete().eq("id", data.id).eq("scope", "platform"));
+      const { deleteAiKeySafely } = await import("./ai-provider-delete.server");
+      await deleteAiKeySafely(db, data.id, { kind: "platform" });
       await db.from("audit_logs").insert({ actor_id: context.userId, action: "ai_key.platform_remove", details: { id: data.id } });
     } else { const { id, remove, ...values } = data; check(await db.from("ai_provider_keys").update(values).eq("id", id).eq("scope", "platform")); }
     if (keyInfo) {

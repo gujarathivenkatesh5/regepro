@@ -63,7 +63,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
   const lim = limits ?? { daily: a.daily_request_quota?.toString() ?? "", budget: a.monthly_budget_usd?.toString() ?? "" };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {can("routes") && <SectionCard title="AI mode" description="Choose how this business uses AI. Administrator access controls always take priority.">
         <div className="flex flex-wrap items-end gap-2">
           <div className="grid gap-1.5"><Label htmlFor="business-ai-mode">Operating mode</Label><select id="business-ai-mode" className={sel} value={aiMode} onChange={(e) => { const mode = e.target.value as "platform" | "byok" | "hybrid"; void run("mode", () => saveMode({ data: { businessId, mode } }), "AI mode saved"); }}>

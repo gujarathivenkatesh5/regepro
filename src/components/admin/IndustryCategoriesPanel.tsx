@@ -45,7 +45,7 @@ export function IndustryCategoriesPanel() {
     if (error) toast.error(errorMessage(error)); else void qc.invalidateQueries({ queryKey: ["industry-category-settings"] });
   }
 
-  return <div className="grid gap-4">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
     <SectionCard title={`Business categories (${list.filter((c) => c.enabled).length} of ${list.length} shown)`} description="These appear in business setup. Hidden categories stay on businesses that already use them. Each category uses a base type for suggested staff roles, departments, services and menu.">
       <div className="relative mb-3 max-w-sm"><Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search categories" className="pl-8" placeholder="Search categories or sub-categories" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       {settings.isLoading ? <Loader2 className="animate-spin" /> : settings.error ? <p className="text-sm text-destructive">{errorMessage(settings.error)}</p> : (

@@ -477,7 +477,7 @@ function AdminPage() {
   ].slice(0, 6);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen overflow-x-clip bg-background">
       <AppHeader />
       <Tabs
         value={activeTab}

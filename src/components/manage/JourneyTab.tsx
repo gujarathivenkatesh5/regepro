@@ -119,7 +119,7 @@ export function JourneyTab({ businessId }: { businessId: string }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="grid gap-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
         <SectionCard
           title="Customer journey"
           description="Choose what customers see after they tap each star — screens, messages, questions, links and thank-you text."

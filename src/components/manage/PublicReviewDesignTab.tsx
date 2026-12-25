@@ -1409,7 +1409,7 @@ export function PublicReviewDesignTab({ businessId }: { businessId: string }) {
           </DialogHeader>
 
           {previewStyle && (
-            <div className="grid gap-4">
+            <div className="grid min-w-0 grid-cols-1 gap-4">
               <div
                 key={`${previewStyle}-${previewReplay}-${design.custom.animationPreset}-${design.custom.transitionStyle}-${design.custom.animationSpeed}`}
                 {...reviewMotionAttrs(design.custom)}

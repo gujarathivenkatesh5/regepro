@@ -278,7 +278,9 @@ export const removeMyAiKey = createServerFn({ method: "POST" }).middleware([requ
   .inputValidator((d: unknown) => keyRef.parse(d))
   .handler(async ({ data, context }) => {
     const db = await manager(context, data.businessId, ["view", "keys"]);
-    check(await db.from("ai_provider_keys").delete().eq("id", data.keyId).eq("business_id", data.businessId).eq("scope", "business"));
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { deleteAiKeySafely } = await import("./ai-provider-delete.server");
+    await deleteAiKeySafely(supabaseAdmin as unknown as import("./untyped-db").UntypedDbClient, data.keyId, { kind: "business", businessId: data.businessId });
     await audit(db, context, data.businessId, "ai_key.business_remove", {});
     await syncOwnDefaultModel(db, context, data.businessId);
     return { ok: true };
@@ -315,7 +317,9 @@ export const deleteMyGateway = createServerFn({ method: "POST" }).middleware([re
   .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await manager(context, data.businessId, ["view", "providers"]);
-    check(await db.from("ai_providers").delete().eq("id", data.id).eq("business_id", data.businessId).eq("business_owned", true));
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { deleteAiProviderSafely } = await import("./ai-provider-delete.server");
+    await deleteAiProviderSafely(supabaseAdmin as unknown as import("./untyped-db").UntypedDbClient, data.id, data.businessId);
     await audit(db, context, data.businessId, "ai_gateway.delete", {});
     return { ok: true };
   });

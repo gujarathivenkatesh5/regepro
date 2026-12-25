@@ -15,8 +15,8 @@ type Hours = (typeof HOURS)[number];
 const err = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const secs = (ms: number | null) => (ms != null ? `${(ms / 1000).toFixed(2)} s` : "Not measured");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
-const HEALTH_VARIANT: Record<HealthStatus, "default" | "secondary" | "destructive" | "outline"> = {
-  fast: "default", healthy: "secondary", slow: "outline", not_tested: "outline", degraded: "destructive", rate_limited: "destructive",
+const HEALTH_VARIANT: Record<HealthStatus, "success" | "info" | "warning" | "destructive" | "outline"> = {
+  fast: "success", healthy: "info", slow: "warning", not_tested: "outline", degraded: "destructive", rate_limited: "destructive",
   paused: "destructive", auth_failed: "destructive", invalid_model: "destructive", unavailable: "destructive",
 };
 
@@ -43,7 +43,7 @@ export function ModelSpeedSelection() {
   if (q.error) return <p className="text-sm text-destructive">{err(q.error)}</p>;
   const d = q.data!;
   const hint = MODEL_SELECTIONS.find((m) => m.id === selection)?.hint ?? "";
-  return <section className="grid gap-4 rounded-lg border p-4">
+  return <section className="grid min-w-0 grid-cols-1 gap-4 overflow-hidden rounded-xl border bg-card p-4">
     <div><h3 className="font-semibold">Model selection</h3><p className="text-sm text-muted-foreground">Choose models yourself, or let the app pick from real measured speed and reliability.</p></div>
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="grid gap-1 text-sm">How models are chosen

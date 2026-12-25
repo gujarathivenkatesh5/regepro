@@ -25,7 +25,7 @@ export function AccessControlPanel({ initial }: { initial?: Target | undefined }
   useEffect(() => { if (initial) setTarget(initial); }, [initial?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const results = useQuery({ queryKey: ["access-search", q], queryFn: () => search({ data: { q } }), enabled: q.trim().length >= 2 });
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title="Access Control" description="The one place to switch features, AI, integrations, organization tools and subscription options on, off or locked — for a business, an agency/enterprise, or one person. Order: suspension → platform switch → restriction → person → business setting → organization → plan.">
         <div className="relative max-w-xl"><Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
           <Input aria-label="Search" className="pl-9" placeholder="BIZ-…, AGY-…, ENT-…, business ID, name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -82,7 +82,7 @@ function TargetEditor({ target }: { target: Target }) {
   }) : null;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title={target.label} description={isBiz ? `Plan: ${data.plan.name}. Organizations: ${data.orgs.map((o) => `${o.name} (${o.public_id})`).join(", ") || "none"}.` : `${data.organization.kind === "agency" ? "Agency" : "Enterprise"} · ${data.clients.filter((c) => c.status === "active").length} client businesses · ${data.members.length} members`}
         actions={!isBiz ? (
           <div className="flex gap-2">

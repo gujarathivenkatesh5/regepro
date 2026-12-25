@@ -1086,7 +1086,7 @@ function WalletDetailDialogBody({
   const canRelease = !data.frozen || data.frozen_scope === "owner" || data.isPlatform || data.isMaster;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2">
           <Wallet className="h-5 w-5" />

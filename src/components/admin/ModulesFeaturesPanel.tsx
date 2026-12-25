@@ -74,7 +74,7 @@ export function ModulesFeaturesPanel({ onOpenAccess }: { onOpenAccess?: (() => v
   const ask = (p: Pending) => { setReason(""); setPending(p); };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title="Modules & Features" description="Every module of the platform from one registry. Switches here apply to all businesses at once; plans decide the rest; per-business exceptions are set in Access Control.">
         {d.registeredNow > 0 && !regDismissed && (
           <Alert variant="success" className="mb-3" onDismiss={() => setRegDismissed(true)}>

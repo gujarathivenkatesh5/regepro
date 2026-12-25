@@ -449,7 +449,7 @@ function LocationLinks({ businessId, location, parent, platforms: allRows, setup
     </div>
     <h4 className="font-semibold">Review platforms</h4>
     {!platforms.length && <p className="text-sm text-muted-foreground">No review platform is set up yet. Add one below for this location, or add your business links in Business Setup or Review platforms.</p>}
-    <ul className="grid gap-4">
+    <ul className="grid min-w-0 grid-cols-1 gap-4">
       {platforms.map((p) => {
         const own = ownRows.find((r) => r.platform_key === p.key);
         const off = !!own && !own.enabled;
@@ -475,7 +475,7 @@ function LocationLinks({ businessId, location, parent, platforms: allRows, setup
     {addable.length > 0 && <div className="sm:max-w-sm"><SimpleSelect id="loc-add-platform" label="Add another review platform for this location" value="none" onChange={(v) => { if (v !== "none") setAdded((a) => [...a, v]); }} options={[{ value: "none", label: "Choose a platform…" }, ...addable.map((x) => ({ value: x.key, label: x.name }))]} /></div>}
 
     <h4 className="font-semibold">Social links</h4>
-    <ul className="grid gap-4">
+    <ul className="grid min-w-0 grid-cols-1 gap-4">
       {SOCIAL_KEYS.map((key) => {
         const own = social[key];
         const state = resolveInherited(levels(own, parentSocial[key]), businessSocial[key]);

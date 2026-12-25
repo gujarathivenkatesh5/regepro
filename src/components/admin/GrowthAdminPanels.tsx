@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -290,7 +290,7 @@ export function MarketplaceAdminPanel() {
   });
   const [open, setOpen] = useState<R | null>(null);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <GlobalTable
         table="service_packages"
         title="Service packages"
@@ -359,7 +359,7 @@ export function MarketplaceAdminPanel() {
 
 export function BillingAdminPanel() {
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <GlobalTable
         table="plan_addons"
         title="Add-ons"
@@ -476,7 +476,7 @@ export function AiProvidersPanel() {
   const d = data;
   const routeFor = (task: string) => d.routes.find((r) => r["task"] === task);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard
         title="AI providers"
         description="Built-in platform AI (configured via server environment or provider keys) is always available. Outside providers and keys remain inactive until a real test succeeds; only approved, tested text models can run."
@@ -662,27 +662,31 @@ export function AiProvidersPanel() {
               <div
                 key={pid}
                 id={`prov-${pid}`}
-                className="mb-3 rounded-xl border border-border p-3 text-sm"
+                className="mb-3 min-w-0 overflow-hidden rounded-xl border border-border bg-card p-3 text-sm"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{String(p["name"])}</span>
-                  {p["business_owned"] ? (
-                    <StatusBadge value="pending" label={`Business ${String(p["business_id"])}`} />
-                  ) : null}
-                  <span className="text-xs text-muted-foreground">
-                    {String(p["protocol"])} · {String(p["base_url"])}
-                  </span>
-                  <StatusBadge
-                    value={p["active"] ? "active" : "inactive"}
-                    label={
-                      p["active"]
-                        ? p["verification"] === "verified"
-                          ? "Connected"
-                          : "Test required"
-                        : "Disabled"
-                    }
-                  />
-                  <span className="ml-auto" />
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">{String(p["name"])}</span>
+                      {p["business_owned"] ? (
+                        <StatusBadge value="pending" label={`Business ${String(p["business_id"])}`} />
+                      ) : null}
+                      <StatusBadge
+                        value={p["active"] ? "active" : "inactive"}
+                        label={
+                          p["active"]
+                            ? p["verification"] === "verified"
+                              ? "Connected"
+                              : "Test required"
+                            : "Disabled"
+                        }
+                      />
+                    </div>
+                    <p className="mt-0.5 break-all text-xs text-muted-foreground">
+                      {String(p["protocol"])} · {String(p["base_url"])}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -731,83 +735,119 @@ export function AiProvidersPanel() {
                       run("d" + pid, () => delP({ data: { id: pid } }))
                     }
                   >
-                    <Trash2 />
+                    <Trash2 className="size-4" />
                   </Button>
+                  </div>
                 </div>
                 {kf?.providerId === pid && (
-                  <div className="mt-2 space-y-2">
+                  <div className="mt-3 space-y-3 rounded-lg border border-border bg-surface-alt/50 p-3">
                     <SmartConfigHelper
                       provider={String(p["slug"] || p["name"] || "")}
                       fallbackUrl={p["docs_url"] ? String(p["docs_url"]) : null}
                     />
-                    <div className="grid gap-2 sm:grid-cols-5">
-                      <select
-                        aria-label="Key role"
-                        className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                        value={kf.role}
-                        onChange={(e) => setKf({ ...kf, role: e.target.value as "primary" })}
-                      >
-                        <option value="primary">Primary</option>
-                        <option value="backup">Backup</option>
-                      </select>
-                      <Input
-                        aria-label="Key name"
-                        placeholder="Name"
-                        value={kf.label}
-                        onChange={(e) => setKf({ ...kf, label: e.target.value })}
-                      />
-                      <Input
-                        aria-label="API key"
-                        type="password"
-                        autoComplete="off"
-                        placeholder={
-                          keyHint({
-                            slug: p["slug"] ? String(p["slug"]) : null,
-                            protocol: String(p["protocol"]),
-                          }).placeholder
-                        }
-                        value={kf.key}
-                        onChange={(e) => setKf({ ...kf, key: e.target.value })}
-                      />
-                      <Input
-                        aria-label="Priority"
-                        inputMode="numeric"
-                        placeholder="priority (0 first)"
-                        value={kf.priority}
-                        onChange={(e) => setKf({ ...kf, priority: e.target.value })}
-                      />
-                      <Input
-                        aria-label="Monthly limit"
-                        inputMode="numeric"
-                        placeholder="monthly calls limit"
-                        value={kf.limit}
-                        onChange={(e) => setKf({ ...kf, limit: e.target.value })}
-                      />
-                      <Button
-                        variant="hero"
-                        disabled={!!busy || !kf.key || !kf.label}
-                        onClick={() =>
-                          run(
-                            "k",
-                            () =>
-                              addK({
-                                data: {
-                                  providerId: pid,
-                                  label: kf.label,
-                                  key: kf.key,
-                                  priority: Number(kf.priority) || 0,
-                                  monthlyLimit: kf.limit ? Number(kf.limit) : null,
-                                  role: kf.role,
-                                },
-                              }),
-                            "Key saved inactive; test it to activate",
-                          ).then((saved) => {
-                            if (saved) setKf(null);
-                          })
-                        }
-                      >
-                        Save key · test to activate
-                      </Button>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-role-${pid}`} className="text-xs">Key role</Label>
+                        <div className="relative">
+                          <select
+                            id={`kf-role-${pid}`}
+                            aria-label="Key role"
+                            className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-8 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm"
+                            value={kf.role}
+                            onChange={(e) => setKf({ ...kf, role: e.target.value as "primary" })}
+                          >
+                            <option value="primary">Primary</option>
+                            <option value="backup">Backup</option>
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden
+                          />
+                        </div>
+                      </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-label-${pid}`} className="text-xs">Key name</Label>
+                        <Input
+                          id={`kf-label-${pid}`}
+                          aria-label="Key name"
+                          className="h-9 bg-card"
+                          placeholder="e.g. Main key"
+                          value={kf.label}
+                          onChange={(e) => setKf({ ...kf, label: e.target.value })}
+                        />
+                      </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-secret-${pid}`} className="text-xs">API key</Label>
+                        <Input
+                          id={`kf-secret-${pid}`}
+                          aria-label="API key"
+                          type="password"
+                          autoComplete="off"
+                          className="h-9 bg-card"
+                          placeholder={
+                            keyHint({
+                              slug: p["slug"] ? String(p["slug"]) : null,
+                              protocol: String(p["protocol"]),
+                            }).placeholder
+                          }
+                          value={kf.key}
+                          onChange={(e) => setKf({ ...kf, key: e.target.value })}
+                        />
+                      </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-prio-${pid}`} className="text-xs">Priority (0 = first)</Label>
+                        <Input
+                          id={`kf-prio-${pid}`}
+                          aria-label="Priority"
+                          inputMode="numeric"
+                          className="h-9 bg-card"
+                          placeholder="0"
+                          value={kf.priority}
+                          onChange={(e) => setKf({ ...kf, priority: e.target.value })}
+                        />
+                      </div>
+                      <div className="grid content-start gap-1">
+                        <Label htmlFor={`kf-limit-${pid}`} className="text-xs">Monthly limit (optional)</Label>
+                        <Input
+                          id={`kf-limit-${pid}`}
+                          aria-label="Monthly limit"
+                          inputMode="numeric"
+                          className="h-9 bg-card"
+                          placeholder="Unlimited"
+                          value={kf.limit}
+                          onChange={(e) => setKf({ ...kf, limit: e.target.value })}
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5">
+                        <Button
+                          className="h-10 flex-1 sm:flex-none"
+                          disabled={!!busy || !kf.key || !kf.label}
+                          onClick={() =>
+                            run(
+                              "k",
+                              () =>
+                                addK({
+                                  data: {
+                                    providerId: pid,
+                                    label: kf.label,
+                                    key: kf.key,
+                                    priority: Number(kf.priority) || 0,
+                                    monthlyLimit: kf.limit ? Number(kf.limit) : null,
+                                    role: kf.role,
+                                  },
+                                }),
+                              "Key saved inactive; test it to activate",
+                            ).then((saved) => {
+                              if (saved) setKf(null);
+                            })
+                          }
+                        >
+                          Save key · test to activate
+                        </Button>
+                        <Button type="button" variant="outline" className="h-10" onClick={() => setKf(null)}>
+                          Cancel
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -823,7 +863,7 @@ export function AiProvidersPanel() {
                         ) : (
                           <span className="h-4 w-4" />
                         )}
-                        <span>
+                        <span className="min-w-0 break-words">
                           {String(k["label"])} {maskKey(String(k["last4"]))} ·{" "}
                           {k["role"] === "backup" ? "Backup" : "Primary"} · tested{" "}
                           {k["last_test_at"]
@@ -838,7 +878,7 @@ export function AiProvidersPanel() {
                           {k["monthly_limit"] ? ` / ${String(k["monthly_limit"])}` : ""}
                         </span>
                         {k["last_error"] ? (
-                          <span className="text-xs text-destructive">
+                          <span className="min-w-0 break-words text-xs text-destructive">
                             {String(k["last_error"]).slice(0, 120)}
                           </span>
                         ) : null}
@@ -964,28 +1004,34 @@ export function AiProvidersPanel() {
                     );
                   })}
                 </ul>
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-xs text-muted-foreground">
-                    {models.length} models ·{" "}
-                    {
-                      models.filter((m) => m["status"] === "enabled" && m["test_status"] === "ok")
-                        .length
-                    }{" "}
-                    verified & approved ·{" "}
-                    {
-                      models.filter(
-                        (m) => m["status"] === "pending" || m["status"] === "discovered",
-                      ).length
-                    }{" "}
-                    pending review
+                <details className="group/models mt-3 border-t border-border/60 pt-2">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded py-0.5 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                    <ChevronDown
+                      className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open/models:rotate-0"
+                      aria-hidden
+                    />
+                    <span>
+                      {models.length} models ·{" "}
+                      {
+                        models.filter((m) => m["status"] === "enabled" && m["test_status"] === "ok")
+                          .length
+                      }{" "}
+                      verified &amp; approved ·{" "}
+                      {
+                        models.filter(
+                          (m) => m["status"] === "pending" || m["status"] === "discovered",
+                        ).length
+                      }{" "}
+                      pending review
+                    </span>
                   </summary>
-                  <ul className="mt-1 grid max-h-64 gap-1 overflow-y-auto text-xs">
+                  <ul className="mt-2 grid max-h-72 min-w-0 gap-2 overflow-y-auto pr-1 text-xs">
                     {models.map((m) => {
                       const mid = String(m["id"]);
                       const st = String(m["status"]);
                       return (
-                        <li key={mid} className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono">{String(m["model_id"])}</span>
+                        <li key={mid} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-surface-alt/40 p-2.5">
+                          <span className="min-w-0 break-all font-mono font-medium text-foreground">{String(m["model_id"])}</span>
                           <StatusBadge
                             value={
                               st === "enabled"
@@ -1218,26 +1264,36 @@ function ModelMetadataEditor({
   const [priceIn, setPriceIn] = useState(String(model["price_in_per_m"] ?? ""));
   const [priceOut, setPriceOut] = useState(String(model["price_out_per_m"] ?? ""));
   return (
-    <details className="basis-full border-t border-border pt-1">
-      <summary className="cursor-pointer text-xs text-muted-foreground">
-        Model details & pricing
+    <details className="group/meta basis-full border-t border-border/60 pt-1.5">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown
+          className="size-3.5 shrink-0 -rotate-90 transition-transform duration-150 group-open/meta:rotate-0"
+          aria-hidden
+        />
+        <span>Model details &amp; pricing</span>
       </summary>
       <div className="mt-2 grid gap-2 sm:grid-cols-3">
-        <div className="grid gap-1">
+        <div className="grid content-start gap-1">
           <Label className="text-xs">Model type</Label>
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-            value={values.model_type}
-            onChange={(e) =>
-              setValues({ ...values, model_type: e.target.value as EditableModelType })
-            }
-          >
-            {modelTypes.map((type) => (
-              <option key={type} value={type}>
-                {type.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              className="h-8 w-full appearance-none rounded-md border border-input bg-card py-0 pl-2 pr-7 text-base leading-normal md:text-xs"
+              value={values.model_type}
+              onChange={(e) =>
+                setValues({ ...values, model_type: e.target.value as EditableModelType })
+              }
+            >
+              {modelTypes.map((type) => (
+                <option key={type} value={type}>
+                  {type.replaceAll("_", " ")}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+          </div>
         </div>
         <div className="grid gap-1">
           <Label className="text-xs">Capabilities (comma separated)</Label>
@@ -1482,7 +1538,7 @@ export function PlatformHealthPanel() {
     <StatusBadge value={b ? "active" : "failed"} label={b ? "OK" : "Missing"} />
   );
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {(() => {
         if (alertsDismissed) return null;
         const alerts: { tone: "destructive" | "warning"; text: string }[] = [];

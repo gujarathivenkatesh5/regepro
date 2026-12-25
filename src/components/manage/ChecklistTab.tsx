@@ -129,7 +129,7 @@ export function ChecklistTab({ businessId, businessType }: { businessId: string;
         description="Options customers can tick about their visit. Nothing is pre-selected for them."
         actions={<Button variant="glass" size="sm" disabled={run.isPending} onClick={() => void addStarters()}><Sparkles /> Add starter options</Button>}
       >
-        <div className="grid gap-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4">
 
         <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
           <div className="grid gap-1.5 sm:col-span-2">

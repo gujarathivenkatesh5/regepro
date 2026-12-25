@@ -81,7 +81,7 @@ export function EmailDomainAdminPanel() {
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard
         title="Email & Domain Center"
         description="Verify sender DNS records (MX, SPF, DMARC), test SMTP/Resend delivery or BullMQ queuing, and inspect real delivery logs."

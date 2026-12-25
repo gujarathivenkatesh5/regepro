@@ -36,26 +36,26 @@ export function AdminAiHub({ canManage, onOpenAccess, selectedSection, onSection
   const setSection = (next: SectionId) => { setLocalSection(next); onSectionChange?.(next); };
   if (!canManage) return <AiLogManagementPanel />;
   const meta = ADMIN_AI_AREAS.flatMap((a) => a.sections as readonly { id: SectionId; label: string; hint: string }[]).find((s) => s.id === section)!;
-  return <div className="grid gap-4">
-    <nav aria-label="AI platform sections" className="grid gap-3 sm:grid-cols-2">
-      {ADMIN_AI_AREAS.map((a) => <div key={a.id} className="rounded-xl border bg-card p-3">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
+    <nav aria-label="AI platform sections" className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      {ADMIN_AI_AREAS.map((a) => <div key={a.id} className="min-w-0 overflow-hidden rounded-xl border bg-card p-3">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.label}</p>
         <div className="flex flex-wrap gap-1.5">
           {a.sections.map((s) => <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} onClick={() => setSection(s.id)}
-            className={`rounded-pill border px-3 py-1.5 text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
+            className={`max-w-full rounded-pill border px-3 py-1.5 text-left text-xs leading-snug transition-colors sm:text-sm ${section === s.id ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>{s.label}</button>)}
         </div>
       </div>)}
     </nav>
-    <div><h2 className="text-lg font-semibold">{meta.label}</h2><p className="text-sm text-muted-foreground">{meta.hint}</p></div>
-    {section === "overview" && <div className="grid gap-4"><AiDiagnostics /><AiPlatformOverviewPanel /></div>}
+    <div className="min-w-0"><h2 className="text-lg font-semibold">{meta.label}</h2><p className="text-sm text-muted-foreground">{meta.hint}</p></div>
+    {section === "overview" && <div className="grid min-w-0 grid-cols-1 gap-4"><AiDiagnostics /><AiPlatformOverviewPanel /></div>}
     {section === "directory" && <ProviderDirectory onConnect={() => setSection("connected")} />}
     {section === "routing" && <ModelSpeedSelection />}
     {(section === "connected" || section === "routing") && <AiProvidersPanel />}
     {section === "saved" && <AiCataloguePanel />}
     {section === "diagnostics" && <AiDiagnostics />}
     {section === "playground" && <AiPlayground scope="platform" />}
-    {section === "logs" && <div className="grid gap-4"><AiUsagePanel /><AiLogManagementPanel /></div>}
-    {section === "permissions" && <div className="rounded-xl border bg-card p-5 text-sm">
+    {section === "logs" && <div className="grid min-w-0 grid-cols-1 gap-4"><AiUsagePanel /><AiLogManagementPanel /></div>}
+    {section === "permissions" && <div className="min-w-0 rounded-xl border bg-card p-5 text-sm">
       <p className="text-muted-foreground">Assign AI modes (Hybrid, BYOK, Admin-Managed) under AI Access Management. Limits, allowed models and hub permissions live in Access Control next to every other permission.</p>
       {onOpenAccess && <Button className="mt-3" onClick={onOpenAccess}>Open Access Control</Button>}</div>}
     {section === "general" && <AiOnboardingPolicyPanel />}

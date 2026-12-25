@@ -56,7 +56,7 @@ export function DefaultReviewPlatformPanel() {
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error || !q.data ? (
         <p className="text-sm text-destructive">Couldn't load this setting. Only the main admin can see it.</p>
       ) : (
-        <div className="grid gap-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <Label htmlFor="drp-on" className="min-w-0">Show a default button when a business has no review link</Label>
             <Switch id="drp-on" checked={enabled} onCheckedChange={setEnabled} />

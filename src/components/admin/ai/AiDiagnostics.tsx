@@ -21,7 +21,7 @@ export function AiDiagnostics() {
     ...(d.keys.total === 0 ? ["No platform API key is saved yet. Add one under Connected providers; until then the built-in AI is used."] : []),
     ...(d.keys.total > 0 && d.models.testedOk === 0 ? ["No model has passed a real test yet. Test a key, then test its models."] : []),
   ];
-  return <div className="grid gap-4">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Encryption secret" value={d.secretSet ? "Set" : "Missing"} bad={!d.secretSet} />
       <Stat label="Connectable providers (active)" value={`${d.providers.connectable} (${d.providers.active})`} />

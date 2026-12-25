@@ -115,7 +115,7 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <Stat label="Total reviews" value={isLoading ? "…" : rows.length} />
         <Stat label="Unanswered" value={rows.filter((r) => r.reply_status === "unanswered" || r.reply_status === "draft").length} />

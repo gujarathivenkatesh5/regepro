@@ -256,3 +256,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/30-mobile-l
   echo "[migrate] Applying mobile login lookup & existing account sync patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/30-mobile-login-account-sync.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/31-ai-provider-delete-cascade.sql" ]]; then
+  echo "[migrate] Applying AI provider & key delete cascade patch..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/31-ai-provider-delete-cascade.sql" >/dev/null
+fi

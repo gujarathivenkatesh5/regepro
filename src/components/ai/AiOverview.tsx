@@ -32,7 +32,7 @@ function GroupTable({ title, rows, label }: { title: string; rows: Group[]; labe
 export function AiOverviewView({ summary, scope, keyLabel }: { summary: AiSummary; scope: "platform" | "business"; keyLabel?: (k: string) => string }) {
   const max = Math.max(1, ...summary.daily.map((d) => d.calls));
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Requests (30 days)" value={summary.total.toLocaleString()} />
         <Stat label="Success rate" value={summary.successRate === null ? "—" : `${summary.successRate}%`} hint={`${summary.failed} failed`} />

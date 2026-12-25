@@ -172,7 +172,7 @@ export function BusinessAccountControl({
   const legacyEmail = legacyEmailDraft ?? data.ownerEmail;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {/* 1. Subscription & Setup State */}
       <SectionCard
         title="Subscription & setup state"

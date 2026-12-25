@@ -20,7 +20,7 @@ export function ProviderDirectory({ onConnect }: { onConnect?: (() => void) | un
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const shown = rows.slice(page * PAGE, page * PAGE + PAGE);
   const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
-  return <div className="grid gap-4">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
     <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
       <Input aria-label="Search providers" placeholder="Search providers" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
       <select aria-label="Category" className={sel} value={category} onChange={(e) => { setCategory(e.target.value); setPage(0); }}>

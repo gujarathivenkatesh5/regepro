@@ -69,7 +69,7 @@ export function LandingTab({ business, services, initialTemplate }: { business: 
   const list = pages;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard
         title="Landing pages"
         description="Simple pages that bring enquiries: offers, catalogues, bookings, portfolios. Start from a template, edit every word, then publish."

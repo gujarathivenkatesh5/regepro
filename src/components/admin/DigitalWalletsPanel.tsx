@@ -65,7 +65,7 @@ export function DigitalWalletsPanel() {
   const stat = (label: string, v: unknown) => <div className="rounded-xl bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-lg font-semibold">{String(v ?? 0)}</p></div>;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="glass rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>

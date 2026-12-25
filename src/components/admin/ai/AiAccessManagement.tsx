@@ -58,32 +58,32 @@ export function AiAccessManagement() {
   const d = q.data;
   const isOn = (level: string, mode: string) => d.policy.find((p) => p.level === level && p.mode === mode)?.enabled ?? true;
   const pages = Math.max(1, Math.ceil(d.total / d.pageSize));
-  return <div className="grid gap-4">
-    <section className="rounded-xl border bg-card p-4">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
+    <section className="min-w-0 overflow-hidden rounded-xl border bg-card p-4">
       <h3 className="font-medium">Which AI modes each account type may use</h3>
-      <p className="text-sm text-muted-foreground">Switching a mode off stops it for that account type straight away. A business inside an agency or enterprise needs the mode on at both levels. Accounts using a switched-off mode see a clear message; they are never moved to another mode silently.</p>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
-        <thead><tr className="text-left text-muted-foreground"><th className="p-2 font-medium">Account type</th>{ACCESS_MODES.map((m) => <th key={m} className="p-2 font-medium" title={MODE_HINT[m]}>{ACCESS_MODE_LABELS[m]}</th>)}</tr></thead>
-        <tbody>{ACCOUNT_LEVELS.map((l) => <tr key={l} className="border-t"><td className="p-2">{ACCOUNT_LEVEL_LABELS[l]}</td>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">Switching a mode off stops it for that account type straight away. A business inside an agency or enterprise needs the mode on at both levels. Accounts using a switched-off mode see a clear message; they are never moved to another mode silently.</p>
+      <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[520px] text-sm">
+        <thead><tr className="text-left text-muted-foreground"><th className="p-2 font-medium">Account type</th>{ACCESS_MODES.map((m) => <th key={m} className="p-2 font-medium whitespace-nowrap" title={MODE_HINT[m]}>{ACCESS_MODE_LABELS[m]}</th>)}</tr></thead>
+        <tbody>{ACCOUNT_LEVELS.map((l) => <tr key={l} className="border-t"><td className="p-2 whitespace-nowrap">{ACCOUNT_LEVEL_LABELS[l]}</td>
           {ACCESS_MODES.map((m) => <td key={m} className="p-2"><Switch checked={isOn(l, m)} disabled={toggle.isPending} aria-label={`${ACCESS_MODE_LABELS[m]} for ${ACCOUNT_LEVEL_LABELS[l]}`} onCheckedChange={(enabled) => toggle.mutate({ level: l, mode: m, enabled })} /></td>)}</tr>)}</tbody>
       </table></div>
-      <ul className="mt-3 grid gap-1 text-xs text-muted-foreground">{ACCESS_MODES.map((m) => <li key={m}><span className="font-medium text-foreground">{ACCESS_MODE_LABELS[m]}:</span> {MODE_HINT[m]}</li>)}</ul>
+      <ul className="mt-3 grid gap-1 text-xs leading-relaxed text-muted-foreground">{ACCESS_MODES.map((m) => <li key={m}><span className="font-medium text-foreground">{ACCESS_MODE_LABELS[m]}:</span> {MODE_HINT[m]}</li>)}</ul>
     </section>
-    <section className="grid gap-2 rounded-xl border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-      <div className="min-w-0"><h3 className="font-medium">Default Hybrid order</h3><p className="text-sm text-muted-foreground">What Hybrid tries first. The other source is used only as a backup, and only when the account is allowed to use it.</p></div>
+    <section className="grid min-w-0 grid-cols-1 gap-3 overflow-hidden rounded-xl border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="min-w-0"><h3 className="font-medium">Default Hybrid order</h3><p className="mt-1 text-sm leading-relaxed text-muted-foreground">What Hybrid tries first. The other source is used only as a backup, and only when the account is allowed to use it.</p></div>
       <Select value={d.hybridOrder} disabled={order.isPending} onValueChange={(v) => order.mutate(v as "own_first" | "managed_first")}>
-        <SelectTrigger className="w-56" aria-label="Default Hybrid order"><SelectValue /></SelectTrigger>
+        <SelectTrigger className="w-full sm:w-56" aria-label="Default Hybrid order"><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value="own_first">Own key first, then admin-managed</SelectItem><SelectItem value="managed_first">Admin-managed first, then own key</SelectItem></SelectContent>
       </Select>
     </section>
-    <section className="rounded-xl border bg-card p-4">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><h3 className="font-medium">Business AI modes</h3><p className="text-sm text-muted-foreground">Assign each business its mode. Limits, allowed models and hub permissions stay in Access Control.</p></div>
-        <Input className="w-64" placeholder="Search name or Business ID" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} aria-label="Search businesses" /></div>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
+    <section className="min-w-0 overflow-hidden rounded-xl border bg-card p-4">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="min-w-0"><h3 className="font-medium">Business AI modes</h3><p className="mt-1 text-sm leading-relaxed text-muted-foreground">Assign each business its mode. Limits, allowed models and hub permissions stay in Access Control.</p></div>
+        <Input className="w-full sm:w-64" placeholder="Search name or Business ID" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} aria-label="Search businesses" /></div>
+      <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[760px] text-sm">
         <thead><tr className="text-left text-muted-foreground"><th className="p-2 font-medium">Business</th><th className="p-2 font-medium">Status</th><th className="p-2 font-medium">AI mode</th><th className="p-2 font-medium">Hybrid order</th></tr></thead>
         <tbody>{d.businesses.map((b) => <BusinessRow key={b.id} b={b} busy={setMode.isPending} onAssign={(mode, hybridOrder) => setMode.mutate({ businessId: b.id, mode, hybridOrder })} />)}</tbody>
       </table>{d.businesses.length === 0 && <p className="p-3 text-sm text-muted-foreground">No businesses match.</p>}</div>
-      {pages > 1 && <div className="mt-3 flex items-center gap-2 text-sm"><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
+      {pages > 1 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page + 1} of {pages}</span><Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
     </section>
   </div>;
 }

@@ -64,7 +64,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
   );
   const o = data.overview;
   return (
-    <Tabs value={section ?? tab} onValueChange={(v) => { if (!section) setTab(v); }} className="grid gap-4">
+    <Tabs value={section ?? tab} onValueChange={(v) => { if (!section) setTab(v); }} className="grid min-w-0 grid-cols-1 gap-4">
       <div className={section ? "hidden" : "overflow-x-auto pb-1"}>
         <TabsList className="min-w-full sm:min-w-0">
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -83,7 +83,7 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
         </TabsList>
       </div>
 
-      <TabsContent value="overview" className="grid gap-4">
+      <TabsContent value="overview" className="grid min-w-0 grid-cols-1 gap-4">
         <div className="flex flex-wrap items-end gap-2 text-sm"><div className="grid gap-1"><Label htmlFor="gr-from">From</Label><Input id="gr-from" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></div><div className="grid gap-1"><Label htmlFor="gr-to">To</Label><Input id="gr-to" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></div></div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Money collected" value={inr(o.collected_paise)} hint="Real paid payments only" /><Stat label="List price of those sales" value={inr(o.gross_sales_paise)} />
@@ -212,7 +212,7 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
   };
   const shown = rows.filter((r) => !filter || r.code.includes(filter.toUpperCase()) || r.status === filter);
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title={editId ? `Edit ${mode} code` : mode === "voucher" ? "New voucher or gift code" : "New coupon code"} description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
         <div className="grid gap-2 sm:grid-cols-4">
           <Input aria-label="Code" placeholder="CODE (4–40 letters/numbers)" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
@@ -300,7 +300,7 @@ function Referrals({ isMasterAdmin, settings, rows, onDone }: { isMasterAdmin: b
     } catch (e) { toast.error(errorMessage(e)); }
   }
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title="Refer & earn settings" description="Rewards are given only after the referred business makes a real, eligible payment, and are taken back automatically if that payment is fully refunded. Rewards go to the referrer's wallet as credit, not cash.">
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="flex items-center gap-2 text-sm"><Switch checked={s.enabled} onCheckedChange={(c) => setS({ ...s, enabled: c })} /> Referrals on</label>
@@ -395,7 +395,7 @@ function Affiliates(props: AffProps) {
     ...rows.map(({ a, t }) => [a.name, a.email, a.phone, a.city, a.country, a.status, codeOf.get(a.id) ?? "", a.created_at.slice(0, 10), a.commission_type === "percent" ? `${a.commission_value}%` : `₹${a.commission_value}`, t.clicks, t.referrals, t.converted, t.pending / 100, t.approved / 100, t.paid / 100])]);
   const open = requests.filter((r) => r.status === "requested");
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Affiliates" value={affiliates.length} hint={`${affiliates.filter((a) => a.status === "approved").length} approved · ${affiliates.filter((a) => a.status === "pending").length} waiting`} />
         <Stat label="Payout requests" value={open.length} hint={inr(open.reduce((s, r) => s + r.amount_paise, 0))} />

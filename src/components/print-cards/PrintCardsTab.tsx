@@ -325,7 +325,11 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
   };
   const [size, setSize] = useState<SizeTarget>(() => sizeFor(first?.key ?? ""));
   const [doubleSided, setDoubleSided] = useState(!!size.doubleSided);
-  const [template, setTemplate] = useState<TemplateKey>("blank");
+  const defaultTemplateFor = (catKey: string): TemplateKey =>
+    catKey.includes("nfc") ? "nfc_smart_tap" : "minimal_white";
+  const [template, setTemplate] = useState<TemplateKey>(() =>
+    defaultTemplateFor(first?.key ?? ""),
+  );
   const [name, setName] = useState("");
   const [withQr, setWithQr] = useState(true);
   function pickCategory(key: string) {
@@ -333,6 +337,7 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
     const next = sizeFor(key);
     setSize(next);
     setDoubleSided(!!next.doubleSided);
+    setTemplate((cur) => (cur === "blank" ? cur : defaultTemplateFor(key)));
   }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -347,7 +352,7 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
           <SizeControls value={size} category={category} categories={categories} presets={presets} businessId={businessId} onApply={(t) => { setSize(t); if (t.doubleSided !== undefined) setDoubleSided(t.doubleSided); }} />
           <p className="text-xs text-muted-foreground" data-testid="new-design-size">Size: {formatSize(size.wValue, size.hValue, size.unit)}{size.unit !== "mm" ? ` (${Number(toMm(size.wValue, size.unit, size.dpi).toFixed(2))} × ${Number(toMm(size.hValue, size.unit, size.dpi).toFixed(2))} mm)` : ""} · {size.dpi} DPI</p>
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Front and back <input type="checkbox" className="size-4" checked={doubleSided} onChange={(e) => setDoubleSided(e.target.checked)} aria-label="Front and back" /></label>
-          <SimpleSelect id="new-design-template" label="Start from" value={template} onChange={(v) => setTemplate(v as TemplateKey)} options={[TEMPLATES.find((t) => t.key === "blank")!, ...TEMPLATES.filter((t) => t.key !== "blank")].map((t) => ({ value: t.key, label: t.label }))} />
+          <SimpleSelect id="new-design-template" label="Start from" value={template} onChange={(v) => setTemplate(v as TemplateKey)} options={[...TEMPLATES.filter((t) => t.key !== "blank"), TEMPLATES.find((t) => t.key === "blank")!].map((t) => ({ value: t.key, label: t.label }))} />
           <label className="flex items-center justify-between rounded-xl border border-border p-3 text-sm">Link my review QR code to start (you can change or remove it) <input type="checkbox" className="size-4" checked={withQr} onChange={(e) => setWithQr(e.target.checked)} aria-label="Link my review QR code" /></label>
         </div>
         <DialogFooter>

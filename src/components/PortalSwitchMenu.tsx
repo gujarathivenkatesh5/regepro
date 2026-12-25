@@ -61,6 +61,9 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
   const q = query.trim().toLowerCase();
 
   const goTo = (href: string) => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setOpen(false);
     setQuery("");
     void navigate({ href });
@@ -177,7 +180,14 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
           if (!next) setQuery("");
         }}
       >
-        <DialogContent className="max-h-[88dvh] max-w-3xl overflow-hidden p-0">
+        <DialogContent
+          className="max-h-[88dvh] max-w-3xl overflow-hidden p-0"
+          onOpenAutoFocus={(e) => {
+            if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+              e.preventDefault();
+            }
+          }}
+        >
           <DialogHeader className="border-b border-border bg-surface-alt px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
               <div>
@@ -202,12 +212,11 @@ export function PortalSwitchMenu({ compact = false }: { compact?: boolean }) {
             <div className="relative mt-3">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                autoFocus
                 aria-label="Filter switch destinations"
                 placeholder="Filter wallets, businesses, portals..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="h-9 bg-card pl-9 text-sm"
+                className="h-9 bg-card pl-9 text-base md:text-sm"
               />
             </div>
           </DialogHeader>

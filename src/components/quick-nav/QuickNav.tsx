@@ -97,6 +97,9 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const openRecord = (h: { public_id: string; entity_type: string; label: string }) => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     remember(h);
     setOpen(false);
     void navigate({ href: recordPath(h.entity_type as EntityType, h.public_id) });
@@ -139,12 +142,19 @@ export function QuickNav({ isAdmin }: { isAdmin: boolean }) {
         </kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl overflow-hidden p-0">
+        <DialogContent
+          className="max-w-2xl overflow-hidden p-0"
+          onOpenAutoFocus={(e) => {
+            if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+              e.preventDefault();
+            }
+          }}
+        >
           <DialogTitle className="sr-only">Quick navigation</DialogTitle>
           <CommandPrimitive shouldFilter={false} className="flex flex-col">
             <div className="flex items-center gap-2 border-b border-border px-3">
               <Search className="h-4 w-4 text-muted-foreground" />
-              <CommandPrimitive.Input value={q} onValueChange={setQ} placeholder="Search records, settings, permissions — or ask a question…" className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+              <CommandPrimitive.Input value={q} onValueChange={setQ} placeholder="Search records, settings, permissions — or ask a question…" className="h-12 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm" />
               {isFetching && <span className="text-xs text-muted-foreground">Searching…</span>}
             </div>
             <CommandPrimitive.List className="max-h-[60vh] overflow-y-auto p-2">

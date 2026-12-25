@@ -415,6 +415,17 @@
   }
 }
 
+/* Prevent iOS Safari / mobile browser forced auto-zoom on focused form fields (<16px),
+   including when Compact density reduces root font-size to 91%. Pinch-to-zoom remains allowed. */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select,
+  [cmdk-input] {
+    font-size: 16px !important;
+  }
+}
+
 @utility glass {
   min-width: 0;
   background-color: var(--color-card);

@@ -175,7 +175,7 @@ function IconPicker({ editing, usage, custom, customSvg, hasOverride, busy, onCl
           <DialogTitle className="flex items-center gap-2"><ItemIcon name={editing.label} categoryId={editing.categoryId} keys={[editing.key]} className="size-5 text-primary" /> {editing.label}</DialogTitle>
           <DialogDescription>Pick the icon for this item. It changes on every screen that shows it.</DialogDescription>
         </DialogHeader>
-        <Input autoFocus placeholder="Search icons (ring, dosa, tooth, car…)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search icons" />
+        <Input placeholder="Search icons (ring, dosa, tooth, car…)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search icons" className="text-base md:text-sm" />
         <div className="grid max-h-[50vh] grid-cols-3 gap-1.5 overflow-y-auto sm:grid-cols-5">
           {customs.map((c) => {
             const svg = customSvg.get(c.key);

@@ -1,10 +1,10 @@
 import { BusinessIdInput, BusinessIdLabel } from "@/components/ids/BusinessIdInput";
 import { isBusinessId, normalizeBusinessIdInput } from "@/lib/business-id";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Eraser, Loader2, Lock, ShieldCheck, Unlock } from "lucide-react";
+import { ChevronDown, Eraser, Loader2, Lock, ShieldCheck, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +19,7 @@ import { aiLogManagementInfo, clearAiLogs, listLegalHolds, releaseLegalHold, set
 import { AI_LOG_CLEANUP_MODES, cleanupRequestError, isProtectedAiLog, retentionDaysValid, type AiLogCleanupMode } from "@/lib/log-rules";
 import { ALWAYS_KEPT } from "@/lib/deletion-rules";
 
-const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const selectCls = "h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-8 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm";
 const ERROR_KINDS = [["auth", "Key / sign-in"], ["rate", "Rate limited"], ["quota", "Quota or budget"], ["timeout", "Timed out"], ["model", "Model problem"], ["server", "Provider server"], ["blocked", "Blocked"], ["cancelled", "Cancelled"], ["other", "Other"]] as const;
 
 /** Data Management → legal holds and the permanent deletion record. Main admin only. */
@@ -46,7 +46,7 @@ export function DataManagementPanel() {
       </SectionCard>
       <SectionCard title="Legal holds" description="A held business, agency or enterprise can't be permanently deleted by anyone until the hold is released.">
         <div className="mb-4 grid gap-2 sm:grid-cols-[160px_1fr_2fr_auto] sm:items-end">
-          <div className="grid gap-1"><Label htmlFor="lh-type">Record type</Label><select id="lh-type" className={selectCls} value={form.entityType} onChange={(e) => setForm({ ...form, entityType: e.target.value as typeof form.entityType })}><option value="business">Business</option><option value="agency">Agency</option><option value="enterprise">Enterprise</option></select></div>
+          <div className="grid content-start gap-1"><Label htmlFor="lh-type">Record type</Label><div className="relative"><select id="lh-type" className={selectCls} value={form.entityType} onChange={(e) => setForm({ ...form, entityType: e.target.value as typeof form.entityType })}><option value="business">Business</option><option value="agency">Agency</option><option value="enterprise">Enterprise</option></select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
           <div className="grid gap-1"><Label htmlFor="lh-id">{form.entityType === "business" ? "Business ID" : "Organization record ID"}</Label>{form.entityType === "business" ? <BusinessIdInput key="biz" id="lh-id" value={form.entityId} onResolve={(id) => { if (id !== form.entityId) setForm((f) => ({ ...f, entityId: id })); }} /> : <Input key="org" id="lh-id" value={form.entityId} onChange={(e) => setForm({ ...form, entityId: e.target.value.trim() })} />}</div>
           <div className="grid gap-1"><Label htmlFor="lh-reason">Reason</Label><Input id="lh-reason" value={form.reason} maxLength={500} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="e.g. Tax enquiry open" /></div>
           <Button variant="glass" disabled={!form.entityId || form.reason.trim().length < 3 || addMut.isPending} onClick={() => addMut.mutate()}>{addMut.isPending ? <Loader2 className="animate-spin" /> : <Lock />} Add hold</Button>
@@ -74,7 +74,7 @@ export function DataManagementPanel() {
 type LogFilters = { from: string; to: string; provider: string; businessId: string; status: "all" | "success" | "failed"; errorKind: string };
 
 /** AI Hub → AI Log Management: one searchable list of every AI request, plus "Clear eligible AI logs now". */
-export function AiLogManagementPanel() {
+export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?: number } = {}) {
   const qc = useQueryClient();
   const logsFn = useServerFn(aiAdminRequestLogs); const infoFn = useServerFn(aiLogManagementInfo); const setupFn = useServerFn(listAiSetup);
   const [filters, setFilters] = useState<LogFilters>({ from: "", to: "", provider: "", businessId: "", status: "all", errorKind: "" });
@@ -88,10 +88,17 @@ export function AiLogManagementPanel() {
     const now = new Date();
     setFilters((f) => ({ ...f, to: now.toISOString().slice(0, 10), from: new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10) }));
   }, [filters.from]);
+  const handledSignal = useRef(0);
   const ready = !!filters.from && !!filters.to && (!filters.businessId || isBusinessId(filters.businessId));
   const logs = useQuery({ queryKey: ["ai-log-mgmt", filters, page], queryFn: () => logsFn({ data: { ...filters, model: "", feature: "", page } }), enabled: ready });
   const info = useQuery({ queryKey: ["ai-log-info"], queryFn: () => infoFn() });
   const setup = useQuery({ queryKey: ["ai-setup"], queryFn: () => setupFn(), retry: false });
+  useEffect(() => {
+    if (openClearSignal > handledSignal.current && info.data?.canDelete) {
+      handledSignal.current = openClearSignal;
+      setClearing(selected.size > 0 ? "selected" : "failed");
+    }
+  }, [openClearSignal, info.data?.canDelete, selected.size]);
   const providers = (setup.data?.providers ?? []).map((p) => String(p["name"]));
   const now = new Date();
   const set = (patch: Partial<LogFilters>) => { setFilters({ ...filters, ...patch }); setPage(0); setSelected(new Set()); };
@@ -107,20 +114,17 @@ export function AiLogManagementPanel() {
       actions={<div className="flex flex-wrap gap-2">
         <Button size="sm" variant="ghost" onClick={() => setHideLogs((v) => !v)}>{hideLogs ? "Show logs" : "Hide logs"}</Button>
         {info.data?.canDelete ? <>
-          <Button size="sm" variant="glass" disabled={!selected.size} onClick={() => setClearing("selected")}><Eraser /> Clear selected ({selected.size})</Button>
-          <select aria-label="Clear eligible AI logs now" className={selectCls} value="" onChange={(e) => e.target.value && setClearing(e.target.value as AiLogCleanupMode)}>
-            <option value="">Clear eligible AI logs now…</option>
-            {AI_LOG_CLEANUP_MODES.filter((m) => m.id !== "selected").map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          <Button size="sm" variant="outline" disabled={!selected.size} onClick={() => setClearing("selected")}><Eraser className="size-4" /> Clear selected ({selected.size})</Button>
+          <Button size="sm" variant="destructive" onClick={() => setClearing(selected.size > 0 ? "selected" : "failed")}><Eraser className="size-4" /> Clear logs</Button>
         </> : null}
       </div>}>
-      <div className="mb-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="grid gap-1"><Label htmlFor="alm-from">From</Label><Input id="alm-from" type="date" value={filters.from} onChange={(e) => set({ from: e.target.value })} /></div>
-        <div className="grid gap-1"><Label htmlFor="alm-to">To</Label><Input id="alm-to" type="date" value={filters.to} onChange={(e) => set({ to: e.target.value })} /></div>
-        <div className="grid gap-1"><Label htmlFor="alm-provider">Provider</Label><select id="alm-provider" className={selectCls} value={filters.provider} onChange={(e) => set({ provider: e.target.value })}><option value="">All providers</option>{providers.map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
-        <div className="grid gap-1"><Label htmlFor="alm-biz">Business ID</Label><BusinessIdInput id="alm-biz" value={filters.businessId} onResolve={(id) => { if (id !== filters.businessId) set({ businessId: id }); }} /></div>
-        <div className="grid gap-1"><Label htmlFor="alm-status">Outcome</Label><select id="alm-status" className={selectCls} value={filters.status} onChange={(e) => set({ status: e.target.value as LogFilters["status"] })}><option value="all">All</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
-        <div className="grid gap-1"><Label htmlFor="alm-err">Error type</Label><select id="alm-err" className={selectCls} value={filters.errorKind} onChange={(e) => set({ errorKind: e.target.value })}><option value="">Any</option>{ERROR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+      <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid content-start gap-1"><Label htmlFor="alm-from">From</Label><Input id="alm-from" type="date" value={filters.from} onChange={(e) => set({ from: e.target.value })} /></div>
+        <div className="grid content-start gap-1"><Label htmlFor="alm-to">To</Label><Input id="alm-to" type="date" value={filters.to} onChange={(e) => set({ to: e.target.value })} /></div>
+        <div className="grid content-start gap-1"><Label htmlFor="alm-provider">Provider</Label><div className="relative"><select id="alm-provider" className={selectCls} value={filters.provider} onChange={(e) => set({ provider: e.target.value })}><option value="">All providers</option>{providers.map((p) => <option key={p} value={p}>{p}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
+        <div className="grid content-start gap-1"><Label htmlFor="alm-biz">Business ID</Label><BusinessIdInput id="alm-biz" value={filters.businessId} onResolve={(id) => { if (id !== filters.businessId) set({ businessId: id }); }} /></div>
+        <div className="grid content-start gap-1"><Label htmlFor="alm-status">Outcome</Label><div className="relative"><select id="alm-status" className={selectCls} value={filters.status} onChange={(e) => set({ status: e.target.value as LogFilters["status"] })}><option value="all">All</option><option value="success">Successful</option><option value="failed">Failed</option></select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
+        <div className="grid content-start gap-1"><Label htmlFor="alm-err">Error type</Label><div className="relative"><select id="alm-err" className={selectCls} value={filters.errorKind} onChange={(e) => set({ errorKind: e.target.value })}><option value="">Any</option>{ERROR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">Successful requests from this month count towards plan usage and can't be cleared until the month ends. Totals are always kept as daily usage summaries. Logs older than {info.data?.retentionDays ?? 90} days are cleared automatically each night.</p>
       {hideLogs ? <p className="text-sm text-muted-foreground">AI request logs hidden from view.</p> : !ready || logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <p className="text-sm text-destructive">{errorMessage(logs.error)}</p> : !rows.length ? <p className="text-sm text-muted-foreground">No AI requests match these filters.</p> : (
@@ -153,7 +157,23 @@ export function AiLogManagementPanel() {
             <tbody>{info.data.runs.map((r) => <tr key={r.id} className="border-t border-border"><td className="whitespace-nowrap py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="text-xs">{AI_LOG_CLEANUP_MODES.find((m) => m.id === r.mode)?.label ?? (r.mode === "retention" ? "Automatic retention" : r.mode)}</td><td>{r.deleted_count}</td><td>{r.protected_count}</td><td className="text-xs text-muted-foreground">{r.reason}</td></tr>)}</tbody></table></div>
         )}
       </div>
-      {clearing && <ClearAiLogsDialog mode={clearing} filters={filters} ids={[...selected]} onClose={() => setClearing(null)} onDone={() => { setSelected(new Set()); void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] }); void qc.invalidateQueries({ queryKey: ["ai-log-info"] }); void qc.invalidateQueries({ queryKey: ["ai-request-logs"] }); }} />}
+      {clearing && (
+        <ClearAiLogsDialog
+          initialMode={clearing}
+          filters={filters}
+          ids={[...selected]}
+          onClose={() => setClearing(null)}
+          onDone={() => {
+            setSelected(new Set());
+            void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
+            void qc.invalidateQueries({ queryKey: ["ai-log-info"] });
+            void qc.invalidateQueries({ queryKey: ["ai-request-logs"] });
+            void qc.invalidateQueries({ queryKey: ["ai-usage-summary"] });
+            void qc.invalidateQueries({ queryKey: ["ai-hub-overview"] });
+            void qc.invalidateQueries({ queryKey: ["ai-diagnostics"] });
+          }}
+        />
+      )}
     </SectionCard>
   );
 }
@@ -172,8 +192,9 @@ function RetentionEditor({ days }: { days: number }) {
   );
 }
 
-function ClearAiLogsDialog({ mode, filters, ids, onClose, onDone }: { mode: AiLogCleanupMode; filters: LogFilters; ids: number[]; onClose: () => void; onDone: () => void }) {
+function ClearAiLogsDialog({ initialMode, filters, ids, onClose, onDone }: { initialMode: AiLogCleanupMode; filters: LogFilters; ids: number[]; onClose: () => void; onDone: () => void }) {
   const run = useServerFn(clearAiLogs);
+  const [mode, setMode] = useState<AiLogCleanupMode>(initialMode);
   const [reason, setReason] = useState("");
   const [from, setFrom] = useState(filters.from); const [to, setTo] = useState(filters.to);
   const def = AI_LOG_CLEANUP_MODES.find((m) => m.id === mode)!;
@@ -187,15 +208,34 @@ function ClearAiLogsDialog({ mode, filters, ids, onClose, onDone }: { mode: AiLo
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <DialogTitle>Clear eligible AI logs now</DialogTitle>
           <DialogDescription>{def.label}{mode === "selected" ? `: ${ids.length} row(s)` : ""}{scope ? ` · only ${scope}` : ""}. Usage totals, billing records and the security log are kept. This can't be undone.</DialogDescription>
         </DialogHeader>
+        <div className="grid gap-1">
+          <Label htmlFor="cl-mode">What to clear</Label>
+          <div className="relative">
+            <select
+              id="cl-mode"
+              aria-label="What to clear"
+              className={selectCls}
+              value={mode}
+              onChange={(e) => setMode(e.target.value as AiLogCleanupMode)}
+            >
+              {AI_LOG_CLEANUP_MODES.filter((m) => m.id !== "selected" || ids.length > 0).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id === "selected" ? `Selected rows (${ids.length})` : m.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          </div>
+        </div>
         {def.needsRange && <div className="grid grid-cols-2 gap-2"><div className="grid gap-1"><Label htmlFor="cl-from">From</Label><Input id="cl-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="grid gap-1"><Label htmlFor="cl-to">To</Label><Input id="cl-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>}
         <div className="grid gap-1"><Label htmlFor="cl-reason">Reason (kept in the cleanup history)</Label><Input id="cl-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Remove old test runs" /></div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="destructive" disabled={!!err || mut.isPending} title={err ?? undefined} onClick={() => mut.mutate()}>{mut.isPending ? <Loader2 className="animate-spin" /> : <Eraser />} Clear now</Button>
+          <Button variant="destructive" disabled={!!err || mut.isPending} title={err ?? undefined} onClick={() => mut.mutate()}>{mut.isPending ? <Loader2 className="animate-spin" /> : <Eraser className="size-4" />} Clear now</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

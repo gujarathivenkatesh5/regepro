@@ -57,6 +57,16 @@ import {
 
 type DeliveryChannel = "in_app" | "email" | "web_push" | "sms" | "whatsapp";
 
+const CHANNEL_LABELS: Record<string, string> = {
+  in_app: "In-app",
+  email: "Email",
+  web_push: "Web Push",
+  sms: "SMS",
+  whatsapp: "WhatsApp",
+  apple_wallet: "Apple Wallet",
+  google_wallet: "Google Wallet",
+};
+
 const DELIVERY_CHANNELS: Array<{ key: DeliveryChannel; label: string }> = [
   { key: "in_app", label: "In-app" },
   { key: "email", label: "Email" },
@@ -2093,7 +2103,7 @@ export function FootfallGrowthEngine({
                   key={ch}
                   className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs"
                 >
-                  <span className="capitalize font-medium">{ch.replace(/_/g, " ")}</span>
+                  <span className="font-medium">{CHANNEL_LABELS[ch] ?? ch.replace(/_/g, " ")}</span>
                   <Badge variant={info.configured ? "default" : "outline"}>
                     {info.configured ? "Ready" : "Optional"}
                   </Badge>

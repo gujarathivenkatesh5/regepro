@@ -64,6 +64,33 @@ else
   NODE_ENV=development npm install --include=dev --legacy-peer-deps --no-audit --no-fund
 fi
 
+# Auto-provision Web Push VAPID keys once if missing/empty in /etc/reviewgeniepro/.env (never overwrites a valid pair)
+if [[ -z "${VAPID_PUBLIC_KEY:-}" || -z "${VAPID_PRIVATE_KEY:-}" ]]; then
+  echo "[deploy] Provisioning Web Push VAPID keys in ${ENV_FILE}..."
+  VAPID_JSON="$(node --input-type=module -e 'import { generateVAPIDKeys } from "web-push"; console.log(JSON.stringify(generateVAPIDKeys()));' 2>/dev/null || node -e 'const wp=require("web-push"); console.log(JSON.stringify(wp.generateVAPIDKeys()));' 2>/dev/null || true)"
+  if [[ -n "${VAPID_JSON}" ]]; then
+    V_PUB="$(node -e 'const k=JSON.parse(process.argv[1]); process.stdout.write(k.publicKey || "");' "${VAPID_JSON}")"
+    V_PRIV="$(node -e 'const k=JSON.parse(process.argv[1]); process.stdout.write(k.privateKey || "");' "${VAPID_JSON}")"
+    if [[ -n "${V_PUB}" && -n "${V_PRIV}" ]]; then
+      sed -i '/^VAPID_PUBLIC_KEY=/d;/^VAPID_PRIVATE_KEY=/d' "${ENV_FILE}"
+      printf '\nVAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n' "${V_PUB}" "${V_PRIV}" >> "${ENV_FILE}"
+      if ! grep -q '^VAPID_SUBJECT=[^[:space:]]' "${ENV_FILE}"; then
+        sed -i '/^VAPID_SUBJECT=/d' "${ENV_FILE}"
+        printf 'VAPID_SUBJECT=mailto:hello@reviewgeniepro.in\n' >> "${ENV_FILE}"
+      fi
+      chown root:rgp "${ENV_FILE}" 2>/dev/null || true
+      chmod 640 "${ENV_FILE}" 2>/dev/null || true
+      set -a
+      # shellcheck disable=SC1090
+      source "${ENV_FILE}"
+      set +a
+      echo "[deploy] Web Push VAPID keys provisioned (not printed)."
+    fi
+  else
+    echo "[deploy] WARNING: web-push unavailable; skipped automatic VAPID provisioning." >&2
+  fi
+fi
+
 echo "[deploy] 4/7 Running type checks and building web + worker..."
 npx tsc --noEmit
 npx tsc -p tsconfig.worker.json --noEmit

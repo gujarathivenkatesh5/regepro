@@ -152,6 +152,7 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
+import { contrastRatio } from "@/lib/theme";
 import type { BrandIconStyle, SocialBrandIconDef } from "@/lib/brand-icon-registry";
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -369,13 +370,25 @@ export function BrandIcon({
           ? "bg-muted text-foreground border border-border"
           : isOutline
             ? "bg-transparent border-2 text-foreground"
-            : "text-white"
+            : ""
       } ${className}`}
       style={
         isGradient
-          ? { backgroundImage: `linear-gradient(135deg, ${accentFrom}, ${accentTo})` }
+          ? {
+              backgroundImage: `linear-gradient(135deg, ${accentFrom}, ${accentTo})`,
+              color:
+                contrastRatio(accentFrom, "#ffffff") >= contrastRatio(accentFrom, "#111318")
+                  ? "#ffffff"
+                  : "#111318",
+            }
           : style === "filled"
-            ? { backgroundColor: accentFrom }
+            ? {
+                backgroundColor: accentFrom,
+                color:
+                  contrastRatio(accentFrom, "#ffffff") >= contrastRatio(accentFrom, "#111318")
+                    ? "#ffffff"
+                    : "#111318",
+              }
             : isOutline
               ? { borderColor: accentFrom, color: accentFrom }
               : undefined
@@ -404,8 +417,14 @@ export function SocialBrandBadge({
       role="img"
       aria-label={brand.label}
       title={`${brand.label} — ${brand.note}`}
-      className={`inline-flex shrink-0 items-center justify-center font-bold tracking-tight text-white shadow-sm ${dim} ${shape}`}
-      style={{ backgroundImage: `linear-gradient(135deg, ${brand.accentFrom}, ${brand.accentTo})` }}
+      className={`inline-flex shrink-0 items-center justify-center font-bold tracking-tight shadow-sm ${dim} ${shape}`}
+      style={{
+        backgroundImage: `linear-gradient(135deg, ${brand.accentFrom}, ${brand.accentTo})`,
+        color:
+          contrastRatio(brand.accentFrom, "#ffffff") >= contrastRatio(brand.accentFrom, "#111318")
+            ? "#ffffff"
+            : "#111318",
+      }}
     >
       {brand.monogram}
     </span>

@@ -36,7 +36,7 @@ function applyToDocument(a: Appearance): "light" | "dark" {
   root.classList.toggle("light", mode === "light");
   root.style.colorScheme = mode;
   for (const [k, v] of Object.entries(appearanceAttrs(a))) root.setAttribute(`data-${k}`, v);
-  const vars = customColorVars(a.custom);
+  const vars = customColorVars(a.custom, a.sidebar, mode);
   for (const name of appliedVarNames) if (!(name in vars)) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   appliedVarNames = Object.keys(vars);
@@ -45,8 +45,20 @@ function applyToDocument(a: Appearance): "light" | "dark" {
 
 function storeLocally(a: Appearance) {
   try {
+    const varsLight = customColorVars(a.custom, a.sidebar, "light");
+    const varsDark = customColorVars(a.custom, a.sidebar, "dark");
+    const mode = resolveMode(a.mode, systemDark());
     localStorage.setItem(STORAGE_KEY, JSON.stringify(a));
-    localStorage.setItem(BOOT_KEY, JSON.stringify({ mode: a.mode, attrs: appearanceAttrs(a), vars: customColorVars(a.custom) }));
+    localStorage.setItem(
+      BOOT_KEY,
+      JSON.stringify({
+        mode: a.mode,
+        attrs: appearanceAttrs(a),
+        vars: mode === "dark" ? varsDark : varsLight,
+        varsLight,
+        varsDark,
+      }),
+    );
   } catch {
     // Private browsing / storage full: the theme still applies for this visit.
   }

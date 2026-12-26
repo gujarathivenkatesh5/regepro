@@ -11,7 +11,7 @@ import {
   themeToCssVars,
   validateThemeImport,
 } from "@/lib/theme-catalog";
-import { businessThemeHeadScripts } from "@/lib/theme";
+import { adaptCustomColorsForMode, businessThemeHeadScripts, contrastRatio, readableHexOn } from "@/lib/theme";
 
 describe("Enterprise Global Theme Catalog", () => {
   it("contains all 120 built-in themes across all 7 collections with unique IDs", () => {
@@ -22,9 +22,24 @@ describe("Enterprise Global Theme Catalog", () => {
     }
   });
 
-  it("ensures every built-in theme satisfies WCAG 2.2 AA foreground/card contrast (>= 4.5:1)", () => {
+  it("ensures every built-in theme satisfies WCAG 2.2 AA contrast (>= 4.5:1) across native and adapted light/dark modes", () => {
     for (const t of THEME_CATALOG) {
-      expect(themeContrastScore(t.tokens), `${t.name} (${t.id})`).toBeGreaterThanOrEqual(4.5);
+      const c = t.tokens.colors;
+      expect(themeContrastScore(t.tokens), `${t.id} fg/card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.foreground, c.background), `${t.id} fg/bg`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.primary, c.card), `${t.id} primary/card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.primary, c.background), `${t.id} primary/bg`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(readableHexOn(c.primary), c.primary), `${t.id} btnFg/primary`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(readableHexOn(c.accent), c.accent), `${t.id} accentFg/accent`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(readableHexOn(c.secondary), c.secondary), `${t.id} secFg/secondary`).toBeGreaterThanOrEqual(4.5);
+
+      // Flipping every theme to the opposite Light/Dark mode must remain WCAG AA readable.
+      const flippedMode = t.mode === "dark" ? "light" : "dark";
+      const alt = adaptCustomColorsForMode(c, flippedMode);
+      expect(contrastRatio(alt.foreground!, alt.background!), `${t.id} ${flippedMode} fg/bg`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(alt.foreground!, alt.card!), `${t.id} ${flippedMode} fg/card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(alt.primary!, alt.card!), `${t.id} ${flippedMode} primary/card`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(readableHexOn(alt.primary!), alt.primary!), `${t.id} ${flippedMode} btnFg/primary`).toBeGreaterThanOrEqual(4.5);
     }
   });
 

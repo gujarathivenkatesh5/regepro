@@ -123,24 +123,127 @@ export function contrastRatio(a: string, b: string): number {
 
 const DARK_TEXT = "oklch(0.17 0.02 255)";
 const LIGHT_TEXT = "oklch(0.98 0.005 255)";
-/** Text colour that stays readable on the given background. */
-export function readableTextOn(hex: string): string {
-  return contrastRatio(hex, "#ffffff") >= contrastRatio(hex, "#111318") ? LIGHT_TEXT : DARK_TEXT;
+const DARK_INK_HEX = "#111318";
+const LIGHT_INK_HEX = "#ffffff";
+
+/** Blends two #rrggbb colours linearly in sRGB space (t=0 -> a, t=1 -> b). */
+export function mixHex(a: string, b: string, t: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  const k = Math.max(0, Math.min(1, t));
+  const ch = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  const hex2 = (n: number) => clamp(n).toString(16).padStart(2, "0");
+  return `#${hex2(ch(a, 1) + (ch(b, 1) - ch(a, 1)) * k)}${hex2(ch(a, 3) + (ch(b, 3) - ch(a, 3)) * k)}${hex2(ch(a, 5) + (ch(b, 5) - ch(a, 5)) * k)}`;
 }
 
-/** CSS variables set inline for the person's own colours; they override the palette in both modes. */
-export function customColorVars(custom: CustomColors): Record<string, string> {
+/** Returns the #rrggbb ink (#ffffff or #111318) with stronger WCAG contrast against `hex`. */
+export function readableHexOn(hex: string): string {
+  return contrastRatio(hex, LIGHT_INK_HEX) >= contrastRatio(hex, DARK_INK_HEX)
+    ? LIGHT_INK_HEX
+    : DARK_INK_HEX;
+}
+
+/** Text colour that stays readable on the given background. */
+export function readableTextOn(hex: string): string {
+  return readableHexOn(hex) === LIGHT_INK_HEX ? LIGHT_TEXT : DARK_TEXT;
+}
+
+/** Nudges `fg` toward `target` (#ffffff or #111318) until contrast against `bg` hits `minRatio`. */
+export function ensureReadableHex(fg: string, bg: string, minRatio = 4.5): string {
+  if (!HEX.test(fg) || !HEX.test(bg)) return fg;
+  if (contrastRatio(fg, bg) >= minRatio) return fg;
+  const target = readableHexOn(bg);
+  for (let step = 1; step <= 20; step++) {
+    const cand = mixHex(fg, target, step / 20);
+    if (contrastRatio(cand, bg) >= minRatio) return cand;
+  }
+  return target;
+}
+
+/** Determines true light/dark mode from custom background/card luminance so CSS tokens and color-scheme never clash. */
+export function effectiveModeForCustom(
+  fallbackMode: "light" | "dark",
+  custom?: CustomColors | null,
+): "light" | "dark" {
+  const ref = custom?.background ?? custom?.card;
+  if (ref && HEX.test(ref)) return luminance(ref) < 0.35 ? "dark" : "light";
+  return fallbackMode;
+}
+
+/** Adapts a custom palette (e.g. a Studio theme) cleanly into the requested Light or Dark mode, preserving brand identity. */
+export function adaptCustomColorsForMode(
+  custom: CustomColors,
+  targetMode: "light" | "dark",
+): CustomColors {
+  const ref = custom.background ?? custom.card;
+  if (!ref || !HEX.test(ref)) return custom;
+  const srcIsDark = luminance(ref) < 0.35;
+  const wantDark = targetMode === "dark";
+  if (srcIsDark === wantDark) return custom;
+
+  const brandSeed = custom.primary && HEX.test(custom.primary) ? custom.primary : wantDark ? "#818cf8" : "#4f46e5";
+  const background = wantDark ? mixHex("#0b0f19", brandSeed, 0.06) : mixHex("#f8fafc", brandSeed, 0.035);
+  const card = wantDark ? mixHex("#141926", brandSeed, 0.075) : "#ffffff";
+  const foreground = wantDark ? mixHex("#f1f5f9", brandSeed, 0.04) : mixHex("#0f172a", brandSeed, 0.05);
+  const border = mixHex(card, foreground, wantDark ? 0.18 : 0.15);
+  const primary = ensureReadableHex(brandSeed, card, 4.5);
+  const accent = wantDark ? mixHex(card, brandSeed, 0.24) : mixHex("#ffffff", brandSeed, 0.12);
+  const secondary = mixHex(card, foreground, wantDark ? 0.14 : 0.08);
+  return {
+    ...custom,
+    primary,
+    secondary,
+    accent,
+    background,
+    card,
+    foreground,
+    border,
+  };
+}
+
+/** CSS variables set inline for the person's own colours; derives complete accessible surface, muted, sidebar, and status tokens. */
+export function customColorVars(
+  rawCustom: CustomColors,
+  sidebarStyle?: SidebarStyle,
+  targetMode?: "light" | "dark",
+): Record<string, string> {
+  const custom = targetMode ? adaptCustomColorsForMode(rawCustom, targetMode) : rawCustom;
   const vars: Record<string, string> = {};
   const col = (k: CustomKey) => (custom[k] ? hexToOklch(custom[k]) : null);
+  const bgHex = custom.background && HEX.test(custom.background) ? custom.background : null;
+  const cardHex = custom.card && HEX.test(custom.card) ? custom.card : null;
+  const surfaceRef = bgHex ?? cardHex;
+  const isDark = surfaceRef ? luminance(surfaceRef) < 0.35 : targetMode ? targetMode === "dark" : null;
+
   const p = col("primary");
   if (p && custom.primary) {
     const fg = readableTextOn(custom.primary);
-    Object.assign(vars, { "--primary": p, "--primary-foreground": fg, "--ring": p, "--sidebar-primary": p, "--sidebar-primary-foreground": fg, "--chart-1": p, "--gradient-brand": `linear-gradient(120deg, ${p}, ${p})` });
+    const hoverTarget = isDark === true ? "#ffffff" : isDark === false ? "#000000" : readableHexOn(custom.primary) === "#ffffff" ? "#000000" : "#ffffff";
+    const brand2 = hexToOklch(mixHex(custom.primary, hoverTarget, 0.14)) ?? p;
+    Object.assign(vars, {
+      "--primary": p,
+      "--primary-foreground": fg,
+      "--brand-2": brand2,
+      "--ring": p,
+      "--sidebar-primary": p,
+      "--sidebar-primary-foreground": fg,
+      "--chart-1": p,
+      "--gradient-brand": `linear-gradient(120deg, ${p}, ${brand2})`,
+    });
   }
   const s = col("secondary");
-  if (s && custom.secondary) Object.assign(vars, { "--secondary": s, "--secondary-foreground": readableTextOn(custom.secondary) });
+  if (s && custom.secondary) {
+    Object.assign(vars, { "--secondary": s, "--secondary-foreground": readableTextOn(custom.secondary) });
+  }
   const a = col("accent");
-  if (a && custom.accent) Object.assign(vars, { "--accent": a, "--accent-foreground": readableTextOn(custom.accent), "--sidebar-accent": a, "--sidebar-accent-foreground": readableTextOn(custom.accent) });
+  if (a && custom.accent) {
+    const afg = readableTextOn(custom.accent);
+    Object.assign(vars, {
+      "--accent": a,
+      "--accent-foreground": afg,
+      "--sidebar-accent": a,
+      "--sidebar-accent-foreground": afg,
+    });
+  }
   const bg = col("background");
   if (bg && custom.background) {
     vars["--background"] = bg;
@@ -158,6 +261,134 @@ export function customColorVars(custom: CustomColors): Record<string, string> {
   if (fg) Object.assign(vars, { "--foreground": fg, "--card-foreground": fg, "--popover-foreground": fg });
   const border = col("border");
   if (border) Object.assign(vars, { "--border": border, "--input": border, "--sidebar-border": border });
+
+  // When a full surface palette (background/card) is provided, derive every supporting surface,
+  // muted ink, sidebar, and status token so nothing can stay stuck in the opposite mode.
+  if (surfaceRef && isDark !== null) {
+    const baseBg = bgHex ?? mixHex(surfaceRef, isDark ? "#000000" : "#808080", 0.04);
+    const baseCard = cardHex ?? mixHex(surfaceRef, isDark ? "#ffffff" : "#ffffff", isDark ? 0.06 : 0);
+    const baseFg =
+      custom.foreground && HEX.test(custom.foreground)
+        ? custom.foreground
+        : readableHexOn(baseCard);
+
+    const surfaceAltHex = mixHex(baseBg, isDark ? "#ffffff" : "#000000", isDark ? 0.04 : 0.035);
+    const surfaceContainerHex = mixHex(baseCard, isDark ? "#ffffff" : "#000000", isDark ? 0.055 : 0.05);
+    const surfaceHighHex = mixHex(baseCard, isDark ? "#ffffff" : "#000000", isDark ? 0.1 : 0.085);
+    const mutedHex = surfaceAltHex;
+    const rawMutedFg = mixHex(baseFg, baseCard, isDark ? 0.28 : 0.32);
+    const mutedFgOnCard = ensureReadableHex(rawMutedFg, baseCard, 4.5);
+    const mutedFgHex = ensureReadableHex(mutedFgOnCard, baseBg, 4.5);
+
+    const setOklch = (name: string, hex: string) => {
+      const o = hexToOklch(hex);
+      if (o) vars[name] = o;
+    };
+
+    setOklch("--surface-alt", surfaceAltHex);
+    setOklch("--surface-container", surfaceContainerHex);
+    setOklch("--surface-high", surfaceHighHex);
+    setOklch("--muted", mutedHex);
+    setOklch("--muted-foreground", mutedFgHex);
+
+    if (!custom.border) {
+      const derivedBorder = mixHex(baseCard, baseFg, isDark ? 0.18 : 0.16);
+      setOklch("--border", derivedBorder);
+      setOklch("--input", derivedBorder);
+      setOklch("--sidebar-border", derivedBorder);
+    }
+
+    // Semantic status tokens matched to the actual surface luminance
+    if (isDark) {
+      Object.assign(vars, {
+        "--destructive": "oklch(0.76 0.15 24)",
+        "--destructive-foreground": "oklch(0.18 0.06 24)",
+        "--success": "oklch(0.78 0.145 162)",
+        "--success-foreground": "oklch(0.18 0.05 162)",
+        "--warning": "oklch(0.83 0.15 78)",
+        "--warning-foreground": "oklch(0.20 0.05 78)",
+        "--success-container": "oklch(0.24 0.05 162)",
+        "--warning-container": "oklch(0.27 0.06 72)",
+        "--destructive-container": "oklch(0.26 0.08 22)",
+        "--star": "oklch(0.84 0.16 82)",
+      });
+    } else {
+      Object.assign(vars, {
+        "--destructive": "oklch(0.506 0.193 27.7)",
+        "--destructive-foreground": "oklch(1 0 0)",
+        "--success": "oklch(0.45 0.105 164.0)",
+        "--success-foreground": "oklch(1 0 0)",
+        "--warning": "oklch(0.45 0.125 46.2)",
+        "--warning-foreground": "oklch(1 0 0)",
+        "--success-container": "oklch(0.95 0.051 163.1)",
+        "--warning-container": "oklch(0.962 0.058 95.6)",
+        "--destructive-container": "oklch(0.925 0.045 25.2)",
+        "--star": "oklch(0.72 0.16 78)",
+      });
+    }
+
+    if (custom.primary && HEX.test(custom.primary)) {
+      const adjPrimary = ensureReadableHex(custom.primary, baseCard, 4.5);
+      const infoHex = adjPrimary;
+      const infoContainerHex = mixHex(baseCard, custom.primary, isDark ? 0.22 : 0.12);
+      setOklch("--info", infoHex);
+      vars["--info-foreground"] = readableTextOn(infoHex);
+      setOklch("--info-container", infoContainerHex);
+      setOklch("--primary", adjPrimary);
+      vars["--primary-foreground"] = readableTextOn(adjPrimary);
+      vars["--sidebar-primary"] = vars["--primary"]!;
+      vars["--sidebar-primary-foreground"] = vars["--primary-foreground"]!;
+      vars["--ring"] = vars["--primary"]!;
+      vars["--sidebar-ring"] = vars["--primary"]!;
+      vars["--chart-1"] = vars["--primary"]!;
+      setOklch("--brand-2", mixHex(adjPrimary, isDark ? "#ffffff" : "#000000", 0.14));
+      vars["--gradient-brand"] = `linear-gradient(120deg, ${vars["--primary"]}, ${vars["--brand-2"]})`;
+    }
+
+    // Sidebar tokens synchronized with sidebarStyle and surface luminance
+    if (sidebarStyle === "plain") {
+      setOklch("--sidebar", baseCard);
+      setOklch("--sidebar-foreground", baseFg);
+      setOklch("--sidebar-accent", surfaceAltHex);
+      setOklch("--sidebar-accent-foreground", baseFg);
+    } else if (sidebarStyle === "brand" && custom.primary && HEX.test(custom.primary)) {
+      const brandSbHex = mixHex(custom.primary, "#000000", isDark ? 0.55 : 0.35);
+      const brandSbFg = readableHexOn(brandSbHex);
+      const brandAccentHex = mixHex(brandSbHex, brandSbFg, 0.18);
+      setOklch("--sidebar", brandSbHex);
+      setOklch("--sidebar-foreground", brandSbFg);
+      setOklch("--sidebar-accent", brandAccentHex);
+      setOklch("--sidebar-accent-foreground", readableHexOn(brandAccentHex));
+      setOklch("--sidebar-border", mixHex(brandSbHex, brandSbFg, 0.18));
+    } else {
+      setOklch("--sidebar", surfaceAltHex);
+      setOklch("--sidebar-foreground", baseFg);
+      if (custom.accent && HEX.test(custom.accent)) {
+        const safeAccentFg = ensureReadableHex(readableHexOn(custom.accent), custom.accent, 4.5);
+        setOklch("--sidebar-accent", custom.accent);
+        setOklch("--sidebar-accent-foreground", safeAccentFg);
+      } else {
+        setOklch("--sidebar-accent", surfaceContainerHex);
+        setOklch("--sidebar-accent-foreground", baseFg);
+      }
+    }
+  } else if (sidebarStyle === "brand" && custom.primary && HEX.test(custom.primary)) {
+    const brandSbHex = mixHex(custom.primary, "#000000", 0.42);
+    const brandSbFg = readableHexOn(brandSbHex);
+    const brandAccentHex = mixHex(brandSbHex, brandSbFg, 0.18);
+    const oSb = hexToOklch(brandSbHex);
+    const oFg = hexToOklch(brandSbFg);
+    const oAc = hexToOklch(brandAccentHex);
+    const oBd = hexToOklch(mixHex(brandSbHex, brandSbFg, 0.18));
+    if (oSb) vars["--sidebar"] = oSb;
+    if (oFg) vars["--sidebar-foreground"] = oFg;
+    if (oAc) {
+      vars["--sidebar-accent"] = oAc;
+      vars["--sidebar-accent-foreground"] = readableTextOn(brandAccentHex);
+    }
+    if (oBd) vars["--sidebar-border"] = oBd;
+  }
+
   return vars;
 }
 
@@ -177,7 +408,7 @@ export function contrastWarning(custom: CustomColors): string | null {
 }
 
 /** Tiny script run in <head> before the page paints, so a saved theme never flashes the wrong colours. */
-export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);for(var v in s.vars)d.style.setProperty(v,s.vars[v]);}}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);var vs=(k?s.varsDark:s.varsLight)||s.vars;for(var v in vs)d.style.setProperty(v,vs[v]);}}catch(e){}})();`;
 
 export type BusinessThemeChoice = {
   palette: PaletteId | (string & {});
@@ -190,7 +421,7 @@ export type BusinessThemeChoice = {
 /** Synchronous <head> script for SSR business pages so the owner/admin theme (including Enterprise Studio tokens) paints on frame 0 with no flash. */
 export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefined) {
   if (!bt) return [];
-  const vars = bt.custom ? customColorVars(bt.custom) : {};
+  const vars = bt.custom ? customColorVars(bt.custom, bt.sidebar, bt.mode) : {};
   const attrs: Record<string, string> = { palette: bt.palette };
   if (bt.radius) attrs["radius"] = bt.radius;
   if (bt.sidebar) attrs["sidebar"] = bt.sidebar;

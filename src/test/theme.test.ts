@@ -43,6 +43,53 @@ describe("appearance rules", () => {
     expect(customColorVars({ primary: "#ffff00" })["--primary-foreground"]).toContain("0.17");
     expect(customColorVars({ primary: "#1e3a8a" })["--primary-foreground"]).toContain("0.98");
     expect(customColorVars({})).toEqual({});
+    // Primary-only overrides must not clobber host page surfaces.
+    expect(customColorVars({ primary: "#1e3a8a" })["--surface-alt"]).toBeUndefined();
+    expect(customColorVars({ primary: "#1e3a8a" })["--muted-foreground"]).toBeUndefined();
+  });
+
+  it("derives coherent surface, muted, sidebar, and status tokens for full palettes and adapts light/dark cleanly", () => {
+    const darkFromLight = customColorVars(
+      {
+        primary: "#2563eb",
+        secondary: "#1e3a8a",
+        accent: "#dbeafe",
+        background: "#f8fafc",
+        card: "#ffffff",
+        foreground: "#0f172a",
+        border: "#e2e8f0",
+      },
+      "brand",
+      "dark",
+    );
+    expect(darkFromLight["--surface-alt"]).toContain("oklch(");
+    expect(darkFromLight["--muted-foreground"]).toContain("oklch(");
+    expect(darkFromLight["--brand-2"]).toContain("oklch(");
+    expect(darkFromLight["--sidebar"]).toContain("oklch(");
+    expect(darkFromLight["--sidebar-foreground"]).toContain("oklch(");
+    expect(darkFromLight["--destructive"]).toContain("oklch(");
+    expect(darkFromLight["--success"]).toContain("oklch(");
+    expect(darkFromLight["--warning"]).toContain("oklch(");
+    expect(darkFromLight["--info"]).toContain("oklch(");
+    // Adapted dark background must be genuinely dark (L < 0.3).
+    const darkBgL = parseFloat(darkFromLight["--background"]!.match(/oklch\(([0-9.]+)/)![1]!);
+    expect(darkBgL).toBeLessThan(0.3);
+
+    const lightFromDark = customColorVars(
+      {
+        primary: "#60a5fa",
+        secondary: "#1e293b",
+        accent: "#172554",
+        background: "#000000",
+        card: "#0e0e11",
+        foreground: "#f8fafc",
+        border: "#26262b",
+      },
+      "tinted",
+      "light",
+    );
+    const lightBgL = parseFloat(lightFromDark["--background"]!.match(/oklch\(([0-9.]+)/)![1]!);
+    expect(lightBgL).toBeGreaterThan(0.9);
   });
 
   it("warns when chosen text and background are hard to read", () => {

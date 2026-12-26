@@ -188,10 +188,10 @@ export function LandingView({ business, page, customLinks = [], preview, onTrack
                 : undefined
             }
           >
-            {bg && overlay !== "none" && (
+            {bg && (
               <div
                 aria-hidden
-                className={`absolute inset-0 ${overlay === "strong" ? "bg-black/65" : "bg-black/45"}`}
+                className={`absolute inset-0 ${overlay === "strong" ? "bg-black/65" : overlay === "none" ? "bg-black/30" : "bg-black/45"}`}
               />
             )}
             <div className={`relative z-10 ${left ? "max-w-2xl" : "mx-auto max-w-3xl"}`}>

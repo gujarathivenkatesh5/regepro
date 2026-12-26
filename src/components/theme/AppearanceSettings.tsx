@@ -30,9 +30,10 @@ const CUSTOM_LABELS: Record<CustomKey, string> = {
   border: "Borders",
 };
 
-const CUSTOM_PRESETS: { label: string; custom: Partial<Record<CustomKey, string>> }[] = [
+const CUSTOM_PRESETS: { label: string; mode: "light" | "dark"; custom: Partial<Record<CustomKey, string>> }[] = [
   {
     label: "Midnight Gold",
+    mode: "dark",
     custom: {
       primary: "#eab308",
       background: "#0b1120",
@@ -43,6 +44,7 @@ const CUSTOM_PRESETS: { label: string; custom: Partial<Record<CustomKey, string>
   },
   {
     label: "Warm Paper",
+    mode: "light",
     custom: {
       primary: "#b45309",
       background: "#faf7f2",
@@ -53,6 +55,7 @@ const CUSTOM_PRESETS: { label: string; custom: Partial<Record<CustomKey, string>
   },
   {
     label: "High Contrast Dark",
+    mode: "dark",
     custom: {
       primary: "#38bdf8",
       background: "#05070b",
@@ -63,6 +66,7 @@ const CUSTOM_PRESETS: { label: string; custom: Partial<Record<CustomKey, string>
   },
   {
     label: "Crisp Daylight",
+    mode: "light",
     custom: {
       primary: "#2563eb",
       background: "#f8fafc",
@@ -286,7 +290,7 @@ export function AppearanceSettings() {
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => apply({ custom: preset.custom })}
+              onClick={() => apply({ mode: preset.mode, custom: preset.custom })}
             >
               {preset.label}
             </Button>

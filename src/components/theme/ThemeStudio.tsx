@@ -516,7 +516,11 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                     className="mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold"
                     style={{
                       background: tokens.colors.primary,
-                      color: contrastRatio(tokens.colors.primary, "#ffffff") >= 4.5 ? "#ffffff" : "#0b1120",
+                      color:
+                        contrastRatio(tokens.colors.primary, "#ffffff") >=
+                        contrastRatio(tokens.colors.primary, "#111318")
+                          ? "#ffffff"
+                          : "#111318",
                     }}
                   >
                     Primary Action
@@ -537,9 +541,10 @@ export function ThemeStudio({ businessId }: { businessId: string }) {
                             ? {
                                 background: tokens.colors.primary,
                                 color:
-                                  contrastRatio(tokens.colors.primary, "#ffffff") >= 4.5
+                                  contrastRatio(tokens.colors.primary, "#ffffff") >=
+                                  contrastRatio(tokens.colors.primary, "#111318")
                                     ? "#ffffff"
-                                    : "#0b1120",
+                                    : "#111318",
                               }
                             : { border: `1px solid ${tokens.colors.border}` }
                         }

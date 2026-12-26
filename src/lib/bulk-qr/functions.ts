@@ -9,6 +9,7 @@ import { readAllPages } from "../complete-read";
 import { registrationSchema, type Invitation, type BulkBrand, type BulkProfile } from "./rules";
 import { CATALOG } from "../catalog";
 import { requirePerm, type RpcClient } from "../admin-perms.server";
+import { chunkIds } from "../chunk";
 import type { PlatformPermission } from "../platform-admin";
 import type { LocationSearchResult } from "../business-location";
 
@@ -105,7 +106,7 @@ export const bulkAdminUpdate = createServerFn({ method: "POST" }).middleware([re
   const perm: PlatformPermission[] = data.kind==="campaign"?["bulk.campaigns.manage","bulk.pause"]:data.kind==="inventory"?["bulk.pause"]:data.kind==="request"?["bulk.requests.manage"]:["bulk.settings.manage"];
   const db=await permDb(context,perm,`${data.kind}.update`); let r;
   if(data.kind==="campaign") r=await db.from("bulk_qr_campaigns").update({status:data.status}).eq("id",data.id).neq("status","revoked");
-  else if(data.kind==="inventory") { let q=db.from("bulk_qr_inventory").update({status:data.status}).in("id",data.ids).neq("status","revoked").is("deleted_at",null);if(data.status==="activated")q=q.not("business_id","is",null); r=await q; }
+  else if(data.kind==="inventory") { r={error:null as unknown}; for (const chunk of chunkIds(data.ids, 40)) { let q=db.from("bulk_qr_inventory").update({status:data.status}).in("id",chunk).neq("status","revoked").is("deleted_at",null);if(data.status==="activated")q=q.not("business_id","is",null); const cr=await q; if(cr.error){r=cr;break;} } }
   else if(data.kind==="request") r=await db.from("bulk_qr_requests").update({status:data.status}).eq("id",data.id);
   else { const old=await db.from("bulk_qr_settings").select("version").eq("id",1).single();if(old.error)throw old.error;r=await db.from("bulk_qr_settings").update({logo_url:data.logo,trial_days:data.trialDays,manage_days:data.manageDays,version:old.data.version+1,updated_at:new Date().toISOString()}).eq("id",1); }
   if(r.error)throw r.error;const audit=await db.from("audit_logs").insert({actor_id:context.userId,action:`bulk_qr.${data.kind}.changed`,details:data});if(audit.error)throw audit.error;return {ok:true};

@@ -7,6 +7,7 @@ import { safeAffiliateRedirect } from "./affiliate-invite";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { COUPON_CODE_RE, normalizeCode, parseCouponCsv, parseRules } from "./growth-revenue";
 import { readAllPages } from "./complete-read";
+import { chunkIds } from "./chunk";
 import { buildAffiliateClickCounts, buildGrowthOverview, generateBatchCouponCode, type OverviewPayment } from "./growth-overview";
 import { requireGrowthAdmin, userBelongsToBusiness } from "./growth-admin-auth.server";
 import { asUntypedDb } from "./untyped-db";
@@ -20,9 +21,9 @@ export type GrowthOverview = {
 };
 const fail = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
 
-async function readChunks<T>(ids: string[], fetchChunk: (chunk: string[]) => Promise<T[]>, size = 200): Promise<T[]> {
+async function readChunks<T>(ids: string[], fetchChunk: (chunk: string[]) => Promise<T[]>, size = 40): Promise<T[]> {
   const out: T[] = [];
-  for (let i = 0; i < ids.length; i += size) out.push(...(await fetchChunk(ids.slice(i, i + size))));
+  for (const chunk of chunkIds(ids, size)) out.push(...(await fetchChunk(chunk)));
   return out;
 }
 
@@ -190,42 +191,52 @@ export const setCouponStatus = createServerFn({ method: "POST" })
   .inputValidator((d: { ids: string[]; status: "active" | "suspended" | "revoked" }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(5000), status: z.enum(["active", "suspended", "revoked"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const { db } = await requireGrowthAdmin(context);
-    fail((await db.from("coupons").update({ status: data.status }).in("id", data.ids)).error);
+    for (const chunk of chunkIds(data.ids, 40)) {
+      fail((await db.from("coupons").update({ status: data.status }).in("id", chunk)).error);
+    }
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "growth.coupon_status_changed", details: { count: data.ids.length, status: data.status } });
     return { ok: true };
   });
 
 export const deleteCoupons = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { ids: string[]; force?: boolean }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500), force: z.boolean().optional() }).parse(d))
+  .inputValidator((d: { ids: string[]; force?: boolean }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(5000), force: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { db, isMasterAdmin } = await requireGrowthAdmin(context);
     const canForce = Boolean(data.force && isMasterAdmin);
-    const [{ data: rows, error: rErr }, { data: redemptions, error: rdErr }] = await Promise.all([
-      db.from("coupons").select("id, code, used_count").in("id", data.ids),
-      db.from("coupon_redemptions").select("coupon_id").in("coupon_id", data.ids),
+    const [rows, redemptions] = await Promise.all([
+      readChunks(data.ids, async (chunk) => {
+        const res = await db.from("coupons").select("id, code, used_count").in("id", chunk);
+        fail(res.error);
+        return res.data ?? [];
+      }, 40),
+      readChunks(data.ids, async (chunk) => {
+        const res = await db.from("coupon_redemptions").select("coupon_id").in("coupon_id", chunk);
+        fail(res.error);
+        return res.data ?? [];
+      }, 40),
     ]);
-    fail(rErr);
-    fail(rdErr);
-    const usedIds = new Set((redemptions ?? []).map((r) => r.coupon_id));
-    for (const row of rows ?? []) {
+    const usedIds = new Set(redemptions.map((r) => r.coupon_id));
+    for (const row of rows) {
       if (row.used_count > 0) usedIds.add(row.id);
     }
-    const deletable = canForce ? (rows ?? []).map((r) => r.id) : (rows ?? []).filter((r) => !usedIds.has(r.id)).map((r) => r.id);
-    const blocked = canForce ? [] : (rows ?? []).filter((r) => usedIds.has(r.id)).map((r) => r.code);
+    const deletable = canForce ? rows.map((r) => r.id) : rows.filter((r) => !usedIds.has(r.id)).map((r) => r.id);
+    const blocked = canForce ? [] : rows.filter((r) => usedIds.has(r.id)).map((r) => r.code);
     if (!deletable.length) {
       throw new Error(`Cannot delete redeemed code(s): ${blocked.slice(0, 5).join(", ")}. Revoke them instead, or Master Admin can force delete.`);
     }
-    if (canForce) {
-      fail((await db.from("coupon_redemptions").delete().in("coupon_id", deletable)).error);
-      fail((await db.from("coupon_notice_log").delete().in("coupon_id", deletable)).error);
-      fail((await db.from("subscription_payments").update({ coupon_id: null }).in("coupon_id", deletable)).error);
+    for (const chunk of chunkIds(deletable, 40)) {
+      if (canForce) {
+        fail((await db.from("coupon_redemptions").delete().in("coupon_id", chunk)).error);
+        fail((await db.from("coupon_notice_log").delete().in("coupon_id", chunk)).error);
+        fail((await db.from("subscription_payments").update({ coupon_id: null }).in("coupon_id", chunk)).error);
+      }
+      fail((await db.from("coupons").delete().in("id", chunk)).error);
     }
-    fail((await db.from("coupons").delete().in("id", deletable)).error);
     await db.from("audit_logs").insert({
       actor_id: context.userId,
       action: canForce ? "growth.coupons_force_deleted" : "growth.coupons_deleted",
-      details: { deleted: deletable.length, blocked: blocked.length, forced: canForce, codes: (rows ?? []).map((r) => r.code).slice(0, 50) },
+      details: { deleted: deletable.length, blocked: blocked.length, forced: canForce, codes: rows.map((r) => r.code).slice(0, 50) },
     });
     return { deleted: deletable.length, blocked };
   });
@@ -517,27 +528,33 @@ export const saveAffiliateMinPayout = createServerFn({ method: "POST" })
 
 export const decideCommissions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { ids: string[]; approve: boolean; note: string }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500), approve: z.boolean(), note: z.string().max(300) }).parse(d))
+  .inputValidator((d: { ids: string[]; approve: boolean; note: string }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(5000), approve: z.boolean(), note: z.string().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const { db } = await requireGrowthAdmin(context);
-    fail((await db.from("affiliate_commissions").update({ status: data.approve ? "approved" : "rejected", note: data.note, decided_by: context.userId, decided_at: new Date().toISOString() }).in("id", data.ids).eq("status", "pending")).error);
+    const now = new Date().toISOString();
+    for (const chunk of chunkIds(data.ids, 40)) {
+      fail((await db.from("affiliate_commissions").update({ status: data.approve ? "approved" : "rejected", note: data.note, decided_by: context.userId, decided_at: now }).in("id", chunk).eq("status", "pending")).error);
+    }
     return { ok: true };
   });
 
 /** Records a payout made outside the app (bank transfer etc.). No money is sent from here. */
 export const recordPayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { affiliateId: string; commissionIds: string[]; method: string; reference: string }) => z.object({ affiliateId: z.string().uuid(), commissionIds: z.array(z.string().uuid()).min(1).max(500), method: z.string().min(2).max(40), reference: z.string().min(2).max(120) }).parse(d))
+  .inputValidator((d: { affiliateId: string; commissionIds: string[]; method: string; reference: string }) => z.object({ affiliateId: z.string().uuid(), commissionIds: z.array(z.string().uuid()).min(1).max(5000), method: z.string().min(2).max(40), reference: z.string().min(2).max(120) }).parse(d))
   .handler(async ({ data, context }) => {
     const { db } = await requireGrowthAdmin(context);
-    const { data: eligible, error: elErr } = await db
-      .from("affiliate_commissions")
-      .select("id, amount_paise")
-      .in("id", data.commissionIds)
-      .eq("affiliate_id", data.affiliateId)
-      .eq("status", "approved");
-    fail(elErr);
-    if (!eligible || eligible.length === 0) throw new Error("Choose approved commissions");
+    const eligible = await readChunks(data.commissionIds, async (chunk) => {
+      const res = await db
+        .from("affiliate_commissions")
+        .select("id, amount_paise")
+        .in("id", chunk)
+        .eq("affiliate_id", data.affiliateId)
+        .eq("status", "approved");
+      fail(res.error);
+      return res.data ?? [];
+    }, 40);
+    if (eligible.length === 0) throw new Error("Choose approved commissions");
     const total = eligible.reduce((sum, c) => sum + Number(c.amount_paise ?? 0), 0);
     if (total <= 0) throw new Error("Choose approved commissions");
     const ids = eligible.map((c) => c.id);
@@ -553,16 +570,23 @@ export const recordPayout = createServerFn({ method: "POST" })
       .select("id")
       .single();
     fail(pErr);
-    const { data: paidRows, error: uErr } = await db
-      .from("affiliate_commissions")
-      .update({ status: "paid", payout_id: payout!.id, decided_by: context.userId, decided_at: new Date().toISOString() })
-      .in("id", ids)
-      .eq("affiliate_id", data.affiliateId)
-      .eq("status", "approved")
-      .select("id");
-    if (uErr || (paidRows?.length ?? 0) !== ids.length) {
-      if (paidRows?.length) {
-        await db.from("affiliate_commissions").update({ status: "approved", payout_id: null }).in("id", paidRows.map((r) => r.id));
+    const paidIds: string[] = [];
+    let uErr: { message: string } | null = null;
+    const now = new Date().toISOString();
+    for (const chunk of chunkIds(ids, 40)) {
+      const res = await db
+        .from("affiliate_commissions")
+        .update({ status: "paid", payout_id: payout!.id, decided_by: context.userId, decided_at: now })
+        .in("id", chunk)
+        .eq("affiliate_id", data.affiliateId)
+        .eq("status", "approved")
+        .select("id");
+      if (res.error) { uErr = res.error; break; }
+      paidIds.push(...(res.data ?? []).map((r) => r.id));
+    }
+    if (uErr || paidIds.length !== ids.length) {
+      for (const chunk of chunkIds(paidIds, 40)) {
+        await db.from("affiliate_commissions").update({ status: "approved", payout_id: null }).in("id", chunk);
       }
       await db.from("payout_records").delete().eq("id", payout!.id);
       if (uErr) fail(uErr);
@@ -617,13 +641,19 @@ export const deleteAffiliate = createServerFn({ method: "POST" })
     fail((await db.from("affiliate_attribution_decisions").update({ credited_affiliate_id: null }).eq("credited_affiliate_id", data.id)).error);
     fail((await db.from("coupons").update({ affiliate_id: null }).eq("affiliate_id", data.id)).error);
     if (codeIds.length > 0) {
-      const { data: refs } = await db.from("platform_referrals").select("id").in("code_id", codeIds);
-      const refIds = (refs ?? []).map((r) => r.id);
-      if (refIds.length > 0) {
-        fail((await db.from("affiliate_referral_corrections").update({ referral_id: null }).in("referral_id", refIds)).error);
+      const refs = await readChunks(codeIds, async (chunk) => {
+        const res = await db.from("platform_referrals").select("id").in("code_id", chunk);
+        fail(res.error);
+        return res.data ?? [];
+      }, 40);
+      const refIds = refs.map((r) => r.id);
+      for (const chunk of chunkIds(refIds, 40)) {
+        fail((await db.from("affiliate_referral_corrections").update({ referral_id: null }).in("referral_id", chunk)).error);
       }
-      fail((await db.from("platform_referrals").delete().in("code_id", codeIds)).error);
-      fail((await db.from("referral_codes").delete().in("id", codeIds)).error);
+      for (const chunk of chunkIds(codeIds, 40)) {
+        fail((await db.from("platform_referrals").delete().in("code_id", chunk)).error);
+        fail((await db.from("referral_codes").delete().in("id", chunk)).error);
+      }
     }
     fail((await db.from("affiliates").delete().eq("id", data.id)).error);
     await db.from("audit_logs").insert({
@@ -706,13 +736,18 @@ export const clearFraudEvents = createServerFn({ method: "POST" })
 
 export const deleteAffiliateCommissions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { ids: string[] }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }).parse(d))
+  .inputValidator((d: { ids: string[] }) => z.object({ ids: z.array(z.string().uuid()).min(1).max(5000) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await requireMasterGrowthAdmin(context);
-    const { data: rows, error: rErr } = await db.from("affiliate_commissions").select("*").in("id", data.ids);
-    fail(rErr);
-    if (!rows?.length) throw new Error("Commission record(s) not found.");
-    fail((await db.from("affiliate_commissions").delete().in("id", data.ids)).error);
+    const rows = await readChunks(data.ids, async (chunk) => {
+      const res = await db.from("affiliate_commissions").select("*").in("id", chunk);
+      fail(res.error);
+      return res.data ?? [];
+    }, 40);
+    if (!rows.length) throw new Error("Commission record(s) not found.");
+    for (const chunk of chunkIds(data.ids, 40)) {
+      fail((await db.from("affiliate_commissions").delete().in("id", chunk)).error);
+    }
     await db.from("audit_logs").insert({
       actor_id: context.userId,
       action: "growth.affiliate_commissions_deleted",

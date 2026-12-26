@@ -43,7 +43,7 @@ export const getGbpProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "seo.view");
+    await requirePermission(context.supabase, data.businessId, "seo.view", context.userId);
     const access = await ownerAccess(data.businessId);
     if (!access.g) {
       return {
@@ -79,7 +79,7 @@ export const getGbpPerformance = createServerFn({ method: "POST" })
     z.object({ businessId, days: z.number().int().min(7).max(180) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "seo.view");
+    await requirePermission(context.supabase, data.businessId, "seo.view", context.userId);
     const { g, ref } = await requireLocation(data.businessId);
     const gbpFetch = g.fetch;
     const end = new Date(Date.now() - 3 * 86_400_000);

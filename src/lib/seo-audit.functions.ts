@@ -55,9 +55,12 @@ export const runSeoAudit = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), url: z.string().trim().max(300), maxPages: z.number().int().min(1).max(MAX_PAGES).default(10) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
-    await requirePermission(sb, data.businessId, "seo.manage");
-    const owner = await sb.rpc("can_manage_business", { _business_id: data.businessId });
-    if (owner.error || owner.data !== true) throw new Error("Only the business owner can run website checks.");
+    await requirePermission(sb, data.businessId, "seo.manage", context.userId);
+    const [owner, isMaster] = await Promise.all([
+      sb.rpc("can_manage_business", { _business_id: data.businessId }),
+      sb.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && (owner.error || owner.data !== true)) throw new Error("Only the business owner can run website checks.");
     let start = data.url;
     if (!/^https?:\/\//i.test(start)) start = `https://${start}`;
     if (!isPublicHttpUrl(start)) throw new Error("Enter a public website address, like https://yourbusiness.com");

@@ -10,11 +10,15 @@ const source = {card:["loyalty_cards","wallet_passes","wallet_sync_queue","card_
 type Client = UntypedDbClient & { rpc:(f:string,a?:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}> };
 export const ownerWalletStatus = createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>schema.parse(d)).handler(async({data,context})=>{
  const [table,passes,queue,key]=source[data.kind]; const client=context.supabase as unknown as Client;
- const row=await client.from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
- if(row.error||!row.data) throw new Error("Card not found for this business.");
- const permission=await client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"});
- if(permission.data!==true) throw new Error("Only loyalty managers can view synchronization details.");
  const {supabaseAdmin}=await import("@/integrations/supabase/client.server"); const sa=supabaseAdmin as unknown as Client;
+ const isMasterRes = await client.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+ const isMaster = isMasterRes.data === true;
+ const row=await (isMaster ? sa : client).from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
+ if(row.error||!row.data) throw new Error("Card not found for this business.");
+ if(!isMaster){
+   const permission=await client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"});
+   if(permission.data!==true) throw new Error("Only loyalty managers can view synchronization details.");
+ }
  let pq=sa.from<{status:string;last_synced_at?:string|null}>(passes).select("status,last_synced_at").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google");
  const [p,q]=await Promise.all([pq.maybeSingle(),sa.from<{attempts:number;queued_at:string;last_error:string|null}>(queue).select("attempts,queued_at,last_error").eq(key,row.data.id).maybeSingle()]);
  if(p.error||q.error) throw new Error("Couldn't load synchronization status.");
@@ -22,11 +26,15 @@ export const ownerWalletStatus = createServerFn({method:"POST"}).middleware([req
 });
 export const retryOwnerWallet = createServerFn({method:"POST"}).middleware([requireSupabaseAuth]).inputValidator((d:unknown)=>schema.parse(d)).handler(async({data,context})=>{
  const [table,passes,queue,key]=source[data.kind]; const client=context.supabase as unknown as Client;
- const row=await client.from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
- if(row.error||!row.data) throw new Error("Card not found for this business.");
- const [permission,viewAs]=await Promise.all([client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"}),client.rpc("view_as_active_for",{_business_id:row.data.business_id})]);
- if(permission.data!==true||viewAs.data===true) throw new Error("Only loyalty managers can retry synchronization.");
  const {supabaseAdmin}=await import("@/integrations/supabase/client.server"); const sa=supabaseAdmin as unknown as Client;
+ const isMasterRes = await client.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+ const isMaster = isMasterRes.data === true;
+ const row=await (isMaster ? sa : client).from<{id:string;business_id:string}>(table).select("id,business_id").eq("code",data.code.toUpperCase()).maybeSingle();
+ if(row.error||!row.data) throw new Error("Card not found for this business.");
+ if(!isMaster){
+   const [permission,viewAs]=await Promise.all([client.rpc("has_business_permission",{_business_id:row.data.business_id,_permission:"loyalty.manage"}),client.rpc("view_as_active_for",{_business_id:row.data.business_id})]);
+   if(permission.data!==true||viewAs.data===true) throw new Error("Only loyalty managers can retry synchronization.");
+ }
  let pq=sa.from<{status:string}>(passes).select("status").eq(key,row.data.id); if(data.kind!=="account") pq=pq.eq("platform","google"); const pass=await pq.maybeSingle();
  if(pass.error) throw new Error("Couldn't read Wallet status."); if(!pass.data) return {ok:true,message:"The customer hasn't requested a Wallet pass yet."};
  const {googleConfig}=await import("./wallet-config.server"); const config=googleConfig(); if(!config) return {ok:false,message:"Google Wallet isn't configured. The web card still works."};

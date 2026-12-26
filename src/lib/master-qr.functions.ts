@@ -4,6 +4,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { chunkIds } from "./chunk";
 import type { MasterOutcome, MasterResult } from "./master-qr";
 import { getPg, pgConfigured, type PgSql } from "./pg.server";
 import { parseAccess } from "./platform-admin";
@@ -169,21 +170,27 @@ export const masterQrActionServer = createServerFn({ method: "POST" })
     // for bulk without PG, clean dependents via supabaseAdmin first, then call master_qr_action.
     if (data.source === "bulk" || data.source === "bulk_batch") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const targetInvIds =
-        data.source === "bulk_batch"
-          ? ((await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("batch_id", data.ids)).data ?? [])
-          : ((await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("id", data.ids)).data ?? []);
+      const targetInvIds: { id: string; qr_id: string }[] = [];
+      for (const chunk of chunkIds(data.ids, 40)) {
+        const res =
+          data.source === "bulk_batch"
+            ? await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("batch_id", chunk)
+            : await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("id", chunk);
+        if (res.data?.length) targetInvIds.push(...res.data);
+      }
       if (targetInvIds.length > 0) {
-        await supabaseAdmin
-          .from("retired_bulk_qr_ids")
-          .upsert(
-            targetInvIds.map((r) => ({ qr_id: r.qr_id, reason: cleanReason, retired_by: context.userId })),
-            { onConflict: "qr_id", ignoreDuplicates: true },
-          );
-        const ids = targetInvIds.map((r) => r.id);
-        await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
-        await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
-        await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+        for (const chunk of chunkIds(targetInvIds, 40)) {
+          await supabaseAdmin
+            .from("retired_bulk_qr_ids")
+            .upsert(
+              chunk.map((r) => ({ qr_id: r.qr_id, reason: cleanReason, retired_by: context.userId })),
+              { onConflict: "qr_id", ignoreDuplicates: true },
+            );
+          const ids = chunk.map((r) => r.id);
+          await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
+          await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
+          await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+        }
       }
     }
     const { data: rpcData, error } = await (context as AdminCtx).supabase.rpc("master_qr_action", {
@@ -274,16 +281,18 @@ export const forceDeleteBulkBatch = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const inv = (await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").eq("batch_id", data.id)).data ?? [];
     if (inv.length > 0) {
-      await supabaseAdmin
-        .from("retired_bulk_qr_ids")
-        .upsert(
-          inv.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
-          { onConflict: "qr_id", ignoreDuplicates: true },
-        );
-      const ids = inv.map((r) => r.id);
-      await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
-      await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
-      await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+      for (const chunk of chunkIds(inv, 40)) {
+        await supabaseAdmin
+          .from("retired_bulk_qr_ids")
+          .upsert(
+            chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
+            { onConflict: "qr_id", ignoreDuplicates: true },
+          );
+        const ids = chunk.map((r) => r.id);
+        await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", ids);
+        await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", ids);
+        await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", ids);
+      }
       await supabaseAdmin.from("bulk_qr_inventory").delete().eq("batch_id", data.id);
     }
     await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).eq("batch_id", data.id);
@@ -364,22 +373,32 @@ export const forceDeleteBulkCampaign = createServerFn({ method: "POST" })
     const batchIds = batches.map((b) => b.id);
     let deletedQrs = 0;
     if (batchIds.length > 0) {
-      const inv = (await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("batch_id", batchIds)).data ?? [];
+      const inv: { id: string; qr_id: string }[] = [];
+      for (const bChunk of chunkIds(batchIds, 40)) {
+        const res = await supabaseAdmin.from("bulk_qr_inventory").select("id, qr_id").in("batch_id", bChunk);
+        if (res.data?.length) inv.push(...res.data);
+      }
       deletedQrs = inv.length;
       if (inv.length > 0) {
-        await supabaseAdmin
-          .from("retired_bulk_qr_ids")
-          .upsert(
-            inv.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
-            { onConflict: "qr_id", ignoreDuplicates: true },
-          );
-        const invIds = inv.map((r) => r.id);
-        await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", invIds);
-        await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", invIds);
-        await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", invIds);
-        await supabaseAdmin.from("bulk_qr_inventory").delete().in("batch_id", batchIds);
+        for (const chunk of chunkIds(inv, 40)) {
+          await supabaseAdmin
+            .from("retired_bulk_qr_ids")
+            .upsert(
+              chunk.map((r) => ({ qr_id: r.qr_id, reason, retired_by: context.userId })),
+              { onConflict: "qr_id", ignoreDuplicates: true },
+            );
+          const invIds = chunk.map((r) => r.id);
+          await supabaseAdmin.from("bulk_qr_recipients").delete().in("qr_id", invIds);
+          await supabaseAdmin.from("bulk_qr_manage_links").delete().in("inventory_id", invIds);
+          await supabaseAdmin.from("bulk_qr_requests").delete().in("inventory_id", invIds);
+        }
+        for (const bChunk of chunkIds(batchIds, 40)) {
+          await supabaseAdmin.from("bulk_qr_inventory").delete().in("batch_id", bChunk);
+        }
       }
-      await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).in("batch_id", batchIds);
+      for (const bChunk of chunkIds(batchIds, 40)) {
+        await supabaseAdmin.from("bulk_qr_leads").update({ batch_id: null }).in("batch_id", bChunk);
+      }
       await supabaseAdmin.from("bulk_qr_batches").delete().eq("campaign_id", data.id);
     }
     await supabaseAdmin.from("bulk_qr_recipients").update({ campaign_id: null }).eq("campaign_id", data.id);

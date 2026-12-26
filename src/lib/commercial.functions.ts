@@ -8,21 +8,20 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { marketingLimitsSchema } from "./marketing-limits";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { evaluateVoucher } from "./commercial-rules";
 import { COUPON_CODE_RE, normalizeCode } from "./growth-revenue";
 
 type Ctx = { supabase: unknown; userId: string };
 async function requireAdminCtx(context: Ctx) {
-  const rpc = (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc.bind(context.supabase);
-  // Bound on purpose: the Cloud client reads `this.rest` inside rpc().
-  const [isAdmin, canGrowth, canPay] = await Promise.all([
-    rpc("has_role", { _user_id: context.userId, _role: "admin" }),
-    rpc("has_platform_permission", { _perm: "growth.manage" }),
-    rpc("has_platform_permission", { _perm: "payments.manage" }),
+  const client = context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error?: { message: string } | null }> };
+  const [allowed, isAdmin] = await Promise.all([
+    hasPlatformPermOrMaster(context, ["growth.manage", "payments.manage"]),
+    client.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
   ]);
-  if (!isAdmin.data && !canGrowth.data && !canPay.data) throw new Error("Missing permission: Growth & Revenue or Change bills. The Super Admin can add it in Admin → Admin Team & Roles.");
+  if (!allowed) throw new Error("Missing permission: Growth & Revenue or Change bills. The Super Admin can add it in Admin → Admin Team & Roles.");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  return { db: supabaseAdmin, isMasterAdmin: Boolean(isAdmin.data) };
+  return { db: supabaseAdmin, isMasterAdmin: isAdmin.data === true };
 }
 async function requireAdmin(context: Ctx) {
   return (await requireAdminCtx(context)).db;

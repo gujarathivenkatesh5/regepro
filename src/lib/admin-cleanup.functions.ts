@@ -72,8 +72,8 @@ export const clearAdminNotifications = createServerFn({ method: "POST" })
     if (data.mode === "read") {
       const reads = await supabaseAdmin.from("admin_notification_reads").select("notification_id").eq("user_id", context.userId);
       const ids = (reads.data ?? []).map((r) => r.notification_id);
-      for (let i = 0; i < ids.length; i += 200) {
-        const res = await supabaseAdmin.from("admin_notifications").delete({ count: "exact" }).in("id", ids.slice(i, i + 200));
+      for (let i = 0; i < ids.length; i += 40) {
+        const res = await supabaseAdmin.from("admin_notifications").delete({ count: "exact" }).in("id", ids.slice(i, i + 40));
         if (res.error) throw new Error(res.error.message);
         deleted += res.count ?? 0;
       }

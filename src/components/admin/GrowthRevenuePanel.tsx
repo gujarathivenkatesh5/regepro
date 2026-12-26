@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
 import { errorMessage } from "@/lib/db";
+import { chunkIds } from "@/lib/chunk";
 import { formatInr } from "@/lib/billing-rules";
 import { BENEFIT_LABELS, type Benefit } from "@/lib/growth-revenue";
 import { AFFILIATE_STATUS_LABEL, affiliateTotals } from "@/lib/affiliate-rules";
@@ -207,15 +208,50 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
       toast.success(editId ? "Code updated" : "Code saved"); setF(blank); setEditId(null); setEditStatus("active"); onDone();
     } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
   }
-  const removeIds = (ids: string[]) => {
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const runBulkStatus = async (ids: string[], nextStatus: "active" | "suspended" | "revoked") => {
+    setBulkBusy(true);
+    try {
+      for (const chunk of chunkIds(ids, 40)) {
+        await status({ data: { ids: chunk, status: nextStatus } });
+      }
+      setPicked([]);
+      toast.success(`Updated ${ids.length} code(s) to ${nextStatus}`);
+      onDone();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+  const removeIds = async (ids: string[]) => {
     const promptText = isMasterAdmin
       ? `Permanently delete ${ids.length} code(s), including any redeemed history? A snapshot is recorded in Audit Logs.`
       : `Permanently delete ${ids.length} unused code(s)? Redeemed codes are protected (revoke them instead).`;
     if (!confirm(promptText)) return;
-    void del({ data: { ids, force: isMasterAdmin } }).then((r) => {
-      toast.success(`Deleted ${r.deleted} code(s)${r.blocked.length ? ` · ${r.blocked.length} kept (already used)` : ""}`);
-      setPicked([]); onDone();
-    }).catch((e) => toast.error(errorMessage(e)));
+    setBulkBusy(true);
+    let totalDeleted = 0;
+    const allBlocked: string[] = [];
+    try {
+      for (const chunk of chunkIds(ids, 40)) {
+        const r = await del({ data: { ids: chunk, force: isMasterAdmin } });
+        totalDeleted += r.deleted;
+        allBlocked.push(...r.blocked);
+      }
+      toast.success(`Deleted ${totalDeleted} code(s)${allBlocked.length ? ` · ${allBlocked.length} kept (already used)` : ""}`);
+      setPicked([]);
+      onDone();
+    } catch (e) {
+      if (totalDeleted > 0) {
+        toast.warning(`Deleted ${totalDeleted} of ${ids.length} code(s) before error: ${errorMessage(e)}`);
+        setPicked([]);
+        onDone();
+      } else {
+        toast.error(errorMessage(e));
+      }
+    } finally {
+      setBulkBusy(false);
+    }
   };
   const shown = rows.filter((r) => !filter || r.code.includes(filter.toUpperCase()) || r.status === filter);
   const visibleRows = shown.slice(0, 500);
@@ -274,10 +310,10 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
 
       <SectionCard title={`${mode === "voucher" ? "All vouchers" : "All coupons"} (${rows.length})`} actions={<div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         <Input aria-label="Filter" placeholder="Filter code or status" className="h-8 w-full sm:w-44" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Suspend</Button>
-        <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Activate</Button>
-        <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>
-        <Button size="sm" variant="destructive" disabled={!picked.length} onClick={() => removeIds(picked)}>Delete{picked.length ? ` (${picked.length})` : ""}</Button>
+        <Button size="sm" variant="outline" disabled={!picked.length || bulkBusy} onClick={() => void runBulkStatus(picked, "suspended")}>Suspend</Button>
+        <Button size="sm" variant="outline" disabled={!picked.length || bulkBusy} onClick={() => void runBulkStatus(picked, "active")}>Activate</Button>
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length || bulkBusy} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void runBulkStatus(picked, "revoked"); }}>Revoke</Button>
+        <Button size="sm" variant="destructive" disabled={!picked.length || bulkBusy} onClick={() => void removeIds(picked)}>{bulkBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}Delete{picked.length ? ` (${picked.length})` : ""}</Button>
         <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
         <div className="max-h-[480px] min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-lg border border-border/70"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="sticky top-0 z-10 border-b border-border bg-surface-alt text-left text-xs font-medium text-muted-foreground"><tr><th className="w-10 px-3 py-2"><Checkbox aria-label={mode === "voucher" ? "Select all visible vouchers" : "Select all visible coupons"} disabled={visibleIds.length === 0} checked={allVisiblePicked ? true : someVisiblePicked ? "indeterminate" : false} onCheckedChange={toggleAllVisible} /></th><th className="px-2 py-2">Code</th><th className="px-2 py-2">Benefit</th><th className="px-2 py-2">Used</th><th className="px-2 py-2">Expires</th><th className="px-2 py-2">Status</th><th className="px-3 py-2 text-right">Actions</th></tr></thead>
           <tbody>{visibleRows.map((r) => (
@@ -294,7 +330,7 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
                 })}><Share2 className="size-3.5" />Share</Button>
                 <Button size="sm" variant="ghost" onClick={() => loadEdit(r)}>Edit</Button>
                 {r.status !== "revoked" && <Button size="sm" variant="ghost" onClick={() => { if (confirm(`Revoke ${r.code}?`)) void status({ data: { ids: [r.id], status: "revoked" } }).then(onDone).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>}
-                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => removeIds([r.id])}>{isMasterAdmin && r.used_count > 0 ? "Force delete" : "Delete"}</Button>
+                <Button size="sm" variant="ghost" className="text-destructive" disabled={bulkBusy} onClick={() => void removeIds([r.id])}>{isMasterAdmin && r.used_count > 0 ? "Force delete" : "Delete"}</Button>
               </td></tr>))}</tbody></table></div>
       </SectionCard>
       <ShareOfferDialog offer={shareOffer} open={!!shareOffer} onOpenChange={(v) => { if (!v) setShareOffer(null); }} />

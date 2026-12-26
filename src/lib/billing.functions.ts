@@ -15,8 +15,11 @@ export const startPlanPayment = createServerFn({ method: "POST" })
   .inputValidator((d: { businessId: string; plan: string; months: number; couponCode?: string; useWallet?: boolean }) =>
     z.object({ businessId, plan: z.string().max(30), months: z.union([z.literal(1), z.literal(12)]), couponCode: z.string().max(40).optional(), useWallet: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     // Prices come from the admin's plan list in the database (standard plans, or this business's own custom plan).
     const dbPlanId = isPayablePlan(data.plan) ? PAYABLE_PLANS[data.plan] : data.plan;
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
@@ -149,8 +152,11 @@ export const payablePlans = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows } = await supabaseAdmin
       .from("plans")
@@ -178,8 +184,11 @@ export const previewPlanPrices = createServerFn({ method: "POST" })
   .inputValidator((d: { businessId: string; items: { plan: string; months: number }[]; couponCode?: string; useWallet?: boolean }) =>
     z.object({ businessId, items: z.array(z.object({ plan: z.string().max(30), months: z.union([z.literal(1), z.literal(12)]) })).min(1).max(12), couponCode: z.string().max(40).optional(), useWallet: z.boolean().optional() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { priceCheckout } = await import("./growth-checkout.server");
     const { checkPurchase } = await import("./subscription.server");
@@ -208,8 +217,11 @@ export const subscriptionStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { loadSubscription } = await import("./subscription.server");
     const { purchaseEligibility, isActiveSubscription } = await import("./subscription-eligibility");
@@ -227,8 +239,11 @@ export const scheduleDowngrade = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; plan: string }) => z.object({ businessId, plan: z.string().min(2).max(30) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { loadSubscription } = await import("./subscription.server");
     const sub = await loadSubscription(sa, data.businessId);
@@ -246,8 +261,11 @@ export const cancelScheduledChange = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string }) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const [allowed, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && !allowed.data) throw new Error("You can't manage this business");
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { data: rows, error } = await sa.from("subscription_plan_changes").update({ status: "cancelled", resolved_at: new Date().toISOString(), resolved_by: context.userId })
       .eq("business_id", data.businessId).eq("status", "scheduled").select("id, to_plan");

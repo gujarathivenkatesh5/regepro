@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 import { buildOfferShareLink, buildOfferShareMessage, offerKindLabel } from "./offer-share";
 import { invitationOrigin } from "./public-origin";
 
@@ -31,17 +32,7 @@ export const sendOfferShareEmail = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const rpc = (
-      context.supabase as {
-        rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }>;
-      }
-    ).rpc.bind(context.supabase);
-    const [isAdmin, canGrowth, canPay] = await Promise.all([
-      rpc("has_role", { _user_id: context.userId, _role: "admin" }),
-      rpc("has_platform_permission", { _perm: "growth.manage" }),
-      rpc("has_platform_permission", { _perm: "payments.manage" }),
-    ]);
-    if (!isAdmin.data && !canGrowth.data && !canPay.data) {
+    if (!(await hasPlatformPermOrMaster(context, ["growth.manage", "payments.manage"]))) {
       throw new Error("Missing permission to share vouchers or coupons.");
     }
     const origin = invitationOrigin();

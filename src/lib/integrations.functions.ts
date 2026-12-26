@@ -11,9 +11,9 @@ export const createApiKey = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), label: z.string().trim().min(1).max(80), scopes: z.array(z.enum(API_SCOPES)).min(1) }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
     // A key that can write leads needs the same authority as adding leads by hand.
-    if ((data.scopes as string[]).includes("leads.write")) await requirePermission(context.supabase, data.businessId, "crm.manage");
+    if ((data.scopes as string[]).includes("leads.write")) await requirePermission(context.supabase, data.businessId, "crm.manage", context.userId);
     const { key, prefix } = newApiKey();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("business_api_keys").insert({ business_id: data.businessId, label: data.label, prefix, key_hash: await hashKey(key), scopes: data.scopes, created_by: context.userId });
@@ -26,9 +26,12 @@ export const testWebhook = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), endpointId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
-    const owner = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (owner.error || owner.data !== true) throw new Error("Only the business owner can send webhook tests.");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
+    const [owner, isMaster] = await Promise.all([
+      context.supabase.rpc("can_manage_business", { _business_id: data.businessId }),
+      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
+    ]);
+    if (isMaster.data !== true && (owner.error || owner.data !== true)) throw new Error("Only the business owner can send webhook tests.");
     const { deliverWebhook } = await import("./webhooks.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // Only an active endpoint saved for this business, whose address still passes the webhook rules, gets a test.
@@ -52,7 +55,7 @@ export const listBusinessWebhooks = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE) }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows, error } = await supabaseAdmin.from("webhook_endpoints")
       .select("id, business_id, url, events, secret, secret_ciphertext, secret_iv, secret_last4, active, last_status, last_delivery_at, created_at")
@@ -92,7 +95,7 @@ export const createWebhookEndpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => webhookEndpointInput.parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
     const target = validateWebhookUrl(data.url);
     if (!target.ok) throw new Error(target.reason);
     const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -121,7 +124,7 @@ export const updateWebhookEndpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => webhookEndpointInput.extend({ endpointId: z.string().uuid(), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
     const target = validateWebhookUrl(data.url);
     if (!target.ok) throw new Error(target.reason);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -135,7 +138,7 @@ export const deleteWebhookEndpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), endpointId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    await requirePermission(context.supabase, data.businessId, "integrations.manage");
+    await requirePermission(context.supabase, data.businessId, "integrations.manage", context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("webhook_endpoints").delete().eq("id", data.endpointId).eq("business_id", data.businessId);
     if (error) throw new Error("Couldn't remove the webhook endpoint.");

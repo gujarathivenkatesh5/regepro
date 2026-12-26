@@ -20,11 +20,13 @@ export async function requireGrowthAdmin(context: {
     client.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
     client.rpc("has_platform_permission", { _perm: "growth.manage" }),
   ]);
-  if (masterRes.error) throw new Error(masterRes.error.message);
-  if (growthRes.error) throw new Error(growthRes.error.message);
   const isMasterAdmin = masterRes.data === true;
-  if (!isMasterAdmin && growthRes.data !== true) {
-    throw new Error("Missing permission: Growth & Revenue. The Super Admin can add it in Admin → Admin Team & Roles.");
+  if (masterRes.error) throw new Error(masterRes.error.message);
+  if (!isMasterAdmin) {
+    if (growthRes.error) throw new Error(growthRes.error.message);
+    if (growthRes.data !== true) {
+      throw new Error("Missing permission: Growth & Revenue. The Super Admin can add it in Admin → Admin Team & Roles.");
+    }
   }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return { db: supabaseAdmin, isMasterAdmin };

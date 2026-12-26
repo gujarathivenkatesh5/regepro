@@ -2,14 +2,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { hasPlatformPermOrMaster } from "./admin-perms.server";
 
 async function adminDb(context: { supabase: unknown; userId: string }) {
-  const sb = context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> };
-  const [master, growth] = await Promise.all([
-    sb.rpc.call(context.supabase, "has_role", { _user_id: context.userId, _role: "admin" }),
-    sb.rpc.call(context.supabase, "has_platform_permission", { _perm: "growth.manage" }),
-  ]);
-  if (!master.data && !growth.data) throw new Error("Missing permission: Growth & Revenue (growth.manage) required to manage referral disputes");
+  if (!(await hasPlatformPermOrMaster(context, "growth.manage"))) throw new Error("Missing permission: Growth & Revenue (growth.manage) required to manage referral disputes");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
 }

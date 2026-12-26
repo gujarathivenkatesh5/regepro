@@ -25,8 +25,8 @@ export async function reconcileMissingDiscoveredModels(db: Db, providerId: strin
     (from, to) => db.from("ai_models").select("id,model_id,status").eq("provider_id", providerId).order("id").range(from, to),
   );
   const missing = existing.filter((m) => (m.status === "discovered" || m.status === "pending") && !live.has(m.model_id));
-  for (let offset = 0; offset < missing.length; offset += 100) {
-    const batch = missing.slice(offset, offset + 100).map((m) => m.id);
+  for (let offset = 0; offset < missing.length; offset += 40) {
+    const batch = missing.slice(offset, offset + 40).map((m) => m.id);
     const r = await db.from("ai_models").update({ status: "disabled" }).in("id", batch);
     if (r.error) throw new Error("Missing models could not be disabled.");
   }
@@ -48,8 +48,8 @@ export async function invalidateProviderVerification(db: Db, providerId: string,
 
   const models = await readAllPages<{ id: string }>((from, to) => db.from("ai_models").select("id").eq("provider_id", providerId).order("id").range(from, to));
   const modelIds = models.map((model) => model.id);
-  for (let offset = 0; offset < modelIds.length; offset += 100) {
-    let testsQuery = db.from("ai_model_key_tests").update({ test_status: "untested", test_error: "Provider settings changed; retest this model.", tested_at: null }).in("model_id", modelIds.slice(offset, offset + 100));
+  for (let offset = 0; offset < modelIds.length; offset += 40) {
+    let testsQuery = db.from("ai_model_key_tests").update({ test_status: "untested", test_error: "Provider settings changed; retest this model.", tested_at: null }).in("model_id", modelIds.slice(offset, offset + 40));
     if (businessId) testsQuery = testsQuery.eq("business_id", businessId);
     const testsUpdate = await testsQuery;
     if (testsUpdate.error) throw new Error("Provider model tests could not be reset safely.");

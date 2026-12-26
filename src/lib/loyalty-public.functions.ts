@@ -1,10 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null; referral_enabled?: boolean; friend_bonus_stamps?: number };
-export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
+export type PublicJoinQuestion = { label: string; type: "text" | "choice"; required: boolean; options: string };
+export type PublicStampProgram = {
+  id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null;
+  referral_enabled?: boolean; friend_bonus_stamps?: number;
+  stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves";
+  icon?: string; shape?: "circle" | "square" | "none"; watermark?: boolean; palette_json?: Record<string, string>; cover_image_url?: string;
+  terms_text?: string; join_headline?: string; join_welcome?: string; welcome_bonus?: number;
+  phone_mode?: "required" | "optional" | "hidden"; phone_label?: "phone" | "whatsapp"; email_mode?: "required" | "optional" | "hidden"; birthday_mode?: "optional" | "hidden";
+  extra_questions_json?: PublicJoinQuestion[];
+};
+export type PublicStampCard = {
+  code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
   program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean;
-  stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves"; treat_at?: number | null; treat?: string | null; double_days?: number[]; allow_phone_redeem?: boolean };
+  stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves"; treat_at?: number | null; treat?: string | null; double_days?: number[]; allow_phone_redeem?: boolean;
+  icon?: string; shape?: "circle" | "square" | "none"; watermark?: boolean; palette_json?: Record<string, string>; cover_image_url?: string; terms_text?: string; expire_after_days?: number;
+};
 
 /** Join page: active programme of a publicly listed business, read with the public key. */
 export const getStampProgram = createServerFn({ method: "GET" })
@@ -13,7 +25,21 @@ export const getStampProgram = createServerFn({ method: "GET" })
     const { createPublicClient } = await import("./public-client.server");
     const { data: row, error } = await createPublicClient().rpc("loyalty_program_public", { _program_id: data.programId });
     if (error) { console.error("loyalty_program_public", error.message); return null; }
-    return (row as PublicStampProgram | null) ?? null;
+    const program = (row as PublicStampProgram | null) ?? null;
+    if (!program) return null;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { asUntypedDb } = await import("./untyped-db");
+      const { data: enh } = await asUntypedDb(supabaseAdmin)
+        .from("loyalty_card_enhancements")
+        .select("stamp_style, bg_pattern, icon, shape, watermark, palette_json, cover_image_url, terms_text, join_headline, join_welcome, welcome_bonus, phone_mode, phone_label, email_mode, birthday_mode, extra_questions_json")
+        .eq("program_id", program.id)
+        .maybeSingle();
+      if (enh) Object.assign(program, enh as Record<string, unknown>);
+    } catch {
+      // Non-fatal fallback to base program metadata.
+    }
+    return program;
   });
 
 /** Customer's own card by its private code (first name only). */
@@ -30,24 +56,24 @@ export const getStampCard = createServerFn({ method: "GET" })
       const { asUntypedDb } = await import("./untyped-db");
       const { data: enh } = await asUntypedDb(supabaseAdmin)
         .from("loyalty_card_enhancements")
-        .select("treat_at, treat, double_days, stamp_style, bg_pattern, allow_phone_redeem")
+        .select("treat_at, treat, double_days, stamp_style, bg_pattern, allow_phone_redeem, icon, shape, watermark, palette_json, cover_image_url, terms_text, expire_after_days")
         .eq("program_id", card.program_id)
         .maybeSingle();
       if (enh) {
-        const e = enh as {
-          treat_at?: number | null;
-          treat?: string | null;
-          double_days?: number[];
-          stamp_style?: "ink_seal" | "badge" | "postage";
-          bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves";
-          allow_phone_redeem?: boolean;
-        };
-        card.treat_at = e.treat_at ?? null;
-        card.treat = e.treat ?? null;
-        card.double_days = Array.isArray(e.double_days) ? e.double_days : [];
-        card.stamp_style = e.stamp_style ?? "ink_seal";
-        card.bg_pattern = e.bg_pattern ?? "none";
-        card.allow_phone_redeem = e.allow_phone_redeem !== false;
+        const e = enh as Record<string, unknown>;
+        card.treat_at = (e["treat_at"] as number | null | undefined) ?? null;
+        card.treat = (e["treat"] as string | null | undefined) ?? null;
+        card.double_days = Array.isArray(e["double_days"]) ? (e["double_days"] as number[]) : [];
+        card.stamp_style = (e["stamp_style"] as PublicStampCard["stamp_style"]) ?? "ink_seal";
+        card.bg_pattern = (e["bg_pattern"] as PublicStampCard["bg_pattern"]) ?? "none";
+        card.allow_phone_redeem = e["allow_phone_redeem"] !== false;
+        if (typeof e["icon"] === "string") card.icon = e["icon"];
+        if (e["shape"] === "circle" || e["shape"] === "square" || e["shape"] === "none") card.shape = e["shape"];
+        if (typeof e["watermark"] === "boolean") card.watermark = e["watermark"];
+        if (e["palette_json"] && typeof e["palette_json"] === "object") card.palette_json = e["palette_json"] as Record<string, string>;
+        if (typeof e["cover_image_url"] === "string") card.cover_image_url = e["cover_image_url"];
+        if (typeof e["terms_text"] === "string") card.terms_text = e["terms_text"];
+        if (typeof e["expire_after_days"] === "number") card.expire_after_days = e["expire_after_days"];
       }
     } catch {
       // Non-fatal: card still renders cleanly with defaults if enhancement row isn't created yet.
@@ -63,6 +89,9 @@ export const joinStampCard = createServerFn({ method: "POST" })
     phone: z.string().trim().min(10).max(20),
     ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional(),
     src: z.string().trim().max(40).optional(),
+    email: z.string().trim().max(255).optional(),
+    birthday: z.string().trim().max(20).optional(),
+    answers: z.record(z.string(), z.string().max(300)).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
@@ -82,9 +111,46 @@ export const joinStampCard = createServerFn({ method: "POST" })
       return { error: known ?? "join_unconfirmed" };
     }
     try {
-      const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+      const { asUntypedDb } = await import("./untyped-db");
+      const udb = asUntypedDb(supabaseAdmin);
       const { data: prog } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
       if (prog?.business_id) {
+        // Save optional email/birthday/extra-question answers
+        if (data.email || data.birthday || (data.answers && Object.keys(data.answers).length > 0)) {
+          await udb.from("loyalty_card_join_answers").upsert(
+            {
+              business_id: prog.business_id,
+              program_id: data.programId,
+              card_code: code,
+              email: data.email ?? "",
+              birthday: data.birthday ?? "",
+              answers_json: data.answers ?? {},
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "program_id,card_code" },
+          );
+        }
+        // Grant one-time welcome bonus stamps on brand-new cards (0 stamps & 0 rewards redeemed)
+        const { data: enh } = await udb
+          .from<{ welcome_bonus?: number }>("loyalty_card_enhancements")
+          .select("welcome_bonus")
+          .eq("program_id", data.programId)
+          .maybeSingle();
+        const bonus = Math.min(50, Math.max(0, Number(enh?.welcome_bonus ?? 0)));
+        if (bonus > 0) {
+          const { data: cardRow } = await supabaseAdmin
+            .from("loyalty_cards")
+            .select("id, total_stamps")
+            .eq("code", code)
+            .maybeSingle();
+          if (cardRow && Number(cardRow.total_stamps ?? 0) === 0) {
+            await supabaseAdmin
+              .from("loyalty_cards")
+              .update({ stamps: bonus, total_stamps: bonus })
+              .eq("id", cardRow.id);
+          }
+        }
+        const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
         await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
           _business_id: prog.business_id,
           _event: "joined",
@@ -95,7 +161,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
         } as never);
       }
     } catch {
-      // Non-fatal: never block card enrollment if analytics insert fails.
+      // Non-fatal: never block card enrollment if bonus/answers/analytics fail.
     }
     return { code };
   });

@@ -15,7 +15,7 @@ import { CARD, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
-import { loadLocalCardDesign, type WalletPlatform } from "@/lib/stamppass-themes";
+import { loadLocalCardDesign, type CardPalette, type StampPassIconId, type StampPassShape, type WalletPlatform } from "@/lib/stamppass-themes";
 
 export const Route = createFileRoute("/stamp-card/$code")({
   staticData: { sitemap: false },
@@ -34,7 +34,14 @@ function CardPage() {
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<string | null>(null);
   const [platform, setPlatform] = useState<WalletPlatform>("apple");
+  const [showBack, setShowBack] = useState(false);
   const localDesign = card?.program_id ? loadLocalCardDesign(card.program_id) : {};
+  const mergedPalette = (card?.palette_json && Object.keys(card.palette_json).length > 0
+    ? card.palette_json
+    : localDesign.palette) as Partial<CardPalette> | undefined;
+  const resolvedIcon = (card?.icon ?? localDesign.icon) as StampPassIconId | undefined;
+  const resolvedShape = (card?.shape ?? localDesign.shape) as StampPassShape | undefined;
+  const resolvedWatermark = card?.watermark ?? (localDesign.watermark !== false);
 
   useEffect(() => {
     setCard(initial);
@@ -124,18 +131,39 @@ function CardPage() {
         stamps={card.stamps}
         required={card.stamps_required}
         color={card.color}
-        {...(localDesign.palette ? { palette: localDesign.palette } : {})}
+        {...(mergedPalette ? { palette: mergedPalette } : {})}
         logoUrl={card.logo_url}
         stampStyle={card.stamp_style ?? "ink_seal"}
         bgPattern={card.bg_pattern ?? "none"}
-        {...(localDesign.icon ? { icon: localDesign.icon } : {})}
-        {...(localDesign.shape ? { shape: localDesign.shape } : {})}
+        {...(resolvedIcon ? { icon: resolvedIcon } : {})}
+        {...(resolvedShape ? { shape: resolvedShape } : {})}
         platform={platform}
         watermarkText={card.business_name}
-        showWatermark={localDesign.watermark !== false}
+        showWatermark={resolvedWatermark}
+        {...(card.cover_image_url ? { coverImageUrl: card.cover_image_url } : {})}
         treatAt={card.treat_at ?? null}
         treat={card.treat ?? null}
       />
+      {(card.terms_text || (card.expire_after_days ?? 0) > 0) && (
+        <div className={`${CARD} grid gap-2`}>
+          <button
+            type="button"
+            onClick={() => setShowBack((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-xs font-semibold text-foreground"
+          >
+            <span>Card details &amp; terms</span>
+            <span className="text-primary">{showBack ? "Hide" : "Show"}</span>
+          </button>
+          {showBack && (
+            <div className="space-y-2 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
+              {card.terms_text && <p className="whitespace-pre-line break-words">{card.terms_text}</p>}
+              {(card.expire_after_days ?? 0) > 0 && (
+                <p>Unused stamps expire after {card.expire_after_days} days without a visit.</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {nextTreatLeft > 0 && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-primary/25 bg-info-container px-4 py-3 text-xs text-foreground">
           <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />

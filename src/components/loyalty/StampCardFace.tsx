@@ -110,6 +110,7 @@ export function StampCardFace({
   platform = "apple",
   watermarkText,
   showWatermark = true,
+  coverImageUrl,
   treatAt,
   treat,
   aside,
@@ -133,6 +134,7 @@ export function StampCardFace({
   platform?: WalletPlatform;
   watermarkText?: string | null;
   showWatermark?: boolean;
+  coverImageUrl?: string | null;
   treatAt?: number | null;
   treat?: string | null;
   aside?: ReactNode;
@@ -274,11 +276,26 @@ export function StampCardFace({
           style={{
             aspectRatio: isGoogle ? "1032 / 336" : "375 / 144",
             backgroundColor: pal.strip_color,
-            ...pat,
+            ...(coverImageUrl ? {} : pat),
           }}
         >
+          {/* Optional cover photo behind stamps (with light scrim for stamp legibility) */}
+          {coverImageUrl && (
+            <>
+              <img
+                src={coverImageUrl}
+                alt=""
+                className="pointer-events-none absolute inset-0 size-full object-cover"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0"
+                style={{ backgroundColor: pal.strip_color, opacity: 0.72 }}
+              />
+            </>
+          )}
           {/* Optional oversized faint seal watermark */}
-          {showWatermark && bgPattern !== "none" && (
+          {showWatermark && !coverImageUrl && bgPattern !== "none" && (
             <span
               aria-hidden
               className="pointer-events-none absolute -right-5 top-1/2 -translate-y-1/2 select-none rounded-full border-4 border-current p-5 font-display text-5xl font-bold tracking-tight opacity-[0.07]"

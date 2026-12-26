@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   Bell,
+  BookOpen,
   CalendarCheck,
   CheckCircle2,
   Dices,
@@ -14,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +30,8 @@ import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
 import { SpinWheel } from "@/components/loyalty/SpinWheel";
 import { StampCardFace } from "@/components/loyalty/StampCardFace";
 import { StampPassDesignGallery } from "@/components/loyalty/StampPassDesignGallery";
+import { CardPrintKit } from "@/components/loyalty/CardPrintKit";
+import { StampPassGuides } from "@/components/loyalty/StampPassGuides";
 import { CardShareKit } from "@/components/loyalty/CardShareKit";
 import { db } from "@/lib/db";
 import {
@@ -68,9 +72,10 @@ import {
   saveSpinProgram,
   spinCardAddVisit,
   spinWheelDraw,
+  type JoinQuestionItem,
 } from "@/lib/stamppass.functions";
 
-type SuiteTab = "spin" | "challenge" | "gifts" | "design" | "automations" | "import";
+type SuiteTab = "spin" | "challenge" | "gifts" | "design" | "automations" | "import" | "guides";
 
 export function StampPassSuite({
   businessId,
@@ -171,6 +176,16 @@ export function StampPassSuite({
   const [designShape, setDesignShape] = useState<StampPassShape>("circle");
   const [designWatermark, setDesignWatermark] = useState(true);
   const [designPalette, setDesignPalette] = useState<Partial<CardPalette>>({});
+  const [coverImageUrl, setCoverImageUrl] = useState("");
+  const [termsText, setTermsText] = useState("");
+  const [joinHeadline, setJoinHeadline] = useState("");
+  const [joinWelcome, setJoinWelcome] = useState("");
+  const [welcomeBonus, setWelcomeBonus] = useState(0);
+  const [phoneMode, setPhoneMode] = useState<"required" | "optional" | "hidden">("required");
+  const [phoneLabel, setPhoneLabel] = useState<"phone" | "whatsapp">("phone");
+  const [emailMode, setEmailMode] = useState<"required" | "optional" | "hidden">("optional");
+  const [birthdayMode, setBirthdayMode] = useState<"optional" | "hidden">("optional");
+  const [extraQuestions, setExtraQuestions] = useState<JoinQuestionItem[]>([]);
 
   const [csvText, setCsvText] = useState("");
   const [csvKind, setCsvKind] = useState<"customers_only" | "stamp" | "spin" | "challenge">(
@@ -233,10 +248,24 @@ export function StampPassSuite({
     });
     const localPrefs = loadLocalCardDesign(activeDesignProg.id);
     setDesignColor(activeDesignProg.color || "#23352d");
-    setDesignIcon(localPrefs.icon ?? "coffee");
-    setDesignShape(localPrefs.shape ?? "circle");
-    setDesignWatermark(localPrefs.watermark !== false);
-    setDesignPalette(localPrefs.palette ?? {});
+    setDesignIcon((saved?.icon as StampPassIconId | undefined) ?? localPrefs.icon ?? "coffee");
+    setDesignShape((saved?.shape as StampPassShape | undefined) ?? localPrefs.shape ?? "circle");
+    setDesignWatermark(saved?.watermark ?? (localPrefs.watermark !== false));
+    setDesignPalette(
+      (saved?.palette_json && Object.keys(saved.palette_json).length > 0
+        ? saved.palette_json
+        : localPrefs.palette) ?? {},
+    );
+    setCoverImageUrl(saved?.cover_image_url ?? "");
+    setTermsText(saved?.terms_text ?? "");
+    setJoinHeadline(saved?.join_headline ?? "");
+    setJoinWelcome(saved?.join_welcome ?? "");
+    setWelcomeBonus(Number(saved?.welcome_bonus ?? 0));
+    setPhoneMode(saved?.phone_mode ?? "required");
+    setPhoneLabel(saved?.phone_label ?? "phone");
+    setEmailMode(saved?.email_mode ?? "optional");
+    setBirthdayMode(saved?.birthday_mode ?? "optional");
+    setExtraQuestions(Array.isArray(saved?.extra_questions_json) ? saved.extra_questions_json : []);
   }, [activeDesignProg?.id, activeDesignProg?.color, d?.enhancements]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -296,6 +325,7 @@ export function StampPassSuite({
             { id: "design", label: "Design & Share", Icon: Palette, count: stampProgs.length },
             { id: "automations", label: "Automations", Icon: Bell, count: null },
             { id: "import", label: "CSV Import", Icon: Upload, count: null },
+            { id: "guides", label: "Guides", Icon: BookOpen, count: null },
           ] as const
         ).map(({ id, label, Icon, count }) => (
           <Button
@@ -1580,6 +1610,100 @@ export function StampPassSuite({
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-cover-url">Strip cover photo URL (optional https://)</Label>
+                      <Input
+                        id="sp-cover-url"
+                        maxLength={500}
+                        placeholder="https://... (replaces strip pattern)"
+                        value={coverImageUrl}
+                        onChange={(e) => setCoverImageUrl(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-welcome-bonus">Welcome bonus stamps (on join)</Label>
+                      <Input
+                        id="sp-welcome-bonus"
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={welcomeBonus}
+                        onChange={(e) => setWelcomeBonus(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Join page customizer &amp; fields</p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid gap-1">
+                        <Label htmlFor="sp-join-hl" className="text-xs">Custom headline (blank = business name)</Label>
+                        <Input id="sp-join-hl" maxLength={80} value={joinHeadline} onChange={(e) => setJoinHeadline(e.target.value)} placeholder="e.g. Join our VIP Coffee Club" />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="sp-phone-label" className="text-xs">Number label</Label>
+                        <select id="sp-phone-label" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={phoneLabel} onChange={(e) => setPhoneLabel(e.target.value as "phone" | "whatsapp")}>
+                          <option value="phone">Mobile number</option>
+                          <option value="whatsapp">WhatsApp number</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-1 sm:col-span-2">
+                        <Label htmlFor="sp-join-welcome" className="text-xs">Welcome message</Label>
+                        <Input id="sp-join-welcome" maxLength={300} value={joinWelcome} onChange={(e) => setJoinWelcome(e.target.value)} placeholder="Your card lives on your phone. No app to install." />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="sp-email-mode" className="text-xs">Email field</Label>
+                        <select id="sp-email-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={emailMode} onChange={(e) => setEmailMode(e.target.value as "required" | "optional" | "hidden")}>
+                          <option value="optional">Optional</option>
+                          <option value="required">Required</option>
+                          <option value="hidden">Do not ask</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="sp-bday-mode" className="text-xs">Birthday field</Label>
+                        <select id="sp-bday-mode" className="h-9 rounded-lg border border-input bg-card px-2.5 text-sm" value={birthdayMode} onChange={(e) => setBirthdayMode(e.target.value as "optional" | "hidden")}>
+                          <option value="optional">Optional</option>
+                          <option value="hidden">Do not ask</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="space-y-2 border-t border-border/70 pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground">Extra join questions ({extraQuestions.length}/5)</span>
+                        {extraQuestions.length < 5 && (
+                          <Button type="button" size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setExtraQuestions((qs) => [...qs, { label: "", type: "text", required: false, options: "" }])}>
+                            <Plus className="size-3" /> Add question
+                          </Button>
+                        )}
+                      </div>
+                      {extraQuestions.map((qItem, idx) => (
+                        <div key={idx} className="grid gap-2 rounded-lg border border-border bg-card p-2.5 sm:grid-cols-[minmax(0,1fr)_110px_auto_auto]">
+                          <Input placeholder="How did you find us?" maxLength={80} value={qItem.label} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))} />
+                          <select className="h-9 rounded-lg border border-input bg-card px-2 text-xs" value={qItem.type} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, type: e.target.value as "text" | "choice" } : x)))}>
+                            <option value="text">Text</option>
+                            <option value="choice">Choice</option>
+                          </select>
+                          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <input type="checkbox" checked={qItem.required} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, required: e.target.checked } : x)))} />
+                            Req
+                          </label>
+                          <Button type="button" size="icon" variant="ghost" className="size-8 text-destructive" aria-label="Remove question" onClick={() => setExtraQuestions((qs) => qs.filter((_, i) => i !== idx))}>
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                          {qItem.type === "choice" && (
+                            <Input className="sm:col-span-4" placeholder="Friends, Instagram, Walked past (comma separated)" maxLength={400} value={qItem.options} onChange={(e) => setExtraQuestions((qs) => qs.map((x, i) => (i === idx ? { ...x, options: e.target.value } : x)))} />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="sp-terms">Card terms &amp; small print (back of pass)</Label>
+                    <Textarea id="sp-terms" rows={2} maxLength={2000} value={termsText} onChange={(e) => setTermsText(e.target.value)} placeholder="e.g. Valid on dine-in & takeaway. One stamp per visit." />
+                  </div>
+
                   {canWrite && (
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -1602,6 +1726,20 @@ export function StampPassSuite({
                                   allowPhoneRedeem: designForm.allowPhoneRedeem,
                                   stampAgain: designForm.stampAgain,
                                   expireAfterDays: designForm.expireAfterDays,
+                                  icon: designIcon,
+                                  shape: designShape,
+                                  watermark: designWatermark,
+                                  paletteJson: designPalette as Record<string, string>,
+                                  coverImageUrl: coverImageUrl.trim(),
+                                  termsText: termsText.trim(),
+                                  joinHeadline: joinHeadline.trim(),
+                                  joinWelcome: joinWelcome.trim(),
+                                  welcomeBonus,
+                                  phoneMode,
+                                  phoneLabel,
+                                  emailMode,
+                                  birthdayMode,
+                                  extraQuestions: extraQuestions.filter((x) => x.label.trim().length > 0),
                                 },
                               });
                               if (/^#[0-9a-f]{6}$/i.test(designColor) && designColor !== activeDesignProg.color) {
@@ -1679,6 +1817,7 @@ export function StampPassSuite({
                       platform={previewPlatform}
                       watermarkText={businessName}
                       showWatermark={designWatermark}
+                      {...(coverImageUrl.trim() ? { coverImageUrl: coverImageUrl.trim() } : {})}
                       treatAt={designForm.treatAt ? Number(designForm.treatAt) : null}
                       treat={designForm.treat.trim() || null}
                     />
@@ -1704,6 +1843,23 @@ export function StampPassSuite({
 
           {activeDesignProg && (
             <SectionCard
+              title="Print Kit — 4 A4 Posters & Foldable Table Tent"
+              description="StampPass 1.4.2 printable posters (Classic, Bold, Framed, Minimal) and two-sided foldable A4 triangle table tent with tracked QR codes."
+            >
+              <CardPrintKit
+                businessName={businessName}
+                programId={activeDesignProg.id}
+                programName={activeDesignProg.name}
+                reward={activeDesignProg.reward || "a free reward"}
+                color={designColor}
+                palette={designPalette}
+                logoUrl={previewLogoUrl}
+              />
+            </SectionCard>
+          )}
+
+          {activeDesignProg && (
+            <SectionCard
               title="Share Kit & Website Widgets"
               description="Generate a 1080×1920 Instagram Story PNG with tracked QR, copy channel links, or embed 5 no-script loyalty widgets on any website."
             >
@@ -1712,12 +1868,21 @@ export function StampPassSuite({
                 programId={activeDesignProg.id}
                 programName={activeDesignProg.name}
                 reward={activeDesignProg.reward || "a free reward"}
-                accentColor={activeDesignProg.color || "#1C2AC8"}
+                accentColor={designColor || "#1C2AC8"}
                 logoUrl={previewLogoUrl}
               />
             </SectionCard>
           )}
         </div>
+      )}
+
+      {tab === "guides" && (
+        <SectionCard
+          title="StampPass 1.4.2 Owner Guides"
+          description="Step-by-step instructions covering card design, counter stamping, phone swipe redemption, posters, table tents, Spin-to-Win, Challenges, Share Kit, automations, and CSV import."
+        >
+          <StampPassGuides />
+        </SectionCard>
       )}
 
       {proof && (

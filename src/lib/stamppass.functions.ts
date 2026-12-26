@@ -128,6 +128,13 @@ export interface StampProgramSummaryRow {
   active: boolean;
 }
 
+export interface JoinQuestionItem {
+  label: string;
+  type: "text" | "choice";
+  required: boolean;
+  options: string;
+}
+
 export interface CardEnhancementRow {
   program_id: string;
   business_id: string;
@@ -141,6 +148,20 @@ export interface CardEnhancementRow {
   allow_phone_redeem: boolean;
   stamp_again: "owners" | "anyone";
   expire_after_days: number;
+  icon?: string;
+  shape?: "circle" | "square" | "none";
+  watermark?: boolean;
+  palette_json?: Record<string, string>;
+  cover_image_url?: string;
+  terms_text?: string;
+  join_headline?: string;
+  join_welcome?: string;
+  welcome_bonus?: number;
+  phone_mode?: "required" | "optional" | "hidden";
+  phone_label?: "phone" | "whatsapp";
+  email_mode?: "required" | "optional" | "hidden";
+  birthday_mode?: "optional" | "hidden";
+  extra_questions_json?: JoinQuestionItem[];
   updated_at?: string;
 }
 
@@ -267,7 +288,7 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         .limit(80),
       db
         .from<CardEnhancementRow>("loyalty_card_enhancements")
-        .select("program_id, business_id, treat_at, treat, earn_by, amount_per_stamp, double_days, stamp_style, bg_pattern, allow_phone_redeem, stamp_again, expire_after_days, updated_at")
+        .select("*")
         .eq("business_id", data.businessId),
       db
         .from<{ logo_url?: string | null }>("businesses")
@@ -337,6 +358,25 @@ export const saveCardEnhancement = createServerFn({ method: "POST" })
         allowPhoneRedeem: z.boolean().default(true),
         stampAgain: z.enum(["owners", "anyone"]).default("owners"),
         expireAfterDays: z.number().int().min(0).max(1825).default(0),
+        icon: z.string().trim().max(30).default("coffee"),
+        shape: z.enum(["circle", "square", "none"]).default("circle"),
+        watermark: z.boolean().default(true),
+        paletteJson: z.record(z.string(), z.string().max(20)).default({}),
+        coverImageUrl: z.string().trim().max(500).refine((v) => !v || /^https:\/\//.test(v) || /^data:image\/(png|jpeg|webp);base64,/.test(v), "Use an https:// image link or PNG/JPEG/WebP data URL").default(""),
+        termsText: z.string().trim().max(2000).default(""),
+        joinHeadline: z.string().trim().max(80).default(""),
+        joinWelcome: z.string().trim().max(300).default(""),
+        welcomeBonus: z.number().int().min(0).max(100).default(0),
+        phoneMode: z.enum(["required", "optional", "hidden"]).default("required"),
+        phoneLabel: z.enum(["phone", "whatsapp"]).default("phone"),
+        emailMode: z.enum(["required", "optional", "hidden"]).default("optional"),
+        birthdayMode: z.enum(["optional", "hidden"]).default("optional"),
+        extraQuestions: z.array(z.object({
+          label: z.string().trim().min(1).max(80),
+          type: z.enum(["text", "choice"]).default("text"),
+          required: z.boolean().default(false),
+          options: z.string().trim().max(400).default(""),
+        })).max(5).default([]),
       })
       .parse(d),
   )
@@ -370,6 +410,20 @@ export const saveCardEnhancement = createServerFn({ method: "POST" })
         allow_phone_redeem: data.allowPhoneRedeem,
         stamp_again: data.stampAgain,
         expire_after_days: data.expireAfterDays,
+        icon: data.icon,
+        shape: data.shape,
+        watermark: data.watermark,
+        palette_json: data.paletteJson,
+        cover_image_url: data.coverImageUrl,
+        terms_text: data.termsText,
+        join_headline: data.joinHeadline,
+        join_welcome: data.joinWelcome,
+        welcome_bonus: data.welcomeBonus,
+        phone_mode: data.phoneMode,
+        phone_label: data.phoneLabel,
+        email_mode: data.emailMode,
+        birthday_mode: data.birthdayMode,
+        extra_questions_json: data.extraQuestions,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "program_id" },

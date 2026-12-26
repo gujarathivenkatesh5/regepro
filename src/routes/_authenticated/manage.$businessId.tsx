@@ -519,9 +519,9 @@ function ManagePage() {
     ["suspended", "archived"].includes(data.business.account_status);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background">
       <AppHeader />
-      <div className="flex min-h-[calc(100dvh-4rem)] w-full flex-col lg:flex-row">
+      <div className="flex min-h-[calc(100dvh-4rem)] w-full min-w-0 max-w-full flex-col lg:flex-row">
         {!isLoading && !paused && data?.business && data.allowed && (
           <aside
             aria-label="Business sections"
@@ -668,8 +668,8 @@ function ManagePage() {
             )}
           </aside>
         )}
-        <main className="min-w-0 flex-1 p-5 pb-24 sm:p-6 lg:p-8 lg:pb-8">
-          <div className="mx-auto max-w-[1360px]">
+        <main className="min-w-0 w-full max-w-full flex-1 overflow-x-clip p-5 pb-24 sm:p-6 lg:p-8 lg:pb-8">
+          <div className="mx-auto w-full min-w-0 max-w-[1360px]">
             {isLoading ? (
               <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
             ) : paused ? (
@@ -864,7 +864,7 @@ function ManagePage() {
                   return (
                     <div className="mb-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                           <span className="font-medium text-foreground">{data.business.name || "Business"}</span>
                           {g && (
                             <>

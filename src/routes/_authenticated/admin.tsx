@@ -694,7 +694,7 @@ function AdminPage() {
             </details>
           )}
         </aside>
-        <main className="min-w-0 flex-1 p-5 sm:p-6 lg:p-8">
+        <main className="min-w-0 max-w-full flex-1 overflow-x-clip p-5 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-[1360px] space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="flex flex-col gap-1">

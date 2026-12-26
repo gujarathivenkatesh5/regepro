@@ -173,7 +173,7 @@ export function ReviewQrPanel({ businessId, businessName, setupCompleted, openFo
     const branch = data.branches.find((b) => b.id === c.location_id);
     const usable = c.kind === "main" || (!!branch && customerVisible({ ...branch, deleted_at: null, archived_at: null }));
     return (
-      <li key={c.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden rounded-xl border border-border bg-card p-3 sm:flex">
+      <li key={c.id} className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 sm:flex-1">
           <p className="truncate font-medium">{c.kind === "main" ? "Main Business QR" : c.label}</p>
           <p className="truncate text-xs text-muted-foreground">{c.kind === "main" ? "Opens your review page; customers choose a location when you have more than one." : `${qrTypeLabel(c.kind)} QR · chooses this ${c.kind === "service_area" ? "service area" : "location"} for the customer`}</p>
@@ -182,7 +182,7 @@ export function ReviewQrPanel({ businessId, businessName, setupCompleted, openFo
             {!usable && <Badge variant="outline">Location not available to customers</Badge>}
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
           <Switch checked={c.active} aria-label={`Active ${c.kind === "main" ? "Main Business QR" : c.label}`} onCheckedChange={(v) => void toggle(c, v)} />
           <Button size="sm" variant="tile" onClick={() => setOpen(c)}><QrCode /> View & download</Button>
         </div>

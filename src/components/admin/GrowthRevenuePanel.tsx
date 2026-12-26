@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, Download, Gift, Loader2, Plus, Share2, Trash2, Upload, Wallet } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -211,6 +212,18 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
     }).catch((e) => toast.error(errorMessage(e)));
   };
   const shown = rows.filter((r) => !filter || r.code.includes(filter.toUpperCase()) || r.status === filter);
+  const visibleRows = shown.slice(0, 500);
+  const visibleIds = visibleRows.map((r) => r.id);
+  const allVisiblePicked = visibleIds.length > 0 && visibleIds.every((id) => picked.includes(id));
+  const someVisiblePicked = visibleIds.some((id) => picked.includes(id));
+  const toggleAllVisible = (checked: boolean | "indeterminate") => {
+    if (checked === true) {
+      setPicked((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    } else {
+      const visibleSet = new Set(visibleIds);
+      setPicked((prev) => prev.filter((id) => !visibleSet.has(id)));
+    }
+  };
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
       <SectionCard title={editId ? `Edit ${mode} code` : mode === "voucher" ? "New voucher or gift code" : "New coupon code"} description="Price discounts (% or ₹) are used at checkout; trial days, free months, wallet credit and AI requests are redeemed from the owner's Plan page. Every rule is checked on the server.">
@@ -253,19 +266,19 @@ function Coupons({ mode, isMasterAdmin, rows: allRows, campaigns, onDone }: { mo
         <Button className="mt-2" variant="glass" disabled={!csv.trim()} onClick={() => void imp({ data: { csv, campaignId: null } }).then((r) => { toast.success(`${r.added} imported${r.duplicates.length ? `, ${r.duplicates.length} already existed` : ""}`); if (r.errors.length) toast.error(r.errors.slice(0, 3).join("; ")); setCsv(""); onDone(); }).catch((e) => toast.error(errorMessage(e)))}><Upload /> Import</Button>
       </SectionCard>
 
-      <SectionCard title={`${mode === "voucher" ? "All vouchers" : "All coupons"} (${rows.length})`} actions={<div className="flex flex-wrap gap-2">
-        <Input aria-label="Filter" placeholder="Filter" className="h-8 w-36" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Suspend</Button>
-        <Button size="sm" variant="glass" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Activate</Button>
+      <SectionCard title={`${mode === "voucher" ? "All vouchers" : "All coupons"} (${rows.length})`} actions={<div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <Input aria-label="Filter" placeholder="Filter code or status" className="h-8 w-full sm:w-44" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "suspended" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Suspend</Button>
+        <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => void status({ data: { ids: picked, status: "active" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e)))}>Activate</Button>
         <Button size="sm" variant="ghost" className="text-destructive" disabled={!picked.length} onClick={() => { if (confirm("Revoke these codes? They can't be used again.")) void status({ data: { ids: picked, status: "revoked" } }).then(() => { setPicked([]); onDone(); }).catch((e) => toast.error(errorMessage(e))); }}>Revoke</Button>
-        <Button size="sm" variant="destructive" disabled={!picked.length} onClick={() => removeIds(picked)}>Delete</Button>
+        <Button size="sm" variant="destructive" disabled={!picked.length} onClick={() => removeIds(picked)}>Delete{picked.length ? ` (${picked.length})` : ""}</Button>
         <Button size="sm" variant="ghost" onClick={() => downloadCsv(mode === "voucher" ? "vouchers.csv" : "coupons.csv", [["code", "type", "benefit", "value", "status", "used", "limit", "expires"], ...rows.map((r) => [r.code, r.kind, r.benefit, r.value, r.status, r.used_count, r.total_limit ?? "", r.expires_at ?? ""])])}><Download /> Export</Button></div>}>
-        <div className="max-h-[480px] overflow-auto"><table className="w-full min-w-[740px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th /><th className="py-1">Code</th><th>Benefit</th><th>Used</th><th>Expires</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
-          <tbody>{shown.slice(0, 500).map((r) => (
-            <tr key={r.id} className="border-t border-border"><td><Checkbox aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onCheckedChange={(c) => setPicked(c === true ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
-              <td className="py-1 font-mono">{r.code}</td><td>{r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`}</td>
-              <td>{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td><StatusBadge value={r.status === "active" ? "active" : "inactive"} label={r.status} /></td>
-              <td className="text-right space-x-1 whitespace-nowrap">
+        <div className="max-h-[480px] min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-lg border border-border/70"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="sticky top-0 z-10 border-b border-border bg-surface-alt text-left text-xs font-medium text-muted-foreground"><tr><th className="w-10 px-3 py-2"><Checkbox aria-label={mode === "voucher" ? "Select all visible vouchers" : "Select all visible coupons"} disabled={visibleIds.length === 0} checked={allVisiblePicked ? true : someVisiblePicked ? "indeterminate" : false} onCheckedChange={toggleAllVisible} /></th><th className="px-2 py-2">Code</th><th className="px-2 py-2">Benefit</th><th className="px-2 py-2">Used</th><th className="px-2 py-2">Expires</th><th className="px-2 py-2">Status</th><th className="px-3 py-2 text-right">Actions</th></tr></thead>
+          <tbody>{visibleRows.map((r) => (
+            <tr key={r.id} className="border-t border-border/70 transition-colors hover:bg-surface-alt/40"><td className="px-3 py-2"><Checkbox aria-label={`Select ${r.code}`} checked={picked.includes(r.id)} onCheckedChange={(c) => setPicked(c === true ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
+              <td className="px-2 py-2 font-mono">{r.code}</td><td className="px-2 py-2 whitespace-nowrap">{r.benefit === "percent" ? `${r.value}% off` : r.benefit === "fixed" ? `₹${r.value} off` : `${r.value} · ${BENEFIT_LABELS[r.benefit as Benefit]}`}</td>
+              <td className="px-2 py-2 whitespace-nowrap">{r.used_count}{r.total_limit ? ` / ${r.total_limit}` : ""}</td><td className="px-2 py-2 whitespace-nowrap text-xs">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-IN") : "—"}</td><td className="px-2 py-2"><Badge variant={r.status === "active" ? "success" : r.status === "suspended" ? "warning" : "outline"} className="capitalize">{r.status}</Badge></td>
+              <td className="space-x-1 whitespace-nowrap px-3 py-2 text-right">
                 <Button size="sm" variant="hero" onClick={() => setShareOffer({
                   code: r.code,
                   title: r.description || "",

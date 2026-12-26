@@ -47,7 +47,7 @@ export function newCardState(business: Tables<"businesses">, source: EditorState
     };
   }
   const dim = cardDimensions("cr80", "landscape");
-  const key: TemplateKey = source?.category === "staff" ? "staff_review" : source?.category === "google" ? "google_review" : "nfc_smart_tap";
+  const key: TemplateKey = source?.category === "staff" ? "staff_review" : source?.category === "google" ? "google_review" : "premium_corporate";
   return {
     id: null, name: source ? source.label.slice(0, 120) : "New card", source, qrUrl: source?.url ?? "", nfcMode: "same", nfcUrl: "",
     sizePreset: "cr80", w: dim.w, h: dim.h, orientation: "landscape", doubleSided: true, templateKey: key,
@@ -325,8 +325,7 @@ function NewDesignDialog({ categories, presets, businessId, onClose, onStart }: 
   };
   const [size, setSize] = useState<SizeTarget>(() => sizeFor(first?.key ?? ""));
   const [doubleSided, setDoubleSided] = useState(!!size.doubleSided);
-  const defaultTemplateFor = (catKey: string): TemplateKey =>
-    catKey.includes("nfc") ? "nfc_smart_tap" : "minimal_white";
+  const defaultTemplateFor = (_catKey: string): TemplateKey => "premium_corporate";
   const [template, setTemplate] = useState<TemplateKey>(() =>
     defaultTemplateFor(first?.key ?? ""),
   );

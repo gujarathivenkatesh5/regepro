@@ -147,7 +147,7 @@ export function MasterBiDashboard({
   const visibleAlerts = data.alerts.filter((a) => !dismissedAlerts.includes(a.id));
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 max-w-full space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <Select value={preset} onValueChange={(v) => setPreset(v as DatePreset)}>
@@ -326,8 +326,8 @@ export function MasterBiDashboard({
       </div>
 
       {/* Tier 3: Revenue Analytics & Pending Approvals */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="lg:col-span-8">
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
+        <Card className="min-w-0 overflow-hidden lg:col-span-8">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div>
               <CardTitle className="font-sans text-[15px] font-semibold">Revenue &amp; Financial Analytics</CardTitle>
@@ -364,7 +364,7 @@ export function MasterBiDashboard({
           </CardContent>
         </Card>
 
-        <Card className="flex flex-col lg:col-span-4">
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-4">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <CardTitle className="font-sans text-[15px] font-semibold">Pending Approvals</CardTitle>
             <span className="rounded-pill bg-surface-container px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{data.pendingBusinesses.length}</span>
@@ -426,17 +426,17 @@ export function MasterBiDashboard({
         <LiveBusinessMap pins={data.geo.pins} missingCoords={data.geo.missingCoords} byState={data.geo.byState} byCity={data.geo.byCity} />
       </ClientOnly>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">Business Health Monitoring</CardTitle>
-            <div className="flex gap-1.5 text-xs">
+            <div className="flex flex-wrap gap-1.5 text-xs">
               <Badge variant="success">Healthy {data.health.summary.healthy}</Badge>
               <Badge variant="warning">Attention {data.health.summary.needsAttention}</Badge>
               <Badge variant="destructive">At Risk {data.health.summary.atRisk + data.health.summary.inactive}</Badge>
             </div>
           </CardHeader>
-          <CardContent className="max-h-72 overflow-auto">
+          <CardContent className="max-h-72 min-w-0 max-w-full overflow-auto overscroll-x-contain">
             <table className="w-full min-w-[540px] text-xs">
               <thead className="text-left text-muted-foreground"><tr className="border-b"><th className="py-2 pr-2">Business</th><th className="py-2 pr-2 text-right">Score</th><th className="py-2 pr-2">Band</th><th className="py-2">Signals</th></tr></thead>
               <tbody>
@@ -457,19 +457,19 @@ export function MasterBiDashboard({
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base text-card-foreground">Product & Feature Adoption</CardTitle>
+            <CardTitle className="text-base text-card-foreground">Product &amp; Feature Adoption</CardTitle>
           </CardHeader>
-          <CardContent className="h-64">
+          <CardContent className="h-64 min-w-0 max-w-full overflow-hidden">
             {data.featureAdoption.length === 0 ? (
               <p className="py-10 text-center text-xs text-muted-foreground">No feature adoption data available yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.featureAdoption} layout="vertical" margin={{ left: 8, right: 16 }}>
+                <BarChart data={data.featureAdoption} layout="vertical" margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" opacity={0.6} />
-                  <XAxis type="number" allowDecimals={false} tick={CHART_TICK} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
-                  <YAxis type="category" dataKey="feature" width={148} tick={CHART_TICK} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "var(--foreground)" }} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
+                  <YAxis type="category" dataKey="feature" width={116} tick={{ fontSize: 11, fill: "var(--foreground)" }} axisLine={CHART_AXIS_LINE} tickLine={CHART_AXIS_LINE} />
                   <Tooltip
                     cursor={{ fill: "var(--muted)", opacity: 0.45 }}
                     contentStyle={CHART_TOOLTIP_CONTENT}
@@ -484,26 +484,26 @@ export function MasterBiDashboard({
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">AI Usage & Reliability (30d · {data.ai.errorRatePct.toFixed(1)}% error rate)</CardTitle>
+            <CardTitle className="text-base">AI Usage &amp; Reliability (30d · {data.ai.errorRatePct.toFixed(1)}% error rate)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
             {data.ai.byProvider.length === 0 ? (
               <p className="py-6 text-center text-muted-foreground">No AI requests recorded in the last 30 days.</p>
             ) : (
               data.ai.byProvider.map((p) => (
-                <div key={p.provider} className="flex items-center justify-between rounded-lg bg-secondary/40 px-3 py-2">
-                  <span className="font-medium capitalize">{p.provider}</span>
-                  <span className="font-mono">{p.total} calls · {p.failed} failed</span>
+                <div key={p.provider} className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-secondary/40 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate font-medium capitalize">{p.provider}</span>
+                  <span className="shrink-0 font-mono tabular-nums">{p.total} calls · {p.failed} failed</span>
                 </div>
               ))
             )}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base"><Activity className="size-4 text-primary" /> Live Activity Monitor</CardTitle>
           </CardHeader>
@@ -512,8 +512,8 @@ export function MasterBiDashboard({
               <p className="py-6 text-center text-muted-foreground">No recent platform activity.</p>
             ) : (
               data.activity.slice(0, 20).map((a) => (
-                <div key={a.id} className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
-                  <span className="font-mono text-foreground">{a.action}</span>
+                <div key={a.id} className="flex min-w-0 items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
+                  <span className="min-w-0 flex-1 truncate font-mono text-foreground">{a.action}</span>
                   <span className="shrink-0 text-muted-foreground">{new Date(a.createdAt).toLocaleString("en-IN")}</span>
                 </div>
               ))

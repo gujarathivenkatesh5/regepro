@@ -60,7 +60,7 @@ export function QrTab({
   const qc = useQueryClient();
   const [origin, setOrigin] = useState("");
   const [message, setMessage] = useState(business.qr_message);
-  const [primary, setPrimary] = useState("#0891b2");
+  const [primary, setPrimary] = useState("#0f172a");
   const [secondary, setSecondary] = useState("#1e3a8a");
   const [showLogo, setShowLogo] = useState(true);
   const [logoShape, setLogoShape] = useState<LogoShape>("rounded");
@@ -245,7 +245,7 @@ export function QrTab({
           QR &amp; Design Studio
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Your live scannable review QR code is ready below to download or share — and use Design Studio beneath it for custom NFC cards, stands, banners, and bulk prints.
+          Your live scannable review QR code uses the <strong>Premium Corporate Design</strong> by default — customize colours or logo anytime below, and use Design Studio beneath it for NFC cards, stands, banners, and bulk prints.
         </p>
       </div>
 

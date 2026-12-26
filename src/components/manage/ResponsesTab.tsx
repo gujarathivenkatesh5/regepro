@@ -4,7 +4,7 @@ import { useSavedDraft } from "@/hooks/use-saved-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, Check, Copy, Download, ExternalLink, Loader2, MessageSquareReply, Plus, Save, Search, Sparkles, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Copy, Download, ExternalLink, Loader2, MessageSquareReply, Plus, Save, Search, Sparkles, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -151,9 +151,9 @@ export function ResponsesTab({ businessId, team, services, initialSource }: { bu
           <SimpleSelect id="f-rating" value={fRating} onChange={setFRating} options={[{ value: "all", label: "Any rating" }, ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} stars` }))]} />
           <SimpleSelect id="f-source" value={fSource} onChange={setFSource} options={[{ value: "all", label: "Any source" }, ...sources]} />
           <SimpleSelect id="f-staff" value={fStaff} onChange={setFStaff} options={[{ value: "all", label: "Any staff" }, ...team.filter((t) => t.name).map((t) => ({ value: t.name, label: t.name }))]} />
-          <div className="grid grid-cols-2 gap-2">
-            <Input type="date" className="min-w-0" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <Input type="date" className="min-w-0" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+            <Input type="date" className="w-full min-w-0" aria-label="From date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" className="w-full min-w-0" aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
         </div>
 
@@ -213,8 +213,11 @@ function ReplySettings({ businessId }: { businessId: string }) {
   if (error) return <div role="alert"><p className="text-destructive">Reply settings could not be loaded.</p><Button variant="outline" onClick={() => void refetch()}>Retry</Button></div>;
   if (isLoading) return <p className="text-muted-foreground">Loading reply settings…</p>;
   return (
-    <details className="glass rounded-2xl p-5">
-      <summary className="cursor-pointer font-semibold">Reply style for this business</summary>
+    <details className="group rounded-xl border border-border bg-card p-4 sm:p-5">
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform duration-150 group-open:rotate-0" aria-hidden />
+        <span>Reply style for this business</span>
+      </summary>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="rs-voice">Brand voice</Label>

@@ -3,6 +3,7 @@
 import { type CardDesign, type CardElement, type CardSide, type FontKey, DEFAULT_BLEED_MM, DEFAULT_SAFE_MM, keepInside, newId, scaleDesign, textRole } from "./model";
 
 export const TEMPLATE_KEYS = [
+  "premium_corporate",
   "minimal_white",
   "black_gold",
   "modern_corporate",
@@ -27,11 +28,12 @@ type Style = {
   qr: string;
   qrBg: string;
   font: FontKey;
-  decor: "none" | "band" | "corner" | "frame" | "google" | "stripe";
+  decor: "none" | "band" | "corner" | "frame" | "google" | "stripe" | "corporate";
   staff?: boolean;
 };
 
 export const TEMPLATE_STYLES: Record<TemplateKey, Style> = {
+  premium_corporate: { label: "Premium Corporate Design", bg: "#ffffff", text: "#0f172a", muted: "#475569", accent: "#1e3a8a", qr: "#0f172a", qrBg: "#ffffff", font: "sans", decor: "corporate" },
   minimal_white: { label: "Minimal White", bg: "#ffffff", text: "#111827", muted: "#4b5563", accent: "#111827", qr: "#000000", qrBg: "#ffffff", font: "sans", decor: "none" },
   black_gold: { label: "Premium Black & Gold", bg: "#0b0b0b", text: "#d4af37", muted: "#e9d8a6", accent: "#d4af37", qr: "#000000", qrBg: "#ffffff", font: "serif", decor: "frame" },
   modern_corporate: { label: "Modern Corporate", bg: "#ffffff", text: "#0f172a", muted: "#475569", accent: "#1d4ed8", qr: "#0f172a", qrBg: "#ffffff", font: "sans", decor: "band" },
@@ -59,6 +61,13 @@ function decor(s: Style, w: number, h: number, bleed: number): CardElement[] {
   switch (s.decor) {
     case "band":
       return [shape("Colour band", -bleed, h - 4, w + bleed * 2, 4 + bleed, s.accent)];
+    case "corporate":
+      return [
+        shape("Top executive band", -bleed, -bleed, w + bleed * 2, 3.2 + bleed, s.text),
+        shape("Gold accent rule", -bleed, 3.2, w + bleed * 2, 0.85, "#C9A24B"),
+        { id: newId(), type: "shape", name: "Corporate border", shape: "rect", x: 1.8, y: 5.5, w: w - 3.6, h: h - 9.2, fill: "", stroke: "#cbd5e1", strokeWidth: 0.28, radius: 1.2, bleed: true },
+        shape("Bottom executive band", -bleed, h - 2.2, w + bleed * 2, 2.2 + bleed, s.text),
+      ];
     case "stripe":
       return [shape("Side stripe", -bleed, -bleed, 3 + bleed, h + bleed * 2, s.accent)];
     case "corner":

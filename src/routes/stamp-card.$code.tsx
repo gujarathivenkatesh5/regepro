@@ -15,6 +15,7 @@ import { CARD, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
 import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
+import { loadLocalCardDesign, type WalletPlatform } from "@/lib/stamppass-themes";
 
 export const Route = createFileRoute("/stamp-card/$code")({
   staticData: { sitemap: false },
@@ -32,6 +33,8 @@ function CardPage() {
   const [qr, setQr] = useState("");
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<WalletPlatform>("apple");
+  const localDesign = card?.program_id ? loadLocalCardDesign(card.program_id) : {};
 
   useEffect(() => {
     setCard(initial);
@@ -65,7 +68,6 @@ function CardPage() {
   }, [card?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!card) return <Unavailable what="This card" />;
-  const percent = Math.min(100, Math.round((card.stamps / Math.max(1, card.stamps_required)) * 100));
   const isDoubleToday = Array.isArray(card.double_days) && card.double_days.includes(new Date().getDay());
   const nextTreatLeft =
     card.treat_at && card.treat && card.stamps < card.treat_at ? card.treat_at - card.stamps : 0;
@@ -100,17 +102,37 @@ function CardPage() {
           <Sparkles className="size-4" aria-hidden /> Today is a 2× Double Stamps day!
         </div>
       )}
+      <div className="flex justify-center">
+        <div className="inline-flex rounded-full border border-border bg-card p-0.5 text-[11px] shadow-xs">
+          {(["apple", "google"] as const).map((plat) => (
+            <button
+              key={plat}
+              type="button"
+              onClick={() => setPlatform(plat)}
+              className={`rounded-full px-3 py-1 font-medium transition-colors ${platform === plat ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {plat === "apple" ? "Apple Wallet view" : "Google Wallet view"}
+            </button>
+          ))}
+        </div>
+      </div>
       <StampCardFace
         title={card.program_name}
+        eyebrow={card.business_name}
+        reward={card.reward}
         subtitle={`${card.stamps} of ${card.stamps_required} stamps · ${card.reward}`}
-        pill={`${percent}%`}
         stamps={card.stamps}
         required={card.stamps_required}
         color={card.color}
+        {...(localDesign.palette ? { palette: localDesign.palette } : {})}
         logoUrl={card.logo_url}
         stampStyle={card.stamp_style ?? "ink_seal"}
         bgPattern={card.bg_pattern ?? "none"}
+        {...(localDesign.icon ? { icon: localDesign.icon } : {})}
+        {...(localDesign.shape ? { shape: localDesign.shape } : {})}
+        platform={platform}
         watermarkText={card.business_name}
+        showWatermark={localDesign.watermark !== false}
         treatAt={card.treat_at ?? null}
         treat={card.treat ?? null}
       />

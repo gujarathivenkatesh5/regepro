@@ -27,7 +27,19 @@ import { SectionCard, Stat } from "@/components/manage/shared";
 import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
 import { SpinWheel } from "@/components/loyalty/SpinWheel";
 import { StampCardFace } from "@/components/loyalty/StampCardFace";
+import { StampPassDesignGallery } from "@/components/loyalty/StampPassDesignGallery";
 import { CardShareKit } from "@/components/loyalty/CardShareKit";
+import { db } from "@/lib/db";
+import {
+  STAMPPASS_ICONS,
+  STAMPPASS_SHAPES,
+  loadLocalCardDesign,
+  saveLocalCardDesign,
+  type CardPalette,
+  type StampPassIconId,
+  type StampPassShape,
+  type WalletPlatform,
+} from "@/lib/stamppass-themes";
 import { removeSolidLogoBackground } from "@/lib/logo-bg-remove";
 import {
   BG_PATTERNS,
@@ -152,6 +164,13 @@ export function StampPassSuite({
   });
   const [previewLogoUrl, setPreviewLogoUrl] = useState<string | null>(null);
   const [removingBg, setRemovingBg] = useState(false);
+  const [previewPlatform, setPreviewPlatform] = useState<WalletPlatform>("apple");
+  const [previewProgress, setPreviewProgress] = useState(35);
+  const [designColor, setDesignColor] = useState("#23352d");
+  const [designIcon, setDesignIcon] = useState<StampPassIconId>("coffee");
+  const [designShape, setDesignShape] = useState<StampPassShape>("circle");
+  const [designWatermark, setDesignWatermark] = useState(true);
+  const [designPalette, setDesignPalette] = useState<Partial<CardPalette>>({});
 
   const [csvText, setCsvText] = useState("");
   const [csvKind, setCsvKind] = useState<"customers_only" | "stamp" | "spin" | "challenge">(
@@ -212,7 +231,13 @@ export function StampPassSuite({
       stampAgain: saved?.stamp_again ?? "owners",
       expireAfterDays: Number(saved?.expire_after_days ?? 0),
     });
-  }, [activeDesignProg?.id, d?.enhancements]); // eslint-disable-line react-hooks/exhaustive-deps
+    const localPrefs = loadLocalCardDesign(activeDesignProg.id);
+    setDesignColor(activeDesignProg.color || "#23352d");
+    setDesignIcon(localPrefs.icon ?? "coffee");
+    setDesignShape(localPrefs.shape ?? "circle");
+    setDesignWatermark(localPrefs.watermark !== false);
+    setDesignPalette(localPrefs.palette ?? {});
+  }, [activeDesignProg?.id, activeDesignProg?.color, d?.enhancements]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (d?.businessLogoUrl && !previewLogoUrl) setPreviewLogoUrl(d.businessLogoUrl);
@@ -1307,8 +1332,30 @@ export function StampPassSuite({
           </div>
 
           <SectionCard
+            title="Ready-made StampPass 1.4.2 designs"
+            description="Pick any authentic wallet card theme below to apply its colors, stamp seal style, strip pattern, icon, and shape to the live preview."
+          >
+            <StampPassDesignGallery
+              selectedColor={designColor}
+              businessName={businessName}
+              onSelect={(preset) => {
+                setDesignColor(preset.palette.background_color);
+                setDesignIcon(preset.icon);
+                setDesignShape(preset.shape);
+                setDesignPalette(preset.palette);
+                setDesignForm((f) => ({
+                  ...f,
+                  stampStyle: preset.stampStyle,
+                  bgPattern: preset.pattern,
+                }));
+                toast.success(`Applied “${preset.name}” theme to preview — click Save design & rules to persist`);
+              }}
+            />
+          </SectionCard>
+
+          <SectionCard
             title="Stamp Card Design & Earning Rules"
-            description="StampPass 1.4.2 stamp seal styles, background patterns, milestone treats, earn-by mode, double-stamp days, and customer phone redemption toggle."
+            description="StampPass 1.4.2 stamp seal styles, 16 icons, shapes, 6 background patterns, watermark, milestone treats, earn-by mode, double-stamp days, and phone redemption."
           >
             {stampProgs.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -1362,6 +1409,62 @@ export function StampPassSuite({
                             {bp.label}
                           </button>
                         ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label>Stamp icon (16 StampPass marks)</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {STAMPPASS_ICONS.map((ic) => (
+                          <button
+                            key={ic.id}
+                            type="button"
+                            onClick={() => setDesignIcon(ic.id)}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${designIcon === ic.id ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                          >
+                            {ic.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid content-start gap-3">
+                      <div className="grid gap-1.5">
+                        <Label>Slot frame shape</Label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {STAMPPASS_SHAPES.map((sh) => (
+                            <button
+                              key={sh.id}
+                              type="button"
+                              onClick={() => setDesignShape(sh.id)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${designShape === sh.id ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                            >
+                              {sh.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="grid gap-1">
+                          <Label htmlFor="sp-card-bg" className="text-xs">Card colour</Label>
+                          <Input
+                            id="sp-card-bg"
+                            type="color"
+                            className="h-9 cursor-pointer p-1"
+                            value={/^#[0-9a-f]{6}$/i.test(designColor) ? designColor : "#23352d"}
+                            onChange={(e) => {
+                              setDesignColor(e.target.value);
+                              setDesignPalette({});
+                            }}
+                          />
+                        </div>
+                        <div className="flex items-end pb-1">
+                          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                            <Switch checked={designWatermark} onCheckedChange={setDesignWatermark} />
+                            Seal watermark
+                          </label>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1484,8 +1587,8 @@ export function StampPassSuite({
                         disabled={busy}
                         onClick={() =>
                           void run(
-                            () =>
-                              saveEnhFn({
+                            async () => {
+                              await saveEnhFn({
                                 data: {
                                   businessId,
                                   programId: activeDesignProg.id,
@@ -1500,7 +1603,20 @@ export function StampPassSuite({
                                   stampAgain: designForm.stampAgain,
                                   expireAfterDays: designForm.expireAfterDays,
                                 },
-                              }).then(() => undefined),
+                              });
+                              if (/^#[0-9a-f]{6}$/i.test(designColor) && designColor !== activeDesignProg.color) {
+                                await db
+                                  .from("loyalty_programs")
+                                  .update({ color: designColor })
+                                  .eq("id", activeDesignProg.id);
+                              }
+                              saveLocalCardDesign(activeDesignProg.id, {
+                                icon: designIcon,
+                                shape: designShape,
+                                watermark: designWatermark,
+                                palette: designPalette,
+                              });
+                            },
                             "Card design & earning rules saved",
                           )
                         }
@@ -1529,22 +1645,58 @@ export function StampPassSuite({
                   )}
                 </div>
 
-                <div className="grid content-start gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live customer card preview</p>
-                  <StampCardFace
-                    title={activeDesignProg.name}
-                    subtitle={`3 of ${activeDesignProg.stamps_required} stamps · ${activeDesignProg.reward || "Free reward"}`}
-                    pill={`${Math.round((3 / Math.max(1, activeDesignProg.stamps_required)) * 100)}%`}
-                    stamps={3}
-                    required={activeDesignProg.stamps_required}
-                    color={activeDesignProg.color ?? null}
-                    logoUrl={previewLogoUrl}
-                    stampStyle={designForm.stampStyle}
-                    bgPattern={designForm.bgPattern}
-                    watermarkText={businessName}
-                    treatAt={designForm.treatAt ? Number(designForm.treatAt) : null}
-                    treat={designForm.treat.trim() || null}
-                  />
+                <div className="grid content-start gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live wallet preview</p>
+                    <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]">
+                      {(["apple", "google"] as const).map((plat) => (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() => setPreviewPlatform(plat)}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${previewPlatform === plat ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                        >
+                          {plat === "apple" ? "Apple" : "Google"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-border bg-muted/35 p-3">
+                    <StampCardFace
+                      title={activeDesignProg.name}
+                      eyebrow={businessName}
+                      reward={activeDesignProg.reward || "Free reward"}
+                      subtitle={`${Math.round((previewProgress / 100) * activeDesignProg.stamps_required)} of ${activeDesignProg.stamps_required} stamps · ${activeDesignProg.reward || "Free reward"}`}
+                      stamps={Math.round((previewProgress / 100) * activeDesignProg.stamps_required)}
+                      required={activeDesignProg.stamps_required}
+                      color={designColor}
+                      palette={designPalette}
+                      logoUrl={previewLogoUrl}
+                      stampStyle={designForm.stampStyle}
+                      bgPattern={designForm.bgPattern}
+                      icon={designIcon}
+                      shape={designShape}
+                      platform={previewPlatform}
+                      watermarkText={businessName}
+                      showWatermark={designWatermark}
+                      treatAt={designForm.treatAt ? Number(designForm.treatAt) : null}
+                      treat={designForm.treat.trim() || null}
+                    />
+                  </div>
+                  <label className="grid gap-1 text-xs text-muted-foreground">
+                    <span className="flex justify-between font-medium text-foreground">
+                      <span>Preview customer progress</span>
+                      <span className="tabular-nums">{previewProgress}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={previewProgress}
+                      onChange={(e) => setPreviewProgress(Number(e.target.value))}
+                      className="w-full cursor-pointer accent-primary"
+                    />
+                  </label>
                 </div>
               </div>
             ) : null}

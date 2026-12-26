@@ -65,8 +65,19 @@ function JoinPage() {
       mark={p.logo_url
         ? <img src={p.logo_url} alt="" className="size-12 rounded-2xl border border-primary/40 bg-surface-alt object-contain p-1" />
         : <span className="grid size-12 place-items-center rounded-2xl border border-primary/40 bg-primary/15 text-primary"><Stamp className="size-6" aria-hidden /></span>}>
-      <StampCardFace title={`Collect ${p.stamps_required} stamps → ${p.reward}`} subtitle={`${p.stamps_required}-visit reward`}
-        stamps={0} required={p.stamps_required} color={p.color} aside={<Gift className="size-5 shrink-0 text-primary" aria-hidden />} />
+      <StampCardFace
+        title={p.name}
+        eyebrow={p.business_name}
+        reward={p.reward}
+        subtitle={`Collect ${p.stamps_required} stamps → ${p.reward}`}
+        stamps={0}
+        required={p.stamps_required}
+        color={p.color}
+        logoUrl={p.logo_url}
+        watermarkText={p.business_name}
+        bgPattern="rings"
+        aside={<Gift className="size-5 shrink-0 opacity-85" aria-hidden />}
+      />
       {ref && p.referral_enabled && <p className="rounded-2xl border border-primary/35 bg-primary/10 p-4 text-center text-sm font-medium">A friend invited you.{p.friend_bonus_stamps ? ` You'll get ${p.friend_bonus_stamps} bonus stamp${p.friend_bonus_stamps > 1 ? "s" : ""} on your first visit.` : ""}</p>}
       {p.description && <p className="text-center text-[13px] leading-[18px] text-muted-foreground">{p.description}</p>}
       <form onSubmit={submit} className="grid gap-3 rounded-2xl border border-border bg-card p-5">

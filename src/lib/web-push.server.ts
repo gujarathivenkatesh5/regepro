@@ -8,6 +8,13 @@ export interface PushSubscriptionInput {
   auth: string;
 }
 
+export interface WebPushAction {
+  action: string;
+  title: string;
+  url?: string;
+  icon?: string;
+}
+
 export interface WebPushPayload {
   title: string;
   body: string;
@@ -15,6 +22,15 @@ export interface WebPushPayload {
   icon?: string;
   badge?: string;
   tag?: string;
+  image?: string;
+  requireInteraction?: boolean;
+  silent?: boolean;
+  vibrate?: number[];
+  actions?: WebPushAction[];
+  badgeCount?: number;
+  urgency?: "very-low" | "low" | "normal" | "high";
+  ttl?: number;
+  topic?: string;
 }
 
 export interface WebPushSendResult {
@@ -26,6 +42,7 @@ export interface WebPushSendResult {
 }
 
 const DEFAULT_VAPID_SUBJECT = "mailto:hello@reviewgeniepro.in";
+const DEFAULT_TTL_SECONDS = 86_400; // 24h so sleeping mobile devices still receive alerts.
 
 function getVapidConfig(): { publicKey: string; privateKey: string; subject: string } | null {
   const publicKey = (process.env["VAPID_PUBLIC_KEY"] ?? "").trim();
@@ -57,6 +74,28 @@ export async function sendWebPushNotification(
     };
   }
 
+  const body: Record<string, unknown> = {
+    title: payload.title,
+    body: payload.body,
+    icon: payload.icon ?? "/android-chrome-192x192.png",
+    badge: payload.badge ?? "/favicon-48x48.png",
+    ...(payload.tag ? { tag: payload.tag } : {}),
+    ...(payload.url ? { url: payload.url } : {}),
+    ...(payload.image ? { image: payload.image } : {}),
+    ...(typeof payload.requireInteraction === "boolean" ? { requireInteraction: payload.requireInteraction } : {}),
+    ...(typeof payload.silent === "boolean" ? { silent: payload.silent } : {}),
+    ...(Array.isArray(payload.vibrate) && payload.vibrate.length > 0 ? { vibrate: payload.vibrate.slice(0, 8) } : {}),
+    ...(Array.isArray(payload.actions) && payload.actions.length > 0 ? { actions: payload.actions.slice(0, 2) } : {}),
+    ...(typeof payload.badgeCount === "number" && Number.isFinite(payload.badgeCount)
+      ? { badgeCount: Math.max(0, Math.floor(payload.badgeCount)) }
+      : {}),
+  };
+
+  const ttl =
+    typeof payload.ttl === "number" && Number.isFinite(payload.ttl)
+      ? Math.max(60, Math.min(2_419_200, Math.floor(payload.ttl)))
+      : DEFAULT_TTL_SECONDS;
+
   try {
     const res = await sendNotification(
       {
@@ -66,21 +105,16 @@ export async function sendWebPushNotification(
           auth: sub.auth,
         },
       },
-      JSON.stringify({
-        title: payload.title,
-        body: payload.body,
-        icon: payload.icon ?? "/android-chrome-192x192.png",
-        badge: payload.badge ?? "/favicon-48x48.png",
-        ...(payload.tag ? { tag: payload.tag } : {}),
-        ...(payload.url ? { url: payload.url } : {}),
-      }),
+      JSON.stringify(body),
       {
         vapidDetails: {
           subject: vapid.subject,
           publicKey: vapid.publicKey,
           privateKey: vapid.privateKey,
         },
-        TTL: 3600,
+        TTL: ttl,
+        ...(payload.urgency ? { urgency: payload.urgency } : {}),
+        ...(payload.topic ? { topic: payload.topic.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) } : {}),
       },
     );
     return {

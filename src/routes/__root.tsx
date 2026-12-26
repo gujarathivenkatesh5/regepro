@@ -121,7 +121,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { name: "theme-color", content: "#1C2AC8" },
+      { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "ReviewGeniePro" },
       { title: "ReviewGeniePro — AI-powered Google reviews for local businesses" },
       {
@@ -196,7 +198,17 @@ function RootComponent() {
 
   useEffect(() => {
     void registerAppOfflineSupport().catch(() => undefined);
-  }, []);
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "RGP_BACKGROUND_SYNC" || data.type === "RGP_PERIODIC_SYNC") {
+        void queryClient.invalidateQueries();
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
+  }, [queryClient]);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {

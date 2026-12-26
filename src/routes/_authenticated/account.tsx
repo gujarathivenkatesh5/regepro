@@ -51,6 +51,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppHeader } from "@/components/AppHeader";
 import { AppearanceSettings } from "@/components/theme/AppearanceSettings";
+import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
+import { InstallApp } from "@/components/system/InstallApp";
 import { supabase } from "@/integrations/supabase/client";
 import { useOwnerAccount, usePlatformAccess, useSession } from "@/hooks/use-auth";
 import { useWorkplaces } from "@/hooks/use-workplaces";
@@ -106,12 +108,14 @@ function AccountPage() {
   const { hash, searchStr } = useLocation();
   const initialTabFromLocation = () => {
     if (hash === "appearance" || /[?&]tab=appearance\b/.test(searchStr)) return "appearance";
+    if (hash === "permissions" || /[?&]tab=permissions\b/.test(searchStr)) return "permissions";
     if (hash === "sessions" || /[?&]tab=sessions\b/.test(searchStr)) return "sessions";
     return "security";
   };
   const [tab, setTab] = useState(initialTabFromLocation);
   useEffect(() => {
     if (hash === "appearance" || /[?&]tab=appearance\b/.test(searchStr)) setTab("appearance");
+    else if (hash === "permissions" || /[?&]tab=permissions\b/.test(searchStr)) setTab("permissions");
     else if (hash === "sessions" || /[?&]tab=sessions\b/.test(searchStr)) setTab("sessions");
   }, [hash, searchStr]);
   const [linkCountryIso, setLinkCountryIso] = useState("IN");
@@ -324,6 +328,12 @@ function AccountPage() {
                 <Palette className="size-3.5 shrink-0" /> Appearance
               </TabsTrigger>
               <TabsTrigger
+                value="permissions"
+                className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
+              >
+                <Shield className="size-3.5 shrink-0" /> Device &amp; Alerts
+              </TabsTrigger>
+              <TabsTrigger
                 value="sessions"
                 className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
               >
@@ -523,6 +533,22 @@ function AccountPage() {
           {!forced && (
             <TabsContent value="appearance" className="mt-0">
               <AppearanceSettings />
+            </TabsContent>
+          )}
+
+          {/* TAB 2B: DEVICE & ALERTS */}
+          {!forced && (
+            <TabsContent value="permissions" className="mt-0 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold">Install ReviewGeniePro App</p>
+                  <p className="text-xs text-muted-foreground">
+                    Installing unlocks Periodic Background Sync, Icon Badging, and iOS Home Screen Web Push notifications.
+                  </p>
+                </div>
+                <InstallApp />
+              </div>
+              <BrowserPermissionsCard />
             </TabsContent>
           )}
 

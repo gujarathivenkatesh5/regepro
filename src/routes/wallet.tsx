@@ -69,6 +69,7 @@ import {
 import { hasAnyAdminAccess } from "@/lib/platform-admin";
 import { ALL_COUNTRY_OPTIONS } from "@/lib/world-locale";
 import { InstallApp } from "@/components/system/InstallApp";
+import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { publicOrigin } from "@/lib/public-origin";
 import { cn } from "@/lib/utils";
 
@@ -850,6 +851,12 @@ function WalletHome({
       </div>
 
       <InstallApp />
+
+      <BrowserPermissionsCard
+        compact
+        title="App Permissions, Alerts & Location"
+        description="Enable Notifications, Location, Camera (QR scan), Microphone, Background Sync, Storage, and Wake Lock for the best wallet experience."
+      />
 
       {/* Stitch KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

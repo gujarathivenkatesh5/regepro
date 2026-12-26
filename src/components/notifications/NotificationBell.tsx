@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck, Settings2, Trash2, RefreshCw } from "lucide-react";
@@ -25,6 +25,25 @@ export function NotificationBell({ userId }: { userId: string }) {
   const prefs = useQuery({ queryKey: ["notification-prefs", userId], enabled: settings, queryFn: async () => { const r = await db.from("notification_prefs").select("kind, enabled").eq("user_id", userId); if (r.error) throw new Error(r.error.message); return (r.data ?? []) as { kind: string; enabled: boolean }[]; } });
   const unreadQuery = useQuery({ queryKey: ["notification-unread", userId], queryFn: async () => { const r = await db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).is("read_at", null); if (r.error) throw new Error(r.error.message); return r.count ?? 0; }, refetchInterval: 30_000 });
   const unread = unreadQuery.data ?? 0;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    try {
+      if (unread > 0 && typeof nav.setAppBadge === "function") {
+        void nav.setAppBadge(Math.min(999, unread)).catch(() => undefined);
+      } else if (unread === 0 && typeof nav.clearAppBadge === "function") {
+        void nav.clearAppBadge().catch(() => undefined);
+      }
+      if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: "SET_APP_BADGE", count: unread });
+      }
+    } catch {
+      // Badging API unavailable in this browser.
+    }
+  }, [unread]);
   const reload = async () => { await Promise.all([qc.invalidateQueries({ queryKey: key }), qc.invalidateQueries({ queryKey: ["notification-unread", userId] })]); };
   async function action(work: () => PromiseLike<{ error: { message: string } | null }>, refresh: () => unknown) { try { const r = await work(); if (r.error) throw new Error(r.error.message); await refresh(); return true; } catch { toast.error("The notification change could not be saved."); return false; } }
   async function markAll() { await action(() => db.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", userId).is("read_at", null), reload); }

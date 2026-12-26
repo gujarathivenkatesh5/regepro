@@ -53,7 +53,7 @@ describe("web-push server & service worker", () => {
     expect(sendNotificationMock).not.toHaveBeenCalled();
   });
 
-  it("sends structured payload with default icon/badge when VAPID keys are set", async () => {
+  it("sends structured payload with default icon/badge and extended options when VAPID keys are set", async () => {
     const keys = generateVAPIDKeys();
     process.env["VAPID_PUBLIC_KEY"] = keys.publicKey;
     process.env["VAPID_PRIVATE_KEY"] = keys.privateKey;
@@ -63,7 +63,14 @@ describe("web-push server & service worker", () => {
     expect(getVapidPublicKeyValue()).toBe(keys.publicKey);
     const res = await sendWebPushNotification(
       { endpoint: "https://push.example/sub2", p256dh: "p256dh-key", auth: "auth-secret" },
-      { title: "Loyalty Update", body: "You earned a stamp!", url: "/manage/V42?tab=loyalty", tag: "stamp" },
+      {
+        title: "Loyalty Update",
+        body: "You earned a stamp!",
+        url: "/manage/V42?tab=loyalty",
+        tag: "stamp",
+        urgency: "high",
+        badgeCount: 3,
+      },
     );
     expect(res).toEqual({ ok: true, configured: true, statusCode: 201 });
     expect(sendNotificationMock).toHaveBeenCalledTimes(1);
@@ -75,7 +82,11 @@ describe("web-push server & service worker", () => {
       badge: "/favicon-48x48.png",
       tag: "stamp",
       url: "/manage/V42?tab=loyalty",
+      badgeCount: 3,
     });
+    const opts = sendNotificationMock.mock.calls[0]?.[2] as { TTL?: number; urgency?: string };
+    expect(opts.TTL).toBe(86400);
+    expect(opts.urgency).toBe("high");
   });
 
   it("marks 410 expired subscriptions as gone", async () => {
@@ -93,21 +104,29 @@ describe("web-push server & service worker", () => {
     expect(res.statusCode).toBe(410);
   });
 
-  it("handles push and safe same-origin notificationclick events in public/push-sw.js", async () => {
+  it("handles push, actions, badge, sync, periodicsync, pushsubscriptionchange, and safe same-origin clicks in public/push-sw.js", async () => {
     const code = fs.readFileSync(path.resolve(process.cwd(), "public/push-sw.js"), "utf8");
     const listeners = new Map<string, (ev: Record<string, unknown>) => void>();
     const showNotification = vi.fn().mockResolvedValue(undefined);
     const openWindow = vi.fn().mockResolvedValue(undefined);
-    const matchAll = vi.fn().mockResolvedValue([]);
+    const postMessage = vi.fn();
+    const matchAll = vi.fn().mockResolvedValue([{ url: "https://reviewgeniepro.in/dashboard", postMessage }]);
+    const setAppBadge = vi.fn().mockResolvedValue(undefined);
+    const clearAppBadge = vi.fn().mockResolvedValue(undefined);
+    const resubscribe = vi.fn().mockResolvedValue({ toJSON: () => ({ endpoint: "https://push.example/new" }) });
 
     const sandbox = {
       URL,
       self: {
         location: { origin: "https://reviewgeniepro.in" },
+        navigator: { setAppBadge, clearAppBadge },
         addEventListener: (name: string, fn: (ev: Record<string, unknown>) => void) => {
           listeners.set(name, fn);
         },
-        registration: { showNotification },
+        registration: {
+          showNotification,
+          pushManager: { subscribe: resubscribe },
+        },
         clients: { matchAll, openWindow },
       },
     };
@@ -116,7 +135,16 @@ describe("web-push server & service worker", () => {
     let pending: Promise<unknown> | undefined;
     listeners.get("push")?.({
       data: {
-        json: () => ({ title: "Offer!", body: "2x stamps today", url: "/manage/V42?tab=loyalty" }),
+        json: () => ({
+          title: "Offer!",
+          body: "2x stamps today",
+          url: "/manage/V42?tab=loyalty",
+          badgeCount: 5,
+          actions: [
+            { action: "open", title: "Open", url: "/wallet" },
+            { action: "dismiss", title: "Dismiss" },
+          ],
+        }),
         text: () => "",
       },
       waitUntil: (p: Promise<unknown>) => {
@@ -124,16 +152,22 @@ describe("web-push server & service worker", () => {
       },
     });
     await pending;
+    expect(setAppBadge).toHaveBeenCalledWith(5);
     expect(showNotification).toHaveBeenCalledWith("Offer!", {
       body: "2x stamps today",
       icon: "/android-chrome-192x192.png",
       badge: "/favicon-48x48.png",
       tag: "reviewgeniepro-push",
       renotify: true,
-      data: { url: "/manage/V42?tab=loyalty" },
+      data: { url: "/manage/V42?tab=loyalty", actionUrls: { open: "/wallet" } },
+      actions: [
+        { action: "open", title: "Open" },
+        { action: "dismiss", title: "Dismiss" },
+      ],
     });
 
     // External URLs must be rewritten to "/" to prevent open redirects.
+    matchAll.mockResolvedValueOnce([]);
     const close = vi.fn();
     listeners.get("notificationclick")?.({
       notification: { close, data: { url: "https://evil.example/phish" } },
@@ -144,5 +178,50 @@ describe("web-push server & service worker", () => {
     await pending;
     expect(close).toHaveBeenCalledTimes(1);
     expect(openWindow).toHaveBeenCalledWith("/");
+
+    // Dismiss button should close without opening a window.
+    openWindow.mockClear();
+    listeners.get("notificationclick")?.({
+      action: "dismiss",
+      notification: { close, data: { url: "/wallet" } },
+      waitUntil: (p: Promise<unknown>) => {
+        pending = p;
+      },
+    });
+    expect(openWindow).not.toHaveBeenCalled();
+
+    // Background Sync broadcasts to same-origin windows.
+    listeners.get("sync")?.({
+      tag: "reviewgeniepro-sync",
+      waitUntil: (p: Promise<unknown>) => {
+        pending = p;
+      },
+    });
+    await pending;
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "RGP_BACKGROUND_SYNC", tag: "reviewgeniepro-sync" }));
+
+    // Periodic Sync broadcasts to same-origin windows.
+    listeners.get("periodicsync")?.({
+      tag: "reviewgeniepro-refresh",
+      waitUntil: (p: Promise<unknown>) => {
+        pending = p;
+      },
+    });
+    await pending;
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "RGP_PERIODIC_SYNC", tag: "reviewgeniepro-refresh" }));
+
+    // Subscription rotation re-subscribes with old applicationServerKey and notifies open windows.
+    listeners.get("pushsubscriptionchange")?.({
+      oldSubscription: { options: { applicationServerKey: new Uint8Array([1, 2, 3]) } },
+      waitUntil: (p: Promise<unknown>) => {
+        pending = p;
+      },
+    });
+    await pending;
+    expect(resubscribe).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({
+      type: "RGP_PUSH_SUBSCRIPTION_CHANGED",
+      subscription: { endpoint: "https://push.example/new" },
+    });
   });
 });

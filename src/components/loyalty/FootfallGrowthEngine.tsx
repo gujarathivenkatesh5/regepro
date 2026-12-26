@@ -36,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
+import { BrowserPermissionsCard } from "@/components/shared/BrowserPermissionsCard";
 import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 import { downloadCsvFile } from "@/lib/csv-tools";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
@@ -2673,6 +2674,17 @@ export function FootfallGrowthEngine({
               )}
             </div>
           </SectionCard>
+
+          <BrowserPermissionsCard
+            {...(canWrite ? { onEnablePushSubscription: enableBrowserWebPush } : {})}
+            onLocationCaptured={(lat, lng) => {
+              setGeoSim((prev) => ({
+                ...prev,
+                lat: lat.toFixed(6),
+                lng: lng.toFixed(6),
+              }));
+            }}
+          />
 
           <SectionCard
             title="Customer Consent & Occasion Dates"

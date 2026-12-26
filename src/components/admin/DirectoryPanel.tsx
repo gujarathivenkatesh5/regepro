@@ -52,7 +52,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
           <Input aria-label="Search businesses" className="pl-9" placeholder="Name, ID, BID, city or owner email" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <Select value={status} onValueChange={(v) => { setStatus(v); setPage(0); }}>
-          <SelectTrigger className="w-48" aria-label="Status"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48" aria-label="Status"><SelectValue /></SelectTrigger>
           <SelectContent>
             {["all", "active", "pending", "suspended", "inactive", "archived", "demo", "expired"].map((s) => <SelectItem key={s} value={s}>{s === "all" ? "All statuses" : s}</SelectItem>)}
           </SelectContent>
@@ -66,7 +66,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card">
         <table className="w-full min-w-[900px] text-sm tabular-nums">
           <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr><th className="p-3">Business</th><th className="p-3">Owner</th><th className="p-3">Plan</th><th className="p-3">Status</th><th className="p-3">Branches / staff</th><th className="p-3">Last activity</th><th className="p-3 text-right">Actions</th></tr>
@@ -97,7 +97,7 @@ export function DirectoryPanel({ access }: { access: PlatformAccess }) {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{total} businesses · page {page + 1} of {pages}</span>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>

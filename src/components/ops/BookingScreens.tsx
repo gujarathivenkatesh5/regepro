@@ -171,9 +171,9 @@ export function BookingSettingsScreen({ businessId, perms }: ModuleProps) {
             {WEEKDAYS.map((d, i) => {
               const h = v.open_hours[String(i)];
               return (
-                <div key={d} className="flex items-center gap-2 text-sm">
-                  <label className="flex w-20 items-center gap-1"><input type="checkbox" checked={!!h} onChange={(e) => { const o = { ...v.open_hours }; if (e.target.checked) o[String(i)] = ["09:00", "18:00"]; else delete o[String(i)]; set({ open_hours: o }); }} />{d}</label>
-                  {h ? <><Input type="time" aria-label={`${d} opens`} className="w-28" value={h[0]} onChange={(e) => set({ open_hours: { ...v.open_hours, [String(i)]: [e.target.value, h[1]] } })} /><span>–</span><Input type="time" aria-label={`${d} closes`} className="w-28" value={h[1]} onChange={(e) => set({ open_hours: { ...v.open_hours, [String(i)]: [h[0], e.target.value] } })} /></> : <span className="text-muted-foreground">Closed</span>}
+                <div key={d} className="flex flex-wrap items-center gap-2 text-sm">
+                  <label className="flex w-16 shrink-0 items-center gap-1"><input type="checkbox" checked={!!h} onChange={(e) => { const o = { ...v.open_hours }; if (e.target.checked) o[String(i)] = ["09:00", "18:00"]; else delete o[String(i)]; set({ open_hours: o }); }} />{d}</label>
+                  {h ? <><Input type="time" aria-label={`${d} opens`} className="min-w-0 flex-1 sm:w-28 sm:flex-none" value={h[0]} onChange={(e) => set({ open_hours: { ...v.open_hours, [String(i)]: [e.target.value, h[1]] } })} /><span>–</span><Input type="time" aria-label={`${d} closes`} className="min-w-0 flex-1 sm:w-28 sm:flex-none" value={h[1]} onChange={(e) => set({ open_hours: { ...v.open_hours, [String(i)]: [h[0], e.target.value] } })} /></> : <span className="text-muted-foreground">Closed</span>}
                 </div>
               );
             })}

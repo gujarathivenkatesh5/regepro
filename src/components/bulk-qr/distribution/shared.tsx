@@ -46,7 +46,7 @@ export function StateBadge({ state }: { state: string }) {
             : "border-border bg-muted/50 text-muted-foreground";
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${tone}`}
+      className={`inline-flex max-w-full items-center truncate rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${tone}`}
     >
       {STATE_LABEL[state] ?? state}
     </span>

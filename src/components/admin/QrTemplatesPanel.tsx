@@ -181,19 +181,19 @@ export function QrTemplatesPanel() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="glass space-y-3 rounded-2xl p-5">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-          <div className="min-w-0">
+    <div className="min-w-0 space-y-4">
+      <div className="glass min-w-0 space-y-3 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold">Universal Design Template Management</h2>
             <p className="text-sm text-muted-foreground">Official templates for every design type and size — cards, QR stands, posters, banners, labels, stationery and digital graphics. Businesses see only published templates meant for them, use them as their own copies, and can never change these originals.</p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 sm:shrink-0">
             <Button variant="glass" onClick={() => setManagingTypes(true)}><Layers /> Design types & sizes</Button>
             <Button variant="hero" onClick={() => setCreating(true)}><Plus /> New template</Button>
           </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <Input placeholder="Search templates…" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
           <SimpleSelect id="tpl-status" value={status} onChange={setStatus} options={[{ value: "active", label: "All except archived" }, { value: "all", label: "All statuses" }, ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))]} />
           <SimpleSelect id="tpl-cat" value={category} onChange={setCategory} options={[{ value: "all", label: "All QR categories" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c.key, label: c.label }))]} />

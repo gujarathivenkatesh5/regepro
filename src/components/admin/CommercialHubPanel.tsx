@@ -542,18 +542,18 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
         </TabsContent>
 
         <TabsContent value="marketing" className="space-y-4 mt-4">
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
             <Card>
               <CardHeader><CardTitle className="text-base">Marketing Plan</CardTitle><CardDescription>Separate from software subscription plans.</CardDescription></CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <div><Label>Plan ID</Label><Input value={mpId} onChange={(e) => setMpId(e.target.value)} placeholder="growth_mkt" /></div>
-                  <div><Label>Name</Label><Input value={mpName} onChange={(e) => setMpName(e.target.value)} placeholder="Growth Marketing" /></div>
+                <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="min-w-0"><Label>Plan ID</Label><Input value={mpId} onChange={(e) => setMpId(e.target.value)} placeholder="growth_mkt" /></div>
+                  <div className="min-w-0"><Label>Name</Label><Input value={mpName} onChange={(e) => setMpName(e.target.value)} placeholder="Growth Marketing" /></div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
+                <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <Label>Tier</Label>
-                    <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={mpTier} onChange={(e) => setMpTier(e.target.value as typeof mpTier)}>
+                    <select className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={mpTier} onChange={(e) => setMpTier(e.target.value as typeof mpTier)}>
                       <option value="starter">Starter</option>
                       <option value="growth">Growth</option>
                       <option value="professional">Professional</option>
@@ -562,9 +562,9 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
                       <option value="custom">Custom</option>
                     </select>
                   </div>
-                  <div><Label>Monthly Price (₹)</Label><Input type="number" value={mpPrice} onChange={(e) => setMpPrice(e.target.value)} /></div>
+                  <div className="min-w-0"><Label>Monthly Price (₹)</Label><Input type="number" value={mpPrice} onChange={(e) => setMpPrice(e.target.value)} /></div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">{MARKETING_LIMITS.map((key) => <div key={key}><Label htmlFor={`mp-${key}`} className="capitalize">{key} limit</Label><Input id={`mp-${key}`} type="number" min="0" placeholder="Uncapped" value={mpLimits[key]} onChange={(e) => setMpLimits({ ...mpLimits, [key]: e.target.value })} /></div>)}</div>
+                <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">{MARKETING_LIMITS.map((key) => <div key={key} className="min-w-0"><Label htmlFor={`mp-${key}`} className="capitalize">{key} limit</Label><Input id={`mp-${key}`} type="number" min="0" placeholder="Uncapped" value={mpLimits[key]} onChange={(e) => setMpLimits({ ...mpLimits, [key]: e.target.value })} /></div>)}</div>
                 <Button disabled={!mpId.trim() || !mpName.trim() || saveMpMut.isPending} onClick={() => saveMpMut.mutate()}>
                   <Sparkles className="h-4 w-4 mr-1.5" />Save Marketing Plan
                 </Button>
@@ -574,10 +574,10 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
             <Card>
               <CardHeader><CardTitle className="text-base">Assign Marketing Plan to Business</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <div><Label>Business ID</Label><BusinessIdInput value={assignBiz} onResolve={setAssignBiz} /></div>
-                <div>
+                <div className="min-w-0"><Label>Business ID</Label><BusinessIdInput value={assignBiz} onResolve={setAssignBiz} /></div>
+                <div className="min-w-0">
                   <Label>Marketing Plan</Label>
-                  <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={assignPlanId} onChange={(e) => setAssignPlanId(e.target.value)}>
+                  <select className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={assignPlanId} onChange={(e) => setAssignPlanId(e.target.value)}>
                     <option value="">Select a marketing plan…</option>
                     {marketingPlans.map((m) => <option key={m.id} value={m.id}>{m.name} (₹{m.monthly_price}/mo)</option>)}
                   </select>

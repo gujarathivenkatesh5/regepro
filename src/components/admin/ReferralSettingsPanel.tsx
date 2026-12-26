@@ -112,7 +112,7 @@ export function ReferralSettingsPanel() {
             ) : null}
             <p className="mt-1 text-sm text-muted-foreground">{a.programs_with_sharing} open stamp cards have sharing switched on.</p>
             {a.businesses.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No referrals in this period.</p> : (
-              <div className="mt-3 overflow-x-auto">
+              <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[640px] text-sm tabular-nums">
                   <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Business</th><th className="p-2 text-right">Joined</th><th className="p-2 text-right">Rewarded</th><th className="p-2 text-right">Waiting</th><th className="p-2 text-right">Rejected</th><th className="p-2 text-right">Bonus stamps</th></tr></thead>
                   <tbody>{a.businesses.map((b) => (

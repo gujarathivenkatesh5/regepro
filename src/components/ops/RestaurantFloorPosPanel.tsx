@@ -941,7 +941,7 @@ export function RestaurantFloorPosPanel({
             title="Table Reservations"
             description="Track bookings, deposits, seated status & no-shows."
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
               <Input
                 placeholder="Guest name"
                 value={resForm.customerName}
@@ -1046,7 +1046,7 @@ export function RestaurantFloorPosPanel({
             title="Walk-In Waitlist"
             description="Estimated wait time calculates automatically from parties ahead and party size."
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
               <Input
                 placeholder="Guest name"
                 value={waitForm.customerName}

@@ -609,14 +609,14 @@ function ReviewPage() {
               Optional — pick one to hide the other gender&apos;s services and continue to rating.{hasKidsServices ? " Shared & kids services stay visible for both." : " Shared services stay visible for both."}
             </p>
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[380px]:grid-cols-3">
             {(["Male", "Female", ""] as const).map((g, idx) => (
               <Button
                 key={g || "skip"}
                 variant={g === "" ? "glass" : "outline"}
                 size="default"
                 style={{ "--stagger-i": idx } as CSSProperties}
-                className="animate-stagger min-w-0 whitespace-nowrap motion-reduce:animate-none"
+                className="animate-stagger min-w-0 px-2.5 text-sm motion-reduce:animate-none"
                 onClick={() => {
                   setGender(g);
                   setShowAllGenderStaff(false);

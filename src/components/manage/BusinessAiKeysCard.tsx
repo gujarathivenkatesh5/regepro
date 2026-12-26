@@ -27,7 +27,7 @@ import { SmartConfigHelper } from "@/components/shared/SmartConfigHelper";
 import { STATUS_LABEL, authLabel, integrationStatus, keyHint, keyLooksWrong } from "@/lib/ai-catalog";
 import { addMyAiKey, deleteMyGateway, myBusinessAi, removeMyAiKey, rotateMyAiKey, saveMyAiLimits, saveMyAiMode, saveMyAiStrategy, saveMyFeatureRoute, saveMyGateway, testMyAiKey, updateMyAiKey } from "@/lib/ai-owner.functions";
 
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm";
 const blankGateway = { id: "", name: "", protocol: "openai" as "openai" | "anthropic" | "gemini" | "custom", base_url: "https://", auth_header: "bearer" as "bearer" | "x-api-key" | "api-key" | "none", timeout_ms: 45000, max_retries: 1, default_model: "" };
 const blankKey = { label: "", key: "", role: "primary" as "primary" | "backup", priority: 0, weight: 1, keyGroup: "", branchIds: [] as string[] };
 const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "never");
@@ -172,7 +172,7 @@ export function BusinessAiKeysCard({ businessId }: { businessId: string }) {
       </>)}
 
       {can("logs") && <SectionCard title="Request history (latest 50)">
-        {data.logs.length === 0 ? <p className="text-sm text-muted-foreground">No AI requests yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-xs tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">When</th><th>Feature</th><th>Provider / model</th><th>Result</th><th>Tokens</th><th>Est. cost</th></tr></thead>
+        {data.logs.length === 0 ? <p className="text-sm text-muted-foreground">No AI requests yet.</p> : <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[680px] text-xs tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">When</th><th>Feature</th><th>Provider / model</th><th>Result</th><th>Tokens</th><th>Est. cost</th></tr></thead>
           <tbody>{data.logs.map((l) => <tr key={l.id} className="border-t border-border"><td className="py-1">{new Date(l.created_at).toLocaleString()}</td><td>{l.feature}</td><td>{l.provider} / {l.model}</td><td>{l.ok ? "OK" : `Failed (${l.error_kind || "error"})`}</td><td>{(l.input_tokens ?? 0) + (l.output_tokens ?? 0) || "—"}</td><td>{l.est_cost ? `$${Number(l.est_cost).toFixed(4)}` : "—"}</td></tr>)}</tbody></table></div>}
       </SectionCard>}
       <ConfirmActionDialog

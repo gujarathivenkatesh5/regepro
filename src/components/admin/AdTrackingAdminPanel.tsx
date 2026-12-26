@@ -333,7 +333,7 @@ export function AdTrackingAdminPanel() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionCard title="Revenue & Conversions by Platform">
-              <div className="overflow-x-auto">
+              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[420px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Platform</th><th>Events</th><th>Purchases</th><th>Verified Revenue</th></tr>
@@ -356,7 +356,7 @@ export function AdTrackingAdminPanel() {
             </SectionCard>
 
             <SectionCard title="Traffic Channels">
-              <div className="overflow-x-auto">
+              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[360px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Channel</th><th>Events</th><th>Verified Revenue</th></tr>
@@ -508,7 +508,7 @@ export function AdTrackingAdminPanel() {
         {/* 3. Attribution & Journey */}
         <TabsContent value="attribution" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard title="Campaign Attribution Breakdown">
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[640px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr><th className="py-2">UTM Source</th><th>Campaign</th><th>Events</th><th>Leads</th><th>Registrations</th><th>Paid</th><th>Revenue</th></tr>
@@ -561,7 +561,7 @@ export function AdTrackingAdminPanel() {
               </Button>
             }
           >
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[780px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr>
@@ -679,7 +679,7 @@ export function AdTrackingAdminPanel() {
               ) : undefined
             }
           >
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[700px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">
                   <tr><th className="py-2">Time</th><th>Platform</th><th>Event</th><th>Status</th><th>HTTP</th><th>Error</th><th /></tr>
@@ -735,14 +735,15 @@ export function AdTrackingAdminPanel() {
         <TabsContent value="settings" className="grid min-w-0 grid-cols-1 gap-4">
           <SectionCard title="Domain Lock, Consent & Data Retention">
             <div className="grid max-w-xl gap-4 text-sm">
-              <label className="flex items-center justify-between gap-3">
-                <span>Enable global advertising tracking</span>
+              <label className="flex min-w-0 items-center justify-between gap-3">
+                <span className="min-w-0 flex-1">Enable global advertising tracking</span>
                 <Switch
+                  className="shrink-0"
                   checked={trackingOn ?? data.settings.tracking_enabled}
                   onCheckedChange={setTrackingOn}
                 />
               </label>
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 gap-1.5">
                 <Label>Allowed domains (comma-separated)</Label>
                 <Input
                   value={domainText ?? data.settings.allowed_domains.join(", ")}
@@ -752,10 +753,10 @@ export function AdTrackingAdminPanel() {
                   Locked to <b>{PRIMARY_TRACKED_DOMAIN}</b>. Do not add <b>{EXCLUDED_LEGACY_DOMAIN}</b>.
                 </p>
               </div>
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 gap-1.5">
                 <Label>Consent mode</Label>
                 <select
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  className="h-10 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-sm"
                   value={consentMode ?? data.settings.consent_mode}
                   onChange={(e) => setConsentMode(e.target.value as ConsentMode)}
                 >
@@ -764,8 +765,8 @@ export function AdTrackingAdminPanel() {
                   ))}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-1.5">
                   <Label>Attribution window (days)</Label>
                   <Input
                     type="number"
@@ -775,7 +776,7 @@ export function AdTrackingAdminPanel() {
                     onChange={(e) => setAttrDays(e.target.value)}
                   />
                 </div>
-                <div className="grid gap-1.5">
+                <div className="grid min-w-0 gap-1.5">
                   <Label>Event retention (days)</Label>
                   <Input
                     type="number"

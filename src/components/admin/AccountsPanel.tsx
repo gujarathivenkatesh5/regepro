@@ -93,17 +93,17 @@ export function AccountsPanel({ access }: { access: PlatformAccess }) {
             <Input className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email, mobile or account ID" aria-label="Search accounts" />
           </div>
           <Select value={type || "all"} onValueChange={(v) => { setType(v === "all" ? "" : v); setPage(0); }}>
-            <SelectTrigger className="w-48" aria-label="Account type"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-48" aria-label="Account type"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All account types</SelectItem>{ACCOUNT_TYPES.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={status || "all"} onValueChange={(v) => { setStatus(v === "all" ? "" : v); setPage(0); }}>
-            <SelectTrigger className="w-40" aria-label="Status"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-40" aria-label="Status"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All statuses</SelectItem>{STATUS_FILTERS.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent>
           </Select>
           <Button type="submit" variant="hero">Search</Button>
         </form>
         {error && <p className="mt-3 text-sm text-destructive">{(error as Error).message}</p>}
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full min-w-[900px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground"><tr>
               <th className="py-2 pr-2">Account</th><th className="pr-2">Type</th><th className="pr-2">Contact</th><th className="pr-2">Status</th>
@@ -141,7 +141,7 @@ export function AccountsPanel({ access }: { access: PlatformAccess }) {
             </tbody>
           </table>
         </div>
-        <div className="mt-3 flex items-center justify-between text-sm text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <span>{isFetching ? <Loader2 className="inline size-4 animate-spin" /> : `${total} account${total === 1 ? "" : "s"}`}</span>
           <span className="flex gap-2">
             <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>

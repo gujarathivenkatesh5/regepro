@@ -101,7 +101,7 @@ export function DraftsTab({ businessId }: { businessId: string }) {
           <Download /> Export CSV
         </Button>
       </div>
-      <div className="glass overflow-x-auto rounded-2xl">
+      <div className="glass min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl">
         <table className="w-full min-w-[720px] table-fixed tabular-nums text-sm">
           <thead className="border-b border-border text-left text-muted-foreground">
             <tr>

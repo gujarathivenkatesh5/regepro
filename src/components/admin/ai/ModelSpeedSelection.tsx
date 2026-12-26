@@ -67,7 +67,7 @@ export function ModelSpeedSelection() {
       <Button onClick={() => saveM.mutate()} disabled={saveM.isPending}>Save</Button>
       <Button variant="outline" onClick={() => checkM.mutate()} disabled={checkM.isPending}>{checkM.isPending ? "Checking…" : "Check speed now"}</Button>
     </div>
-    <div className="overflow-x-auto">
+    <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
       <table className="w-full min-w-[820px] text-sm">
         <thead><tr className="text-left text-muted-foreground">
           <th className="p-2">#</th><th className="p-2">Model</th><th className="p-2">Key</th><th className="p-2">Health</th>

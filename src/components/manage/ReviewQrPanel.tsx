@@ -247,12 +247,12 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
         <Stat label="Active QR on an unavailable location" value={r.diagnostics.qr_on_unavailable_location ?? 0} hint="Scans show an unavailable message" />
         <Stat label="Main / location / staff / other" value={<span className="text-base">{r.summary.main} / {r.summary.location} / {r.summary.staff} / {r.summary.other}</span>} />
       </div>}
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
         {businessId && <SimpleSelect id="qrrep-group" label="Compare" value={group} onChange={setGroup} options={[{ value: "code", label: "Each QR code" }, { value: "kind", label: "QR types" }, { value: "location", label: "Locations" }, { value: "staff", label: "Staff members" }]} />}
-        <div className="grid gap-1.5"><Label htmlFor="qrrep-from">From</Label><Input id="qrrep-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="qrrep-to">To</Label><Input id="qrrep-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="grid min-w-0 gap-1.5"><Label htmlFor="qrrep-from">From</Label><Input id="qrrep-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="grid min-w-0 gap-1.5"><Label htmlFor="qrrep-to">To</Label><Input id="qrrep-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
-      {businessId && group === "code" && <div className="mt-4 overflow-x-auto">
+      {businessId && group === "code" && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
         <table className="w-full min-w-[900px] text-left text-sm [&_td]:pr-3 [&_th]:pr-3">
           <thead className="text-xs text-muted-foreground"><tr><th className="py-2">QR code</th><th>Type</th><th>Link requests</th><th>Page visits</th><th>Sessions</th><th>Written</th><th>Copied</th><th>Opened platform</th><th>Reported submitted</th><th>Left before opening</th></tr></thead>
           <tbody>
@@ -265,15 +265,15 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
         </table>
         {!r.codes.length && <p className="mt-2 text-sm text-muted-foreground">No QR codes yet.</p>}
       </div>}
-      {businessId && group !== "code" && <div className="mt-4 overflow-x-auto">
+      {businessId && group !== "code" && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
         <table className="w-full min-w-[560px] text-left text-sm">
           <thead className="text-xs text-muted-foreground"><tr><th className="py-2">{group === "kind" ? "QR type" : group === "staff" ? "Staff member" : "Location"}</th><th>QR codes</th><th>Link requests</th><th>Sessions</th><th>Written</th><th>Opened platform</th><th>Reported submitted</th></tr></thead>
           <tbody>{grouped.map((g) => <tr key={g.key} className="border-t border-border"><td className="py-2 font-medium">{g.key}</td><td>{g.codes}</td><td>{g.requests}</td><td>{g.sessions}</td><td>{g.generated}</td><td>{g.opened}</td><td>{g.confirmed}</td></tr>)}</tbody>
         </table>
         {!grouped.length && <p className="mt-2 text-sm text-muted-foreground">No QR code has a {group === "staff" ? "staff member" : group === "location" ? "location" : "type"} to compare yet.</p>}
       </div>}
-      {!businessId && <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto">
+      {!businessId && <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
           <h4 className="mb-2 text-sm font-semibold">QR use by business</h4>
           <table className="w-full text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="py-2">Business</th><th>QR codes</th><th>Link requests</th><th>Could not open</th><th>Sessions</th></tr></thead>
             <tbody>{r.businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.codes}</td><td>{b.requests}</td><td>{b.failures}</td><td>{b.sessions}</td></tr>)}</tbody></table>

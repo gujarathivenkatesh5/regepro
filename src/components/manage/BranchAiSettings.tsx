@@ -14,7 +14,7 @@ import { isTextGenerationModelType } from "@/lib/ai-hub-rules";
 import type { BranchSettings } from "@/lib/ai-branch-rules";
 
 const EMPTY: BranchSettings = { key_strategy: null, routes: {} };
-const selector = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const selector = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto";
 
 export function BranchAiSettings({ businessId, providers, models }: { businessId: string; providers: { id: string; name: string }[]; models: { provider_id: string; model_id: string; model_type: string; test_status: string }[] }) {
   const get = useServerFn(myAiBranches); const save = useServerFn(saveAiBranch); const assign = useServerFn(assignAiKeyBranches);

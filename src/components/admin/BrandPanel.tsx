@@ -213,7 +213,7 @@ export function BrandPanel() {
           ))}
         </div>
         {stats.perCampaign.length > 0 && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full min-w-[480px] text-sm tabular-nums">
               <thead className="text-left text-muted-foreground"><tr><th className="py-2">Source</th><th>QR scans</th><th>Calls</th><th>WhatsApp</th><th>Enquiries</th></tr></thead>
               <tbody>{stats.perCampaign.map(([k, r]) => (

@@ -27,7 +27,7 @@ import { ShareOfferDialog } from "@/components/admin/ShareOfferDialog";
 import type { OfferShareDetails } from "@/lib/offer-share";
 
 const inr = (p: number | null | undefined) => formatInr(Number(p ?? 0));
-const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm";
 const iso = (d: string) => (d ? new Date(`${d}T00:00:00+05:30`).toISOString() : null);
 const isoEnd = (d: string) => (d ? new Date(`${d}T23:59:59+05:30`).toISOString() : null);
 function downloadCsv(name: string, rows: (string | number)[][]) {
@@ -85,8 +85,8 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
       </div>
 
       <TabsContent value="overview" className="grid min-w-0 grid-cols-1 gap-4">
-        <div className="flex flex-wrap items-end gap-2 text-sm"><div className="grid gap-1"><Label htmlFor="gr-from">From</Label><Input id="gr-from" type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></div><div className="grid gap-1"><Label htmlFor="gr-to">To</Label><Input id="gr-to" type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></div></div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-2 text-sm sm:max-w-md sm:grid-cols-2"><div className="grid min-w-0 gap-1"><Label htmlFor="gr-from">From</Label><Input id="gr-from" type="date" className="w-full min-w-0" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></div><div className="grid min-w-0 gap-1"><Label htmlFor="gr-to">To</Label><Input id="gr-to" type="date" className="w-full min-w-0" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></div></div>
+        <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">
           <Stat label="Money collected" value={inr(o.collected_paise)} hint="Real paid payments only" /><Stat label="List price of those sales" value={inr(o.gross_sales_paise)} />
           <Stat label="Discounts given" value={inr(o.discount_paise)} hint="Coupons + referral welcome" /><Stat label="Refunded" value={inr(o.refunded_paise)} />
           <Stat label="Wallet credits issued" value={inr(o.credits_issued_paise)} hint="Not revenue" /><Stat label="Wallet credits used" value={inr(o.credits_used_paise)} />
@@ -136,19 +136,19 @@ function Campaigns({ rows, onDone }: { rows: Campaign[]; onDone: () => void }) {
   }
   return (
     <SectionCard title="Campaigns" description="Group coupons under a launch, festival, seasonal, partner or win-back campaign to see what each one brings in.">
-      <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
-        <Input aria-label="Campaign name" placeholder="Name, e.g. Seasonal Promo 2026" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <select aria-label="Purpose" className={sel} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })}>{["launch", "festival", "seasonal", "acquisition", "retention", "agency", "enterprise", "partner", "event", "winback", "other"].map((p) => <option key={p}>{p}</option>)}</select>
-        <select aria-label="Audience" className={sel} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value })}><option value="all">Everyone</option><option value="new">New customers</option><option value="existing">Existing customers</option></select>
-        <select aria-label="Status" className={sel} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{["draft", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select>
-        <Input aria-label="Starts" type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /><Input aria-label="Ends" type="date" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} />
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
+        <Input aria-label="Campaign name" className="min-w-0" placeholder="Name, e.g. Seasonal Promo 2026" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <select aria-label="Purpose" className={`w-full min-w-0 ${sel}`} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })}>{["launch", "festival", "seasonal", "acquisition", "retention", "agency", "enterprise", "partner", "event", "winback", "other"].map((p) => <option key={p}>{p}</option>)}</select>
+        <select aria-label="Audience" className={`w-full min-w-0 ${sel}`} value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value })}><option value="all">Everyone</option><option value="new">New customers</option><option value="existing">Existing customers</option></select>
+        <select aria-label="Status" className={`w-full min-w-0 ${sel}`} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{["draft", "active", "paused", "ended"].map((s) => <option key={s}>{s}</option>)}</select>
+        <Input aria-label="Starts" type="date" className="w-full min-w-0" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /><Input aria-label="Ends" type="date" className="w-full min-w-0" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} />
         <Input aria-label="Usage limit" placeholder="Usage limit (optional)" inputMode="numeric" value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value.replace(/\D/g, "") })} />
         <div className="flex gap-2">
           <Button variant="hero" disabled={f.name.trim().length < 2} onClick={() => void submit()}><Plus /> {edit ? "Update" : "Add"} campaign</Button>
           {edit && <Button variant="ghost" onClick={() => { setEdit(null); setF(blank); }}>Cancel</Button>}
         </div>
       </div>
-      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((c) => (
+      <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((c) => (
         <tr key={c.id} className="border-t border-border"><td className="py-1.5 font-medium">{c.name}</td><td className="font-mono text-xs">{c.code}</td><td className="capitalize">{c.purpose}</td><td><StatusBadge value={c.status === "active" ? "active" : "inactive"} label={c.status} /></td>
           <td className="text-xs text-muted-foreground">{c.starts_at ? new Date(c.starts_at).toLocaleDateString("en-IN") : "—"} → {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN") : "—"}</td>
           <td className="text-right space-x-1 whitespace-nowrap">
@@ -330,7 +330,7 @@ function Referrals({ isMasterAdmin, settings, rows, onDone }: { isMasterAdmin: b
         <Button className="mt-3" variant="hero" onClick={() => void submit()}>Save settings</Button>
       </SectionCard>
       <SectionCard title={`Referrals (${rows.length})`}>
-        <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((r) => {
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{rows.map((r) => {
           const code = (r.referral_codes as { code?: string } | null)?.code ?? "";
           return (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5 font-mono text-xs">{code}</td><td>Business #{r.referred_business_id}</td><td><StatusBadge value={r.status === "rewarded" ? "active" : r.status === "rejected" || r.status === "reversed" ? "inactive" : "pending"} label={r.status} /></td>
@@ -370,7 +370,7 @@ function WalletAdmin({ onDone }: { onDone: () => void }) {
           <Input aria-label="Reason" placeholder="Reason" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </div>
         <Button variant="hero" className="w-fit" disabled={!f.amount || f.note.trim().length < 3} onClick={() => void submit()}>Save</Button>
-        <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table></div>
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{q.data.rows.map((r) => <tr key={r.id} className="border-t border-border"><td className="py-1 text-xs">{new Date(r.created_at).toLocaleString("en-IN")}</td><td className="capitalize">{r.entry_type} · {r.credit_type}</td><td className={r.amount_paise < 0 ? "text-destructive" : ""}>{r.credit_type === "ai" ? `${r.amount_paise} AI requests` : inr(r.amount_paise)}</td><td className="text-xs text-muted-foreground">{r.note}{r.expires_at ? ` · expires ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td></tr>)}</tbody></table></div>
       </div>}
     </SectionCard>
   );

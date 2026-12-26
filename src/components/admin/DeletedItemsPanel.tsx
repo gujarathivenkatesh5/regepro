@@ -264,7 +264,7 @@ export function DeletedItemsPanel() {
               <Button size="sm" variant="outline" onClick={() => void retiredQ.refetch()}>Retry</Button>
             </div>
           ) : (
-            <div className="glass overflow-x-auto rounded-2xl">
+            <div className="glass min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl">
               <table className="w-full min-w-[720px] text-sm tabular-nums">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr className="border-b"><th className="p-3">Business ID</th><th className="p-3">Original BID</th><th className="p-3">Last known name</th><th className="p-3">Removed</th><th className="p-3">Reason</th><th className="p-3 text-right">Action</th></tr>
@@ -301,7 +301,7 @@ export function DeletedItemsPanel() {
           )}
         </div>
       ) : tab === "audit" ? (
-        <div className="glass overflow-x-auto rounded-2xl">
+        <div className="glass min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl">
           <table className="w-full min-w-[760px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground"><tr className="border-b"><th className="p-3">Reference</th><th className="p-3">Entity</th><th className="p-3">Action</th><th className="p-3">Actor</th><th className="p-3">Reason</th><th className="p-3">Date</th></tr></thead>
             <tbody>
@@ -329,7 +329,7 @@ export function DeletedItemsPanel() {
           )}
         </div>
       ) : (
-        <div className="glass overflow-x-auto rounded-2xl">
+        <div className="glass min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl">
           <table className="w-full min-w-[780px] text-sm tabular-nums">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b">

@@ -666,7 +666,7 @@ function OrgPage() {
                         <Input
                           readOnly
                           aria-label="Referral link"
-                          className="w-80 text-xs"
+                          className="w-full min-w-0 flex-1 text-xs sm:max-w-80"
                           value={`${invitationOrigin()}/?ref=${code}`}
                         />
                         <Button

@@ -417,6 +417,14 @@
   select {
     line-height: normal;
   }
+
+  select,
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="time"] {
+    max-width: 100%;
+    min-width: 0;
+  }
 }
 
 /* Prevent iOS Safari / mobile browser forced auto-zoom on focused form fields (<16px),

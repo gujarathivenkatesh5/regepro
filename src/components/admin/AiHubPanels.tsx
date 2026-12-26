@@ -42,17 +42,17 @@ export function AiCataloguePanel() {
   }
   return (
     <SectionCard title={`Provider catalogue (${data?.total ?? "…"})`} description="A catalogue entry is not a connection. Check the provider's own documentation, then add and test a key; untested providers stay off.">
-      <div className="mb-3 flex flex-wrap gap-2">
-        <div className="relative"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search providers" className="pl-8" placeholder="Search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} /></div>
-        <select aria-label="Category" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={category} onChange={(e) => { setCategory(e.target.value); setPage(0); }}>
+      <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+        <div className="relative min-w-0 sm:min-w-52"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search providers" className="pl-8" placeholder="Search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} /></div>
+        <select aria-label="Category" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={category} onChange={(e) => { setCategory(e.target.value); setPage(0); }}>
           <option value="">All categories</option>{Object.entries(AI_CATEGORY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </div>
       {setup && (
-        <div className="mb-3 grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_auto_auto]">
-          <div className="grid gap-1.5"><Label htmlFor="cat-u">{setup.name}: API address (https, from their docs)</Label><Input id="cat-u" value={setup.base_url} onChange={(e) => setSetup({ ...setup, base_url: e.target.value })} placeholder="https://api.example.com/v1" /></div>
-          <select aria-label="Type" className="h-9 self-end rounded-md border border-input bg-background px-2 text-sm" value={setup.protocol} onChange={(e) => setSetup({ ...setup, protocol: e.target.value as typeof setup.protocol })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
-          <div className="flex gap-2 self-end"><Button variant="hero" onClick={() => void enable()}>Save provider</Button><Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
+        <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="cat-u">{setup.name}: API address (https, from their docs)</Label><Input id="cat-u" value={setup.base_url} onChange={(e) => setSetup({ ...setup, base_url: e.target.value })} placeholder="https://api.example.com/v1" /></div>
+          <select aria-label="Type" className="h-9 w-full min-w-0 max-w-full self-end rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={setup.protocol} onChange={(e) => setSetup({ ...setup, protocol: e.target.value as typeof setup.protocol })}><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option><option value="custom">Custom (OpenAI format)</option></select>
+          <div className="flex flex-wrap gap-2 self-end"><Button variant="hero" onClick={() => void enable()}>Save provider</Button><Button variant="ghost" onClick={() => setSetup(null)}>Cancel</Button></div>
         </div>
       )}
       {isLoading ? <Loader2 className="animate-spin" /> : error ? (
@@ -61,7 +61,7 @@ export function AiCataloguePanel() {
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : (
-        <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[560px] text-sm">
           <thead className="text-left text-muted-foreground"><tr><th className="py-2">Provider</th><th>Category</th><th>Connection</th><th>Status</th><th /></tr></thead>
           <tbody>{(data?.rows ?? []).map((p) => (
             <tr key={String(p["id"])} className="border-t border-border">
@@ -107,7 +107,7 @@ export function AiUsagePanel() {
     setBusy(false);
   }
   const Table = ({ rows, label }: { rows: { key: string; calls: number; failed: number; tokens: number; cost: number }[]; label: string }) => (
-    <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">{label}</th><th>Calls</th><th>Failed</th><th>Tokens</th><th>Est. cost (USD)</th></tr></thead>
+    <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[460px] text-sm tabular-nums"><thead className="text-left text-muted-foreground"><tr><th className="py-1">{label}</th><th>Calls</th><th>Failed</th><th>Tokens</th><th>Est. cost (USD)</th></tr></thead>
       <tbody>{rows.map((r) => <tr key={r.key} className="border-t border-border"><td className="py-1">{label === "Business ID" && r.key !== "platform" ? <span className="font-mono"><BusinessIdLabel id={r.key} fallback={r.key} /></span> : r.key}</td><td>{r.calls}</td><td>{r.failed}</td><td>{r.tokens.toLocaleString()}</td><td>{r.cost ? r.cost.toFixed(4) : "—"}</td></tr>)}</tbody></table></div>
   );
   if (!validBusinessFilter) return <p className="text-sm text-muted-foreground">Enter a complete Business ID (BIZ-XXXXXXXX) or clear the field.</p>;
@@ -123,18 +123,18 @@ export function AiUsagePanel() {
   return (
     <SectionCard title="AI usage and request history" description="Filter requests by date, provider, model, business, feature and outcome. Costs are estimates from saved model prices."
       actions={<Button size="sm" variant="glass" disabled={busy} onClick={() => void runSync()}>{busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh models now</Button>}>
-      <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="grid gap-1"><Label htmlFor="ai-usage-from">From</Label><Input id="ai-usage-from" type="date" value={filters.from} onChange={(e) => { setFilters({ ...filters, from: e.target.value }); setPage(0); }} /></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-to">To</Label><Input id="ai-usage-to" type="date" value={filters.to} onChange={(e) => { setFilters({ ...filters, to: e.target.value }); setPage(0); }} /></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-provider">Provider</Label><select id="ai-usage-provider" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.provider} onChange={(e) => { setFilters({ ...filters, provider: e.target.value }); setPage(0); }}><option value="">All providers</option>{providerRows.map((provider) => <option key={String(provider["id"])} value={String(provider["name"])}>{String(provider["name"])}</option>)}</select></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-model">Model</Label><select id="ai-usage-model" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.model} onChange={(e) => { setFilters({ ...filters, model: e.target.value }); setPage(0); }}><option value="">All models</option>{modelRows.map((model) => <option key={String(model["id"])} value={String(model["model_id"])}>{String(model["model_id"])}</option>)}</select></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-business">Business ID</Label><BusinessIdInput id="ai-usage-business" value={filters.businessId} onResolve={(id) => { if (id !== filters.businessId) { setFilters({ ...filters, businessId: id }); setPage(0); } }} /></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-feature">Feature</Label><select id="ai-usage-feature" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.feature} onChange={(e) => { setFilters({ ...filters, feature: e.target.value }); setPage(0); }}><option value="">All features</option>{FEATURES.map((feature) => <option key={feature.id} value={feature.id}>{feature.label}</option>)}</select></div>
-        <div className="grid gap-1"><Label htmlFor="ai-usage-status">Outcome</Label><select id="ai-usage-status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.status} onChange={(e) => { setFilters({ ...filters, status: e.target.value as Filters["status"] }); setPage(0); }}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
+      <div className="mb-4 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-from">From</Label><Input id="ai-usage-from" type="date" value={filters.from} onChange={(e) => { setFilters({ ...filters, from: e.target.value }); setPage(0); }} /></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-to">To</Label><Input id="ai-usage-to" type="date" value={filters.to} onChange={(e) => { setFilters({ ...filters, to: e.target.value }); setPage(0); }} /></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-provider">Provider</Label><select id="ai-usage-provider" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.provider} onChange={(e) => { setFilters({ ...filters, provider: e.target.value }); setPage(0); }}><option value="">All providers</option>{providerRows.map((provider) => <option key={String(provider["id"])} value={String(provider["name"])}>{String(provider["name"])}</option>)}</select></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-model">Model</Label><select id="ai-usage-model" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.model} onChange={(e) => { setFilters({ ...filters, model: e.target.value }); setPage(0); }}><option value="">All models</option>{modelRows.map((model) => <option key={String(model["id"])} value={String(model["model_id"])}>{String(model["model_id"])}</option>)}</select></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-business">Business ID</Label><BusinessIdInput id="ai-usage-business" value={filters.businessId} onResolve={(id) => { if (id !== filters.businessId) { setFilters({ ...filters, businessId: id }); setPage(0); } }} /></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-feature">Feature</Label><select id="ai-usage-feature" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.feature} onChange={(e) => { setFilters({ ...filters, feature: e.target.value }); setPage(0); }}><option value="">All features</option>{FEATURES.map((feature) => <option key={feature.id} value={feature.id}>{feature.label}</option>)}</select></div>
+        <div className="grid min-w-0 gap-1"><Label htmlFor="ai-usage-status">Outcome</Label><select id="ai-usage-status" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.status} onChange={(e) => { setFilters({ ...filters, status: e.target.value as Filters["status"] }); setPage(0); }}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
       </div>
-      <div className="mb-4 grid gap-3 sm:grid-cols-3"><Stat label="Calls" value={data.total} /><Stat label="Failed" value={data.failed} /><Stat label="Est. cost" value={`$${data.cost.toFixed(2)}`} /></div>
+      <div className="mb-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Calls" value={data.total} /><Stat label="Failed" value={data.failed} /><Stat label="Est. cost" value={`$${data.cost.toFixed(2)}`} /></div>
       <p className="mb-3 text-xs text-muted-foreground">Model lists refresh automatically. Last refresh: {meta.data?.settings?.["last_sync_at"] ? new Date(String(meta.data.settings["last_sync_at"])).toLocaleString() : "never"}</p>
-      <div className="grid gap-4 lg:grid-cols-2"><Table rows={data.byProvider} label="Provider" /><Table rows={data.byBusiness} label="Business ID" />
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2"><Table rows={data.byProvider} label="Provider" /><Table rows={data.byBusiness} label="Business ID" />
         <Table rows={data.byModel} label="Model" /><Table rows={data.byFeature} label="Feature" /><Table rows={data.byKey} label="Key" /></div>
       <div className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -142,7 +142,7 @@ export function AiUsagePanel() {
           <Button size="sm" variant="ghost" onClick={() => setHideRequests((v) => !v)}>{hideRequests ? "Show requests" : "Hide requests"}</Button>
         </div>
         {hideRequests ? <p className="text-sm text-muted-foreground">Matching requests hidden from view. Use AI log management to clear eligible logs.</p> : logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(logs.error)}</span><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
-          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th></tr></thead>
+          <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[760px] text-sm tabular-nums"><thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody>{logs.data.rows.map((row) => <tr key={String(row["id"])} className="border-t border-border"><td className="whitespace-nowrap py-1 text-xs">{new Date(String(row["created_at"])).toLocaleString()}</td><td className="font-mono text-xs">{row["business_id"] ? <BusinessIdLabel id={String(row["business_id"])} /> : "Platform"}</td><td>{String(row["feature"] ?? row["task"] ?? "—")}</td><td className="text-xs">{String(row["provider"] ?? "—")} / {String(row["model"] ?? "—")}</td><td><StatusBadge value={row["ok"] ? "active" : "failed"} label={row["ok"] ? "OK" : String(row["error_kind"] ?? "Failed")} />{row["is_test"] ? <span className="ml-1 text-xs text-muted-foreground">test</span> : null}</td><td>{(Number(row["input_tokens"] ?? 0) + Number(row["output_tokens"] ?? 0)).toLocaleString()}</td><td>{row["est_cost"] ? `$${Number(row["est_cost"]).toFixed(4)}` : "—"}</td></tr>)}</tbody>
           </table></div>
         )}
@@ -199,10 +199,10 @@ export function BusinessAiAccessPanel({ businessId }: { businessId?: string } = 
             <div className="grid gap-1.5"><Label htmlFor="ba-bu">Monthly budget USD (empty = none)</Label><Input id="ba-bu" inputMode="decimal" value={form.monthly_budget_usd ?? ""} onChange={(e) => setForm({ ...form, monthly_budget_usd: e.target.value === "" ? null : Number(e.target.value.replace(/[^\d.]/g, "")) || 0 })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="ba-r">Requests per minute</Label><Input id="ba-r" inputMode="numeric" value={form.rate_per_minute} onChange={(e) => setForm({ ...form, rate_per_minute: Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1) })} /></div>
             {(["default", "fallback"] as const).map((w) => (
-              <div key={w} className="grid gap-1.5"><Label>{w === "default" ? "Preferred provider & model" : "Backup provider & model"}</Label>
-                <div className="flex gap-2">
-                  <select aria-label={`${w} provider`} className="h-9 flex-1 rounded-md border border-input bg-background px-2" value={form[`${w}_provider`] ?? ""} onChange={(e) => setForm({ ...form, [`${w}_provider`]: e.target.value || null, [`${w}_model`]: "" })}><option value="">Platform default</option>{providers.map((p) => <option key={String(p["id"])} value={String(p["id"])}>{String(p["name"])}</option>)}</select>
-                  {form[`${w}_provider`] && <select aria-label={`${w} model`} className="h-9 flex-1 rounded-md border border-input bg-background px-2" value={form[`${w}_model`]} onChange={(e) => setForm({ ...form, [`${w}_model`]: e.target.value })}><option value="">Pick model</option>{models(form[`${w}_provider`]).map((m) => <option key={String(m["id"])} value={String(m["model_id"])}>{String(m["model_id"])}</option>)}</select>}
+              <div key={w} className="grid min-w-0 gap-1.5"><Label>{w === "default" ? "Preferred provider & model" : "Backup provider & model"}</Label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select aria-label={`${w} provider`} className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 sm:flex-1" value={form[`${w}_provider`] ?? ""} onChange={(e) => setForm({ ...form, [`${w}_provider`]: e.target.value || null, [`${w}_model`]: "" })}><option value="">Platform default</option>{providers.map((p) => <option key={String(p["id"])} value={String(p["id"])}>{String(p["name"])}</option>)}</select>
+                  {form[`${w}_provider`] && <select aria-label={`${w} model`} className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 sm:flex-1" value={form[`${w}_model`]} onChange={(e) => setForm({ ...form, [`${w}_model`]: e.target.value })}><option value="">Pick model</option>{models(form[`${w}_provider`]).map((m) => <option key={String(m["id"])} value={String(m["model_id"])}>{String(m["model_id"])}</option>)}</select>}
                 </div></div>
             ))}
           </div>
@@ -241,13 +241,13 @@ export function AiPlatformOverviewPanel() {
         ) : isLoading || !data ? <Loader2 className="animate-spin" /> : <AiOverviewView summary={data.summary} scope="platform" keyLabel={(k) => (k === "built-in" ? "Built-in AI" : keyName(k))} />}
       </SectionCard>
       <SectionCard title="Platform backup" description="A business's own key is always tried first. Your platform key is used only as a backup, and only when this is on.">
-        <div className="grid gap-3 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
           <div className="flex items-center gap-2"><Switch id="fb-on" checked={cur.enabled} onCheckedChange={(v) => setFb({ ...cur, enabled: v })} /><Label htmlFor="fb-on">Backup on</Label></div>
-          <div className="grid gap-1.5"><Label htmlFor="fb-p">Backup provider (optional)</Label>
-            <select id="fb-p" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={cur.providerId ?? ""} onChange={(e) => setFb({ ...cur, providerId: e.target.value || null, model: "" })}>
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="fb-p">Backup provider (optional)</Label>
+            <select id="fb-p" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={cur.providerId ?? ""} onChange={(e) => setFb({ ...cur, providerId: e.target.value || null, model: "" })}>
               <option value="">Use each feature's platform model</option>{(data?.providers ?? []).filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-          <div className="grid gap-1.5"><Label htmlFor="fb-m">Backup model</Label>
-            <select id="fb-m" className="h-9 rounded-md border border-input bg-background px-2 text-sm" disabled={!cur.providerId} value={cur.model} onChange={(e) => setFb({ ...cur, model: e.target.value })}>
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="fb-m">Backup model</Label>
+            <select id="fb-m" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" disabled={!cur.providerId} value={cur.model} onChange={(e) => setFb({ ...cur, model: e.target.value })}>
               <option value="">Choose…</option>{models.filter((m) => m["provider_id"] === cur.providerId).map((m) => <option key={String(m["id"])} value={String(m["model_id"])}>{String(m["model_id"])}</option>)}</select></div>
           <Button variant="hero" onClick={() => void save()}>Save</Button>
         </div>
@@ -311,15 +311,15 @@ export function AiOnboardingPolicyPanel() {
     setBusy(false);
   }
   return <SectionCard title="New business AI setup" description="New businesses see an AI-key step before business setup. Skipping marks AI as not set up; it never switches on platform AI by itself.">
-    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid gap-3">
-      <div className="grid gap-1.5 sm:max-w-sm"><Label htmlFor="ai-onb-step">AI key step</Label>
-        <select id="ai-onb-step" className="h-9 rounded-md border border-input bg-background px-2 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
+    {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="grid min-w-0 gap-1.5 sm:max-w-sm"><Label htmlFor="ai-onb-step">AI key step</Label>
+        <select id="ai-onb-step" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2.5 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
           <option value="required">Required — a tested key is needed before setup</option>
           <option value="optional">Optional — owners may skip it</option>
           <option value="off">Off — go straight to business setup</option>
         </select></div>
-      <label className="flex items-center gap-2 text-sm"><Switch checked={data.newBusinessByok} disabled={busy} onCheckedChange={(v) => void update({ newBusinessByok: v })} />New businesses may add their own AI keys from the start</label>
-      <p className="text-xs text-muted-foreground">Existing businesses keep their current AI access. Change a single business in Access Control.</p>
+      <label className="flex min-w-0 items-start gap-2.5 text-sm leading-snug"><Switch className="mt-0.5 shrink-0" checked={data.newBusinessByok} disabled={busy} onCheckedChange={(v) => void update({ newBusinessByok: v })} /><span className="min-w-0 flex-1 break-words">New businesses may add their own AI keys from the start</span></label>
+      <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">Existing businesses keep their current AI access. Change a single business in Access Control.</p>
     </div>}
   </SectionCard>;
 }

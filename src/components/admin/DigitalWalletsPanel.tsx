@@ -110,8 +110,8 @@ export function DigitalWalletsPanel() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="glass rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold">Apple Wallet &amp; APNs Push</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="min-w-0 font-semibold">Apple Wallet &amp; APNs Push</h3>
             <Badge variant={appleReady && apple?.ok ? "default" : "secondary"}>{appleReady ? (apple?.ok ? "Ready" : "Check certificate") : "Awaiting credentials"}</Badge>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">Requires a paid Apple Developer account. Add these keys to <code className="rounded bg-muted px-1">/etc/reviewgeniepro/.env</code> on your VPS and restart web + worker.</p>
@@ -137,8 +137,8 @@ export function DigitalWalletsPanel() {
         </div>
 
         <div className="glass rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold">Google Wallet</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="min-w-0 font-semibold">Google Wallet</h3>
             <Badge variant={googleReady ? "default" : "secondary"}>{googleReady ? "Configured" : "Awaiting credentials"}</Badge>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">Free Google Wallet issuer account. Add these keys to <code className="rounded bg-muted px-1">/etc/reviewgeniepro/.env</code> on your VPS and restart web + worker.</p>

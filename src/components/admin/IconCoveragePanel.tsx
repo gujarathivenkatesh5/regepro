@@ -86,32 +86,32 @@ export function IconCoveragePanel() {
       description="Every sub-category and specific type in Business Setup, with the icon it shows. Changes apply on every screen that shows the item."
       actions={<Button size="sm" variant="outline" onClick={exportJson}><Download className="size-4" /> Export</Button>}
     >
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-4 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-5">
         {[["Items", stats.total], ["Own icon", stats.matched], ["Set by admin", stats.assigned], ["Needs review", stats.category], ["Different icons in use", stats.distinct]].map(([l, v]) => (
-          <div key={l} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-xl font-semibold">{v}</p></div>
+          <div key={l} className="min-w-0 rounded-xl border border-border p-3"><p className="truncate text-xs text-muted-foreground">{l}</p><p className="mt-1 text-xl font-semibold tabular-nums">{v}</p></div>
         ))}
       </div>
 
-      <div className="mb-4 rounded-xl border border-dashed border-border p-3">
+      <div className="mb-4 min-w-0 rounded-xl border border-dashed border-border p-3">
         <p className="mb-2 text-sm font-medium">Any product, service or menu item name</p>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-          <span className="grid size-9 place-items-center rounded-md border border-border text-primary">{freeName.trim() ? <ItemIcon name={freeName} className="size-5" /> : <Search className="size-4 text-muted-foreground" />}</span>
-          <Input placeholder="e.g. Gold Ring, Masala Dosa, Root Canal" maxLength={120} value={freeName} onChange={(e) => setFreeName(e.target.value)} aria-label="Item name" />
-          <Button size="sm" disabled={!freeName.trim()} onClick={() => setEditing({ key: nameKey(freeName), label: freeName.trim(), categoryId: null })}>Change icon</Button>
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border text-primary">{freeName.trim() ? <ItemIcon name={freeName} className="size-5" /> : <Search className="size-4 text-muted-foreground" />}</span>
+          <Input className="min-w-0 flex-1" placeholder="e.g. Gold Ring, Masala Dosa, Root Canal" maxLength={120} value={freeName} onChange={(e) => setFreeName(e.target.value)} aria-label="Item name" />
+          <Button size="sm" className="w-full sm:w-auto sm:shrink-0" disabled={!freeName.trim()} onClick={() => setEditing({ key: nameKey(freeName), label: freeName.trim(), categoryId: null })}>Change icon</Button>
         </div>
         <p className="mt-1.5 text-xs text-muted-foreground">Applies wherever this exact name is used: services, items, shop listings and the review page.</p>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-2">
-        <div className="relative min-w-56 flex-1">
+      <div className="mb-3 grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+        <div className="relative min-w-0 sm:min-w-56 sm:flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input className="pl-9" placeholder="Search items or icons" value={q} onChange={(e) => { setQ(e.target.value); setLimit(120); }} aria-label="Search items" />
         </div>
-        <select aria-label="Business category" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={cat} onChange={(e) => { setCat(e.target.value); setLimit(120); }}>
+        <select aria-label="Business category" className="h-10 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-sm sm:w-auto sm:max-w-[260px]" value={cat} onChange={(e) => { setCat(e.target.value); setLimit(120); }}>
           <option value="">All categories</option>
           {INDUSTRY_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
-        <select aria-label="Icon status" className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={status} onChange={(e) => { setStatus(e.target.value as Status); setLimit(120); }}>
+        <select aria-label="Icon status" className="h-10 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-3 text-sm sm:w-auto" value={status} onChange={(e) => { setStatus(e.target.value as Status); setLimit(120); }}>
           <option value="all">All ({stats.total})</option>
           <option value="category">Needs review ({stats.category})</option>
           <option value="assigned">Set by admin ({stats.assigned})</option>

@@ -33,7 +33,7 @@ export function RoleMatrixPanel() {
       <CardHeader><CardTitle className="text-base">Complete Project Role & Promotion Access Matrix</CardTitle></CardHeader>
       <CardContent>
         {isLoading ? <p className="text-sm text-muted-foreground">Loading role inventory…</p> : (
-          <div className="overflow-x-auto">
+          <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">

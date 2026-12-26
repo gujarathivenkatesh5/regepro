@@ -515,8 +515,8 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
               {GBP_DAYS.map((d) => {
                 const h = e.hours.find((x) => x.day === d);
                 return (
-                  <div key={d} className="flex items-center gap-2 text-sm">
-                    <label className="flex w-28 items-center gap-1">
+                  <div key={d} className="flex flex-wrap items-center gap-2 text-sm">
+                    <label className="flex w-20 shrink-0 items-center gap-1">
                       <input
                         type="checkbox"
                         disabled={!owner}
@@ -536,7 +536,7 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
                         <Input
                           type="time"
                           aria-label={`${d} opens`}
-                          className="w-28"
+                          className="min-w-0 flex-1 sm:w-28 sm:flex-none"
                           disabled={!owner}
                           value={h.open}
                           onChange={(x) =>
@@ -551,7 +551,7 @@ export function GoogleProfileScreen({ businessId, perms }: ModuleProps) {
                         <Input
                           type="time"
                           aria-label={`${d} closes`}
-                          className="w-28"
+                          className="min-w-0 flex-1 sm:w-28 sm:flex-none"
                           disabled={!owner}
                           value={h.close === "24:00" ? "23:59" : h.close}
                           onChange={(x) =>

@@ -178,19 +178,20 @@ export function BusinessAccountControl({
         title="Subscription & setup state"
         description="Account status, onboarding setup flag, and subscription/demo status for this business."
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
-            <span>Setup completed</span>
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1">Setup completed</span>
             <Switch
+              className="shrink-0"
               checked={st.setupCompleted}
               onCheckedChange={(v) => setStateDraft({ ...st, setupCompleted: v })}
             />
           </label>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-acc-${businessId}`}>Account status</Label>
             <select
               id={`bac-acc-${businessId}`}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm capitalize"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm capitalize"
               value={st.accountStatus}
               onChange={(e) =>
                 setStateDraft({ ...st, accountStatus: e.target.value as AccountStatus })
@@ -203,11 +204,11 @@ export function BusinessAccountControl({
               ))}
             </select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-sub-${businessId}`}>Subscription status</Label>
             <select
               id={`bac-sub-${businessId}`}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm capitalize"
+              className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm capitalize"
               value={st.subscriptionStatus}
               onChange={(e) =>
                 setStateDraft({
@@ -223,7 +224,7 @@ export function BusinessAccountControl({
               ))}
             </select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor={`bac-demo-${businessId}`}>Demo end date</Label>
             <Input
               id={`bac-demo-${businessId}`}

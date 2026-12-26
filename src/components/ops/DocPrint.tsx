@@ -39,7 +39,7 @@ export function DocPrint({ doc }: { doc: PrintDoc }) {
             {doc.party.gstin && <p>GSTIN: <span className="font-mono">{doc.party.gstin}</span></p>}
           </section>
         )}
-        <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[540px] tabular-nums text-sm">
+        <div className="mt-6 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] tabular-nums text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground"><tr><th className="py-2">Item</th><th className="py-2">HSN/SAC</th><th className="py-2 text-right">Qty</th><th className="py-2 text-right">Rate</th><th className="py-2 text-right">GST</th><th className="py-2 text-right">Amount</th></tr></thead>
           <tbody>
             {doc.items.map((i, n) => (
@@ -51,7 +51,7 @@ export function DocPrint({ doc }: { doc: PrintDoc }) {
             ))}
           </tbody>
         </table></div>
-        <dl className="ml-auto mt-4 grid w-72 grid-cols-2 gap-1 tabular-nums text-sm">
+        <dl className="ml-auto mt-4 grid w-full max-w-72 grid-cols-2 gap-1 tabular-nums text-sm">
           {doc.totals.map(([l, v, bold]) => <div key={l} className="contents"><dt className={bold ? "font-bold" : ""}>{l}</dt><dd className={`text-right ${bold ? "font-bold" : ""}`}>{formatMoney(v, doc.currency)}</dd></div>)}
         </dl>
         {doc.notes && <p className="mt-6 whitespace-pre-wrap text-sm">{doc.notes}</p>}

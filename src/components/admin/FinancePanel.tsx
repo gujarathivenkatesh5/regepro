@@ -105,7 +105,7 @@ export function FinancePanel() {
         <h3 className="font-semibold">Plan payments</h3>
         <Button size="sm" variant="ghost" onClick={exportCsv} disabled={!rows.length}><Download /> CSV</Button>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card">
         <table className="w-full min-w-[760px] text-sm tabular-nums">
           <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Business</th><th className="p-3">Plan</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Paid until</th></tr></thead>
           <tbody>

@@ -109,7 +109,7 @@ export function LoyaltyCentrePanel() {
         </div>
         {data && !rows.length ? <p className="mt-4 text-sm text-muted-foreground">No business has started a loyalty programme yet.</p> : null}
         {rows.length ? (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full min-w-[820px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr>
                 <th className="p-2">Business</th><th className="p-2">Programmes</th><th className="p-2">Cards</th><th className="p-2">Stamps</th><th className="p-2">Rewards earned / used</th><th className="p-2">Points earned / used</th><th className="p-2">Last activity</th>

@@ -913,10 +913,10 @@ function WalletHome({
               />
             </div>
             {businessesInWallet.length > 1 && (
-              <div className="relative">
+              <div className="relative min-w-0 max-w-full">
                 <select
                   aria-label="Filter by business"
-                  className="h-9 appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
+                  className="h-9 w-full min-w-0 max-w-full appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
                   value={selectedBusiness}
                   onChange={(e) => setSelectedBusiness(e.target.value)}
                 >
@@ -934,10 +934,10 @@ function WalletHome({
               </div>
             )}
             {cards.length > 1 && (passFilter === "all" || passFilter === "stamp") && (
-              <div className="relative">
+              <div className="relative min-w-0 max-w-full">
                 <select
                   aria-label="Filter card status"
-                  className="h-9 appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
+                  className="h-9 w-full min-w-0 max-w-full appearance-none rounded-lg border border-input bg-surface-alt py-0 pl-2.5 pr-7 text-base font-medium leading-normal md:text-xs"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as WalletStatusFilter)}
                 >

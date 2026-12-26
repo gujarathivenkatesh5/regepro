@@ -74,17 +74,17 @@ export function TemplatesPanel() {
           <h2 className="text-lg font-semibold">Checklist templates</h2>
           <p className="text-sm text-muted-foreground">Starter options per category. Owners add them with “Add starter options”; existing business lists are never overwritten.</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-[220px_1fr_160px_auto] sm:items-end">
-          <div className="grid gap-1.5">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[220px_minmax(0,1fr)_160px_auto] sm:items-end">
+          <div className="grid min-w-0 gap-1.5">
             <Label>Category</Label>
             <Select value={type} onValueChange={setType}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{BUSINESS_TYPES.map((t) => <SelectItem key={t.id} value={t.id}><CategoryIcon id={t.id} className="size-4 text-primary" /> {t.label}</SelectItem>)}</SelectContent>
+              <SelectTrigger className="w-full min-w-0 [&>span]:inline-flex [&>span]:items-center [&>span]:gap-2"><SelectValue /></SelectTrigger>
+              <SelectContent>{BUSINESS_TYPES.map((t) => <SelectItem key={t.id} value={t.id}><span className="inline-flex min-w-0 items-center gap-2"><CategoryIcon id={t.id} className="size-4 shrink-0 text-primary" /><span className="truncate">{t.label}</span></span></SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5"><Label htmlFor="tp-label">Option</Label><Input id="tp-label" maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add([label])} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="tp-sec">Section</Label><Input id="tp-sec" maxLength={60} value={section} onChange={(e) => setSection(e.target.value)} /></div>
-          <Button variant="hero" onClick={() => add([label])}><Plus /> Add</Button>
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="tp-label">Option</Label><Input id="tp-label" maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add([label])} /></div>
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="tp-sec">Section</Label><Input id="tp-sec" maxLength={60} value={section} onChange={(e) => setSection(e.target.value)} /></div>
+          <Button variant="hero" className="w-full sm:w-auto" onClick={() => add([label])}><Plus /> Add</Button>
         </div>
         {error ? (
           <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
@@ -96,29 +96,29 @@ export function TemplatesPanel() {
         )}
         <ul className="grid gap-1.5">
           {data.map((t) => (
-            <li key={t.id} className="flex items-center gap-3 rounded-xl border border-border px-3 py-2 text-sm">
-              <Switch checked={t.enabled} aria-label={`Enable ${t.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_templates").update({ enabled: v }).eq("id", t.id))} />
-              <span className={`flex-1 ${t.enabled ? "" : "text-muted-foreground line-through"}`}>{t.label}</span>
-              <span className="text-xs text-muted-foreground">{t.section}</span>
-              <Button size="icon" variant="ghost" className="size-8" aria-label={`Delete ${t.label}`} onClick={() => run.mutate(() => supabase.from("checklist_templates").delete().eq("id", t.id))}><Trash2 /></Button>
-            </li>
+              <li key={t.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-border px-3 py-2 text-sm">
+                <Switch className="shrink-0" checked={t.enabled} aria-label={`Enable ${t.label}`} onCheckedChange={(v) => run.mutate(() => supabase.from("checklist_templates").update({ enabled: v }).eq("id", t.id))} />
+                <span className={`min-w-0 flex-1 break-words ${t.enabled ? "" : "text-muted-foreground line-through"}`}>{t.label}</span>
+                <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{t.section}</span>
+                <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={`Delete ${t.label}`} onClick={() => run.mutate(() => supabase.from("checklist_templates").delete().eq("id", t.id))}><Trash2 /></Button>
+              </li>
           ))}
         </ul>
       </div>
 
       <div className="glass grid gap-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold">Universal highlight library (50 industries)</h3>
             <p className="text-sm text-muted-foreground">Browse built-in industry highlights, check duplicates, and copy any option into the selected business-type template above.</p>
           </div>
           <Badge variant="outline">{INDUSTRY_CATEGORIES.length} industries · {libraryItems.length} highlights</Badge>
         </div>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_200px]">
-          <div className="grid gap-1.5">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_220px_200px]">
+          <div className="grid min-w-0 gap-1.5">
             <Label>Industry</Label>
             <Select value={libraryCat} onValueChange={setLibraryCat}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {INDUSTRY_CATEGORIES.map((c) => (
                   <SelectItem key={c.id} value={c.id}>{c.number}. {c.label}</SelectItem>
@@ -126,10 +126,10 @@ export function TemplatesPanel() {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label>Attribute group</Label>
             <Select value={libraryGroup} onValueChange={setLibraryGroup}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All groups</SelectItem>
                 {HIGHLIGHT_GROUPS.map((g) => (
@@ -138,7 +138,7 @@ export function TemplatesPanel() {
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="lib-search">Filter</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" aria-hidden />

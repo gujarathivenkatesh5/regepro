@@ -91,7 +91,7 @@ export function LoyaltyLimitsPanel() {
           {can ? <Button variant="outline" onClick={() => setEdit("new")}><Plus /> Add</Button> : null}
         </div>
         {data.overrides.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No business overrides.</p> : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full min-w-[720px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Business</th><th className="p-2">Changes</th><th className="p-2">Reason</th><th className="p-2">Ends</th><th className="p-2" /></tr></thead>
               <tbody>

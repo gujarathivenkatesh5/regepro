@@ -66,20 +66,20 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
       description="Counts are unique review sessions. Opening a platform is an attempt, and a submission is only what the customer reported — neither is a verified published review."
       actions={<Button size="sm" variant="tile" disabled={report.isFetching} onClick={() => void report.refetch()}>Refresh</Button>}
     >
-      {!businessId && <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      {!businessId && <div className="mb-4 grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">
         <Stat label="Business locations" value={summary.total} /><Stat label="Active" value={summary.active} /><Stat label="Inactive" value={summary.inactive} /><Stat label="Service areas" value={summary.service_areas} />
         <Stat label="Hidden from customers" value={summary.hidden} /><Stat label="Businesses using locations" value={summary.businesses_using} />
         <Stat label="Locations with no review link" value={summary.config_errors} hint="Visible to customers but nowhere to post" /><Stat label="Tracking failures" value={summary.tracking_failures} hint="Failed writes, copies or opens in this period" />
       </div>}
       {businessId && summary.config_errors > 0 && <p role="status" className="mb-4 rounded-xl bg-warning/15 p-3 text-sm text-warning">{summary.config_errors} visible location{summary.config_errors === 1 ? " has" : "s have"} no review link of its own and no business link to fall back on.</p>}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <SimpleSelect id="locrep-kind" label="Show" value={filter} onChange={(v) => { setFilter(v as LocationFilter); setOnly(""); }} options={[{ value: "all", label: "All locations" }, { value: "locations", label: "Physical & other locations" }, { value: "service_areas", label: "Service areas" }, { value: "other", label: "Not listed / no location" }]} />
         <SimpleSelect id="locrep-one" label="Location" value={only || "__all__"} onChange={(v) => setOnly(v === "__all__" ? "" : v)} options={[{ value: "__all__", label: "Compare all" }, ...filterLocationRows(locations, filter).map((l) => ({ value: l.key, label: businessId ? l.name : `${l.name} · ${l.business_name}` }))]} />
         <SimpleSelect id="locrep-platform" label="Review platform" value={platform || "__all__"} onChange={(v) => setPlatform(v === "__all__" ? "" : v)} options={[{ value: "__all__", label: "All platforms" }, ...Object.entries(platformsNow).map(([value, label]) => ({ value, label }))]} />
-        <div className="grid gap-1.5"><Label htmlFor="locrep-from">From</Label><Input id="locrep-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="locrep-to">To</Label><Input id="locrep-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="grid min-w-0 content-start gap-1.5"><Label htmlFor="locrep-from">From</Label><Input id="locrep-from" type="date" className="w-full min-w-0" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="grid min-w-0 content-start gap-1.5"><Label htmlFor="locrep-to">To</Label><Input id="locrep-to" type="date" className="w-full min-w-0" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border/60">
         <table className="w-full min-w-[720px] tabular-nums text-sm">
           <caption className="sr-only">Review sessions by location</caption>
           <thead><tr className="text-left text-muted-foreground"><th className="py-2">Location</th>{!businessId && <th>Business</th>}<th>Sessions</th><th>Generated</th><th>Copied</th><th>Platform opens</th><th>Reported submitted</th><th>Session conversion</th><th><span className="sr-only">Platforms</span></th></tr></thead>
@@ -105,7 +105,7 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         {!rows.length && <p className="py-3 text-sm text-muted-foreground">No review sessions recorded for this selection yet.</p>}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Session conversion = sessions where the customer reported submitting ÷ all sessions for that location. Sessions from before locations were set up appear under “No location recorded”.</p>
-      {!businessId && businesses.length > 0 && <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[480px] tabular-nums text-sm"><caption className="mb-2 text-left font-semibold">Location use by business</caption><thead><tr className="text-left text-muted-foreground"><th>Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
+      {!businessId && businesses.length > 0 && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[480px] tabular-nums text-sm"><caption className="mb-2 text-left font-semibold">Location use by business</caption><thead><tr className="text-left text-muted-foreground"><th>Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
     </SectionCard>
   );
 }

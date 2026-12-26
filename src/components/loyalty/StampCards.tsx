@@ -250,7 +250,7 @@ function Referrals({ businessId, programs, canWrite }: { businessId: string; pro
   const count = (st: string) => data.filter((r) => r.status === st).length;
   return (
     <SectionCard title="Share with a friend" description="Friends who joined through a customer's share link. Newest 200.">
-      <div className="mb-3 grid grid-cols-3 gap-3"><Stat label="Joined, waiting" value={count("pending")} /><Stat label="Rewarded" value={count("rewarded")} /><Stat label="Not counted" value={count("rejected") + count("expired")} /></div>
+      <div className="mb-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3"><Stat label="Joined, waiting" value={count("pending")} /><Stat label="Rewarded" value={count("rewarded")} /><Stat label="Not counted" value={count("rejected") + count("expired")} /></div>
       {data.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No friend invites yet. Customers see "Share with a friend" on their card.</p> : (
         <ul className="divide-y divide-border text-sm">{data.map((r) => (
           <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2">

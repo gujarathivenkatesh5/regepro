@@ -36,9 +36,9 @@ export function Stat({
   icon?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-5 transition-colors hover:border-primary/50">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className="flex min-w-0 max-w-full flex-col justify-between overflow-hidden rounded-xl border border-border border-t-2 border-t-primary/45 bg-card p-4 transition-colors hover:border-primary/50 sm:p-5">
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <p className="min-w-0 break-words text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {label}
         </p>
         {icon && (
@@ -51,7 +51,7 @@ export function Stat({
         {value}
       </p>
       {hint && (
-        <p className="mt-2 inline-flex w-fit rounded-pill border border-border/70 bg-surface-alt px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+        <p className="mt-2 inline-flex w-fit max-w-full break-words rounded-pill border border-border/70 bg-surface-alt px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
           {hint}
         </p>
       )}

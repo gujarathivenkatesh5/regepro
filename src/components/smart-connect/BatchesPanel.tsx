@@ -193,7 +193,7 @@ export function BatchesPanel() {
         <SheetColorsPanel className="mt-3" />
         {!base && <p className="mt-2 text-sm text-destructive">Set the website address in Configuration before printing — it becomes part of every printed code.</p>}
         {isLoading ? <p className="mt-3 text-muted-foreground">Loading…</p> : batches.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No batches yet.</p> : (
-          <div className="mt-3 md:overflow-x-auto">
+          <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-sm md:min-w-[640px]">
               <thead className="hidden md:table-header-group"><tr className="text-left text-muted-foreground"><th className="py-2">Batch</th><th>Type</th><th>Codes</th><th>Status of codes</th><th>Created</th><th /></tr></thead>
               <tbody>{batches.map((b) => (

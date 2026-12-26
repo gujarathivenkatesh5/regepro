@@ -99,9 +99,9 @@ export function RegisterBusinessDialog({ label = "Register a business", selected
           <div className="grid gap-1.5">
             <Label>Category *</Label>
             <Select value={type} onValueChange={setType}>
-              <SelectTrigger aria-label="Category"><SelectValue placeholder="Choose a category" /></SelectTrigger>
+              <SelectTrigger aria-label="Category" className="w-full min-w-0 [&>span]:inline-flex [&>span]:items-center [&>span]:gap-2"><SelectValue placeholder="Choose a category" /></SelectTrigger>
               <SelectContent>
-                {BUSINESS_TYPES.map((t) => <SelectItem key={t.id} value={t.id}><CategoryIcon id={t.id} className="size-4 text-primary" /> {t.label}</SelectItem>)}
+                {BUSINESS_TYPES.map((t) => <SelectItem key={t.id} value={t.id}><span className="inline-flex min-w-0 items-center gap-2"><CategoryIcon id={t.id} className="size-4 shrink-0 text-primary" /><span className="truncate">{t.label}</span></span></SelectItem>)}
               </SelectContent>
             </Select>
           </div>

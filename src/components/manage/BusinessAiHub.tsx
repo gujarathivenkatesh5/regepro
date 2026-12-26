@@ -48,8 +48,8 @@ function AnalyticsFilterBar({ filters, onChange }: { filters: AnalyticsFilters; 
     <div className="grid gap-1"><Label htmlFor="business-ai-to">To</Label><Input id="business-ai-to" type="date" value={filters.to} onChange={(e) => onChange({ to: e.target.value })} /></div>
     <div className="grid gap-1"><Label htmlFor="business-ai-provider">Provider</Label><Input id="business-ai-provider" placeholder="All providers" value={filters.provider} onChange={(e) => onChange({ provider: e.target.value })} /></div>
     <div className="grid gap-1"><Label htmlFor="business-ai-model">Model</Label><Input id="business-ai-model" placeholder="All models" value={filters.model} onChange={(e) => onChange({ model: e.target.value })} /></div>
-    <div className="grid gap-1"><Label htmlFor="business-ai-feature">Feature</Label><select id="business-ai-feature" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.feature} onChange={(e) => onChange({ feature: e.target.value })}><option value="">All features</option>{AI_FEATURES.map((feature) => <option key={feature.id} value={feature.id}>{feature.label}</option>)}</select></div>
-    <div className="grid gap-1"><Label htmlFor="business-ai-status">Outcome</Label><select id="business-ai-status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={filters.status} onChange={(e) => onChange({ status: e.target.value as AnalyticsFilters["status"] })}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
+    <div className="grid min-w-0 gap-1"><Label htmlFor="business-ai-feature">Feature</Label><select id="business-ai-feature" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.feature} onChange={(e) => onChange({ feature: e.target.value })}><option value="">All features</option>{AI_FEATURES.map((feature) => <option key={feature.id} value={feature.id}>{feature.label}</option>)}</select></div>
+    <div className="grid min-w-0 gap-1"><Label htmlFor="business-ai-status">Outcome</Label><select id="business-ai-status" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={filters.status} onChange={(e) => onChange({ status: e.target.value as AnalyticsFilters["status"] })}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>
   </div>;
 }
 
@@ -219,7 +219,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
         <SectionCard title="Models" description="Each test sends one tiny real request with your key. Working models are sorted to the top and non-working models to the bottom."
           actions={can("routes") && can("keys") && can("models") ? <ModelRunControl businessId={businessId} /> : undefined}>
           {can("models") && can("keys") && <div className="mb-3 flex flex-wrap items-end gap-2 border-b border-border pb-3">
-            <div className="grid gap-1"><Label htmlFor="business-ai-manual-provider">Provider</Label><select id="business-ai-manual-provider" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={manualModel.providerId} onChange={(e) => setManualModel({ ...manualModel, providerId: e.target.value })}>
+            <div className="grid min-w-0 gap-1"><Label htmlFor="business-ai-manual-provider">Provider</Label><select id="business-ai-manual-provider" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm" value={manualModel.providerId} onChange={(e) => setManualModel({ ...manualModel, providerId: e.target.value })}>
               <option value="">Choose a provider</option>{[...new Set(keys.map((key) => key.provider_id))].map((providerId) => <option key={providerId} value={providerId}>{pname(providerId)}</option>)}
             </select></div>
             <div className="grid gap-1"><Label htmlFor="business-ai-manual-model">Model ID</Label><Input id="business-ai-manual-model" maxLength={160} value={manualModel.modelId} onChange={(e) => setManualModel({ ...manualModel, modelId: e.target.value })} placeholder="e.g. model-name" /></div>
@@ -241,7 +241,7 @@ export function BusinessAiHub({ businessId }: { businessId: string }) {
           {hideLogs ? <p className="text-sm text-muted-foreground">Request history hidden from view.</p> : <>
           <div className="mb-3"><AnalyticsFilterBar filters={filters} onChange={changeFilters} /></div>
           {logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <div role="alert" className="space-y-2"><p className="text-sm text-destructive">{errorMessage(logs.error)}</p><Button size="sm" variant="outline" onClick={() => void logs.refetch()}>Retry</Button></div> : !logs.data?.rows.length ? <p className="text-sm text-muted-foreground">No requests match these filters.</p> : (
-            <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm tabular-nums">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[820px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Time</th><th>Feature</th><th>Provider · model</th><th>Source</th><th>Status</th><th>Tokens</th><th>Est. cost</th></tr></thead>
               <tbody>{logs.data.rows.map((l) => (
                 <tr key={l.id} className="border-t border-border align-top">

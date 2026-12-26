@@ -30,7 +30,7 @@ export function LineItemsEditor({ rows, onChange, products, currency, readOnly, 
   };
   return (
     <div className="grid gap-2">
-      <div className="overflow-x-auto rounded-xl border border-border">
+      <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr><th className="p-2">Product</th><th className="p-2">Item</th><th className="w-24 p-2">HSN/SAC</th><th className="w-20 p-2">Qty</th><th className="w-28 p-2">Price</th><th className="w-20 p-2">GST %</th><th className="w-28 p-2 text-right">Amount</th><th className="w-10" /></tr>

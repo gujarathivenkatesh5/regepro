@@ -63,7 +63,7 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
   const table = (title: string, rows: GroupRow[], label: (k: string) => string) => (
     <SectionCard title={title} actions={<Button size="sm" variant="ghost" onClick={() => downloadCsv(`${title.toLowerCase().replace(/\W+/g, "-")}.csv`, ["Group", "Leads", "Won", "Lost", "Won value", "Conversion %"], rows.map((r) => [label(r.key), r.leads, r.won, r.lost, r.wonValue, r.conversion]))}><Download /> CSV</Button>}>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No data yet.</p> : (
-        <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[460px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">Group</th><th>Leads</th><th>Won</th><th>Lost</th><th>Won value</th><th>Conversion</th></tr></thead>
           <tbody className="divide-y divide-border">{rows.map((r) => <tr key={r.key}><td className="py-1.5">{label(r.key)}</td><td>{r.leads}</td><td>{r.won}</td><td>{r.lost}</td><td>{formatMoney(r.wonValue, currency)}</td><td>{r.conversion}%</td></tr>)}</tbody>
         </table></div>
@@ -104,7 +104,7 @@ export function SalesReportsTab({ businessId, perms }: { businessId: string; per
         </SectionCard>
       </div>
       <SectionCard title={`Targets for ${thisMonth}`} description={acc.manage ? "Set a monthly target for the business and for each person." : "Monthly targets set by your manager."}>
-        <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-sm tabular-nums">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[460px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">Who</th><th>Won</th><th>Target</th><th>Progress</th>{acc.manage && <th />}</tr></thead>
           <tbody className="divide-y divide-border">
             {[{ id: null as string | null, full_name: "Whole business" }, ...team.filter((t) => t.can_own)].map((t) => {

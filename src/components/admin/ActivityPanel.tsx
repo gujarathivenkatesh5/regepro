@@ -104,7 +104,7 @@ export function ActivityPanel() {
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       ) : hidden ? <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">Activity log hidden from view.</div> : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card">
           <table className="w-full min-w-[640px] text-sm tabular-nums">
         <thead className="border-b border-border bg-surface-alt/70 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           <tr><th className="p-3">When</th><th className="p-3">Business</th><th className="p-3">Activity</th><th className="p-3">Details</th></tr>

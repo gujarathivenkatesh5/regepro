@@ -207,7 +207,7 @@ function GlobalTable({
       ) : data.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full min-w-[600px] text-sm tabular-nums">
             <thead>
               <tr className="text-left text-muted-foreground">
@@ -1409,7 +1409,7 @@ function FeatureRouteRow({
     (route?.["byok_policy"] as FR["byokPolicy"]) ?? "optional",
   );
   const [fallback, setFallback] = useState(route ? !!route["fallback_to_builtin"] : true);
-  const sel = "h-9 rounded-md border border-input bg-background px-2";
+  const sel = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 sm:w-auto";
   const opts = (p: string) =>
     models.filter(
       (m) =>
@@ -1419,8 +1419,8 @@ function FeatureRouteRow({
         isTextGenerationModelType(String(m["model_type"])),
     );
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2 text-sm">
-      <span className="w-44 font-medium">{label}</span>
+    <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-2 text-sm">
+      <span className="w-full font-medium sm:w-44">{label}</span>
       <select
         aria-label={`${label} provider`}
         className={sel}

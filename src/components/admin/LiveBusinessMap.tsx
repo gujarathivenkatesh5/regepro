@@ -103,8 +103,8 @@ export function LiveBusinessMap({
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="flex items-center gap-2 text-base"><MapPin className="size-4 text-primary" /> Live Business Map ({pins.length} verified pins)</CardTitle>
+        <CardHeader className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-center sm:justify-between">
+          <CardTitle className="flex min-w-0 items-center gap-2 text-base"><MapPin className="size-4 shrink-0 text-primary" /><span className="truncate">Live Business Map ({pins.length} verified pins)</span></CardTitle>
           <div className="flex flex-wrap gap-1.5 text-[11px]">
             <Badge variant="outline">Active</Badge>
             <Badge variant="secondary">Pending</Badge>

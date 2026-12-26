@@ -219,14 +219,14 @@ function QuoteEditor({ businessId, quote, customers, leads, currency, canDelete,
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader><DialogTitle>{quote ? `Quotation ${quote.number}` : "New quotation"}</DialogTitle><DialogDescription>Totals shown here are a preview; the saved amounts are calculated by the server.</DialogDescription></DialogHeader>
-        <form id="quote-form" onSubmit={(e) => save(e)} className="grid gap-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="grid gap-1.5 sm:col-span-3"><Label htmlFor="qt-title">Title</Label><Input id="qt-title" maxLength={160} placeholder="e.g. Bridal makeup package" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+        <form id="quote-form" onSubmit={(e) => save(e)} className="grid min-w-0 grid-cols-1 gap-3">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid min-w-0 gap-1.5 sm:col-span-3"><Label htmlFor="qt-title">Title</Label><Input id="qt-title" maxLength={160} placeholder="e.g. Bridal makeup package" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
             <SimpleSelect id="qt-cust" label="Customer" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} options={[{ value: NONE, label: "None" }, ...customers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))]} />
             <SimpleSelect id="qt-lead" label="Or open lead" value={f.lead} onChange={(v) => setF({ ...f, lead: v })} options={[{ value: NONE, label: "None" }, ...leads.map((l) => ({ value: l.id, label: l.name }))]} />
             <SimpleSelect id="qt-st" label="Status" value={f.status} onChange={(v) => setF({ ...f, status: v })} options={QUOTE_STATUSES} />
           </div>
-          <div className="overflow-x-auto rounded-xl border border-border">
+          <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-border">
             <table className="w-full min-w-[640px] text-sm tabular-nums">
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="p-2">Item</th><th className="p-2">Description</th><th className="w-20 p-2">Qty</th><th className="w-20 p-2">Unit</th><th className="w-28 p-2">Price</th><th className="w-20 p-2">Tax %</th><th className="w-28 p-2 text-right">Amount</th><th className="w-10" /></tr></thead>
               <tbody>

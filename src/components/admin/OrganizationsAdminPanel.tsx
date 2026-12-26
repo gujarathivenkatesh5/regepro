@@ -115,7 +115,7 @@ export function OrganizationsAdminPanel({
       actions={
         <select
           aria-label="Type"
-          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto"
           value={kind}
           onChange={(e) => setKind(e.target.value as "")}
         >
@@ -135,7 +135,7 @@ export function OrganizationsAdminPanel({
           enterprises”.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
           <table className="w-full min-w-[680px] text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>

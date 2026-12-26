@@ -800,12 +800,12 @@ function AddWalletItemDialog({
             </div>
 
             {kind === "card" && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-stamps">Initial stamps</Label>
                   <Input id="aw-stamps" type="number" min={0} max={10000} value={stamps} onChange={(e) => setStamps(e.target.value)} />
                 </div>
-                <div className="grid gap-1">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-rewards">Rewards ready</Label>
                   <Input id="aw-rewards" type="number" min={0} max={1000} value={rewards} onChange={(e) => setRewards(e.target.value)} />
                 </div>
@@ -813,16 +813,16 @@ function AddWalletItemDialog({
             )}
 
             {kind === "pack" && (
-              <div className="grid grid-cols-3 gap-3">
-                <div className="grid gap-1">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-visits">Total visits</Label>
                   <Input id="aw-visits" type="number" min={1} max={500} value={visitsTotal} onChange={(e) => setVisitsTotal(e.target.value)} />
                 </div>
-                <div className="grid gap-1">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-price">Price paid</Label>
                   <Input id="aw-price" type="number" min={0} step="0.01" value={pricePaid} onChange={(e) => setPricePaid(e.target.value)} />
                 </div>
-                <div className="grid gap-1">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-exp">Expiry</Label>
                   <Input id="aw-exp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
                 </div>
@@ -830,13 +830,13 @@ function AddWalletItemDialog({
             )}
 
             {kind === "voucher" && (
-              <div className="grid gap-3">
-                <div className="grid gap-1">
+              <div className="grid min-w-0 grid-cols-1 gap-3">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-title">Voucher title</Label>
                   <Input id="aw-title" required maxLength={80} placeholder="Birthday gift voucher" value={title} onChange={(e) => setTitle(e.target.value)} />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1">
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-vkind">Offer type</Label>
                     <Select value={voucherKind} onValueChange={(v) => setVoucherKind(v as "discount" | "reward")}>
                       <SelectTrigger id="aw-vkind"><SelectValue /></SelectTrigger>
@@ -847,7 +847,7 @@ function AddWalletItemDialog({
                     </Select>
                   </div>
                   {voucherKind === "discount" ? (
-                    <div className="grid gap-1">
+                    <div className="grid min-w-0 gap-1">
                       <Label htmlFor="aw-dtype">Discount kind</Label>
                       <Select value={discountType} onValueChange={(v) => setDiscountType(v as "percent" | "amount")}>
                         <SelectTrigger id="aw-dtype"><SelectValue /></SelectTrigger>
@@ -858,34 +858,34 @@ function AddWalletItemDialog({
                       </Select>
                     </div>
                   ) : (
-                    <div className="grid gap-1">
+                    <div className="grid min-w-0 gap-1">
                       <Label htmlFor="aw-rew">Reward text</Label>
                       <Input id="aw-rew" required maxLength={200} value={reward} onChange={(e) => setReward(e.target.value)} />
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
                   {voucherKind === "discount" && (
-                    <div className="grid gap-1">
+                    <div className="grid min-w-0 gap-1">
                       <Label htmlFor="aw-val">Value</Label>
                       <Input id="aw-val" type="number" min={0} step="0.01" value={value} onChange={(e) => setValue(e.target.value)} />
                     </div>
                   )}
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-min">Min order</Label>
                     <Input id="aw-min" type="number" min={0} value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
                   </div>
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-uses">Max uses</Label>
                     <Input id="aw-uses" type="number" min={1} max={100} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1">
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-vexp">Expiry (optional)</Label>
                     <Input id="aw-vexp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
                   </div>
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-terms">Terms (optional)</Label>
                     <Input id="aw-terms" maxLength={500} value={terms} onChange={(e) => setTerms(e.target.value)} />
                   </div>
@@ -894,9 +894,9 @@ function AddWalletItemDialog({
             )}
 
             {kind === "account" && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                 {selectedProg?.card_type === "membership" ? (
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-tier">Tier</Label>
                     <Select
                       value={tier || selectedProg.account_tiers?.[0] || "Standard"}
@@ -911,12 +911,12 @@ function AddWalletItemDialog({
                     </Select>
                   </div>
                 ) : (
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <Label htmlFor="aw-bal">Initial balance / points</Label>
                     <Input id="aw-bal" type="number" min={0} step="0.01" value={initialBalance} onChange={(e) => setInitialBalance(e.target.value)} />
                   </div>
                 )}
-                <div className="grid gap-1">
+                <div className="grid min-w-0 gap-1">
                   <Label htmlFor="aw-aexp">Expiry (optional)</Label>
                   <Input id="aw-aexp" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
                 </div>

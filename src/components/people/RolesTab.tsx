@@ -98,24 +98,24 @@ export function RolesTab({ businessId }: { businessId: string }) {
           </div>
         }
       >
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
           {data.roles.map((r) => (
-            <li key={r.id} className="rounded-xl border border-border p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{r.name}</p>
-                  <p className="text-sm text-muted-foreground">{r.description || "No description"}</p>
+            <li key={r.id} className="min-w-0 overflow-hidden rounded-xl border border-border p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold break-words">{r.name}</p>
+                  <p className="text-sm text-muted-foreground break-words">{r.description || "No description"}</p>
                 </div>
-                <div className="flex gap-1">
-                  {r.preset_key && <Badge variant="outline">Ready-made</Badge>}
-                  {r.scope === "branch" && <Badge variant="secondary">Own branch only</Badge>}
+                <div className="flex shrink-0 flex-wrap gap-1">
+                  {r.preset_key && <Badge variant="outline" className="whitespace-nowrap">Ready-made</Badge>}
+                  {r.scope === "branch" && <Badge variant="secondary" className="whitespace-nowrap">Own branch only</Badge>}
                 </div>
               </div>
-              <ul className="mt-2 flex flex-wrap gap-1">
+              <ul className="mt-2 flex min-w-0 flex-wrap gap-1.5">
                 {r.permissions.length === 0 ? <li className="text-xs text-muted-foreground">Self-service only</li> :
-                  r.permissions.map((p) => <li key={p}><Badge variant="secondary" className="font-normal">{LABEL[p] ?? p}</Badge></li>)}
+                  r.permissions.map((p) => <li key={p} className="max-w-full"><Badge variant="secondary" className="max-w-full whitespace-normal break-words text-left font-normal leading-snug">{LABEL[p] ?? p}</Badge></li>)}
               </ul>
-              <div className="mt-3 flex gap-1">
+              <div className="mt-3 flex flex-wrap gap-1">
                 <Button size="sm" variant="ghost" onClick={() => { setEditing(r); setForm({ name: r.name, description: r.description, scope: r.scope, permissions: r.permissions }); }}><Pencil /> Edit</Button>
                 <Button size="sm" variant="ghost" onClick={() => { setEditing(null); setForm({ name: `${r.name} (Copy)`, description: r.description, scope: r.scope, permissions: [...r.permissions] }); }}>Duplicate</Button>
                 <Button size="sm" variant="ghost" onClick={() => toggleActive(r as Role & { is_active?: boolean })}>{(r as Role & { is_active?: boolean }).is_active === false ? "Activate" : "Deactivate"}</Button>

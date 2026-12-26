@@ -411,8 +411,8 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                       ))}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="min-w-0">
                   <Label className="text-[11px]">Start</Label>
                   <Input
                     type="datetime-local"
@@ -420,7 +420,7 @@ export function UniversalOpsWorkspace({ businessId }: { businessId: string }) {
                     onChange={(e) => setAllocForm({ ...allocForm, startAt: e.target.value })}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <Label className="text-[11px]">Return</Label>
                   <Input
                     type="datetime-local"

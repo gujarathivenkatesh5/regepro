@@ -114,14 +114,14 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
       <NativeSelect id="dist-channel" label="Channel" value={channel} onChange={setChannel}><option value="">All</option>{["whatsapp", "sms", "email", "social", "copy", "qr_download", "print"].map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect>
       <NativeSelect id="dist-staff" label="Salesperson" value={staff} onChange={setStaff}><option value="">All</option>{data.salespeople.map((p) => <option key={p.id} value={p.id}>{p.email}</option>)}</NativeSelect>
       <NativeSelect id="dist-product" label="Product" value={product} onChange={setProduct}><option value="">All</option><option value="basic">Free Basic</option><option value="smart">Smart AI</option></NativeSelect>
-      <div className="grid grid-cols-2 gap-1"><div><Label htmlFor="dist-from" className="text-xs">From</Label><Input id="dist-from" type="date" className="h-9 px-1" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div><Label htmlFor="dist-to" className="text-xs">To</Label><Input id="dist-to" type="date" className="h-9 px-1" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>
+      <div className="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2"><div className="min-w-0"><Label htmlFor="dist-from" className="text-xs">From</Label><Input id="dist-from" type="date" className="h-9 px-2" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div className="min-w-0"><Label htmlFor="dist-to" className="text-xs">To</Label><Input id="dist-to" type="date" className="h-9 px-2" value={to} onChange={(e) => setTo(e.target.value)} /></div></div>
     </div>
     <BulkPrintColorsPanel />
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-sm">
       <span role="status" className="font-medium">{ids.length} selected</span>
       {allowSelectAll && <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(filtered.map((r) => r.id)))}>Select all {filtered.length}</Button>}
       {ids.length > 0 && <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>}
-      <select aria-label="Bulk action" className="h-8 rounded-md border border-input bg-background px-2" value="" disabled={!ids.length} onChange={(e) => { if (e.target.value) setPending(e.target.value as Action); }}>
+      <select aria-label="Bulk action" className="h-8 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 sm:w-auto" value="" disabled={!ids.length} onChange={(e) => { if (e.target.value) setPending(e.target.value as Action); }}>
         <option value="">Bulk action…</option>{(Object.keys(ACTION_INFO) as Action[]).filter((a) => can(data, distActionPerm(a))).map((a) => <option key={a} value={a}>{ACTION_INFO[a].label}</option>)}
       </select>
       <Button size="sm" variant="outline" onClick={exportCsv}><Download />Export {ids.length ? "selected" : "list"}</Button>
@@ -129,7 +129,7 @@ export function DistributionTable({ rows, data, brand, emptyText, allowSelectAll
       <Button size="sm" variant="outline" disabled={!ids.length || busy} onClick={() => void download("pdf")}>Print / PDF</Button>
     </div>
     {filtered.length === 0 ? <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{emptyText}</p> :
-    <div className="overflow-x-auto rounded-md border border-border"><table className="w-full text-sm"><thead className="hidden bg-muted/40 text-left text-xs md:table-header-group"><tr><th className="p-2"><span className="sr-only">Select</span></th><th className="p-2">QR ID</th><th className="p-2">State</th><th className="p-2">Recipient</th><th className="p-2">Channel</th><th className="p-2">Campaign / batch</th><th className="p-2">Sent</th><th className="p-2">Opens</th><th className="p-2">Actions</th></tr></thead>
+    <div className="min-w-0 max-w-full overflow-x-auto rounded-md border border-border"><table className="w-full text-sm"><thead className="hidden bg-muted/40 text-left text-xs md:table-header-group"><tr><th className="p-2"><span className="sr-only">Select</span></th><th className="p-2">QR ID</th><th className="p-2">State</th><th className="p-2">Recipient</th><th className="p-2">Channel</th><th className="p-2">Campaign / batch</th><th className="p-2">Sent</th><th className="p-2">Opens</th><th className="p-2">Actions</th></tr></thead>
       <tbody>{shown.map((r) => <tr key={r.id} className="block border-t border-border p-2 md:table-row md:p-0">
         <td className="inline-block p-1 md:table-cell md:p-2"><Checkbox aria-label={`Select ${r.qr_id}`} checked={selected.has(r.id)} onCheckedChange={(v) => toggle(r.id, v === true)} /></td>
         <td className="inline-block p-1 font-mono text-xs md:table-cell md:p-2">{r.qr_id}</td>

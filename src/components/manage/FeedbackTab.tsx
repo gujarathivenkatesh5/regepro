@@ -163,7 +163,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
         )}
       </div>
 
-      <div className="glass overflow-x-auto rounded-2xl">
+      <div className="glass min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-2xl">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b border-border text-left text-xs text-muted-foreground">
             <tr>

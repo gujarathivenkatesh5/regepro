@@ -359,7 +359,7 @@ export function EmailDomainAdminPanel() {
               No emails recorded yet. Send a test email or invite/pitch a lead to populate logs.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="text-muted-foreground">
                   <tr className="border-b border-border">

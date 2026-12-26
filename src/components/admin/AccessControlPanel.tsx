@@ -104,7 +104,7 @@ function TargetEditor({ target }: { target: Target }) {
               const keys = m === "inherit" ? c.items.map((e) => e.key) : categoryChanges(catalogue, c.id as AccessCategory, isBiz ? overrides : orgOwn.map((p) => ({ key: p.key, mode: p.mode as OverrideMode, enabled: null, expires_at: p.expires_at })), includeCustom);
               if (confirm(`${MODE_LABEL[m]} for ${keys.length} item(s) in ${c.label}?`)) void apply(keys, m);
             }}>{m === "inherit" ? "Reset all" : `All ${MODE_LABEL[m].toLowerCase()}`}</Button>))}</div>}>
-          <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
+          <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[720px] text-sm">
             <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Permission</th>{isBiz && <th>Plan default</th>}{isBiz && <th>Right now</th>}<th>Setting</th><th>How it's enforced</th></tr></thead>
             <tbody>{c.items.map((e) => {
               const d = decision(e); const pick = pickFor(e.key); const ov = overrides.find((o) => o.key === e.key);
@@ -113,7 +113,7 @@ function TargetEditor({ target }: { target: Target }) {
                   <td className="py-2"><p className="font-medium">{e.label}</p>{ov?.reason && <p className="text-xs text-muted-foreground">{ov.reason}{ov.expires_at ? ` · until ${new Date(ov.expires_at).toLocaleDateString("en-IN")}` : ""}</p>}</td>
                   {isBiz && <td><StatusBadge value={planDefault(e, e.key, data.plan.features) ? "active" : "inactive"} label={planDefault(e, e.key, data.plan.features) ? "On" : "Off"} /></td>}
                   {isBiz && d && <td><StatusBadge value={d.allowed ? "active" : "inactive"} label={d.allowed ? "On" : "Off"} /><p className="text-xs text-muted-foreground">{DECISION_LABELS[d.source]}</p></td>}
-                  <td><select aria-label={`${e.label} setting`} disabled={busy} className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={pick} onChange={(ev) => void apply([e.key], ev.target.value as PickMode)}>
+                  <td><select aria-label={`${e.label} setting`} disabled={busy} className="h-8 min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-xs" value={pick} onChange={(ev) => void apply([e.key], ev.target.value as PickMode)}>
                     {(Object.keys(MODE_LABEL) as PickMode[]).map((m) => <option key={m} value={m}>{m === "inherit" ? (isBiz ? "Follow plan / organization" : "No organization rule") : MODE_LABEL[m]}</option>)}</select></td>
                   <td className="text-xs text-muted-foreground">{ENFORCEMENT_LABELS[e.enforcement]}</td>
                 </tr>);
@@ -125,14 +125,14 @@ function TargetEditor({ target }: { target: Target }) {
       {isBiz && (
         <SectionCard title="Restrict for one person" description="Block one permission for one person in this business without touching anyone else. The main admin is never restricted.">
           <div className="grid gap-2 sm:grid-cols-4 sm:items-end">
-            <select aria-label="Person" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={person} onChange={(e) => setPerson(e.target.value)}>
+            <select aria-label="Person" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={person} onChange={(e) => setPerson(e.target.value)}>
               <option value="">Choose a person…</option>{data.people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name} ({p.role})</option>)}</select>
-            <select aria-label="Permission" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={selectedUserKey} onChange={(e) => setUserKey(e.target.value)}>{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
+            <select aria-label="Permission" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm sm:w-auto" value={selectedUserKey} onChange={(e) => setUserKey(e.target.value)}>{catalogue.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}</select>
             <Button variant="glass" disabled={!person || !selectedUserKey || busy} onClick={() => {
               void saveUser({ data: { businessId: data.business.id, userId: person, key: selectedUserKey, restricted: true, reason, expiresAt } }).then(() => { toast.success("Restricted"); return refresh(); }).catch((e) => toast.error(errorMessage(e)));
             }}><UserX /> Restrict</Button>
           </div>
-          {data.userRules.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-sm"><tbody>{data.userRules.map((r) => (
+          {data.userRules.length > 0 && <div className="mt-3 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm"><tbody>{data.userRules.map((r) => (
             <tr key={r.id} className="border-t border-border"><td className="py-1.5">{data.people.find((p) => p.user_id === r.user_id)?.name ?? r.user_id.slice(0, 8)}</td><td>{catalogue.find((c) => c.key === r.key)?.label ?? r.key}</td>
               <td className="text-xs text-muted-foreground">{r.reason}{r.expires_at ? ` · until ${new Date(r.expires_at).toLocaleDateString("en-IN")}` : ""}</td>
               <td className="text-right"><Button size="sm" variant="ghost" onClick={() => void saveUser({ data: { businessId: data.business.id, userId: r.user_id, key: r.key, restricted: false } }).then(refresh).catch((e) => toast.error(errorMessage(e)))}>Remove</Button></td></tr>))}</tbody></table></div>}

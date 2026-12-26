@@ -267,9 +267,9 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
           <DialogDescription>Copy a real review exactly as the customer wrote it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <SimpleSelect id="ar-source" label="Where" value={f.source} onChange={(v) => setF({ ...f, source: v })} options={sources} />
-            <div className="grid gap-1.5">
+            <div className="grid min-w-0 gap-1.5">
               <Label htmlFor="ar-date">Review date</Label>
               <Input id="ar-date" type="date" value={f.review_date} onChange={(e) => setF({ ...f, review_date: e.target.value })} />
             </div>

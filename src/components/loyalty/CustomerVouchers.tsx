@@ -139,9 +139,9 @@ function IssueDialog({ businessId, templates, money, onClose, onIssued }: { busi
               <div className="grid gap-1.5"><Label htmlFor="cv-min">Minimum order (0 for none)</Label><Input id="cv-min" inputMode="decimal" value={f.min_order} onChange={(e) => setF({ ...f, min_order: e.target.value })} /></div>
             </>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5"><Label htmlFor="cv-exp">Valid until (optional)</Label><Input id="cv-exp" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="cv-uses">Times it can be used</Label><Input id="cv-uses" inputMode="numeric" value={f.max_uses} onChange={(e) => setF({ ...f, max_uses: e.target.value })} /></div>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-1.5"><Label htmlFor="cv-exp">Valid until (optional)</Label><Input id="cv-exp" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></div>
+            <div className="grid min-w-0 gap-1.5"><Label htmlFor="cv-uses">Times it can be used</Label><Input id="cv-uses" inputMode="numeric" value={f.max_uses} onChange={(e) => setF({ ...f, max_uses: e.target.value })} /></div>
           </div>
           <div className="grid gap-1.5"><Label htmlFor="cv-terms">Terms (optional)</Label><Input id="cv-terms" maxLength={500} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></div>
         </div>

@@ -48,7 +48,7 @@ export function IndustryCapabilitiesAdminPanel() {
     >
       <div className="mb-3 flex flex-wrap gap-2">
         <select
-          className="h-9 rounded-md border border-border bg-background px-3 text-sm"
+          className="h-9 w-full min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm sm:w-auto"
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value)}
         >
@@ -67,13 +67,14 @@ export function IndustryCapabilitiesAdminPanel() {
           return (
             <div
               key={cap.key}
-              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 text-xs"
             >
-              <div>
-                <p className="font-semibold">{cap.label}</p>
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold">{cap.label}</p>
                 <p className="text-[11px] text-muted-foreground">{cap.group}</p>
               </div>
               <Switch
+                className="shrink-0"
                 checked={val}
                 onCheckedChange={(checked) =>
                   void saveFn({

@@ -21,7 +21,7 @@ type Holder = HolderRow & { id: string; frozen_reason?: string | null; wallet_li
 type CardEvent = { id: string; kind: string; amount: number; note: string | null; created_at: string };
 const COLS = "id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at, frozen_at, frozen_scope, frozen_reason, wallet_linked_at";
 const PAGE = 50;
-const SEL = "h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm";
+const SEL = "h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2 text-sm";
 type Filter = { q: string; status: "all" | "active" | "hold" | "reward"; program: string };
 
 function scoped(businessId: string, f: Filter) {

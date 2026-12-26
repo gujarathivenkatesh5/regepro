@@ -69,7 +69,7 @@ export function PaymentsMonitorPanel() {
             <Button variant="destructive" disabled={r.reason.trim().length < 3} onClick={() => void doRefund()}>Refund</Button><Button variant="ghost" onClick={() => setR(null)}>Cancel</Button>
           </div>
         )}
-        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm tabular-nums">
+        <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[720px] text-sm tabular-nums">
           <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Date</th><th>Business</th><th>Plan</th><th>Amount</th><th>Method</th><th>Refunded</th><th>Status</th><th /></tr></thead>
           <tbody>{data.payments.map((p) => {
             const left = refundableLeft(p.amount_paise, p.refunded_paise ?? 0);
@@ -84,12 +84,12 @@ export function PaymentsMonitorPanel() {
         </table>{!data.payments.length && <p className="py-3 text-sm text-muted-foreground">No payments yet.</p>}</div>
       </SectionCard>
       <SectionCard title="Refunds">
-        {data.refunds.length ? <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{data.refunds.map((x) => (
+        {data.refunds.length ? <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{data.refunds.map((x) => (
           <tr key={x.id} className="border-t border-border"><td className="py-1.5">{new Date(x.created_at).toLocaleString("en-IN")}</td><td>{x.business_id}</td><td>{formatInr(x.amount_paise)}</td><td><StatusBadge value={x.status === "processed" ? "active" : x.status === "failed" ? "failed" : "pending"} label={x.status} /></td><td className="text-xs text-muted-foreground">{x.reason}</td></tr>))}</tbody></table></div>
           : <p className="text-sm text-muted-foreground">No refunds.</p>}
       </SectionCard>
       <SectionCard title="Webhook events" description="Each event is processed once; repeats are ignored. Orders are always re-checked with Razorpay.">
-        {data.events.length ? <div className="overflow-x-auto"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{data.events.map((x) => (
+        {data.events.length ? <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[540px] text-sm tabular-nums"><tbody>{data.events.map((x) => (
           <tr key={x.id} className="border-t border-border"><td className="py-1.5 whitespace-nowrap">{new Date(x.received_at).toLocaleString("en-IN")}</td><td>{x.event}</td><td className="font-mono text-xs">{x.order_id ?? "—"}</td><td>{x.processed_at ? x.result : "processing"}</td></tr>))}</tbody></table></div>
           : <p className="text-sm text-muted-foreground">No webhook events received yet.</p>}
       </SectionCard>

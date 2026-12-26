@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "build:vps": "vite build --config vite.config.vps.ts",
+    "build:vps": "vite build --config vite.config.vps.ts && node scripts/sync-nitro-assets.mjs",
     "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@=./src --outfile=dist-worker/worker/index.js",
     "start:vps": "node .output/server/index.mjs",
     "start:worker": "node dist-worker/worker/index.js",

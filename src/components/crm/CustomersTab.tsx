@@ -84,14 +84,14 @@ export function CustomersTab({ businessId, perms }: { businessId: string; perms:
           <SimpleSelect id="cu-tag" value={tag} onChange={setTag} options={[{ value: "all", label: "Any tag" }, ...tags.map((t) => ({ value: t, label: t }))]} />
         </div>
         {rows.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{customers.length ? "No customers match." : "No customers yet. Add one, or mark a lead as won."}</p> : (
-          <ul className="grid gap-2 md:grid-cols-2">
+          <ul className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-2">
             {rows.slice(0, 500).map((c) => (
-              <li key={c.id}>
-                <button type="button" onClick={() => setOpen(c)} className="w-full rounded-xl border border-border bg-secondary/30 p-3 text-left hover:border-primary/50">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate font-medium">{c.name}</span>
-                    <span className="font-mono text-xs text-muted-foreground">{c.code}</span>
-                    {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="ml-auto">{STATUS[c.status]}</Badge>}
+              <li key={c.id} className="min-w-0">
+                <button type="button" onClick={() => setOpen(c)} className="block w-full min-w-0 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.code}</span>
+                    {c.status !== "active" && <Badge variant={c.status === "vip" ? "default" : "secondary"} className="shrink-0">{STATUS[c.status]}</Badge>}
                   </div>
                   <p className="truncate text-xs text-muted-foreground">{[c.phone, c.email, c.company].filter(Boolean).join(" · ")}</p>
                   <p className="truncate text-xs text-muted-foreground">{teamName(team, c.assigned_staff_id)}{c.tags.length ? ` · ${c.tags.join(", ")}` : ""}</p>

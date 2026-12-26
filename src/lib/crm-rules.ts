@@ -195,13 +195,31 @@ export function targetProgress(won: number, target: number): number {
 }
 
 // ---------- CSV import ----------
-/** Minimal CSV parser (quotes, commas, newlines inside quotes). */
+/** Minimal CSV parser (auto-detects comma, semicolon or tab delimiter; supports quotes and newlines inside quotes). */
 export function parseCsv(text: string): string[][] {
+  const s = text.replace(/^\uFEFF/, "");
+  const firstLine = s.split(/\r?\n/, 1)[0] ?? "";
+  let delimiter = ",";
+  let commas = 0;
+  let semis = 0;
+  let tabs = 0;
+  let inQ = false;
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i]!;
+    if (ch === '"') inQ = !inQ;
+    else if (!inQ) {
+      if (ch === ",") commas++;
+      else if (ch === ";") semis++;
+      else if (ch === "\t") tabs++;
+    }
+  }
+  if (tabs > commas && tabs > semis) delimiter = "\t";
+  else if (semis > commas) delimiter = ";";
+
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
   let q = false;
-  const s = text.replace(/^\uFEFF/, "");
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]!;
     if (q) {
@@ -209,7 +227,7 @@ export function parseCsv(text: string): string[][] {
       else if (ch === '"') q = false;
       else cell += ch;
     } else if (ch === '"') q = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === delimiter) { row.push(cell); cell = ""; }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && s[i + 1] === "\n") i++;
       row.push(cell); cell = "";
@@ -223,23 +241,52 @@ export function parseCsv(text: string): string[][] {
 }
 
 export type ImportedLead = { name: string; phone: string; email: string; interest: string; value: number; source: string };
-/** Maps a CSV (first row = headers) to leads; recognises name/phone/mobile/email/interest/value/source headers. */
-export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: number } {
+/** Maps a CSV (first row = headers) to leads; recognises common name/business/contact/phone/mobile/email/interest/value/source headers. */
+export function csvToLeads(text: string): { leads: ImportedLead[]; skipped: number; headers: string[] } {
   const [head, ...rows] = parseCsv(text);
-  if (!head) return { leads: [], skipped: 0 };
-  const h = head.map((x) => x.trim().toLowerCase());
-  const col = (...names: string[]) => h.findIndex((x) => names.some((n) => x === n || x.includes(n)));
-  const ci = { name: col("name"), phone: col("phone", "mobile", "whatsapp"), email: col("email"), interest: col("interest", "requirement", "service"), value: col("value", "amount", "budget"), source: col("source") };
+  if (!head) return { leads: [], skipped: 0, headers: [] };
+  const headers = head.map((x) => x.trim());
+  const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
+  const findCol = (exact: string[], partial: string[], exclude: string[] = []) => {
+    const ok = (x: string) => !exclude.some((ex) => x.includes(ex));
+    const ex = h.findIndex((x) => exact.includes(x));
+    if (ex >= 0) return ex;
+    return h.findIndex((x) => ok(x) && partial.some((p) => x.includes(p)));
+  };
+  const ci = {
+    name: findCol(
+      ["name", "full name", "business", "business name", "company", "company name", "shop", "shop name", "store", "store name", "client", "customer", "lead", "contact name", "contact person", "owner", "title", "organization", "org", "party"],
+      ["business name", "company name", "contact name", "contact person", "shop name", "store name", "full name", "name", "business", "company", "client", "customer", "owner", "organization"],
+      ["email", "phone", "mobile", "number", "whatsapp"],
+    ),
+    phone: findCol(
+      ["phone", "phone number", "mobile", "mobile number", "whatsapp", "whatsapp number", "contact", "contact number", "contact no", "number", "phone no", "mob", "ph", "tel", "telephone", "cell"],
+      ["whatsapp", "mobile", "phone", "telephone", "tel ", "cell", "contact number", "contact no", "number", "mob"],
+      ["name", "person", "email", "mail"],
+    ),
+    email: findCol(["email", "e mail", "email address", "mail"], ["email", "e mail", "mail"]),
+    interest: findCol(
+      ["interest", "interested in", "requirement", "service", "category", "industry", "product", "plan"],
+      ["interest", "requirement", "service", "category", "industry", "product"],
+    ),
+    value: findCol(["value", "deal value", "amount", "budget", "price"], ["value", "amount", "budget", "price"]),
+    source: findCol(["source", "lead source", "channel", "origin"], ["source", "channel", "origin"]),
+  };
   const leads: ImportedLead[] = [];
   let skipped = 0;
   for (const r of rows.slice(0, 2000)) {
     const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
     const name = get(ci.name).slice(0, 120);
-    const phone = get(ci.phone).slice(0, 30);
-    const email = get(ci.email).slice(0, 255);
+    let phone = get(ci.phone).slice(0, 30);
+    let email = get(ci.email).slice(0, 255);
+    // Support combined "contact" columns where some rows hold an email address instead of a phone number
+    if (phone.includes("@") && !email) {
+      email = phone.slice(0, 255);
+      phone = "";
+    }
     if (!name || (!phone && !email)) { skipped++; continue; }
     const v = Number(get(ci.value).replace(/[^\d.]/g, ""));
     leads.push({ name, phone, email, interest: get(ci.interest).slice(0, 200), value: Number.isFinite(v) ? v : 0, source: get(ci.source).slice(0, 60) || "csv_import" });
   }
-  return { leads, skipped };
+  return { leads, skipped, headers };
 }

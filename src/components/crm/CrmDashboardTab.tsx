@@ -95,19 +95,19 @@ export function CrmDashboardTab({ businessId, perms, myStaffId = null, onGo }: {
         actions={myStaffId && acc.seeAll ? <Button size="sm" variant={mine ? "secondary" : "ghost"} onClick={() => setMine(!mine)}>{mine ? "Showing mine" : "Show only mine"}</Button> : undefined}
       >
         {acts.length === 0 ? <p className="text-sm text-muted-foreground">Nothing planned. Schedule follow-ups from a lead or customer.</p> : (
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
             {(["overdue", "today", "upcoming"] as const).map((b) => (
-              <div key={b}>
+              <div key={b} className="min-w-0">
                 <p className="mb-2 flex items-center gap-1.5 text-sm font-medium">{b === "overdue" ? <AlertTriangle className="size-4 text-destructive" /> : <CalendarClock className="size-4 text-primary" />}{b === "overdue" ? "Overdue" : b === "today" ? "Today" : "Upcoming"} ({bucket(b).length})</p>
-                <ul className="grid gap-2">
+                <ul className="flex min-w-0 flex-col gap-2">
                   {bucket(b).slice(0, 30).map((a) => (
-                    <li key={a.id} className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm">
-                      <button type="button" className="min-w-0 text-left" onClick={() => onGo(a.customer_id ? "customers" : "leads")}>
+                    <li key={a.id} className="flex min-w-0 items-start justify-between gap-2 overflow-hidden rounded-lg border border-border px-3 py-2 text-sm">
+                      <button type="button" className="min-w-0 flex-1 overflow-hidden text-left" onClick={() => onGo(a.customer_id ? "customers" : "leads")}>
                         <p className="truncate font-medium">{whom(a)}</p>
-                        <p className="text-xs text-muted-foreground">{activityLabel(a.kind)} · {new Date(a.due_at!).toLocaleString()} · {teamName(team, a.assigned_staff_id)}</p>
-                        {a.summary && <p className="line-clamp-2 text-xs">{a.summary}</p>}
+                        <p className="truncate text-xs text-muted-foreground">{activityLabel(a.kind)} · {new Date(a.due_at!).toLocaleString()} · {teamName(team, a.assigned_staff_id)}</p>
+                        {a.summary && <p className="line-clamp-2 break-words text-xs">{a.summary}</p>}
                       </button>
-                      <Button size="icon" variant="ghost" aria-label="Mark done" onClick={() => done(a.id)}><Check /></Button>
+                      <Button size="icon" variant="ghost" aria-label="Mark done" className="shrink-0" onClick={() => done(a.id)}><Check /></Button>
                     </li>
                   ))}
                 </ul>

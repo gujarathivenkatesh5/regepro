@@ -88,5 +88,22 @@ describe("CSV import", () => {
     const r = csvToLeads("Name,Mobile,Email,Budget\nAsha,98765 43210,,\"₹25,000\"\n,,,\nNo contact,,,");
     expect(r.leads).toEqual([{ name: "Asha", phone: "98765 43210", email: "", interest: "", value: 25000, source: "csv_import" }]);
     expect(r.skipped).toBe(1);
+    expect(r.headers).toEqual(["Name", "Mobile", "Email", "Budget"]);
+  });
+
+  it("recognises business/contact headers, semicolons, and emails inside contact", () => {
+    const r = csvToLeads("Business Name;Contact;Category\nWakefit;9866638401;Furniture\nRao Clinic;rao@clinic.in;Medical");
+    expect(r.leads).toEqual([
+      { name: "Wakefit", phone: "9866638401", email: "", interest: "Furniture", value: 0, source: "csv_import" },
+      { name: "Rao Clinic", phone: "", email: "rao@clinic.in", interest: "Medical", value: 0, source: "csv_import" },
+    ]);
+    expect(r.skipped).toBe(0);
+  });
+
+  it("maps Contact Name to name instead of phone when Contact column also exists", () => {
+    const r = csvToLeads("Contact Name,Contact,E-mail\nMallikarjuna,8056273445,sales@m.in");
+    expect(r.leads).toEqual([
+      { name: "Mallikarjuna", phone: "8056273445", email: "sales@m.in", interest: "", value: 0, source: "csv_import" },
+    ]);
   });
 });

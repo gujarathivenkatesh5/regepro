@@ -87,8 +87,12 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
 
   async function importCsv(file: File) {
     if (file.size > 2_000_000) { toast.error("File is too large (max 2 MB)"); return; }
-    const { leads: rowsIn, skipped } = csvToLeads(await file.text());
-    if (!rowsIn.length) { toast.error("No rows with a name and a phone or email were found"); return; }
+    const { leads: rowsIn, skipped, headers } = csvToLeads(await file.text());
+    if (!rowsIn.length) {
+      const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
+      toast.error(`No rows with a name/business and a phone, contact, or email were found.${cols}`);
+      return;
+    }
     const fresh = rowsIn.filter((r) => findDuplicates(r, leads).length === 0);
     const dup = rowsIn.length - fresh.length;
     if (!confirm(`Import ${fresh.length} lead(s)? ${dup} duplicate(s) and ${skipped} incomplete row(s) will be skipped.`)) return;
@@ -145,20 +149,35 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
         {leads.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">No leads yet. Add one, import a CSV, or publish a landing page with an enquiry form.</p>
         ) : view === "board" ? (
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex min-w-0 max-w-full gap-3 overflow-x-auto pb-2 overscroll-x-contain">
             {LEAD_STAGES.map((st) => {
               const col = rows.filter((l) => l.status === st.value);
               return (
-                <div key={st.value} className={cn("w-64 shrink-0 rounded-xl border border-border bg-secondary/20 p-2", dragId && "border-dashed")}
+                <div
+                  key={st.value}
+                  className={cn(
+                    "flex w-72 shrink-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-secondary/20 p-2.5",
+                    dragId && "border-dashed",
+                  )}
                   onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => { const l = leads.find((x) => x.id === dragId); setDragId(null); if (l) void setStage(l, st.value); }}>
-                  <div className="mb-2 flex items-center justify-between px-1 text-sm">
-                    <span className="font-medium">{st.label}</span>
-                    <span className="text-xs text-muted-foreground">{col.length} · {formatMoney(col.reduce((a, l) => a + l.value, 0), currency)}</span>
+                  onDrop={() => { const l = leads.find((x) => x.id === dragId); setDragId(null); if (l) void setStage(l, st.value); }}
+                >
+                  <div className="mb-2 flex min-w-0 items-center justify-between gap-2 px-1 text-sm">
+                    <span className="truncate font-semibold">{st.label}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {col.length} · {formatMoney(col.reduce((a, l) => a + l.value, 0), currency)}
+                    </span>
                   </div>
-                  <ul className="grid gap-2">
-                    {col.slice(0, 100).map((l) => <LeadCard key={l.id} l={l} team={team} currency={currency} onOpen={() => setOpen(l)} onDrag={() => setDragId(l.id)} />)}
+                  <ul className="flex max-h-[68vh] min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden pr-0.5">
+                    {col.slice(0, 100).map((l) => (
+                      <LeadCard key={l.id} l={l} team={team} currency={currency} onOpen={() => setOpen(l)} onDrag={() => setDragId(l.id)} />
+                    ))}
                   </ul>
+                  {col.length > 100 && (
+                    <p className="mt-2 px-1 text-center text-[11px] text-muted-foreground">
+                      Showing 100 of {col.length} leads
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -171,17 +190,17 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
                 <SimpleSelect id="bulk-assign" value="" onChange={bulkAssign} className="w-48" options={[{ value: NONE, label: "Nobody" }, ...team.map((t) => ({ value: t.id, label: t.full_name }))]} />
               </div>
             )}
-            <ul className="grid gap-2">
+            <ul className="flex min-w-0 flex-col gap-2">
               {rows.map((l) => (
-                <li key={l.id} className="flex items-center gap-2">
+                <li key={l.id} className="flex min-w-0 items-center gap-2">
                   {acc.manage && <Checkbox aria-label={`Select ${l.name}`} checked={picked.has(l.id)} onCheckedChange={(c) => { const n = new Set(picked); if (c) n.add(l.id); else n.delete(l.id); setPicked(n); }} />}
-                  <button type="button" onClick={() => setOpen(l)} className="flex-1 rounded-xl border border-border bg-secondary/30 p-3 text-left hover:border-primary/50">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="font-medium">{l.name}</span>
-                      <span className="text-xs text-muted-foreground">{l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}</span>
-                      <span className="ml-auto flex gap-1"><ScoreBadge l={l} />{l.value > 0 && <Badge variant="outline">{formatMoney(l.value, currency)}</Badge>}<Badge variant={l.status === "new" ? "default" : "secondary"}>{stageLabel(l.status)}</Badge></span>
+                  <button type="button" onClick={() => setOpen(l)} className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-secondary/30 p-3 text-left transition-colors hover:border-primary/50">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                      <span className="min-w-0 break-words font-medium">{l.name}</span>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">{l.phone || l.email} · {sourceLabel(l.source)} · {teamName(team, l.assigned_staff_id)} · {new Date(l.created_at).toLocaleDateString()}</span>
+                      <span className="ml-auto flex shrink-0 flex-wrap items-center gap-1"><ScoreBadge l={l} />{l.value > 0 && <Badge variant="outline">{formatMoney(l.value, currency)}</Badge>}<Badge variant={l.status === "new" ? "default" : "secondary"}>{stageLabel(l.status)}</Badge></span>
                     </div>
-                    {(l.interest || l.message) && <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">{[l.interest, l.message].filter(Boolean).join(" — ")}</p>}
+                    {(l.interest || l.message) && <p className="mt-1 line-clamp-1 break-words text-sm text-muted-foreground">{[l.interest, l.message].filter(Boolean).join(" — ")}</p>}
                   </button>
                 </li>
               ))}
@@ -213,14 +232,20 @@ function ScoreBadge({ l }: { l: Lead }) {
 
 function LeadCard({ l, team, currency, onOpen, onDrag }: { l: Lead; team: { id: string; full_name: string }[]; currency: string; onOpen: () => void; onDrag: () => void }) {
   return (
-    <li draggable onDragStart={onDrag}>
-      <button type="button" onClick={onOpen} className="w-full rounded-lg border border-border bg-card p-2 text-left text-sm hover:border-primary/50">
-        <p className="truncate font-medium">{l.name}</p>
-        <p className="truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-          <ScoreBadge l={l} />
-          {l.value > 0 && <span>{formatMoney(l.value, currency)}</span>}
-          <span className="ml-auto truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
+    <li draggable onDragStart={onDrag} className="min-w-0 max-w-full">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="block w-full min-w-0 max-w-full overflow-hidden rounded-lg border border-border bg-card p-2.5 text-left text-sm transition-colors hover:border-primary/50"
+      >
+        <p className="line-clamp-2 break-words font-medium leading-snug text-foreground">{l.name}</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">{l.interest || l.phone || l.email}</p>
+        <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1">
+            <ScoreBadge l={l} />
+            {l.value > 0 && <span className="tabular-nums text-foreground">{formatMoney(l.value, currency)}</span>}
+          </div>
+          <span className="max-w-[110px] truncate text-muted-foreground">{teamName(team, l.assigned_staff_id)}</span>
         </div>
       </button>
     </li>

@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import { canRestore, daysLeft, purgeEligible, recoveryEndsAt, DEFAULT_QR_RETENTION_DAYS } from "@/lib/qr-retention";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
+import { errorMessage } from "@/lib/db";
 import { SectionCard } from "./shared";
 
 export function DeletedQrCodes({ businessId }: { businessId?: string }) {
@@ -37,7 +38,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Recovery period saved. It applies to QR codes deleted from now on."); setDaysDraft(""); void qc.invalidateQueries({ queryKey: ["review-qr-retention"] }); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save"),
+    onError: (e) => toast.error(errorMessage(e)),
   });
   const purge = useMutation({
     mutationFn: async ({ ids, override, reason }: { ids: string[]; override: boolean; reason: string }) => {
@@ -52,7 +53,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
       if (done === requested) toast.success(`${done} QR codes permanently deleted. Their QR IDs will never be reused.`);
       else toast.warning(`${done} of ${requested} permanently deleted; the rest are still in their recovery period.`);
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not permanently delete"),
+    onError: (e) => toast.error(errorMessage(e)),
   });
   const [archiveOpen, setArchiveOpen] = useState(!businessId);
   const query = useQuery({
@@ -98,7 +99,7 @@ export function DeletedQrCodes({ businessId }: { businessId?: string }) {
       if (done === requested) toast.success(`${done} QR codes restored`);
       else toast.warning(`${done} of ${requested} restored; unavailable assignments were kept deleted.`);
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not restore QR codes"),
+    onError: (e) => toast.error(errorMessage(e)),
   });
   const needle = search.trim().toLowerCase();
   const rows = (query.data ?? []).filter((r) => !!r.deleted_at && `${r.code} ${r.label} ${r.kind}`.toLowerCase().includes(needle));

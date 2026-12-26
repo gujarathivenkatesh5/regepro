@@ -793,7 +793,11 @@ function AdminPage() {
               <AdminAiHub
                 selectedSection={urlSearch.sub}
                 onSectionChange={(sub) =>
-                  void navigate({ search: { ...urlSearch, tab: "ai", sub } })
+                  void navigate({
+                    search: { ...urlSearch, tab: "ai", sub },
+                    replace: true,
+                    resetScroll: false,
+                  })
                 }
                 canManage={access.permissions.includes("ai.manage")}
                 onOpenAccess={tabs.includes("access") ? () => setTab("access") : undefined}
@@ -824,10 +828,10 @@ function AdminPage() {
                 permissions={access.permissions}
                 {...(growthTarget.section ? { section: growthTarget.section } : {})}
                 onSectionChange={(section) => {
-                  setTab("growth");
                   void navigate({
                     search: { ...urlSearch, tab: "growth", section },
                     replace: true,
+                    resetScroll: false,
                   });
                 }}
               />
@@ -836,7 +840,11 @@ function AdminPage() {
               <BulkQrAdmin
                 selectedSection={urlSearch.sub}
                 onSectionChange={(sub) =>
-                  void navigate({ search: { ...urlSearch, tab: "bulk", sub } })
+                  void navigate({
+                    search: { ...urlSearch, tab: "bulk", sub },
+                    replace: true,
+                    resetScroll: false,
+                  })
                 }
                 {...(bulkFocus ? { focus: bulkFocus } : {})}
               />
@@ -892,7 +900,11 @@ function AdminPage() {
                 embedded
                 selectedTab={urlSearch.sub}
                 onTabChange={(sub) =>
-                  void navigate({ search: { ...urlSearch, tab: "smart", sub } })
+                  void navigate({
+                    search: { ...urlSearch, tab: "smart", sub },
+                    replace: true,
+                    resetScroll: false,
+                  })
                 }
               />
             </TabsContent>

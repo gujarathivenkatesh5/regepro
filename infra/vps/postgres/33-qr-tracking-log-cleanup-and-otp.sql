@@ -827,3 +827,5 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION public.consume_auth_otp(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.consume_auth_otp(text, text) TO service_role;
+
+NOTIFY pgrst, 'reload schema';

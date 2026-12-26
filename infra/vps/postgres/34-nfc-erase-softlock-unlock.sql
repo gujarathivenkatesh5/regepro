@@ -141,3 +141,5 @@ END $function$;
 
 GRANT ALL ON public.nfc_chips TO service_role;
 GRANT ALL ON public.nfc_encoding_logs TO service_role;
+
+NOTIFY pgrst, 'reload schema';

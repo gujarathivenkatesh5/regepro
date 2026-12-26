@@ -272,3 +272,7 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/34-nfc-eras
   echo "[migrate] Applying NFC erase, soft-lock, unlock & clone actions patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/34-nfc-erase-softlock-unlock.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" ]]; then
+  echo "[migrate] Reloading PostgREST schema cache..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';" >/dev/null || true
+fi

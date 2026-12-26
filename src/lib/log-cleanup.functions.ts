@@ -137,6 +137,48 @@ export const getSingleLogSetting = createServerFn({ method: "POST" })
     return { ...rowRes.data, row_count: cntRes.count ?? 0 };
   });
 
+async function execMasterClearLogs(
+  context: { supabase: unknown; userId: string },
+  args: { logKey: string; mode: "all" | "older_than"; olderThanDays: number | null; reason: string },
+): Promise<{ ok: boolean; log_key: string; deleted: number; protected: number }> {
+  if (pgConfigured()) {
+    const sql = getPg();
+    const claims = JSON.stringify({ sub: context.userId, role: "authenticated" });
+    const rows = (await sql.begin(async (tx) => {
+      const q = tx as unknown as typeof sql;
+      await q`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+      return q`SELECT public.master_clear_logs(
+        ${args.logKey}::text,
+        ${args.mode}::text,
+        ${args.olderThanDays}::integer,
+        ${args.reason}::text
+      ) AS res`;
+    })) as unknown as Array<{ res: unknown }>;
+    const raw = rows[0]?.res;
+    const parsed = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
+    return (parsed ?? { ok: true, log_key: args.logKey, deleted: 0, protected: 0 }) as {
+      ok: boolean;
+      log_key: string;
+      deleted: number;
+      protected: number;
+    };
+  }
+  const rpc = (context.supabase as { rpc: (fn: string, params: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
+  const res = await rpc("master_clear_logs", {
+    _log_key: args.logKey,
+    _mode: args.mode,
+    _older_than_days: args.olderThanDays,
+    _reason: args.reason,
+  });
+  if (res.error) throw new Error(res.error.message);
+  return (res.data ?? { ok: true, deleted: 0, protected: 0, log_key: args.logKey }) as {
+    ok: boolean;
+    log_key: string;
+    deleted: number;
+    protected: number;
+  };
+}
+
 export const clearModuleLog = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -151,20 +193,12 @@ export const clearModuleLog = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireMaster(context);
-    const rpc = (context.supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
-    const res = await rpc("master_clear_logs", {
-      _log_key: data.logKey,
-      _mode: data.mode,
-      _older_than_days: data.mode === "older_than" ? (data.olderThanDays ?? 30) : null,
-      _reason: data.reason || "Cleared by Master Admin",
+    return execMasterClearLogs(context, {
+      logKey: data.logKey,
+      mode: data.mode,
+      olderThanDays: data.mode === "older_than" ? (data.olderThanDays ?? 30) : null,
+      reason: data.reason || "Cleared by Master Admin",
     });
-    if (res.error) throw new Error(res.error.message);
-    return (res.data ?? { ok: true, deleted: 0, protected: 0, log_key: data.logKey }) as {
-      ok: boolean;
-      log_key: string;
-      deleted: number;
-      protected: number;
-    };
   });
 
 export const saveLogRetention = createServerFn({ method: "POST" })
@@ -203,6 +237,22 @@ export const runAutoLogCleanupNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await requireMaster(context);
+    if (pgConfigured()) {
+      const sql = getPg();
+      const claims = JSON.stringify({ sub: context.userId, role: "authenticated" });
+      const rows = (await sql.begin(async (tx) => {
+        const q = tx as unknown as typeof sql;
+        await q`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+        return q`SELECT public.run_auto_log_cleanups() AS res`;
+      })) as unknown as Array<{ res: unknown }>;
+      const raw = rows[0]?.res;
+      const parsed = typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw;
+      return (parsed ?? { ok: true, total_deleted: 0, results: [] }) as {
+        ok: boolean;
+        total_deleted: number;
+        results: Array<{ log_key: string; deleted: number; protected: number }>;
+      };
+    }
     const rpc = (context.supabase as { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
     const res = await rpc("run_auto_log_cleanups");
     if (res.error) throw new Error(res.error.message);
@@ -226,19 +276,16 @@ export const clearAllEligibleLogs = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireMaster(context);
-    const rpc = (context.supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
     let totalDeleted = 0;
     const keys = Object.keys(ALLOWED_LOG_TABLES);
     for (const logKey of keys) {
-      const res = await rpc("master_clear_logs", {
-        _log_key: logKey,
-        _mode: data.mode,
-        _older_than_days: data.mode === "older_than" ? (data.olderThanDays ?? 30) : null,
-        _reason: data.reason,
+      const res = await execMasterClearLogs(context, {
+        logKey,
+        mode: data.mode,
+        olderThanDays: data.mode === "older_than" ? (data.olderThanDays ?? 30) : null,
+        reason: data.reason,
       });
-      if (!res.error && res.data && typeof res.data === "object") {
-        totalDeleted += Number((res.data as { deleted?: number }).deleted ?? 0);
-      }
+      totalDeleted += Number(res.deleted ?? 0);
     }
     return { ok: true, totalDeleted, modulesCleared: keys.length };
   });

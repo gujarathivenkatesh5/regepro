@@ -55,7 +55,7 @@ import { useBulkPrintColors } from "@/lib/bulk-qr/print-colors";
 import { BulkPrintColorsPanel } from "./PrintColors";
 import { invitationOrigin } from "@/lib/public-origin";
 import { BulkIdentity } from "./Branding";
-import { ContactImport } from "./ContactImport";
+import { ClaimsManager } from "./ClaimsManager";
 import { DistributionHub, type HubFocus } from "./distribution/DistributionHub";
 import { StateBadge } from "./distribution/shared";
 import { useIsAdmin, usePlatformAccess, useSession } from "@/hooks/use-auth";
@@ -112,13 +112,17 @@ export function BulkQrAdmin({
   const [contact, setContact] = useState("");
   const [name, setName] = useState("");
   const [localTab, setLocalTab] = useState("overview");
+  const [hubFocus, setHubFocus] = useState<HubFocus | undefined>(focus);
   const tab = selectedSection ?? localTab;
   const setTab = (next: string) => {
     setLocalTab(next);
     onSectionChange?.(next);
   };
   useEffect(() => {
-    if (focus) setTab("hub");
+    if (focus) {
+      setHubFocus(focus);
+      setTab("hub");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
 
@@ -428,7 +432,7 @@ export function BulkQrAdmin({
         </div>
 
         <TabsContent value="hub" className="mt-0">
-          <DistributionHub brand={brand} {...(focus ? { focus } : {})} />
+          <DistributionHub brand={brand} {...(hubFocus ? { focus: hubFocus } : {})} />
         </TabsContent>
 
         {/* Overview Tab */}
@@ -1031,85 +1035,31 @@ export function BulkQrAdmin({
 
         {/* Recipients Tab */}
         <TabsContent value="recipients" className="mt-0 space-y-4">
-          <Card className="border-border shadow-sm">
-            <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-2 sm:flex-row">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Users className="size-4 text-primary" /> Distribution &amp; claims
-              </CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!selected.size || busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const set = await linkSet([...selected]);
-                    csvDownload("activation-distribution.csv", [
-                      ["QR ID", "Activation link", "Message"],
-                      ...set.map((r) => [r.qrId, r.url, invitationMessage(r.url, brand)]),
-                    ]);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <Download className="size-3.5" /> Export selected activation messages
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <ContactImport
-                available={d.inventory.filter(
-                  (r) =>
-                    !r.deleted_at &&
-                    !r.business_id &&
-                    ["available", "shared", "opened"].includes(r.status) &&
-                    !d.recipients.some((c) => c.qr_id === r.id),
-                )}
-                onDone={() => void refresh()}
-              />
-              <div className="overflow-x-auto rounded-xl border border-border">
-                <table className="w-full min-w-[700px] text-left text-sm">
-                  <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
-                    <tr>
-                      <th className="p-3">Recipient</th>
-                      <th className="p-3">QR ID</th>
-                      <th className="p-3">Channel</th>
-                      <th className="p-3">Registration</th>
-                      <th className="p-3">Product</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {d.recipients.map((r) => {
-                      const inv = d.inventory.find((qr) => qr.id === r.qr_id);
-                      return (
-                        <tr key={r.id} className="hover:bg-muted/30">
-                          <td className="p-3 font-medium">
-                            {r.name} ·{" "}
-                            <span className="font-normal text-muted-foreground">{r.contact}</span>
-                          </td>
-                          <td className="p-3 font-mono text-xs">{inv?.qr_id}</td>
-                          <td className="p-3 text-xs capitalize">
-                            {r.channel} · Manual handoff
-                          </td>
-                          <td className="p-3">
-                            {inv?.status ? <StateBadge state={inv.status} /> : "—"}
-                          </td>
-                          <td className="p-3 text-xs capitalize text-muted-foreground">
-                            {inv?.product ?? "Not selected"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
+          <ClaimsManager
+            brand={brand}
+            availableForCsv={d.inventory.filter(
+              (r) =>
+                !r.deleted_at &&
+                !r.business_id &&
+                ["available", "shared", "opened"].includes(r.status) &&
+                !d.recipients.some((c) => c.qr_id === r.id),
+            )}
+            onOpenDirectory={() => {
+              setHubFocus({ section: "recipients", n: Date.now() });
+              setTab("hub");
+            }}
+            onAnyChange={() => void refresh()}
+          />
 
           <Card className="border-border shadow-sm">
             <CardHeader className="flex flex-col gap-2 pb-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">Activity history</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-base">
+                Activity history
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  ({d.events.length > 100 ? `showing latest 100 of ${d.events.length}` : `${d.events.length} total`})
+                </span>
+              </CardTitle>
               {isMaster && d.events.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   <Button

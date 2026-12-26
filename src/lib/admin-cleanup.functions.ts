@@ -253,11 +253,31 @@ export const clearBulkQrEvents = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireMaster(context as AdminCtx);
     // Delegate to master_clear_logs RPC so app.master_log_clear bypasses the append-only trigger cleanly.
+    // Prefer direct PostgreSQL pool when configured so it never fails on a stale PostgREST schema cache.
+    const mode = data.mode === "older_than_30d" ? "older_than" : "all";
+    const olderThanDays = data.mode === "older_than_30d" ? 30 : null;
+    if (pgConfigured()) {
+      const sql = getPg();
+      const claims = JSON.stringify({ sub: context.userId, role: "authenticated" });
+      const rows = (await sql.begin(async (tx) => {
+        const q = tx as unknown as typeof sql;
+        await q`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+        return q`SELECT public.master_clear_logs(
+          ${"bulk_qr_events"}::text,
+          ${mode}::text,
+          ${olderThanDays}::integer,
+          ${"Cleared from Bulk QR Admin Panel"}::text
+        ) AS res`;
+      })) as unknown as Array<{ res: unknown }>;
+      const raw = rows[0]?.res;
+      const parsed = typeof raw === "string" ? (JSON.parse(raw) as { deleted?: number }) : (raw as { deleted?: number } | null);
+      return { ok: true, deleted: Number(parsed?.deleted ?? 0) };
+    }
     const rpc = (context.supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
     const res = await rpc("master_clear_logs", {
       _log_key: "bulk_qr_events",
-      _mode: data.mode === "older_than_30d" ? "older_than" : "all",
-      _older_than_days: data.mode === "older_than_30d" ? 30 : null,
+      _mode: mode,
+      _older_than_days: olderThanDays,
       _reason: "Cleared from Bulk QR Admin Panel",
     });
     if (res.error) throw new Error(res.error.message);

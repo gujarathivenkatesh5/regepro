@@ -24,6 +24,7 @@ import { errorText } from "@/components/people/usePeopleRefs";
 import { ActivityPanel } from "./ActivityPanel";
 import { AiPanel } from "./AiPanel";
 import { crmAccess, teamName, useCrmRefs } from "./useCrmRefs";
+import { downloadSampleCsv } from "@/lib/csv-tools";
 
 type Lead = Tables<"leads">;
 const NONE = "__none__";
@@ -133,6 +134,7 @@ export function PipelineTab({ businessId, perms }: { businessId: string; perms: 
             rows.map((l) => [l.created_at, l.name, l.phone, l.email, l.interest, l.message, sourceLabel(l.source), pageName(l.landing_page_id), l.campaign, stageLabel(l.status), l.value, l.expected_close ?? "", teamName(team, l.assigned_staff_id), leadScore(l), l.lost_reason, l.notes]))}><Download /> CSV</Button>
           {acc.manage && <>
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" aria-label="Import leads from CSV" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
+            <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("crmLeads")}><Download /> Sample CSV</Button>
             <Button size="sm" variant="glass" onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>
           </>}
           {(acc.manage || acc.own) && <Button size="sm" variant="hero" onClick={() => setOpen("new")}><Plus /> New lead</Button>}

@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { RecordIdBadge, copyText } from "@/components/ids/RecordIdBadge";
 import { deletePlaceId, importPlaceIds, listPlaceIds, placeIdHistory, placeIdUsage, savePlaceId, searchGooglePlaces, verifyPlaceId, type PlaceHistoryRow, type PlaceRecord } from "@/lib/place-ids.functions";
 import { isPlausiblePlaceId, mapsUrlForPlace, parseCoordinates, parsePlaceCsv, placesToCsv } from "@/lib/place-ids";
+import { downloadRawCsvFile, downloadSampleCsv } from "@/lib/csv-tools";
 import { VerificationBadge, fmtDate } from "./shared";
 
 type GResult = { placeId: string; name: string; address: string; lat: number | null; lng: number | null; mapsUrl: string };
@@ -103,9 +104,7 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
 
   const exportCsv = () => {
     const csv = placesToCsv(records.map((r) => ({ place_id: r.place_id, label: r.label, address: r.address, latitude: r.latitude, longitude: r.longitude, branch: r.branch_name ?? "", verification_status: r.verification_status, public_id: r.public_id ?? "" })));
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `place-ids-${businessId}.csv`; a.click(); URL.revokeObjectURL(a.href);
+    downloadRawCsvFile(`place-ids-${businessId}.csv`, csv);
   };
 
   const onImport = async (file: File) => {
@@ -192,6 +191,7 @@ export function PlaceIdManager({ businessId }: { businessId: string }) {
           <div className="flex flex-wrap gap-2">
             <Input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-8 w-40" aria-label="Filter Place IDs" />
             <Button size="sm" variant="outline" onClick={exportCsv} disabled={!records.length}><Download /> Export</Button>
+            {can.edit && <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("placeIds")}><Download /> Sample CSV</Button>}
             {can.edit && <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}><Upload /> Import CSV</Button>}
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onImport(f); e.target.value = ""; }} />
             <Button size="sm" variant="ghost" onClick={async () => { try { setHistory({ title: "All Place ID changes", rows: await historyFn({ data: { businessId } }) }); } catch (er) { toast.error((er as Error).message); } }}><History /> History</Button>

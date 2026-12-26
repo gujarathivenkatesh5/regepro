@@ -48,45 +48,41 @@ export function mapsUrlForPlace(placeId: string, label = ""): string {
 export type PlaceCsvRow = { place_id: string; label: string; address: string; latitude: number | null; longitude: number | null; branch: string };
 export const PLACE_CSV_HEADER = ["place_id", "label", "address", "latitude", "longitude", "branch", "verification_status", "public_id"] as const;
 
+import { parseCsvRows, safeCsvCell } from "./csv-tools";
+
 function csvCell(v: unknown): string {
-  const s = v == null ? "" : String(v);
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // stop spreadsheet formulas
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return safeCsvCell(v);
 }
 
 export function placesToCsv(rows: { place_id: string; label: string; address: string; latitude: number | null; longitude: number | null; branch: string; verification_status: string; public_id: string }[]): string {
-  return [PLACE_CSV_HEADER.join(","), ...rows.map((r) => PLACE_CSV_HEADER.map((k) => csvCell(r[k])).join(","))].join("\n");
+  return [PLACE_CSV_HEADER.join(","), ...rows.map((r) => PLACE_CSV_HEADER.map((k) => csvCell(r[k])).join(","))].join("\r\n");
 }
 
-function splitCsvLine(line: string): string[] {
-  const out: string[] = []; let cur = ""; let q = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-    else if (c === '"') q = true; else if (c === ",") { out.push(cur); cur = ""; } else cur += c;
-  }
-  out.push(cur);
-  return out.map((s) => s.trim());
-}
-
-/** Parses an import file; rows with an invalid Place ID are reported, never guessed. */
-export function parsePlaceCsv(text: string, maxRows = 500): { rows: PlaceCsvRow[]; errors: string[] } {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+/** Parses an import file (CSV/TSV/semicolon); rows with an invalid Place ID are reported, never guessed. */
+export function parsePlaceCsv(text: string, maxRows = 5000): { rows: PlaceCsvRow[]; errors: string[]; headers: string[] } {
+  const { rows: rawRows } = parseCsvRows(text);
   const errors: string[] = []; const rows: PlaceCsvRow[] = [];
-  if (lines.length === 0) return { rows, errors: ["The file is empty"] };
-  const header = splitCsvLine(lines[0] ?? "").map((h) => h.toLowerCase());
-  const col = (name: string) => header.indexOf(name);
-  if (col("place_id") < 0) return { rows, errors: ["The first row must include a place_id column"] };
-  for (let i = 1; i < lines.length; i++) {
+  if (rawRows.length === 0) return { rows, errors: ["The file is empty"], headers: [] };
+  const headers = (rawRows[0] ?? []).map((h) => h.trim());
+  const header = headers.map((h) => h.toLowerCase().replace(/[\s-]+/g, "_"));
+  const col = (...names: string[]) => header.findIndex((h) => names.includes(h));
+  const pidIdx = col("place_id", "placeid", "google_place_id", "id");
+  if (pidIdx < 0) return { rows, errors: [`The first row must include a place_id column. Found: ${headers.slice(0, 8).join(", ") || "none"}`], headers };
+  const labelIdx = col("label", "name", "business", "business_name", "location");
+  const addrIdx = col("address", "formatted_address", "location_address");
+  const latIdx = col("latitude", "lat");
+  const lngIdx = col("longitude", "lng", "lon", "long");
+  const branchIdx = col("branch", "branch_name", "outlet");
+  for (let i = 1; i < rawRows.length; i++) {
     if (rows.length >= maxRows) { errors.push(`Only the first ${maxRows} rows were read`); break; }
-    const cells = splitCsvLine(lines[i] ?? "");
-    const get = (n: string) => { const c = col(n); return c >= 0 ? (cells[c] ?? "").replace(/^'/, "") : ""; };
-    const pid = get("place_id");
+    const cells = rawRows[i] ?? [];
+    const get = (c: number) => (c >= 0 ? (cells[c] ?? "").trim().replace(/^'/, "") : "");
+    const pid = get(pidIdx);
     if (!isPlausiblePlaceId(pid)) { errors.push(`Row ${i + 1}: "${pid.slice(0, 40)}" is not a valid Place ID`); continue; }
-    const lat = get("latitude"); const lng = get("longitude");
+    const lat = get(latIdx); const lng = get(lngIdx);
     const coords = lat && lng ? parseCoordinates(`${lat},${lng}`) : null;
     if ((lat || lng) && !coords) errors.push(`Row ${i + 1}: coordinates ignored (not valid)`);
-    rows.push({ place_id: pid, label: get("label").slice(0, 160), address: get("address").slice(0, 400), latitude: coords?.lat ?? null, longitude: coords?.lng ?? null, branch: get("branch").slice(0, 120) });
+    rows.push({ place_id: pid, label: get(labelIdx).slice(0, 160), address: get(addrIdx).slice(0, 400), latitude: coords?.lat ?? null, longitude: coords?.lng ?? null, branch: get(branchIdx).slice(0, 120) });
   }
-  return { rows, errors };
+  return { rows, errors, headers };
 }

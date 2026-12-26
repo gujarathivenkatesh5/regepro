@@ -94,26 +94,26 @@ export function AnnouncementsTab({ businessId, perms, myStaffId }: { businessId:
       )}
       <SectionCard title={poster ? "Announcements" : "Team announcements"}>
         {data.items.length === 0 ? <p className="text-sm text-muted-foreground">No announcements yet.</p> : (
-          <ul className="grid gap-3">
+          <ul className="flex min-w-0 flex-col gap-3">
             {data.items.map((a) => {
               const reads = data.reads.filter((r) => r.announcement_id === a.id);
               const mine = myStaffId ? reads.find((r) => r.staff_id === myStaffId) : undefined;
               const audience = data.staff.filter((s) => !a.branch_id || s.branch_id === a.branch_id).length;
               const sum = readSummary(audience, reads);
               return (
-                <li key={a.id} className="rounded-xl border border-border/60 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-medium">{a.title}</p>
-                      <p className="text-xs text-muted-foreground">{a.publish_at.slice(0, 16).replace("T", " ")} · {a.branch_id ? nameOf(refs.data!.branches, a.branch_id) : "Whole team"}</p>
+                <li key={a.id} className="min-w-0 overflow-hidden rounded-xl border border-border/60 p-3">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-medium">{a.title}</p>
+                      <p className="break-words text-xs text-muted-foreground">{a.publish_at.slice(0, 16).replace("T", " ")} · {a.branch_id ? nameOf(refs.data!.branches, a.branch_id) : "Whole team"}</p>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex shrink-0 flex-wrap gap-1.5">
                       {a.urgent && <Badge variant="destructive">Urgent</Badge>}
                       {a.publish_at > now && <Badge variant="secondary">Scheduled</Badge>}
                       {myStaffId && !mine && <Badge>New</Badge>}
                     </div>
                   </div>
-                  {a.body && <p className="mt-2 whitespace-pre-line text-sm">{a.body}</p>}
+                  {a.body && <p className="mt-2 whitespace-pre-line break-words text-sm">{a.body}</p>}
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                     {poster && <span className="text-muted-foreground">Read by {sum.read} of {sum.audience}{a.require_ack ? ` · acknowledged by ${sum.acknowledged}` : ""}</span>}
                     {poster && <Button size="sm" variant="ghost" aria-label="Delete announcement" onClick={() => remove(a.id)}><Trash2 /></Button>}

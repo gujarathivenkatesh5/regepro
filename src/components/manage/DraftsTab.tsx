@@ -63,12 +63,13 @@ export function DraftsTab({ businessId }: { businessId: string }) {
         .map(csvCell)
         .join(","),
     );
-    const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
+    const blob = new Blob([`\uFEFF${[head.join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `review-drafts-${businessId}.csv`;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   return (

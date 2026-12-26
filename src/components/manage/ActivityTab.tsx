@@ -43,9 +43,9 @@ export function ActivityTab({ businessId }: { businessId: string }) {
       ) : (
         <ul className="mt-4 divide-y divide-border rounded-xl border border-border">
           {data.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm">
-              <span><span className="font-medium">{activityLabel(a.action)}</span> <span className="text-muted-foreground">{describe(a.details)}</span></span>
-              <time className="text-xs text-muted-foreground" dateTime={a.created_at}>{new Date(a.created_at).toLocaleString()}</time>
+            <li key={a.id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm">
+              <span className="min-w-0 flex-1 break-words"><span className="font-medium">{activityLabel(a.action)}</span> <span className="text-muted-foreground">{describe(a.details)}</span></span>
+              <time className="shrink-0 text-xs text-muted-foreground" dateTime={a.created_at}>{new Date(a.created_at).toLocaleString()}</time>
             </li>
           ))}
         </ul>

@@ -54,15 +54,15 @@ export function StateBadge({ state }: { state: string }) {
 }
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-primary/30">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-2xl font-bold tabular-nums tracking-tight">{value}</p>
-      {hint && <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p>}
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:border-primary/30">
+      <p className="break-words text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 break-words font-display text-2xl font-bold tabular-nums tracking-tight">{value}</p>
+      {hint && <p className="mt-0.5 break-words text-[11px] leading-snug text-muted-foreground">{hint}</p>}
     </div>
   );
 }
 export function NativeSelect({ id, label, value, onChange, children, className = "" }: { id: string; label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string }) {
-  return <div className={className}><Label htmlFor={id} className="text-xs">{label}</Label><select id={id} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></div>;
+  return <div className={`min-w-0 max-w-full ${className}`}><Label htmlFor={id} className="block truncate text-xs">{label}</Label><select id={id} className="h-9 w-full min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></div>;
 }
 
 /** Shows exactly what happened to each selected record after a bulk action. */

@@ -742,10 +742,10 @@ export function BulkQrAdmin({
                     <tr>
                       <th className="p-3">
                         <Checkbox
-                          aria-label="Select all bulk QR codes"
-                          checked={rows.length > 0 && rows.every((r) => selected.has(r.id))}
+                          aria-label="Select all visible bulk QR codes"
+                          checked={rows.length > 0 && rows.slice(0, 500).every((r) => selected.has(r.id))}
                           onCheckedChange={(v) =>
-                            setSelected(v ? new Set(rows.map((r) => r.id)) : new Set())
+                            setSelected(v ? new Set(rows.slice(0, 500).map((r) => r.id)) : new Set())
                           }
                         />
                       </th>
@@ -871,6 +871,11 @@ export function BulkQrAdmin({
                   </tbody>
                 </table>
               </div>
+              {rows.length > 500 && (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Showing 500 of {rows.length} QR codes. Narrow your search/status filter or use CSV / Excel export for all rows.
+                </p>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

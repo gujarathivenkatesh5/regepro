@@ -32,7 +32,7 @@ export function LeadsSection({ view, data, focus, onFocusDone }: { view: LeadVie
   const selectedIds = useMemo(() => { const live = new Set(data.leads.map((l) => l.id)); return [...selected].filter((id) => live.has(id)); }, [selected, data.leads]);
   const allShownSelected = shownIds.length > 0 && shownIds.every((id) => selected.has(id));
   function toggleLead(id: string) { setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
-  function toggleAllShown() { setSelected((prev) => { const next = new Set(prev); if (allShownSelected) { for (const id of shownIds) next.delete(id); } else { for (const id of shownIds.slice(0, 200)) next.add(id); } return next; }); }
+  function toggleAllShown() { setSelected((prev) => { const next = new Set(prev); if (allShownSelected) { for (const id of shownIds) next.delete(id); } else { for (const id of shownIds) next.add(id); } return next; }); }
   async function handleDelete(ids: string[], label: string) {
     if (!data.master || ids.length === 0) return;
     if (!window.confirm(`Permanently delete ${label}? Their activity timeline will also be deleted (a snapshot is kept in Audit Logs).`)) return;
@@ -64,7 +64,7 @@ export function LeadsSection({ view, data, focus, onFocusDone }: { view: LeadVie
       <div><Label htmlFor="lead-to" className="text-xs">To</Label><Input id="lead-to" type="date" className="h-9" value={to} onChange={(e) => setTo(e.target.value)} /></div>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span role="status">{list.length} lead(s)</span>
+      <span role="status" className="tabular-nums">{list.length > shown.length ? `Showing ${shown.length} of ${list.length} lead(s)` : `${list.length} lead(s)`}</span>
       <Button size="sm" variant="outline" onClick={exportCsv}>Export CSV</Button>
       {data.master && selectedIds.length > 0 && <>
         <Button size="sm" variant="destructive" disabled={deleting} onClick={() => void handleDelete(selectedIds, `${selectedIds.length} selected lead${selectedIds.length === 1 ? "" : "s"}`)}>

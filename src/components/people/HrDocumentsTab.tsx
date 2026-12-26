@@ -62,8 +62,8 @@ export function MyDocumentsTab({ staffId }: { staffId: string }) {
             <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 p-3">
               <FileText className="size-5 text-primary" />
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{d.title}</p>
-                <p className="text-xs text-muted-foreground">{categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · added {d.created_at.slice(0, 10)}</p>
+                <p className="truncate font-medium">{d.title}</p>
+                <p className="truncate text-xs text-muted-foreground">{categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · added {d.created_at.slice(0, 10)}</p>
               </div>
               <ExpiryBadge d={d} />
               <Button size="sm" variant="glass" onClick={() => void openFile(d)}><Download /> Download</Button>
@@ -145,8 +145,8 @@ export function HrDocumentsTab({ businessId }: { businessId: string }) {
               <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border/60 p-3">
                 <FileText className="size-5 text-primary" />
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium">{d.title}</p>
-                  <p className="text-xs text-muted-foreground">{nameOf(d.staff_id)} · {categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · {d.created_at.slice(0, 10)}</p>
+                  <p className="truncate font-medium">{d.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">{nameOf(d.staff_id)} · {categoryLabel(d.category)} · {formatBytes(d.size_bytes)} · {d.created_at.slice(0, 10)}</p>
                 </div>
                 <ExpiryBadge d={d} />
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">

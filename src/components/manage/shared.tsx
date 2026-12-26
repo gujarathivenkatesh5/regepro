@@ -8,20 +8,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { safeCsvCell, downloadCsvFile } from "@/lib/csv-tools";
+
 export function csvCell(v: unknown) {
-  let s = String(v ?? "");
-  // Neutralise spreadsheet formulas from visitor-entered text (=, +, -, @, tab, CR).
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return safeCsvCell(v);
 }
 
 export function downloadCsv(filename: string, header: string[], rows: unknown[][]) {
-  const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  downloadCsvFile(filename, header, rows);
 }
 
 export function Stat({
@@ -47,7 +41,7 @@ export function Stat({
           </div>
         )}
       </div>
-      <p className="mt-2 font-display text-2xl font-normal tracking-tight tabular-nums text-foreground sm:text-3xl">
+      <p className="mt-2 min-w-0 break-words font-display text-2xl font-normal tracking-tight tabular-nums text-foreground sm:text-3xl">
         {value}
       </p>
       {hint && (
@@ -108,12 +102,12 @@ export function SectionCard({
     <section className="min-w-0 max-w-full overflow-x-clip rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-4">
         <div className="min-w-0">
-          <h3 className="flex items-center gap-2 font-display text-lg font-normal tracking-tight text-foreground">
+          <h3 className="flex min-w-0 items-center gap-2 font-display text-lg font-normal tracking-tight text-foreground">
             <span className="h-4 w-1 shrink-0 rounded-pill bg-primary" aria-hidden />
-            <span>{title}</span>
+            <span className="min-w-0 break-words">{title}</span>
           </h3>
           {description && (
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-muted-foreground">
               {description}
             </p>
           )}

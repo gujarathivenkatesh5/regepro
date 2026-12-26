@@ -157,7 +157,7 @@ export function LogRetentionControl({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Clear {displayLabel}</DialogTitle>
+            <DialogTitle className="min-w-0 break-words">Clear {displayLabel}</DialogTitle>
             <DialogDescription>
               Currently contains {row.row_count.toLocaleString()} row{row.row_count === 1 ? "" : "s"}. A summary entry is recorded in Log Cleanup History.
             </DialogDescription>
@@ -216,7 +216,7 @@ export function LogRetentionControl({
             </Button>
             <Button variant="destructive" onClick={() => void handleClear()} disabled={clearing}>
               {clearing && <Loader2 className="animate-spin" />}
-              {mode === "all" ? "Clear all now" : `Clear older than ${olderDays || 30}d`}
+              {mode === "all" ? "Clear all now" : `Clear older than ${Math.max(1, Math.min(3650, Math.floor(Number(olderDays) || 30)))}d`}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -72,10 +72,11 @@ export function smartCsv(rows: (string | number | null)[][]): string {
 }
 
 export function downloadCsv(name: string, rows: (string | number | null)[][]) {
-  const csv = smartCsv(rows);
+  const csv = `\uFEFF${smartCsv(rows)}`;
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

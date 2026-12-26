@@ -73,7 +73,7 @@ function loadWidgets(businessId: string): Record<WidgetKey, boolean> {
 }
 
 function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const csv = rows
+  const csv = `\uFEFF${rows
     .map((r) =>
       r
         .map((c) => {
@@ -83,13 +83,13 @@ function downloadCsv(filename: string, rows: (string | number)[][]) {
         })
         .join(","),
     )
-    .join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    .join("\r\n")}`;
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 export function GrowthTab({ businessId }: { businessId: string }) {

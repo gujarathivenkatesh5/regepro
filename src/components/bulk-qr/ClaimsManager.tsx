@@ -835,13 +835,13 @@ export function ClaimsManager({
             <div className="grid gap-3 sm:grid-cols-2">
               <NativeSelect
                 id="claim-add-qr"
-                label={`QR code (${availableQrs.length} available)`}
+                label={`QR code (${availableQrs.length > 500 ? `first 500 of ${availableQrs.length}` : availableQrs.length} available)`}
                 value={addForm.qrId || availableQrs[0]?.id || ""}
                 onChange={(v) => setAddForm((f) => ({ ...f, qrId: v }))}
               >
                 {availableQrs.slice(0, 500).map((q) => (
                   <option key={q.id} value={q.id}>
-                    {q.qr_id} · {q.campaign?.name ?? "Batch"}
+                    {[q.qr_id, q.campaign?.name || "Batch"].filter(Boolean).join(" · ")}
                   </option>
                 ))}
               </NativeSelect>
@@ -856,7 +856,7 @@ export function ClaimsManager({
                   .filter((c) => !c.opted_out)
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name || c.business_name} · {c.mobile || c.email}
+                      {[c.name || c.business_name, c.mobile || c.email].filter(Boolean).join(" · ") || "Unnamed"}
                     </option>
                   ))}
               </NativeSelect>

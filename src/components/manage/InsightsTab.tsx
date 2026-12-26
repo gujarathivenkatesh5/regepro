@@ -197,7 +197,7 @@ export function InsightsTab({ businessId }: { businessId: string }) {
                         <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
                           {isStaff && (
                             <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold uppercase text-accent-foreground">
-                              {k.slice(0, 1)}
+                              {(k.trim() || "?").slice(0, 1)}
                             </span>
                           )}
                           <span className="truncate">{k}</span>

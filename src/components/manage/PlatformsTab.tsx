@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  Download,
   ExternalLink,
   Link2,
   Loader2,
@@ -23,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
+import { downloadSampleCsv } from "@/lib/csv-tools";
 import { invalidateBusinessConfig } from "@/lib/config-sync";
 import { cn } from "@/lib/utils";
 import type { Tables } from "@/integrations/supabase/types";
@@ -437,9 +439,10 @@ function ImportCard({
   async function onFile(f: File) {
     setBusy(true);
     try {
-      const { reviews, skipped } = csvToReviews(await f.text(), fallback, rows);
+      const { reviews, skipped, headers } = csvToReviews(await f.text(), fallback, rows);
       if (!reviews.length) {
-        toast.error(`No reviews found${skipped ? ` (${skipped} rows had no 1–5 rating)` : ""}`);
+        const cols = headers.length ? ` Found columns: ${headers.slice(0, 8).join(", ")}.` : "";
+        toast.error(`No reviews found${skipped ? ` (${skipped} rows had no 1–5 rating)` : ""}.${cols}`);
         return;
       }
       const { data: u } = await supabase.auth.getUser();
@@ -490,6 +493,9 @@ function ImportCard({
             if (f) void onFile(f);
           }}
         />
+        <Button variant="ghost" type="button" onClick={() => downloadSampleCsv("reviews")}>
+          <Download /> Sample CSV
+        </Button>
         <Button variant="hero" disabled={busy} onClick={() => fileRef.current?.click()}>
           {busy ? <Loader2 className="animate-spin" /> : <Upload />} Choose CSV
         </Button>

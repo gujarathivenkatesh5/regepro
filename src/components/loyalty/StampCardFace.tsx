@@ -90,7 +90,7 @@ export function StampCardFace({
     rows.push(Array.from({ length: remaining }, () => cursor++));
   }
 
-  const monogram = monogramOf(watermarkText || title);
+  const monogram = monogramOf((watermarkText ?? "").trim() || (title ?? "").trim());
   const pat = patternStyle(bgPattern);
   const earnedShapeCls =
     stampStyle === "postage"

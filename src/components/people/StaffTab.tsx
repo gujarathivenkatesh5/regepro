@@ -404,7 +404,7 @@ export function StaffTab({
                     {STAFF_STATUS_LABEL[s.status]}
                   </Badge>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">
+                <p className="mt-2 break-all text-xs text-muted-foreground">
                   Login:{" "}
                   {s.user_id
                     ? s.login_mobile

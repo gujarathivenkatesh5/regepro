@@ -236,7 +236,7 @@ export function FeedbackTab({ businessId }: { businessId: string }) {
           {detail && (
             <div className="space-y-3 text-sm">
               <Stars n={detail.rating} />
-              <p className="whitespace-pre-wrap rounded-xl bg-secondary/60 p-3 leading-relaxed">{detail.comments || "—"}</p>
+              <p className="whitespace-pre-wrap break-words rounded-xl bg-secondary/60 p-3 leading-relaxed">{detail.comments || "—"}</p>
               <AnswersList answers={detail.answers} />
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                 {[

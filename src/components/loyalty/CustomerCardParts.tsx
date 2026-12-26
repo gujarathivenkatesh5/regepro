@@ -70,7 +70,7 @@ export function CardFace({
             )}
             <h2 className="truncate text-base font-semibold">{title}</h2>
             {subtitle && (
-              <p className="text-[13px] leading-[18px] text-muted-foreground tabular-nums">
+              <p className="truncate text-[13px] leading-[18px] text-muted-foreground tabular-nums">
                 {subtitle}
               </p>
             )}

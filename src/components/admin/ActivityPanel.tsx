@@ -40,7 +40,11 @@ const LABELS: Record<string, string> = {
 function detail(d: unknown) {
   if (!d || typeof d !== "object") return "";
   const o = d as Record<string, unknown>;
-  if ("from" in o && "to" in o) return `${String(o["from"])} → ${String(o["to"])}`;
+  if ("from" in o && "to" in o) {
+    const f = o["from"] == null || o["from"] === "" ? "—" : String(o["from"]);
+    const t = o["to"] == null || o["to"] === "" ? "—" : String(o["to"]);
+    return `${f} → ${t}`;
+  }
   if ("name" in o) return String(o["name"] ?? "");
   if ("email" in o) return String(o["email"] ?? "").replace(/^m(\d+)@mobile\.reviewgeniepro\.invalid$/, "+$1");
   return "";

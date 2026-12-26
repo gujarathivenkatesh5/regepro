@@ -21,8 +21,8 @@ function csvCell(v: unknown) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 function downloadCsv(name: string, rows: unknown[][]) {
-  const blob = new Blob([rows.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  const blob = new Blob([`\uFEFF${rows.map((r) => r.map(csvCell).join(",")).join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); const url = URL.createObjectURL(blob); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 export function AdminAffiliateLeads() {

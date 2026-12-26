@@ -291,8 +291,8 @@ function CreateDistribution({ rows, data }: { rows: DistRow[]; data: Distributio
         void submit();
       }}
     >
-    <NativeSelect id="create-qr" label={`QR code (${available.length} available)`} value={chosen} onChange={setQr}>{available.slice(0, 500).map((r) => <option key={r.id} value={r.id}>{r.qr_id} · {r.campaign?.name ?? ""}</option>)}</NativeSelect>
-    <NativeSelect id="create-contact" label="From recipient directory (optional)" value={contact} onChange={pickContact}><option value="">Type details instead</option>{data.contacts.filter((c) => !c.opted_out).map((c) => <option key={c.id} value={c.id}>{c.name || c.business_name} · {c.mobile || c.email}</option>)}</NativeSelect>
+    <NativeSelect id="create-qr" label={`QR code (${available.length > 500 ? `first 500 of ${available.length}` : available.length} available)`} value={chosen} onChange={setQr}>{available.slice(0, 500).map((r) => <option key={r.id} value={r.id}>{[r.qr_id, r.campaign?.name].filter(Boolean).join(" · ")}</option>)}</NativeSelect>
+    <NativeSelect id="create-contact" label="From recipient directory (optional)" value={contact} onChange={pickContact}><option value="">Type details instead</option>{data.contacts.filter((c) => !c.opted_out).map((c) => <option key={c.id} value={c.id}>{[c.name || c.business_name, c.mobile || c.email].filter(Boolean).join(" · ") || "Unnamed"}</option>)}</NativeSelect>
     <div><Label htmlFor="create-name">Recipient name</Label><Input id="create-name" value={form.name} maxLength={100} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
     <div><Label htmlFor="create-mobile">Contact number</Label><Input id="create-mobile" type="tel" value={form.contact} maxLength={255} onChange={(e) => setForm({ ...form, contact: e.target.value })} /></div>
     <div><Label htmlFor="create-email">Email</Label><Input id="create-email" type="email" value={form.email} maxLength={255} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>

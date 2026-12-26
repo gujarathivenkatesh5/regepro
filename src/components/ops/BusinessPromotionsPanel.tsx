@@ -115,13 +115,13 @@ export function BusinessPromotionsPanel({ businessId }: { businessId: string }) 
 
   const exportCsv = () => {
     const csv = promotionsToCsv((data?.offers ?? []) as Record<string, unknown>[]);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `business-${businessId}-promotions.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading promotions…</p>;

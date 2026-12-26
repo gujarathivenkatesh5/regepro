@@ -104,16 +104,10 @@ ${host},/old-page,/new-page,301,exact,true,true,Moved permanently
 ${host},/offers/2025,/offers/2026,302,prefix,true,true,Seasonal redirect
 ${host},/old-category/*,/new-category/*,301,wildcard,true,true,Category rename`;
 
+import { downloadRawCsvFile, downloadSampleCsv } from "@/lib/csv-tools";
+
 function downloadCsv(filename: string, content: string) {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  downloadRawCsvFile(filename, content);
 }
 
 export function RedirectManagerPanel(props: Props) {
@@ -1254,6 +1248,7 @@ export function RedirectManagerPanel(props: Props) {
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="glass" onClick={() => setCsvText(sampleCsv)}>Load sample CSV</Button>
+              <Button size="sm" variant="ghost" onClick={() => downloadSampleCsv("redirects")}>Download sample CSV</Button>
               <label className="cursor-pointer rounded-md border border-border px-3 py-1.5 text-xs hover:bg-secondary/40">
                 Upload .csv file
                 <input

@@ -131,24 +131,24 @@ function TicketDetail({ businessId, perms, ticket, onBack }: ModuleProps & { tic
   const link = typeof window !== "undefined" ? `${invitationOrigin()}/ticket/${String(t["portal_token"])}` : "";
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="font-display text-xl font-bold">{String(t["number"])} · {String(t["subject"])}</h2><StatusBadge value={String(t["status"])} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2"><Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> All tickets</Button><h2 className="min-w-0 break-words font-display text-xl font-bold">{[t["number"], t["subject"]].filter(Boolean).map(String).join(" · ") || "Ticket"}</h2><StatusBadge value={String(t["status"] ?? "open")} />{ticketOverdue(t as never) && <StatusBadge value="overdue" />}</div>
       {error && (
         <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
           <span>{errorMessage(error)}</span>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <SectionCard title="Conversation">
-          {t["description"] ? <p className="mb-3 whitespace-pre-wrap rounded-xl bg-secondary/40 p-3 text-sm">{String(t["description"])}</p> : null}
-          <ul className="grid gap-2">{(data?.msgs ?? []).map((m) => <li key={m.id} className={`rounded-xl p-3 text-sm ${m["internal"] ? "border border-dashed border-border" : m["author_kind"] === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="text-xs text-muted-foreground">{m["author_kind"] === "staff" ? "Team" : String(m["author_name"] || "Customer")}{m["internal"] ? " · internal note" : ""} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap">{String(m["body"])}</p></li>)}</ul>
+          {t["description"] ? <p className="mb-3 whitespace-pre-wrap break-words rounded-xl bg-secondary/40 p-3 text-sm">{String(t["description"])}</p> : null}
+          <ul className="flex min-w-0 flex-col gap-2">{(data?.msgs ?? []).map((m) => <li key={m.id} className={`min-w-0 overflow-hidden rounded-xl p-3 text-sm ${m["internal"] ? "border border-dashed border-border" : m["author_kind"] === "staff" ? "bg-primary/10" : "bg-secondary/50"}`}><p className="truncate text-xs text-muted-foreground">{m["author_kind"] === "staff" ? "Team" : String(m["author_name"] || "Customer")}{m["internal"] ? " · internal note" : ""} · {new Date(String(m["created_at"])).toLocaleString()}</p><p className="whitespace-pre-wrap break-words">{String(m["body"] ?? "")}</p></li>)}</ul>
           {write && <div className="mt-3 grid gap-2"><Textarea aria-label="Reply" rows={3} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply…" />
             <div className="flex flex-wrap items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><Switch className="shrink-0" checked={internal} onCheckedChange={setInternal} /> Internal note (customer can't see)</label>{has(perms, "ai.use") && <Button variant="glass" disabled={drafting} onClick={aiDraft}>{drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} AI draft</Button>}<Button variant="hero" disabled={busy || !body.trim()} onClick={send}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Send</Button></div></div>}
         </SectionCard>
-        <div className="grid content-start gap-3">
-          <SimpleSelect id="tk-status" label="Status" value={String(t["status"])} onChange={(v) => setField({ status: v })} options={STATUS} />
-          <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"])} onChange={(v) => setField({ priority: v })} options={PRIORITY} />
-          <div className="rounded-xl border border-border p-3 text-sm"><p className="font-medium">{String(t["name"])}</p><p className="text-muted-foreground">{[t["phone"], t["email"]].filter(Boolean).join(" · ")}</p>
+        <div className="grid min-w-0 content-start gap-3">
+          <SimpleSelect id="tk-status" label="Status" value={String(t["status"] ?? "open")} onChange={(v) => setField({ status: v })} options={STATUS} />
+          <SimpleSelect id="tk-pri" label="Priority" value={String(t["priority"] ?? "normal")} onChange={(v) => setField({ priority: v })} options={PRIORITY} />
+          <div className="min-w-0 overflow-hidden rounded-xl border border-border p-3 text-sm"><p className="truncate font-medium">{String(t["name"] || "Unnamed")}</p>{[t["phone"], t["email"]].filter(Boolean).length > 0 && <p className="break-all text-muted-foreground">{[t["phone"], t["email"]].filter(Boolean).join(" · ")}</p>}
             {t["due_at"] ? <p className="mt-1 text-xs">Due {new Date(String(t["due_at"])).toLocaleString()}</p> : null}{t["csat"] ? <p className="mt-1 text-xs">Customer rating {String(t["csat"])}/5</p> : null}</div>
           {link && <Button variant="glass" size="sm" onClick={() => { void navigator.clipboard.writeText(link).then(() => toast.success("Customer link copied"), () => toast.error("Could not copy link")); }}>Copy customer's ticket link</Button>}
         </div>

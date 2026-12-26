@@ -40,10 +40,25 @@ export type ContactRowError = { row: number; reason: string };
 /** Splits imported rows into valid and invalid ones; never invents a contact. Duplicates (same contact, ignoring spaces/case) are rejected after the first. */
 export function splitContactRows(raw: Record<string, string | undefined>[], channel: "whatsapp" | "sms" | "email") {
   const valid: ContactRow[] = []; const invalid: ContactRowError[] = []; const seen = new Set<string>();
+  const pick = (r: Record<string, string | undefined>, keys: string[]) => {
+    for (const k of keys) {
+      const v = r[k];
+      if (v !== undefined && v.trim() !== "") return v.trim();
+    }
+    for (const [k, v] of Object.entries(r)) {
+      const norm = k.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+      if (keys.includes(norm) && v && v.trim() !== "") return v.trim();
+    }
+    return "";
+  };
   raw.forEach((r, i) => {
     const row = i + 2; // header is row 1
-    const name = (r["name"] ?? "").trim().slice(0, 100);
-    const contact = (r["contact"] ?? (channel === "email" ? r["email"] : r["mobile"] ?? r["phone"]) ?? r["email"] ?? "").trim();
+    const name = pick(r, ["name", "full name", "business name", "business", "company name", "company", "contact name", "contact person", "recipient", "shop", "store", "owner", "client", "customer"]).slice(0, 100);
+    const emailVal = pick(r, ["email", "e mail", "email address", "mail"]).replace(/^'/, "");
+    const phoneVal = pick(r, ["contact", "phone", "phone number", "mobile", "mobile number", "whatsapp", "whatsapp number", "number", "tel", "telephone", "cell", "mob", "ph"]).replace(/^'/, "");
+    const contact = channel === "email"
+      ? (emailVal || (phoneVal.includes("@") ? phoneVal : ""))
+      : (phoneVal || (emailVal && !emailVal.includes("@") ? emailVal : ""));
     if (!contact) { invalid.push({ row, reason: "Contact is empty" }); return; }
     if (contact.length > 255) { invalid.push({ row, reason: "Contact is too long" }); return; }
     if (channel === "email") {

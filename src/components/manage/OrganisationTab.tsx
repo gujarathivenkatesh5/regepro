@@ -238,10 +238,10 @@ export function OrganisationTab({ businessId }: { businessId: string }) {
             {data.branches.map((b) => (
               <li key={b.id} className="rounded-xl border border-border p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold">{b.name}</p>
-                    <p className="text-sm text-muted-foreground">{[b.location_type === "branch" ? "" : locationTypeLabel(b.location_type, b.custom_type), b.city, b.phone].filter(Boolean).join(" · ") || "No details yet"}</p>
-                    {b.opening_hours && <p className="text-xs text-muted-foreground">{b.opening_hours}</p>}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{b.name}</p>
+                    <p className="truncate text-sm text-muted-foreground">{[b.location_type === "branch" ? "" : locationTypeLabel(b.location_type, b.custom_type), b.city, b.phone].filter(Boolean).join(" · ") || "No details yet"}</p>
+                    {b.opening_hours && <p className="truncate text-xs text-muted-foreground">{b.opening_hours}</p>}
                     <p className="text-xs text-muted-foreground">{b.latitude != null ? `Attendance area: ${b.geofence_m} m radius` : "Attendance area not set"}</p>
                   </div>
                   <Switch className="shrink-0" checked={b.is_active} onCheckedChange={() => toggleBranch(b)} aria-label={`${b.name} active`} />

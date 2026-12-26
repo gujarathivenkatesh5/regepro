@@ -1,4 +1,5 @@
 import { formatMoneyIntl } from "./world-locale";
+import { parseCsvRows } from "./csv-tools";
 // Stage 3 CRM rules: pipeline stages, lead score, duplicates, quotation totals, follow-up buckets and sales reports.
 // The database applies the same quotation maths (quotations_calc) — change both together.
 // Covered by src/test/crm-rules.test.ts.
@@ -197,47 +198,7 @@ export function targetProgress(won: number, target: number): number {
 // ---------- CSV import ----------
 /** Minimal CSV parser (auto-detects comma, semicolon or tab delimiter; supports quotes and newlines inside quotes). */
 export function parseCsv(text: string): string[][] {
-  const s = text.replace(/^\uFEFF/, "");
-  const firstLine = s.split(/\r?\n/, 1)[0] ?? "";
-  let delimiter = ",";
-  let commas = 0;
-  let semis = 0;
-  let tabs = 0;
-  let inQ = false;
-  for (let i = 0; i < firstLine.length; i++) {
-    const ch = firstLine[i]!;
-    if (ch === '"') inQ = !inQ;
-    else if (!inQ) {
-      if (ch === ",") commas++;
-      else if (ch === ";") semis++;
-      else if (ch === "\t") tabs++;
-    }
-  }
-  if (tabs > commas && tabs > semis) delimiter = "\t";
-  else if (semis > commas) delimiter = ";";
-
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let q = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]!;
-    if (q) {
-      if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') q = false;
-      else cell += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === delimiter) { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && s[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
-      if (row.some((c) => c.trim())) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell);
-  if (row.some((c) => c.trim())) rows.push(row);
-  return rows;
+  return parseCsvRows(text).rows;
 }
 
 export type ImportedLead = { name: string; phone: string; email: string; interest: string; value: number; source: string };

@@ -108,26 +108,26 @@ export function TasksTab({ businessId, perms, timezone, myStaffId, myName }: { b
           {manager && <Button size="sm" onClick={() => setEdit("new")}><Plus /> New task</Button>}
         </div>}>
         {shown.length === 0 ? <p className="text-sm text-muted-foreground">{manager ? "No tasks here. Create one to get started." : "Nothing here right now."}</p> : (
-          <ul className="grid gap-3">
+          <ul className="flex min-w-0 flex-col gap-3">
             {shown.map((t) => {
               const items = parseChecklist(t.checklist);
               const prog = checklistProgress(items);
               const options = manager ? TASK_STATUSES.map((s) => s.value) : staffStatusOptions(t.status as TaskStatus);
               return (
-                <li key={t.id} className="rounded-xl border border-border/60 p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-medium">{t.title}</p>
-                      <p className="text-xs text-muted-foreground">{assignee(t)} · {TASK_CATEGORIES.find((c) => c.value === t.category)?.label}{t.due_date ? ` · due ${t.due_date}` : ""}</p>
+                <li key={t.id} className="min-w-0 overflow-hidden rounded-xl border border-border/60 p-3">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-medium">{t.title}</p>
+                      <p className="break-words text-xs text-muted-foreground">{assignee(t)} · {TASK_CATEGORIES.find((c) => c.value === t.category)?.label}{t.due_date ? ` · due ${t.due_date}` : ""}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                       {t.priority === "urgent" || t.priority === "high" ? <Badge variant={t.priority === "urgent" ? "destructive" : "secondary"}>{TASK_PRIORITIES.find((p) => p.value === t.priority)?.label}</Badge> : null}
                       {isOverdue(t, today) && <Badge variant="destructive">Overdue</Badge>}
                       {awaitingApproval(t) && <Badge variant="secondary">Waiting for approval</Badge>}
                       <Badge variant={t.status === "approved" ? "default" : "outline"}>{statusLabel(t.status)}</Badge>
                     </div>
                   </div>
-                  {t.details && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{t.details}</p>}
+                  {t.details && <p className="mt-2 whitespace-pre-line break-words text-sm text-muted-foreground">{t.details}</p>}
                   {items.length > 0 && (
                     <div className="mt-2 grid gap-1">
                       <p className="text-xs text-muted-foreground">Checklist {prog.done}/{prog.total}</p>
@@ -230,7 +230,7 @@ function CommentsDialog({ task, myName, onClose }: { task: Task; myName: string;
       <DialogContent className="max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{task.title}</DialogTitle><DialogDescription>Notes between the manager and the people doing this task.</DialogDescription></DialogHeader>
         {isLoading ? <Loader2 className="animate-spin" /> : data.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : (
-          <ul className="grid gap-2">{data.map((c) => <li key={c.id} className="rounded-xl border border-border/60 p-2 text-sm"><p className="text-xs text-muted-foreground">{c.author_name || "Team"} · {c.created_at.slice(0, 16).replace("T", " ")}</p><p className="whitespace-pre-line">{c.body}</p></li>)}</ul>
+          <ul className="flex min-w-0 flex-col gap-2">{data.map((c) => <li key={c.id} className="min-w-0 overflow-hidden rounded-xl border border-border/60 p-2 text-sm"><p className="truncate text-xs text-muted-foreground">{c.author_name || "Team"} · {c.created_at.slice(0, 16).replace("T", " ")}</p><p className="whitespace-pre-line break-words">{c.body}</p></li>)}</ul>
         )}
         <div className="grid gap-2">
           <Label htmlFor="tc-body">Add a comment</Label>

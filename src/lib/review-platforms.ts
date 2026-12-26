@@ -156,22 +156,23 @@ export function suggestedFor(businessType: string | null | undefined): string[] 
 export type ImportedReview = { source: string; reviewer_name: string; rating: number; review_text: string; review_date: string };
 
 /** CSV (header row) → reviews. Needs rating 1–5; date YYYY-MM-DD or DD/MM/YYYY (else today); unknown platform → fallback. */
-export function csvToReviews(text: string, fallbackPlatform: string, rows: PlatformRow[] = [], today = new Date().toISOString().slice(0, 10)): { reviews: ImportedReview[]; skipped: number } {
+export function csvToReviews(text: string, fallbackPlatform: string, rows: PlatformRow[] = [], today = new Date().toISOString().slice(0, 10)): { reviews: ImportedReview[]; skipped: number; headers: string[] } {
   const [head, ...body] = parseCsv(text);
-  if (!head) return { reviews: [], skipped: 0 };
-  const h = head.map((x) => x.trim().toLowerCase());
+  if (!head) return { reviews: [], skipped: 0, headers: [] };
+  const headers = head.map((x) => x.trim());
+  const h = headers.map((x) => x.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
   const col = (...names: string[]) => h.findIndex((x) => names.some((n) => x === n || x.includes(n)));
-  const ci = { platform: col("platform", "source", "site"), name: col("name", "reviewer", "customer"), rating: col("rating", "stars", "star"), text: col("review", "text", "comment"), date: col("date") };
+  const ci = { platform: col("platform", "source", "site"), name: col("name", "reviewer", "customer", "author"), rating: col("rating", "stars", "star", "score"), text: col("review", "text", "comment", "feedback"), date: col("date", "posted") };
   const reviews: ImportedReview[] = [];
   let skipped = 0;
-  for (const r of body.slice(0, 2000)) {
+  for (const r of body.slice(0, 5000)) {
     const get = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
-    const rating = Math.round(Number(get(ci.rating)));
+    const rating = Math.round(Number(get(ci.rating).replace(/[^\d.]/g, "")));
     if (!Number.isFinite(rating) || rating < 1 || rating > 5) { skipped++; continue; }
     const p = matchPlatform(get(ci.platform), rows) || fallbackPlatform;
     reviews.push({ source: p, reviewer_name: get(ci.name).slice(0, 120), rating, review_text: get(ci.text).slice(0, 5000), review_date: parseDate(get(ci.date)) ?? today });
   }
-  return { reviews, skipped };
+  return { reviews, skipped, headers };
 }
 
 export function parseDate(s: string): string | null {

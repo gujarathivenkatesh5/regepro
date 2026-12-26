@@ -94,6 +94,7 @@ export const RESERVED_REDIRECT_PREFIXES = [
   "/assets",
   "/__vite",
   "/sw.js",
+  "/push-sw.js",
   "/workbox-",
   "/favicon",
   "/robots.txt",

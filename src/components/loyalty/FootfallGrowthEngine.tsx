@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   Activity,
   Bell,
+  BellOff,
   CalendarHeart,
   CheckCircle2,
   Filter,
@@ -36,10 +37,12 @@ import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import { findLocation } from "@/lib/location.functions";
 import {
+  createQuickBranch,
   evaluateGeofenceTest,
   getFootfallWorkspace,
   getVapidPublicKey,
   recordVerifiedVisit,
+  removePushSubscription,
   saveAutomationRule,
   saveBranchZone,
   saveCustomerConsent,
@@ -48,6 +51,7 @@ import {
   savePushSubscription,
   seedIndianOccasions,
   sendCampaignNotification,
+  sendTestWebPush,
   updateFootfallCampaignStatus,
 } from "@/lib/footfall.functions";
 
@@ -246,6 +250,7 @@ export function FootfallGrowthEngine({
   const [busy, setBusy] = useState(false);
 
   const loadFn = useServerFn(getFootfallWorkspace);
+  const createBranchFn = useServerFn(createQuickBranch);
   const saveZoneFn = useServerFn(saveBranchZone);
   const saveCampFn = useServerFn(saveFootfallCampaign);
   const campStatusFn = useServerFn(updateFootfallCampaignStatus);
@@ -258,6 +263,8 @@ export function FootfallGrowthEngine({
   const sendCampFn = useServerFn(sendCampaignNotification);
   const vapidFn = useServerFn(getVapidPublicKey);
   const savePushSubFn = useServerFn(savePushSubscription);
+  const removePushSubFn = useServerFn(removePushSubscription);
+  const testPushFn = useServerFn(sendTestWebPush);
   const locateFn = useServerFn(findLocation);
   const [gpsBusy, setGpsBusy] = useState(false);
 
@@ -308,6 +315,23 @@ export function FootfallGrowthEngine({
     latitude: "",
     longitude: "",
   });
+  const [quickBranch, setQuickBranch] = useState({
+    name: "Main location",
+    city: "",
+    address: "",
+    radiusMeters: 500,
+    latitude: "",
+    longitude: "",
+    welcomeTitle: "Welcome! You are nearby",
+    welcomeMessage: "Visit us today and enjoy your loyalty benefits.",
+    loyaltyScope: "shared" as "shared" | "branch_only",
+    maxAlertsPerWeek: 2,
+    proximityEnabled: true,
+  });
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushTargetCustomerId, setPushTargetCustomerId] = useState("");
   const [geoSim, setGeoSim] = useState({
     branchId: "",
     customerId: "",
@@ -322,8 +346,6 @@ export function FootfallGrowthEngine({
     isDuplicate?: boolean;
     alertDispatched?: { channel: string; status: string } | null;
   } | null>(null);
-  const [pushMessage, setPushMessage] = useState<string | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
   const [segForm, setSegForm] = useState({
     name: "VIP Lapsed 30d",
     minVisits: "3",
@@ -490,6 +512,23 @@ export function FootfallGrowthEngine({
     }
   }, [customers, conForm.customerId, hydrateConsentForCustomer]);
 
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return;
+    }
+    let cancelled = false;
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => regs[0]?.pushManager.getSubscription() ?? null)
+      .then((sub) => {
+        if (!cancelled) setPushSubscribed(Boolean(sub));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function enableBrowserWebPush() {
     setPushBusy(true);
     setPushMessage(null);
@@ -524,10 +563,13 @@ export function FootfallGrowthEngine({
         return;
       }
 
-      const registrations = await navigator.serviceWorker.getRegistrations();
+      let registrations = await navigator.serviceWorker.getRegistrations();
       if (registrations.length === 0) {
-        const msg =
-          "No active service worker is registered on this origin yet, so browser push cannot subscribe.";
+        await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        registrations = await navigator.serviceWorker.getRegistrations();
+      }
+      if (registrations.length === 0) {
+        const msg = "Could not register the push service worker on this origin.";
         setPushMessage(msg);
         toast.warning(msg);
         return;
@@ -549,7 +591,7 @@ export function FootfallGrowthEngine({
         throw new Error("Browser returned an incomplete push subscription.");
       }
 
-      const selectedCustomerId = conForm.customerId || customers[0]?.id || null;
+      const selectedCustomerId = pushTargetCustomerId || null;
       await savePushSubFn({
         data: {
           businessId,
@@ -560,11 +602,71 @@ export function FootfallGrowthEngine({
           userAgent: navigator.userAgent.slice(0, 400),
         },
       });
-      const msg = "Browser Web Push enabled and subscription saved.";
+      setPushSubscribed(true);
+      await q.refetch();
+      const msg = "Browser Web Push enabled and saved for this device.";
       setPushMessage(msg);
       toast.success(msg);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Could not enable Browser Web Push.";
+      setPushMessage(msg);
+      toast.error(msg);
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function disableBrowserWebPush() {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+      const regs = await navigator.serviceWorker.getRegistrations();
+      const sub = await regs[0]?.pushManager.getSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        await removePushSubFn({ data: { businessId, endpoint } }).catch(() => undefined);
+        await sub.unsubscribe().catch(() => undefined);
+      }
+      setPushSubscribed(false);
+      await q.refetch();
+      const msg = "Web Push disabled on this browser.";
+      setPushMessage(msg);
+      toast.success(msg);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not disable Web Push.";
+      setPushMessage(msg);
+      toast.error(msg);
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function triggerTestWebPush() {
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      const res = await testPushFn({
+        data: {
+          businessId,
+          customerId: pushTargetCustomerId || null,
+          title: "ReviewGeniePro test alert",
+          body: "Web Push notifications are active and delivering cleanly.",
+          url: `/manage/${businessId}?tab=loyalty`,
+        },
+      });
+      await q.refetch();
+      if (res.ok) {
+        const msg = `Test push sent to ${res.sent} device(s)${res.deactivated > 0 ? ` (${res.deactivated} expired removed)` : ""}.`;
+        setPushMessage(msg);
+        toast.success(msg);
+      } else {
+        const msg = res.error ?? "No active push subscriptions received the alert.";
+        setPushMessage(msg);
+        toast.info(msg);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not send test push.";
       setPushMessage(msg);
       toast.error(msg);
     } finally {
@@ -1021,6 +1123,241 @@ export function FootfallGrowthEngine({
             store visits, and customers without explicit location permission &amp; proximity consent
             are always suppressed.
           </div>
+          {!q.isLoading && !q.error && branches.length === 0 && (
+            canWrite ? (
+              <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">Set up your first branch geofence</h3>
+                  <p className="text-xs text-muted-foreground">
+                    No branch location exists yet. Add your store location below to configure the geofence radius, map pin, welcome message, and evaluator right here.
+                  </p>
+                </div>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Branch / store name</Label>
+                    <Input
+                      maxLength={120}
+                      placeholder="Main location"
+                      value={quickBranch.name}
+                      onChange={(e) => setQuickBranch({ ...quickBranch, name: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">City (optional)</Label>
+                    <Input
+                      maxLength={80}
+                      placeholder="e.g. Kurnool"
+                      value={quickBranch.city}
+                      onChange={(e) => setQuickBranch({ ...quickBranch, city: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Geofence radius</Label>
+                    <select
+                      className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                      value={quickBranch.radiusMeters}
+                      onChange={(e) =>
+                        setQuickBranch({ ...quickBranch, radiusMeters: Number(e.target.value) })
+                      }
+                    >
+                      {RADIUS_PRESETS.map((r) => (
+                        <option key={r} value={r}>
+                          Radius: {r >= 1000 ? `${r / 1000} km` : `${r} m`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1 md:col-span-2">
+                    <Label className="text-xs">Street address (optional)</Label>
+                    <Input
+                      maxLength={240}
+                      placeholder="Landmark or street address"
+                      value={quickBranch.address}
+                      onChange={(e) => setQuickBranch({ ...quickBranch, address: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Max alerts / week (1–7)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={7}
+                      value={quickBranch.maxAlertsPerWeek}
+                      onChange={(e) =>
+                        setQuickBranch({
+                          ...quickBranch,
+                          maxAlertsPerWeek: Math.min(7, Math.max(1, Number(e.target.value) || 1)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Latitude</Label>
+                    <Input
+                      type="number"
+                      step="0.000001"
+                      placeholder="Latitude"
+                      value={quickBranch.latitude}
+                      onChange={(e) => setQuickBranch({ ...quickBranch, latitude: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Longitude</Label>
+                    <Input
+                      type="number"
+                      step="0.000001"
+                      placeholder="Longitude"
+                      value={quickBranch.longitude}
+                      onChange={(e) => setQuickBranch({ ...quickBranch, longitude: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs">Loyalty scope</Label>
+                    <select
+                      className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                      value={quickBranch.loyaltyScope}
+                      onChange={(e) =>
+                        setQuickBranch({
+                          ...quickBranch,
+                          loyaltyScope: e.target.value as "shared" | "branch_only",
+                        })
+                      }
+                    >
+                      <option value="shared">Shared across all branches</option>
+                      <option value="branch_only">Restricted to this branch</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <BusinessLocationSearch
+                      search={(query) => locateFn({ data: { mode: "search", query } })}
+                      reverse={(latitude, longitude) =>
+                        locateFn({ data: { mode: "reverse", latitude, longitude } })
+                      }
+                      onSelect={(loc) => {
+                        setQuickBranch((prev) => ({
+                          ...prev,
+                          latitude: loc.latitude.toFixed(6),
+                          longitude: loc.longitude.toFixed(6),
+                        }));
+                        toast.success(`Location set: ${loc.label}`);
+                      }}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={gpsBusy}
+                    onClick={() =>
+                      captureBrowserGps((lat, lng) =>
+                        setQuickBranch((prev) => ({ ...prev, latitude: lat, longitude: lng })),
+                      )
+                    }
+                  >
+                    {gpsBusy ? <Loader2 className="animate-spin" /> : <LocateFixed />}
+                    Use current GPS
+                  </Button>
+                </div>
+                <GeofenceRadiusMap
+                  latitude={parseCoord(quickBranch.latitude, -90, 90)}
+                  longitude={parseCoord(quickBranch.longitude, -180, 180)}
+                  radiusMeters={quickBranch.radiusMeters}
+                  onPick={(lat, lng) =>
+                    setQuickBranch((prev) => ({
+                      ...prev,
+                      latitude: lat.toFixed(6),
+                      longitude: lng.toFixed(6),
+                    }))
+                  }
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                    <span>Proximity active</span>
+                    <Switch
+                      checked={quickBranch.proximityEnabled}
+                      onCheckedChange={(c) => setQuickBranch({ ...quickBranch, proximityEnabled: c })}
+                    />
+                  </label>
+                  <Button
+                    variant="hero"
+                    disabled={busy || !quickBranch.name.trim()}
+                    onClick={() => {
+                      const hasLat = quickBranch.latitude.trim() !== "";
+                      const hasLng = quickBranch.longitude.trim() !== "";
+                      const latNum = parseCoord(quickBranch.latitude, -90, 90);
+                      const lngNum = parseCoord(quickBranch.longitude, -180, 180);
+                      if (hasLat !== hasLng || (hasLat && (latNum === null || lngNum === null))) {
+                        toast.error("Enter valid latitude and longitude, or pick the location on the map.");
+                        return;
+                      }
+                      void run(
+                        () =>
+                          createBranchFn({
+                            data: {
+                              businessId,
+                              name: quickBranch.name.trim(),
+                              city: quickBranch.city.trim(),
+                              address: quickBranch.address.trim(),
+                              radiusMeters: quickBranch.radiusMeters,
+                              proximityEnabled: quickBranch.proximityEnabled,
+                              welcomeTitle: quickBranch.welcomeTitle.trim() || "Welcome! You are nearby",
+                              welcomeMessage:
+                                quickBranch.welcomeMessage.trim() ||
+                                "Visit us today and enjoy your loyalty benefits.",
+                              loyaltyScope: quickBranch.loyaltyScope,
+                              maxAlertsPerWeek: quickBranch.maxAlertsPerWeek,
+                              latitude: latNum,
+                              longitude: lngNum,
+                            },
+                          }).then(() => undefined),
+                        "Branch & geofence zone created!",
+                      );
+                    }}
+                  >
+                    <Plus className="size-4" /> Create branch &amp; save geofence
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="mb-4 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                No branch locations are configured yet. Ask a business owner or manager to add a branch location to enable geofences.
+              </p>
+            )
+          )}
+
+          {branches.length > 0 && (
+            <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {branches.map((b) => {
+                const z = zones.find((x) => x.branch_id === b.id);
+                const coordsOk = hasValidCoords(b.latitude, b.longitude);
+                const rad = Number(z?.radius_meters ?? b.geofence_m ?? 500);
+                return (
+                  <div
+                    key={b.id}
+                    className="grid gap-1 rounded-xl border border-border bg-card p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-foreground">{b.name}</span>
+                      <Badge variant={z?.proximity_enabled !== false ? "default" : "outline"}>
+                        {z?.proximity_enabled !== false ? "Active" : "Paused"}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground tabular-nums">
+                      Radius: {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`} ·{" "}
+                      {coordsOk ? "Pin saved" : "Needs coordinates"}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {z?.loyalty_scope === "branch_only" ? "Branch only" : "Shared loyalty"} · Max{" "}
+                      {z?.max_alerts_per_week ?? 2} alerts/wk
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {canWrite && branches.length > 0 && (
             <div className="mb-5 grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
               <div className="grid gap-3 md:grid-cols-3">
@@ -1376,18 +1713,29 @@ export function FootfallGrowthEngine({
             </div>
           )}
 
-          <ul className="divide-y divide-border text-xs">
-            {(d?.geofenceEvents ?? []).slice(0, 10).map((ev) => (
-              <li key={ev.id} className="flex items-center justify-between py-2">
-                <span>
-                  {ev.source} · {ev.distance_meters}m away
-                </span>
-                <Badge variant={ev.decision === "eligible" ? "default" : "outline"}>
-                  {ev.decision}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          <div className="grid gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Recent geofence evaluations
+            </h3>
+            {(d?.geofenceEvents ?? []).length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                No geofence evaluations recorded yet. Run a test above to verify distance, consent, and quiet-hour gates.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border text-xs">
+                {(d?.geofenceEvents ?? []).slice(0, 10).map((ev) => (
+                  <li key={ev.id} className="flex items-center justify-between py-2">
+                    <span>
+                      {ev.source} · {ev.distance_meters}m away
+                    </span>
+                    <Badge variant={ev.decision === "eligible" ? "default" : "outline"}>
+                      {ev.decision}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </SectionCard>
       )}
 
@@ -1755,6 +2103,95 @@ export function FootfallGrowthEngine({
           </SectionCard>
 
           <SectionCard
+            title="Web Push Notifications & Device Controls"
+            description="Deliver instant alerts even when the browser tab is closed using the service worker push handler."
+          >
+            <div className="grid gap-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+                  <span className="font-medium">Server VAPID keys</span>
+                  <Badge variant={d.webPush?.configured ? "default" : "outline"}>
+                    {d.webPush?.configured ? "Ready" : "Missing keys"}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+                  <span className="font-medium">Active subscriptions</span>
+                  <Badge variant="outline" className="tabular-nums">
+                    {d.webPush?.activeSubscriptions ?? 0} device(s)
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+                  <span className="font-medium">This browser</span>
+                  <Badge variant={pushSubscribed ? "default" : "outline"}>
+                    {pushSubscribed ? "Subscribed" : "Not enabled"}
+                  </Badge>
+                </div>
+              </div>
+              {canWrite && (
+                <div className="flex flex-wrap items-end gap-2">
+                  {customers.length > 0 && (
+                    <div className="grid min-w-[200px] gap-1">
+                      <Label className="text-xs">Link device to customer (optional)</Label>
+                      <select
+                        className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+                        value={pushTargetCustomerId}
+                        onChange={(e) => setPushTargetCustomerId(e.target.value)}
+                      >
+                        <option value="">Business device / owner test</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="hero"
+                    disabled={pushBusy}
+                    onClick={() => void enableBrowserWebPush()}
+                  >
+                    {pushBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Bell className="size-3.5" />}
+                    {pushSubscribed ? "Refresh subscription" : "Enable Web Push"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pushBusy}
+                    onClick={() => void triggerTestWebPush()}
+                  >
+                    <Send className="size-3.5" /> Send test push
+                  </Button>
+                  {pushSubscribed && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={pushBusy}
+                      onClick={() => void disableBrowserWebPush()}
+                    >
+                      <BellOff className="size-3.5" /> Disable here
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!d.webPush?.configured && (
+                <p className="alert-clear-warning rounded-lg border px-3 py-2 text-xs font-medium">
+                  Set <code className="font-mono">VAPID_PUBLIC_KEY</code>,{" "}
+                  <code className="font-mono">VAPID_PRIVATE_KEY</code>, and{" "}
+                  <code className="font-mono">VAPID_SUBJECT</code> in the VPS environment (generate via{" "}
+                  <code className="font-mono">npx web-push generate-vapid-keys</code>) to enable live push delivery.
+                </p>
+              )}
+              {pushMessage && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  {pushMessage}
+                </p>
+              )}
+            </div>
+          </SectionCard>
+
+          <SectionCard
             title="Customer Consent & Occasion Dates"
             description="Privacy-first explicit opt-in tracking aligned with Indian TRAI & WhatsApp messaging requirements."
           >
@@ -1872,26 +2309,7 @@ export function FootfallGrowthEngine({
                   >
                     Save consent
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-fit"
-                    disabled={pushBusy}
-                    onClick={() => void enableBrowserWebPush()}
-                  >
-                    {pushBusy ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Bell className="size-3.5" />
-                    )}{" "}
-                    Enable Browser Web Push
-                  </Button>
                 </div>
-                {pushMessage && (
-                  <p className="text-xs text-muted-foreground" role="status">
-                    {pushMessage}
-                  </p>
-                )}
               </div>
             )}
             <ul className="mt-4 divide-y divide-border text-xs">

@@ -361,6 +361,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       consents,
       giftsRes,
       autoRes,
+      pushSubsRes,
     ] = await Promise.all([
       db
         .from<FootfallBranchRow>("branches")
@@ -449,6 +450,12 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .select("quiet_start_hour, quiet_end_hour, weekly_message_limit")
         .eq("business_id", data.businessId)
         .maybeSingle(),
+      db
+        .from<{ id: string }>("push_subscriptions")
+        .select("id")
+        .eq("business_id", data.businessId)
+        .eq("active", true)
+        .limit(500),
     ]);
 
     const campaigns = campaignsRes.data ?? [];
@@ -532,6 +539,7 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
     const smsReady = smsConfigured();
     const whatsappReady = whatsappConfigured();
 
+    const activePushSubscriptions = (pushSubsRes.data ?? []).length;
     return {
       branches,
       zones: zonesRes.data ?? [],
@@ -546,6 +554,10 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       consents,
       branchStats,
       recommendations,
+      webPush: {
+        configured: pushReady,
+        activeSubscriptions: activePushSubscriptions,
+      },
       metrics: {
         totalMembers: customers.length,
         verifiedVisits: visits.length,
@@ -592,6 +604,82 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         },
       },
     };
+  });
+
+export const createQuickBranch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        name: z.string().trim().min(1).max(120),
+        city: z.string().trim().max(80).optional(),
+        address: z.string().trim().max(240).optional(),
+        proximityEnabled: z.boolean().default(true),
+        radiusMeters: z.number().int().min(50).max(50000).default(500),
+        welcomeTitle: z.string().trim().min(1).max(120).default("Welcome! You are nearby"),
+        welcomeMessage: z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .default("Visit us today and enjoy your loyalty benefits."),
+        loyaltyScope: z.enum(["shared", "branch_only"]).default("shared"),
+        maxAlertsPerWeek: z.number().int().min(1).max(7).default(2),
+        latitude: z.number().min(-90).max(90).nullable().optional(),
+        longitude: z.number().min(-180).max(180).nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const hasLat = data.latitude !== undefined && data.latitude !== null;
+    const hasLng = data.longitude !== undefined && data.longitude !== null;
+    if (hasLat !== hasLng) {
+      throw new Error("Provide both latitude and longitude together.");
+    }
+    const existing = await db
+      .from<{ id: string }>("branches")
+      .select("id")
+      .eq("business_id", data.businessId)
+      .is("deleted_at", null)
+      .limit(1);
+    const isFirst = (existing.data ?? []).length === 0;
+    const { data: inserted, error: insertErr } = await db
+      .from<{ id: string }>("branches")
+      .insert({
+        business_id: data.businessId,
+        name: data.name,
+        display_name: data.name,
+        city: data.city ?? "",
+        address: data.address ?? "",
+        latitude: hasLat ? data.latitude! : null,
+        longitude: hasLng ? data.longitude! : null,
+        geofence_m: data.radiusMeters,
+        is_active: true,
+        is_default: isFirst,
+        collect_reviews: true,
+        show_on_review_page: true,
+        position: 0,
+      })
+      .select("id")
+      .single();
+    if (insertErr || !inserted?.id) {
+      throw new Error(`Could not create branch: ${insertErr?.message ?? "unknown error"}`);
+    }
+    const { error: zoneErr } = await db.from("branch_marketing_zones").upsert({
+      branch_id: inserted.id,
+      business_id: data.businessId,
+      proximity_enabled: data.proximityEnabled,
+      radius_meters: data.radiusMeters,
+      welcome_title: data.welcomeTitle,
+      welcome_message: data.welcomeMessage,
+      loyalty_scope: data.loyaltyScope,
+      max_alerts_per_week: data.maxAlertsPerWeek,
+    });
+    if (zoneErr) throw new Error(`Branch created, but zone save failed: ${zoneErr.message}`);
+    return { ok: true, branchId: inserted.id };
   });
 
 export const saveBranchZone = createServerFn({ method: "POST" })
@@ -1153,6 +1241,7 @@ export const savePushSubscription = createServerFn({ method: "POST" })
         existingRes.data.business_id !== data.businessId ||
         (existingRes.data.customer_id !== null &&
           data.customerId !== undefined &&
+          data.customerId !== null &&
           existingRes.data.customer_id !== data.customerId)
       ) {
         throw new Error("This push subscription endpoint is already registered to another account.");
@@ -1185,6 +1274,131 @@ export const savePushSubscription = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+export const removePushSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        endpoint: z.string().trim().url().max(2048),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("push_subscriptions")
+      .update({ active: false })
+      .eq("business_id", data.businessId)
+      .eq("endpoint", data.endpoint);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const sendTestWebPush = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        customerId: uuid.nullable().optional(),
+        title: z.string().trim().min(1).max(120).default("ReviewGeniePro test alert"),
+        body: z
+          .string()
+          .trim()
+          .min(1)
+          .max(240)
+          .default("Web Push is working properly on this device."),
+        url: z.string().trim().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const { sendWebPushNotification, webPushConfigured } = await import("./web-push.server");
+    if (!webPushConfigured()) {
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        deactivated: 0,
+        error: "Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY on the server to send Web Push alerts.",
+      };
+    }
+    const db = await dbAdmin();
+    let query = db
+      .from<PushSubscriptionRow>("push_subscriptions")
+      .select("*")
+      .eq("business_id", data.businessId)
+      .eq("active", true)
+      .limit(50);
+    if (data.customerId) {
+      query = query.eq("customer_id", data.customerId);
+    }
+    const subsRes = await query;
+    if (subsRes.error) throw new Error(subsRes.error.message);
+    const subs = subsRes.data ?? [];
+    if (subs.length === 0) {
+      return {
+        ok: false,
+        sent: 0,
+        failed: 0,
+        deactivated: 0,
+        error: "No active Web Push subscriptions found yet. Click Enable on this browser first.",
+      };
+    }
+    const safeUrl =
+      data.url && data.url.startsWith("/") && !data.url.startsWith("//")
+        ? data.url
+        : `/manage/${data.businessId}?tab=loyalty`;
+    let sent = 0;
+    let failed = 0;
+    let deactivated = 0;
+    let lastError: string | null = null;
+    for (const sub of subs) {
+      const res = await sendWebPushNotification(sub, {
+        title: data.title,
+        body: data.body,
+        url: safeUrl,
+        tag: "reviewgeniepro-test-push",
+      });
+      if (res.gone) {
+        deactivated++;
+        await db.from("push_subscriptions").update({ active: false }).eq("id", sub.id);
+        lastError = "Expired subscription removed automatically.";
+      } else if (res.ok) {
+        sent++;
+        await db
+          .from("push_subscriptions")
+          .update({ last_used_at: new Date().toISOString() })
+          .eq("id", sub.id);
+      } else {
+        failed++;
+        lastError = res.error ?? "Web Push delivery failed.";
+      }
+    }
+    await db.from("loyalty_notification_log").insert({
+      business_id: data.businessId,
+      customer_id: data.customerId ?? null,
+      campaign_id: null,
+      channel: "web_push",
+      category: "transactional",
+      recipient: `${subs.length} device(s)`,
+      subject: data.title,
+      body: data.body,
+      status: sent > 0 ? "sent" : "failed",
+      provider_error: sent > 0 ? null : lastError,
+    });
+    return {
+      ok: sent > 0,
+      sent,
+      failed,
+      deactivated,
+      error: sent > 0 ? null : lastError,
+    };
   });
 
 export const evaluateForegroundGeofence = createServerFn({ method: "POST" })

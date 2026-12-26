@@ -289,7 +289,7 @@ export function StampPassSuite({
     <div className="grid gap-4">
       {q.error && (
         <div role="alert" className="alert-clear-destructive flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-sm">
-          <span>{q.error instanceof Error ? q.error.message : "Could not load StampPass studio."}</span>
+          <span>{q.error instanceof Error ? q.error.message : "Could not load loyalty studio."}</span>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button>
         </div>
       )}
@@ -344,15 +344,11 @@ export function StampPassSuite({
         ))}
       </div>
 
-      {q.isLoading ? (
+      {q.isLoading && (
         <div className="grid place-items-center rounded-2xl border border-border bg-card py-12">
           <Loader2 className="size-5 animate-spin text-primary" />
         </div>
-      ) : q.error ? (
-        <p role="alert" className="alert-clear-error rounded-2xl border p-4 text-sm font-medium">
-          {q.error instanceof Error ? q.error.message : "Could not load StampPass suite."}
-        </p>
-      ) : null}
+      )}
 
       {/* TAB 1: SPIN TO WIN */}
       {tab === "spin" && (
@@ -1362,7 +1358,7 @@ export function StampPassSuite({
           </div>
 
           <SectionCard
-            title="Ready-made StampPass 1.4.2 designs"
+            title="Ready-made card designs"
             description="Pick any authentic wallet card theme below to apply its colors, stamp seal style, strip pattern, icon, and shape to the live preview."
           >
             <StampPassDesignGallery
@@ -1385,7 +1381,7 @@ export function StampPassSuite({
 
           <SectionCard
             title="Stamp Card Design & Earning Rules"
-            description="StampPass 1.4.2 stamp seal styles, 16 icons, shapes, 6 background patterns, watermark, milestone treats, earn-by mode, double-stamp days, and phone redemption."
+            description="Stamp seal styles, 16 icons, shapes, 6 background patterns, watermark, milestone treats, earn-by mode, double-stamp days, and phone redemption."
           >
             {stampProgs.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -1445,7 +1441,7 @@ export function StampPassSuite({
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid gap-1.5">
-                      <Label>Stamp icon (16 StampPass marks)</Label>
+                      <Label>Stamp icon (16 marks)</Label>
                       <div className="flex flex-wrap gap-1.5">
                         {STAMPPASS_ICONS.map((ic) => (
                           <button
@@ -1844,7 +1840,7 @@ export function StampPassSuite({
           {activeDesignProg && (
             <SectionCard
               title="Print Kit — 4 A4 Posters & Foldable Table Tent"
-              description="StampPass 1.4.2 printable posters (Classic, Bold, Framed, Minimal) and two-sided foldable A4 triangle table tent with tracked QR codes."
+              description="Printable posters (Classic, Bold, Framed, Minimal) and two-sided foldable A4 triangle table tent with tracked QR codes."
             >
               <CardPrintKit
                 businessName={businessName}
@@ -1878,7 +1874,7 @@ export function StampPassSuite({
 
       {tab === "guides" && (
         <SectionCard
-          title="StampPass 1.4.2 Owner Guides"
+          title="Loyalty & Card Owner Guides"
           description="Step-by-step instructions covering card design, counter stamping, phone swipe redemption, posters, table tents, Spin-to-Win, Challenges, Share Kit, automations, and CSV import."
         >
           <StampPassGuides />

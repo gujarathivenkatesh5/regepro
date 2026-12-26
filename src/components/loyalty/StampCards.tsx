@@ -21,7 +21,7 @@ import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
 import { readAllPages } from "@/lib/complete-read";
-import { STAMPPASS_STARTER_DESIGNS, resolveCardTheme } from "@/lib/stamppass-themes";
+import { resolveCardTheme } from "@/lib/stamppass-themes";
 
 type Program = { id: string; name: string; status?: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null; frozen_scope?: string | null };
@@ -119,36 +119,11 @@ function ProgramDialog({ businessId, limits, value, onClose, onSaved }: { busine
         <div className="grid gap-3">
           <div className="grid gap-1.5"><Label htmlFor="sp-name">Name</Label><Input id="sp-name" maxLength={80} placeholder="Coffee card" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div className="grid gap-1.5"><Label htmlFor="sp-reward">Reward</Label><Input id="sp-reward" maxLength={120} placeholder="1 free coffee" value={f.reward} onChange={(e) => setF({ ...f, reward: e.target.value })} /></div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5"><Label htmlFor="sp-req">Stamps needed</Label><Input id="sp-req" inputMode="numeric" value={f.stamps_required} onChange={(e) => setF({ ...f, stamps_required: Number(e.target.value) || 0 })} /></div>
             <div className="grid gap-1.5"><Label htmlFor="sp-cool">Minutes between stamps</Label><Input id="sp-cool" inputMode="numeric" value={f.cooldown_minutes} onChange={(e) => setF({ ...f, cooldown_minutes: Number(e.target.value) || 0 })} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="sp-color">Card colour</Label><Input id="sp-color" type="color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></div>
           </div>
-          <div className="grid gap-1.5">
-            <Label className="text-xs text-muted-foreground">StampPass 1.4.2 quick themes</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {STAMPPASS_STARTER_DESIGNS.slice(0, 10).map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  title={`${d.name} (${d.category})`}
-                  onClick={() => setF({ ...f, color: d.palette.background_color })}
-                  className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
-                    f.color.toLowerCase() === d.palette.background_color.toLowerCase()
-                      ? "border-primary bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <span
-                    className="size-3 rounded-full ring-1 ring-black/15"
-                    style={{ backgroundColor: d.palette.background_color }}
-                    aria-hidden
-                  />
-                  {d.name}
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="text-xs text-muted-foreground">Customize card colour, ready-made themes, stamp icon, pattern, cover photo, and join page under <strong>Design &amp; Share</strong> below.</p>
           <div className="grid gap-1.5"><Label htmlFor="sp-desc">Terms shown to customers (optional)</Label><Textarea id="sp-desc" maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
           <div className="grid gap-3 rounded-xl border border-border p-3">
             <label className="flex items-center justify-between text-sm font-medium">Share with a friend<Switch checked={f.referral_enabled} onCheckedChange={(c) => setF({ ...f, referral_enabled: c })} /></label>

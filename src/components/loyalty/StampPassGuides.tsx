@@ -5,7 +5,7 @@ const GUIDES = [
     icon: Smartphone,
     title: "1. Design & launch your first card",
     steps: [
-      "Open Stamp Cards → New stamp card (or pick one of the 15 StampPass 1.4.2 ready-made designs under Design).",
+      "Open Stamp Cards → New stamp card (or pick one of the 15 ready-made designs under Design).",
       "Choose your stamp seal style (Ink seal, Badge, or Postage stamp), icon, slot shape, strip pattern, and optional seal watermark.",
       "Click Save design & rules. Both Apple Wallet and Google Wallet previews update immediately.",
     ],
@@ -87,7 +87,7 @@ export function StampPassGuides() {
       <div className="flex items-center gap-2 rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground md:col-span-2">
         <BookOpen className="size-4 shrink-0 text-primary" aria-hidden />
         <span>
-          Payment gateways and licensing are intentionally excluded from StampPass cloning — ReviewGeniePro manages subscriptions and billing centrally.
+          Subscriptions and billing are managed centrally inside ReviewGeniePro — cards, QR codes, and rewards run with zero payment gateway setup required.
         </span>
       </div>
     </div>

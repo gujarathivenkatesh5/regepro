@@ -32,6 +32,7 @@ export default defineConfig({
       manifest: false,
       devOptions: { enabled: false },
       workbox: {
+        importScripts: ["/push-sw.js"],
         navigateFallback: null,
         ignoreURLParametersMatching: [/^v$/],
         globPatterns: [

@@ -12,6 +12,9 @@ export interface WebPushPayload {
   title: string;
   body: string;
   url?: string;
+  icon?: string;
+  badge?: string;
+  tag?: string;
 }
 
 export interface WebPushSendResult {
@@ -66,6 +69,9 @@ export async function sendWebPushNotification(
       JSON.stringify({
         title: payload.title,
         body: payload.body,
+        icon: payload.icon ?? "/android-chrome-192x192.png",
+        badge: payload.badge ?? "/favicon-48x48.png",
+        ...(payload.tag ? { tag: payload.tag } : {}),
         ...(payload.url ? { url: payload.url } : {}),
       }),
       {

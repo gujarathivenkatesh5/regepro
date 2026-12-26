@@ -26,6 +26,7 @@ export default defineConfig({
       manifest: false,
       devOptions: { enabled: false },
       workbox: {
+        importScripts: ["/push-sw.js"],
         navigateFallback: null,
         ignoreURLParametersMatching: [/^v$/],
         globPatterns: ["assets/**/*.{css,woff2}", "offline.html", "favicon.svg", "favicon-48x48.png", "reviewgeniepro-logo.svg", "android-chrome-*.png", "apple-touch-icon.png", "apple-touch-icon-precomposed.png", "site.webmanifest"],

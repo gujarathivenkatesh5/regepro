@@ -477,7 +477,7 @@ function AdminPage() {
   ].slice(0, 6);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-background">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-background">
       <AppHeader />
       <Tabs
         value={activeTab}
@@ -485,7 +485,7 @@ function AdminPage() {
           setTab(v);
           setAccessTarget(undefined);
         }}
-        className="flex min-h-[calc(100dvh-4rem)] w-full flex-col lg:flex-row"
+        className="flex min-h-[calc(100dvh-4rem)] w-full min-w-0 max-w-full flex-col lg:flex-row"
       >
         <aside
           aria-label="Admin sections"

@@ -20,15 +20,15 @@ function duration(last: NonNullable<JobRow["last"]>) {
 function JobCard({ job, busy, onRun, onToggle }: { job: JobRow; busy: boolean; onRun: () => void; onToggle: () => void }) {
   const next = job.enabled ? nextRun(job.schedule, new Date()) : null;
   return (
-    <li className="rounded-xl border border-border p-4" data-testid={`job-${job.name}`}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-        <div className="min-w-0">
-          <p className="font-semibold">{job.label}</p>
+    <li className="min-w-0 overflow-hidden rounded-xl border border-border p-4" data-testid={`job-${job.name}`}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-semibold">{job.label}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{job.description}</p>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+        <div className="flex flex-wrap gap-1.5 sm:shrink-0 sm:justify-end">
           {job.essential && <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />Essential</Badge>}
-          <Badge variant={job.enabled ? "default" : "secondary"}>{job.enabled ? "On" : "Paused"}</Badge>
+          <Badge variant={job.enabled ? "success" : "secondary"}>{job.enabled ? "On" : "Paused"}</Badge>
         </div>
       </div>
       <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
@@ -84,7 +84,7 @@ export function BackgroundJobsPanel() {
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">{message(q.error)}</p> : (
         <>
           <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total. Schedules are managed in the self-hosted BullMQ worker (<code className="font-mono">src/worker/index.ts</code>).</p>
-          <ul className="grid gap-3 lg:grid-cols-2">
+          <ul className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
             {jobs.map((j) => (
               <JobCard key={j.name} job={j} busy={(runNow.isPending && runNow.variables === j.name) || (setOn.isPending && setOn.variables?.job === j.name)}
                 onRun={() => runNow.mutate(j.name as RunnableJob)} onToggle={() => setOn.mutate({ job: j.name as RunnableJob, enabled: !j.enabled })} />

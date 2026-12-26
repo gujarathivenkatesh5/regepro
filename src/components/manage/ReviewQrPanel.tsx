@@ -239,7 +239,7 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
         <Stat label="Copied" value={r.totals.copied} /><Stat label="Opened a review platform" value={r.totals.opened} />
         <Stat label="Reported as submitted" value={r.totals.confirmed} hint="Customer reported, not verified" /><Stat label="QR could not open" value={r.totals.failures} hint={reasons.map(([k, n]) => `${QR_FAILURE_LABEL[k] ?? k}: ${n}`).join(" · ") || undefined} />
       </div>
-      {!businessId && <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+      {!businessId && <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">
         <Stat label="QR codes" value={r.summary.total} hint={`${r.summary.active} active · ${r.summary.inactive} off · ${r.summary.replaced} replaced · ${r.summary.deleted} deleted`} />
         <Stat label="Businesses with QR codes" value={r.summary.businesses} />
         <Stat label="Businesses without a Main QR" value={r.diagnostics.businesses_without_main ?? 0} hint="Created when the owner next opens Locations" />

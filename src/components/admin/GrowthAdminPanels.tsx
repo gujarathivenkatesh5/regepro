@@ -9,6 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, ChevronDown, KeyRound, Loader2, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1535,7 +1536,7 @@ export function PlatformHealthPanel() {
   );
   const h = data;
   const ok = (b: boolean) => (
-    <StatusBadge value={b ? "active" : "failed"} label={b ? "OK" : "Missing"} />
+    <Badge variant={b ? "success" : "destructive"}>{b ? "OK" : "Missing"}</Badge>
   );
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
@@ -1578,23 +1579,23 @@ export function PlatformHealthPanel() {
           </Button>
         }
       >
-        <ul className="grid gap-2 text-sm sm:grid-cols-2">
-          <li className="flex justify-between">Built-in AI {ok(h.env.ai)}</li>
+        <ul className="grid min-w-0 grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+          <li className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0">Built-in AI</span> {ok(h.env.ai)}</li>
           {h.env.google && (
-            <li className="flex justify-between">Google Business Profile {ok(h.env.google)}</li>
+            <li className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0">Google Business Profile</span> {ok(h.env.google)}</li>
           )}
-          <li className="flex justify-between">Scheduled jobs secret {ok(h.env.cron)}</li>
-          <li className="flex justify-between">AI key encryption {ok(h.env.aiKeys)}</li>
-          <li className="flex justify-between">Payments (Razorpay) {ok(h.env.payments)}</li>
-          <li className="flex justify-between">
-            Transactional email (SMTP / Resend) {ok(h.env.email)}
+          <li className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0">Scheduled jobs secret</span> {ok(h.env.cron)}</li>
+          <li className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0">AI key encryption</span> {ok(h.env.aiKeys)}</li>
+          <li className="flex min-w-0 items-center justify-between gap-2"><span className="min-w-0">Payments (Razorpay)</span> {ok(h.env.payments)}</li>
+          <li className="flex min-w-0 items-center justify-between gap-2">
+            <span className="min-w-0">Transactional email (SMTP / Resend)</span> {ok(h.env.email)}
           </li>
-          <li className="flex justify-between">
-            WhatsApp / SMS providers <StatusBadge value="pending" label="Not connected" />
+          <li className="flex min-w-0 items-center justify-between gap-2">
+            <span className="min-w-0">WhatsApp / SMS providers</span> <Badge variant="outline" className="shrink-0">Not connected</Badge>
           </li>
         </ul>
       </SectionCard>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">
         <Stat label="Automation steps waiting" value={h.queuePending} />
         <Stat label="Failed steps" value={h.queueFailed} />
         <Stat

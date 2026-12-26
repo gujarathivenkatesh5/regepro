@@ -250,7 +250,7 @@ export function AppearanceSettings() {
               <Sparkles className="size-4 text-primary" aria-hidden /> Enterprise Theme Studio ({THEME_CATALOG.length} Themes)
             </p>
             <p className="text-xs text-muted-foreground">
-              The exact same 74 curated themes available for Admin, Business dashboards, and customer review pages.
+              The exact same {THEME_CATALOG.length} curated themes available for Admin, Business dashboards, and customer review pages.
             </p>
           </div>
         </div>

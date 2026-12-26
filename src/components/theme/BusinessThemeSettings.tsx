@@ -5,7 +5,7 @@ import { Check, Moon, Palette, Sparkles, Sun } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { friendlyDbError } from "@/lib/db-errors";
 import { PALETTES, type PaletteId } from "@/lib/theme";
-import { appearanceFromThemeChoice, themeById } from "@/lib/theme-catalog";
+import { appearanceFromThemeChoice, THEME_CATALOG, themeById } from "@/lib/theme-catalog";
 import { EnterpriseThemePicker } from "@/components/theme/EnterpriseThemePicker";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { ThemeStudio } from "@/components/theme/ThemeStudio";
@@ -40,7 +40,7 @@ export function PaletteGrid({
             variant={source === "studio" ? "default" : "outline"}
             onClick={() => setSource("studio")}
           >
-            <Sparkles className="size-3.5" /> Enterprise Studio (74)
+            <Sparkles className="size-3.5" /> Enterprise Studio ({THEME_CATALOG.length})
           </Button>
           <Button
             type="button"
@@ -189,7 +189,7 @@ export function BusinessThemeSettings({ businessId }: { businessId: string }) {
     <div className="grid gap-3">
       <p className="text-xs text-muted-foreground">
         Customers see this theme on your review page, QR pages, business card, landing pages,
-        booking, shop, order and queue pages. Pick any classic palette or any of the 74 Enterprise Theme Studio presets.
+        booking, shop, order and queue pages. Pick any classic palette or any of the {THEME_CATALOG.length} Enterprise Theme Studio presets.
       </p>
       {enforced && (
         <p className="rounded-xl bg-muted/50 p-3 text-xs">

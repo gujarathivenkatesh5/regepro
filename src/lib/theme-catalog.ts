@@ -1,4 +1,4 @@
-// Enterprise Global Theme Catalog (74 curated themes across 7 collections)
+// Enterprise Global Theme Catalog (120 curated themes across 7 collections)
 // Extends src/lib/theme.ts — single centralized design-token engine (zero duplicate systems).
 import {
   contrastRatio,
@@ -1064,6 +1064,77 @@ export const THEME_CATALOG: ThemeDefinition[] = [
       "flat",
       "Professional Services",
     ],
+    // Extended Industry-Specific Themes (+10 -> 24)
+    ["ind-royal-jewellery", "Royal Heirloom", "dark", "#d4af37", "#8a6d3b", "#2a2110", "#0c0a07", "#18130d", "#fbf5e6", "#3d301d", "elevated", "Fine Jewellery & Gems", "Playfair Display"],
+    ["ind-bridal", "Bridal & Couture", "light", "#9d174d", "#b45309", "#fce7f3", "#fff7fa", "#ffffff", "#3b0a22", "#f5c2d7", "shadow", "Bridal & Fashion", "Playfair Display"],
+    ["ind-dental", "Dental Studio", "light", "#0284c7", "#0d9488", "#e0f2fe", "#f4fbff", "#ffffff", "#082f49", "#bae6fd", "shadow", "Dental Clinic"],
+    ["ind-vet", "Vet & Pet Care", "light", "#16a34a", "#f97316", "#dcfce7", "#f6fcf7", "#ffffff", "#14331d", "#bbf7d0", "shadow", "Veterinary & Pets"],
+    ["ind-pharmacy", "Modern Pharmacy", "light", "#0f766e", "#2563eb", "#ccfbf1", "#f3fdfa", "#ffffff", "#0d3b37", "#99f6e4", "flat", "Pharmacy & Wellness"],
+    ["ind-coworking", "Coworking Loft", "light", "#d97706", "#334155", "#fef3c7", "#faf8f5", "#ffffff", "#1c1917", "#e7e5e4", "shadow", "Coworking Space", "Plus Jakarta Sans"],
+    ["ind-photo", "Photography Studio", "dark", "#e2e8f0", "#64748b", "#27272a", "#09090b", "#141417", "#fafafa", "#2e2e34", "minimal", "Photography & Video", "Space Grotesk"],
+    ["ind-travel", "Travel & Holidays", "light", "#0369a1", "#ea580c", "#e0f2fe", "#f5fbff", "#ffffff", "#0c2d48", "#bae6fd", "gradient", "Travel & Tourism", "DM Sans"],
+    ["ind-bakery", "Bakery & Patisserie", "light", "#b45309", "#be123c", "#ffedd5", "#fffaf5", "#ffffff", "#3b1d0a", "#fed7aa", "shadow", "Bakery & Cafe", "Playfair Display"],
+    ["ind-ev-auto", "EV & Detailing", "dark", "#06b6d4", "#10b981", "#0f2a30", "#071014", "#0f1c22", "#ecfeff", "#1e3a46", "glass", "EV & Auto Detailing", "Sora"],
+  ]),
+
+  // Extended Business Themes (+6 -> 16)
+  ...build("business", [
+    ["biz-banking", "Private Banking", "light", "#1e40af", "#0f766e", "#dbeafe", "#f5f7fb", "#ffffff", "#0f172a", "#cbd5e1", "flat", undefined, "Plus Jakarta Sans"],
+    ["biz-consulting", "Strategy Firm", "light", "#334155", "#0f766e", "#e2e8f0", "#f8fafc", "#ffffff", "#0f172a", "#cbd5e1", "minimal", undefined, "Inter"],
+    ["biz-boardroom", "Executive Boardroom", "dark", "#60a5fa", "#475569", "#1e293b", "#0b1120", "#131c31", "#f1f5f9", "#24324f", "elevated", undefined, "Inter"],
+    ["biz-civic", "Civic Sapphire", "light", "#1d4ed8", "#1e3a8a", "#e0e7ff", "#f6f8ff", "#ffffff", "#111827", "#c7d2fe", "shadow", undefined, "DM Sans"],
+    ["biz-ledger", "Classic Ledger", "light", "#166534", "#374151", "#dcfce7", "#f7faf7", "#ffffff", "#142419", "#cbd5cb", "flat", undefined, "Inter"],
+    ["biz-horizon", "Nordic Horizon", "light", "#0e7490", "#334155", "#cffafe", "#f4f9fb", "#ffffff", "#0f1e24", "#cbd5e1", "shadow", undefined, "Plus Jakarta Sans"],
+  ]),
+
+  // Extended Modern SaaS Themes (+6 -> 16)
+  ...build("saas", [
+    ["saas-linear", "Precision Slate", "dark", "#818cf8", "#6366f1", "#1e1b4b", "#0b0d17", "#141728", "#eef2ff", "#282e4d", "glass", undefined, "Inter"],
+    ["saas-vercel", "Monolith Crisp", "light", "#18181b", "#3f3f46", "#f4f4f5", "#fafafa", "#ffffff", "#09090b", "#e4e4e7", "minimal", undefined, "Inter"],
+    ["saas-stripe", "Fintech Iris", "light", "#4f46e5", "#0ea5e9", "#e0e7ff", "#f7f8fc", "#ffffff", "#0a2540", "#dce3f2", "elevated", undefined, "Plus Jakarta Sans"],
+    ["saas-copilot", "AI Spark", "dark", "#38bdf8", "#a855f7", "#172554", "#090e1c", "#111933", "#f0f9ff", "#22345e", "gradient", undefined, "Sora"],
+    ["saas-notion", "Studio Paper", "light", "#2563eb", "#57534e", "#f5f5f4", "#fdfcfa", "#ffffff", "#1c1917", "#e7e5e4", "flat", undefined, "DM Sans"],
+    ["saas-pulse", "Telemetry Teal", "dark", "#2dd4bf", "#38bdf8", "#134e4a", "#071316", "#0e2228", "#f0fdfa", "#1f424a", "glass", undefined, "Space Grotesk"],
+  ]),
+
+  // Extended Premium Luxury Themes (+6 -> 16)
+  ...build("luxury", [
+    ["lux-velvet-rose", "Velvet Rose", "dark", "#f472b6", "#d4af37", "#3b1729", "#12090e", "#20111a", "#fdf2f8", "#472539", "elevated", undefined, "Playfair Display"],
+    ["lux-emerald-noir", "Emerald Noir", "dark", "#34d399", "#d4af37", "#102a22", "#07120e", "#10211a", "#ecfdf5", "#1f4234", "elevated", undefined, "Playfair Display"],
+    ["lux-espresso", "Espresso Gold", "dark", "#eab308", "#a16207", "#2b2016", "#110c08", "#1d150f", "#fef9c3", "#3d2f22", "shadow", undefined, "Playfair Display"],
+    ["lux-alabaster", "Alabaster Crest", "light", "#713f12", "#44403c", "#fef3c7", "#fbfaf7", "#ffffff", "#1c1917", "#e6dfd3", "minimal", undefined, "Playfair Display"],
+    ["lux-sapphire-gold", "Sapphire Sovereign", "dark", "#fbbf24", "#3b82f6", "#172554", "#090f22", "#121b38", "#f8fafc", "#263663", "elevated", undefined, "Playfair Display"],
+    ["lux-cashmere", "Warm Cashmere", "light", "#9a3412", "#78716c", "#ffedd5", "#fcf9f5", "#ffffff", "#292524", "#e7dfd5", "shadow", undefined, "DM Sans"],
+  ]),
+
+  // Extended Dark Themes (+6 -> 16)
+  ...build("dark", [
+    ["dark-oled", "True OLED", "dark", "#60a5fa", "#34d399", "#171717", "#000000", "#0e0e11", "#f8fafc", "#26262b", "minimal"],
+    ["dark-tokyo", "Tokyo Night", "dark", "#7aa2f7", "#bb9af7", "#24283b", "#16161e", "#1f2335", "#c0caf5", "#3b4261", "glass", undefined, "JetBrains Mono"],
+    ["dark-dracula", "Twilight Plum", "dark", "#bd93f9", "#ff79c6", "#342e4d", "#191a24", "#232533", "#f8f8f2", "#3e4157", "shadow"],
+    ["dark-gruvbox", "Amber Terminal", "dark", "#fabd2f", "#83a598", "#3c3836", "#1d2021", "#282828", "#fbf1c7", "#504945", "flat", undefined, "JetBrains Mono"],
+    ["dark-deep-forest", "Midnight Pine", "dark", "#4ade80", "#22d3ee", "#142e20", "#07110b", "#0e1e15", "#ecfdf5", "#1f3e2c", "glass"],
+    ["dark-crimson-night", "Crimson Shadow", "dark", "#fb7185", "#f59e0b", "#38121b", "#11070a", "#1d0d12", "#fff1f2", "#451e28", "elevated"],
+  ]),
+
+  // Extended Light Themes (+6 -> 16)
+  ...build("light", [
+    ["light-linen", "Soft Linen", "light", "#4f46e5", "#64748b", "#eef2ff", "#faf8f4", "#ffffff", "#1e293b", "#e5e0d6", "flat"],
+    ["light-arctic", "Arctic Frost", "light", "#0284c7", "#475569", "#e0f2fe", "#f4f9fc", "#ffffff", "#0f172a", "#d0e4f2", "shadow"],
+    ["light-sage", "Botanical Sage", "light", "#2f6f4e", "#6b7280", "#e6f2ec", "#f5f9f6", "#ffffff", "#163022", "#cfe0d6", "shadow"],
+    ["light-peach", "Warm Apricot", "light", "#c2410c", "#b45309", "#ffedd5", "#fff8f3", "#ffffff", "#3b1708", "#f6d5be", "shadow"],
+    ["light-lavender", "Morning Lavender", "light", "#6d28d9", "#4f46e5", "#ede9fe", "#f8f5ff", "#ffffff", "#1f1235", "#ddd6fe", "shadow"],
+    ["light-porcelain", "Crisp Porcelain", "light", "#0f766e", "#334155", "#f1f5f9", "#f9fbfc", "#ffffff", "#0f172a", "#dde5ec", "minimal"],
+  ]),
+
+  // Extended Colorful Themes (+6 -> 16)
+  ...build("colorful", [
+    ["col-mango", "Mango Fizz", "light", "#ea580c", "#eab308", "#fef08a", "#fffbeb", "#ffffff", "#431407", "#fde68a", "gradient", undefined, "Poppins"],
+    ["col-berry", "Berry Pop", "light", "#c026d3", "#4f46e5", "#fae8ff", "#fdf4ff", "#ffffff", "#3b0764", "#f0abfc", "gradient", undefined, "Poppins"],
+    ["col-lagoon", "Tropical Lagoon", "light", "#0891b2", "#059669", "#cffafe", "#ecfeff", "#ffffff", "#083344", "#a5f3fc", "gradient", undefined, "DM Sans"],
+    ["col-coral-reef", "Coral Reef", "light", "#e11d48", "#f97316", "#ffe4e6", "#fff1f2", "#ffffff", "#4c0519", "#fecdd3", "shadow", undefined, "Plus Jakarta Sans"],
+    ["col-synthwave", "Synthwave Neon", "dark", "#f472b6", "#22d3ee", "#2e1065", "#14072b", "#200d42", "#fdf4ff", "#4c1d95", "glass", undefined, "Sora"],
+    ["col-aurora-pop", "Aurora Vivid", "dark", "#34d399", "#a78bfa", "#132c3d", "#071421", "#0e2235", "#ecfeff", "#1e415e", "gradient", undefined, "Space Grotesk"],
   ]),
 ];
 
@@ -1270,7 +1341,7 @@ export function expandBusinessThemeChoice(
 }
 
 /**
- * Resolves a business's public theme supporting BOTH the 17 classic palettes AND all 74 Enterprise Theme Studio themes.
+ * Resolves a business's public theme supporting BOTH the 17 classic palettes AND all curated Enterprise Theme Studio themes.
  * Master Admin enforce wins; otherwise the business's own saved theme; otherwise platform default.
  */
 export function resolveBusinessThemeWithCatalog(raw: unknown): BusinessThemeChoice {

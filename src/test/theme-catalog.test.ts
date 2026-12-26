@@ -14,9 +14,9 @@ import {
 import { businessThemeHeadScripts } from "@/lib/theme";
 
 describe("Enterprise Global Theme Catalog", () => {
-  it("contains all 74 built-in themes across all 7 collections with unique IDs", () => {
-    expect(THEME_CATALOG.length).toBe(74);
-    expect(new Set(THEME_CATALOG.map((t) => t.id)).size).toBe(74);
+  it("contains all 120 built-in themes across all 7 collections with unique IDs", () => {
+    expect(THEME_CATALOG.length).toBe(120);
+    expect(new Set(THEME_CATALOG.map((t) => t.id)).size).toBe(120);
     for (const cat of THEME_CATEGORIES) {
       expect(THEME_CATALOG.filter((t) => t.category === cat.id).length).toBeGreaterThanOrEqual(10);
     }

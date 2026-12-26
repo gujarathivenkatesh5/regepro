@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * Shared Enterprise Theme Studio picker (all 74 curated themes across 7 collections).
+ * Shared Enterprise Theme Studio picker (all curated themes across 7 collections).
  * Used identically across Account/Admin Appearance, Master Admin Platform Policy, and Business/Review Page Theme settings.
  */
 export function EnterpriseThemePicker({

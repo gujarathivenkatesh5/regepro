@@ -174,7 +174,7 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
     const parentNow = inEffectParent(b, all);
     const area = [b.locality, b.city].filter(Boolean).join(", ") || [b.district, b.state].filter(Boolean).join(", ");
     return (
-      <li key={b.id} className="rounded-2xl border border-border bg-card p-4">
+      <li key={b.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
           <div className="min-w-0">
             <p className="truncate font-semibold">{b.display_name || b.name}</p>
@@ -209,13 +209,13 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
 
   const linksLocation = all.find((b) => b.id === linksFor) ?? null;
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
       <SectionCard
         title="Locations & Service Areas"
         description="Business locations are real places you work from. Service areas are places you serve without a branch there. Customers choose from these when they write a review."
         actions={<Button variant="hero" onClick={() => { setEditingId(null); setForm(EMPTY_LOCATION); }}><Plus /> Add Location</Button>}
       >
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 lg:grid-cols-4">
           <Stat label="Total locations" value={all.length} />
           <Stat label="Active locations" value={all.filter((b) => b.is_active).length} />
           <Stat label="Service areas" value={all.filter((b) => b.location_type === "service_area").length} />
@@ -224,18 +224,18 @@ export function LocationsTab({ businessId, embedded = false }: { businessId: str
         {data.usage?.max_branches != null && <p className="mt-3 text-xs text-muted-foreground">Your plan allows {data.usage.max_branches} branch-type location{data.usage.max_branches === 1 ? "" : "s"} ({branchUse.used} used). Service areas and online entries don't count.</p>}
         <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm">
           <Switch checked={data.business?.review_location_other ?? false} className="mt-0.5 shrink-0" onCheckedChange={(on) => void setOther(on)} aria-label="Let customers choose Not listed" />
-          <span className="min-w-0 leading-snug"><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
+          <span className="min-w-0 flex-1 leading-snug"><span className="font-medium">Let customers choose “Other location / not listed”</span><span className="block text-muted-foreground">They can add a short note. It is saved as the customer's own words and is never treated as one of your locations.</span></span>
         </label>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="grid gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
+        <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid min-w-0 gap-1.5"><Label htmlFor="loc-search">Search</Label><Input id="loc-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, city or type" /></div>
           <SimpleSelect id="loc-filter" label="Show" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "visible", label: "Shown to customers" }, { value: "hidden", label: "Hidden from customers" }]} />
           <SimpleSelect id="loc-sort" label="Sort by" value={sort} onChange={setSort} options={[{ value: "order", label: "Your order" }, { value: "name", label: "Name" }, { value: "type", label: "Type" }]} />
         </div>
 
         <h4 className="mt-6 flex items-center gap-2 font-semibold"><MapPin className="size-4" /> Business locations</h4>
-        {places.length ? <ul className="mt-3 grid gap-3 lg:grid-cols-2">{places.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">{all.length ? "No business location matches." : "No locations yet. Your review page keeps working without them."}</p>}
+        {places.length ? <ul className="mt-3 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">{places.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">{all.length ? "No business location matches." : "No locations yet. Your review page keeps working without them."}</p>}
         <h4 className="mt-6 flex items-center gap-2 font-semibold"><MapPinned className="size-4" /> Service areas</h4>
-        {areas.length ? <ul className="mt-3 grid gap-3 lg:grid-cols-2">{areas.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">No service areas{all.length ? " match" : " yet"}. Add one with the type “Service area”.</p>}
+        {areas.length ? <ul className="mt-3 grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">{areas.map(card)}</ul> : <p className="mt-2 text-sm text-muted-foreground">No service areas{all.length ? " match" : " yet"}. Add one with the type “Service area”.</p>}
       </SectionCard>
 
       <ReviewQrPanel businessId={businessId} businessName={data.business?.name ?? ""} setupCompleted={data.business?.setup_completed === true} openFor={qrFor} onOpened={() => setQrFor(null)} />

@@ -312,11 +312,11 @@ export function AiOnboardingPolicyPanel() {
   }
   return <SectionCard title="New business AI setup" description="New businesses see an AI-key step before business setup. Skipping marks AI as not set up; it never switches on platform AI by itself.">
     {isLoading ? <Loader2 className="animate-spin" /> : error || !data ? <div role="alert" className="alert-clear-error flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm"><span>{errorMessage(error)}</span><Button size="sm" variant="outline" onClick={() => void refetch()}>Retry</Button></div> : <div className="grid min-w-0 grid-cols-1 gap-3">
-      <div className="grid min-w-0 gap-1.5 sm:max-w-sm"><Label htmlFor="ai-onb-step">AI key step</Label>
-        <select id="ai-onb-step" className="h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2.5 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
-          <option value="required">Required — a tested key is needed before setup</option>
-          <option value="optional">Optional — owners may skip it</option>
-          <option value="off">Off — go straight to business setup</option>
+      <div className="grid min-w-0 gap-1.5 sm:max-w-md"><Label htmlFor="ai-onb-step">AI key step</Label>
+        <select id="ai-onb-step" className="min-h-9 w-full min-w-0 max-w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-sm" disabled={busy} value={data.step} onChange={(e) => void update({ step: e.target.value as "required" | "optional" | "off" })}>
+          <option value="required">Required — tested key needed</option>
+          <option value="optional">Optional — owners may skip</option>
+          <option value="off">Off — go straight to setup</option>
         </select></div>
       <label className="flex min-w-0 items-start gap-2.5 text-sm leading-snug"><Switch className="mt-0.5 shrink-0" checked={data.newBusinessByok} disabled={busy} onCheckedChange={(v) => void update({ newBusinessByok: v })} /><span className="min-w-0 flex-1 break-words">New businesses may add their own AI keys from the start</span></label>
       <p className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground">Existing businesses keep their current AI access. Change a single business in Access Control.</p>

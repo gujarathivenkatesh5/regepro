@@ -173,7 +173,7 @@ export function ReviewQrPanel({ businessId, businessName, setupCompleted, openFo
     const branch = data.branches.find((b) => b.id === c.location_id);
     const usable = c.kind === "main" || (!!branch && customerVisible({ ...branch, deleted_at: null, archived_at: null }));
     return (
-      <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border bg-card p-3 sm:flex">
+      <li key={c.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden rounded-xl border border-border bg-card p-3 sm:flex">
         <div className="min-w-0 sm:flex-1">
           <p className="truncate font-medium">{c.kind === "main" ? "Main Business QR" : c.label}</p>
           <p className="truncate text-xs text-muted-foreground">{c.kind === "main" ? "Opens your review page; customers choose a location when you have more than one." : `${qrTypeLabel(c.kind)} QR · chooses this ${c.kind === "service_area" ? "service area" : "location"} for the customer`}</p>
@@ -200,7 +200,7 @@ export function ReviewQrPanel({ businessId, businessName, setupCompleted, openFo
       </>}
     >
       {(!main || missing.length > 0) && <p role="status" className="mb-3 rounded-xl bg-warning/15 p-3 text-sm text-warning">{!main ? "Your Main Business QR hasn't been created yet. " : ""}{missing.length > 0 ? `${missing.length} location${missing.length === 1 ? " has" : "s have"} no QR yet. ` : ""}Press “Create missing QR codes”.</p>}
-      <ul className="grid gap-2">{main && row(main)}{locationCodes.map(row)}</ul>
+      <ul className="grid min-w-0 grid-cols-1 gap-2">{main && row(main)}{locationCodes.map(row)}</ul>
       {!locationCodes.length && <p className="mt-3 text-sm text-muted-foreground">Add a location or service area and it gets its own QR automatically.</p>}
       <p className="mt-3 text-xs text-muted-foreground">Staff, campaign and custom QR codes are in “Staff QR & invitations”.</p>
       <QrCodeDialog qr={data.codes.find((c) => c.id === openId) ?? null} businessName={businessName} onClose={() => setOpen(null)} onChanged={refresh} />
@@ -233,7 +233,7 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
       description="A link request is the QR address being opened, which also happens when a phone previews a link, so it is not proof of a person scanning. Sessions are counted once per customer visit that started a review. A reported submission is the customer's own word, not a verified published review."
       actions={<Button size="sm" variant="tile" disabled={report.isFetching} onClick={() => void report.refetch()}><RefreshCw /> Refresh</Button>}
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">
         <Stat label="QR link requests" value={r.totals.requests} /><Stat label="Review page visits from QR" value={r.totals.visits} hint="Page loads, including repeat visits" />
         <Stat label="Review sessions from QR" value={r.totals.qr_sessions} hint={`${r.totals.sessions} in total, including direct links`} /><Stat label="Reviews written" value={r.totals.generated} />
         <Stat label="Copied" value={r.totals.copied} /><Stat label="Opened a review platform" value={r.totals.opened} />
@@ -266,7 +266,7 @@ export function QrPerformancePanel({ businessId = null }: { businessId?: string 
         {!r.codes.length && <p className="mt-2 text-sm text-muted-foreground">No QR codes yet.</p>}
       </div>}
       {businessId && group !== "code" && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
-        <table className="w-full min-w-[560px] text-left text-sm">
+        <table className="w-full min-w-[560px] text-left text-sm [&_td]:px-3 [&_th]:px-3 [&_th]:whitespace-nowrap">
           <thead className="text-xs text-muted-foreground"><tr><th className="py-2">{group === "kind" ? "QR type" : group === "staff" ? "Staff member" : "Location"}</th><th>QR codes</th><th>Link requests</th><th>Sessions</th><th>Written</th><th>Opened platform</th><th>Reported submitted</th></tr></thead>
           <tbody>{grouped.map((g) => <tr key={g.key} className="border-t border-border"><td className="py-2 font-medium">{g.key}</td><td>{g.codes}</td><td>{g.requests}</td><td>{g.sessions}</td><td>{g.generated}</td><td>{g.opened}</td><td>{g.confirmed}</td></tr>)}</tbody>
         </table>

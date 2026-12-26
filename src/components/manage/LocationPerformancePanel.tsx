@@ -80,9 +80,9 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         <div className="grid min-w-0 content-start gap-1.5"><Label htmlFor="locrep-to">To</Label><Input id="locrep-to" type="date" className="w-full min-w-0" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
       <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border/60">
-        <table className="w-full min-w-[720px] tabular-nums text-sm">
+        <table className="w-full min-w-[780px] tabular-nums text-sm [&_td]:px-3 [&_th]:px-3 [&_th]:whitespace-nowrap">
           <caption className="sr-only">Review sessions by location</caption>
-          <thead><tr className="text-left text-muted-foreground"><th className="py-2">Location</th>{!businessId && <th>Business</th>}<th>Sessions</th><th>Generated</th><th>Copied</th><th>Platform opens</th><th>Reported submitted</th><th>Session conversion</th><th><span className="sr-only">Platforms</span></th></tr></thead>
+          <thead><tr className="border-b border-border bg-surface-alt/70 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground"><th className="py-2.5">Location</th>{!businessId && <th>Business</th>}<th>Sessions</th><th>Generated</th><th>Copied</th><th>Platform opens</th><th>Reported submitted</th><th>Session conversion</th><th><span className="sr-only">Platforms</span></th></tr></thead>
           <tbody>
             {rows.map((l) => {
               const id = `${l.business_id}:${l.key}`;
@@ -105,7 +105,7 @@ export function LocationPerformancePanel({ businessId = null }: { businessId?: s
         {!rows.length && <p className="py-3 text-sm text-muted-foreground">No review sessions recorded for this selection yet.</p>}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Session conversion = sessions where the customer reported submitting ÷ all sessions for that location. Sessions from before locations were set up appear under “No location recorded”.</p>
-      {!businessId && businesses.length > 0 && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[480px] tabular-nums text-sm"><caption className="mb-2 text-left font-semibold">Location use by business</caption><thead><tr className="text-left text-muted-foreground"><th>Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
+      {!businessId && businesses.length > 0 && <div className="mt-4 min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border/60"><table className="w-full min-w-[480px] tabular-nums text-sm [&_td]:px-3 [&_th]:px-3 [&_th]:whitespace-nowrap"><caption className="mb-2 px-3 pt-2 text-left font-semibold">Location use by business</caption><thead><tr className="border-b border-border bg-surface-alt/70 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground"><th className="py-2">Business</th><th>Locations</th><th>Service areas</th><th>Shown to customers</th></tr></thead><tbody>{businesses.map((b) => <tr key={b.business_id} className="border-t border-border"><td className="py-2">{b.business_name}</td><td>{b.locations}</td><td>{b.service_areas}</td><td>{b.visible}</td></tr>)}</tbody></table></div>}
     </SectionCard>
   );
 }

@@ -59,6 +59,9 @@ const KIND_FILTERS = [
   { value: "pack", label: "Visit packs" },
   { value: "voucher", label: "Personal vouchers" },
   { value: "account", label: "Balance & Memberships" },
+  { value: "spin", label: "Spin-to-Win" },
+  { value: "challenge", label: "Streak challenges" },
+  { value: "gift", label: "Gifts & Prizes" },
 ] as const;
 
 const STATUS_FILTERS = [
@@ -328,7 +331,7 @@ export function WalletManagementPanel({
           )}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
           {(
             [
               ["Total wallets", s?.total],
@@ -336,9 +339,11 @@ export function WalletManagementPanel({
               ["Visit packs", s?.packs],
               ["Vouchers", s?.vouchers],
               ["Balance cards", s?.accounts],
+              ["Spin passes", s?.spin],
+              ["Challenges", s?.challenge],
+              ["Gifts / Prizes", s?.gifts],
               ["On hold", s?.frozen],
               ["In Wallet app", s?.in_wallet],
-              ["Inactive / Revoked", s?.inactive],
             ] as const
           ).map(([label, v]) => (
             <div key={label} className="rounded-xl border border-border p-3">
@@ -522,15 +527,17 @@ export function WalletManagementPanel({
                   </Button>
                   {canManage && (
                     <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        title={r.frozen ? "Activate / Release hold" : "Put on hold"}
-                        aria-label={r.frozen ? `Activate ${r.code}` : `Hold ${r.code}`}
-                        onClick={() => void quickHold(r, !r.frozen)}
-                      >
-                        {r.frozen ? <Unlock className="size-4" /> : <Lock className="size-4" />}
-                      </Button>
+                      {r.kind !== "gift" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title={r.frozen ? "Activate / Release hold" : "Put on hold"}
+                          aria-label={r.frozen ? `Activate ${r.code}` : `Hold ${r.code}`}
+                          onClick={() => void quickHold(r, !r.frozen)}
+                        >
+                          {r.frozen ? <Unlock className="size-4" /> : <Lock className="size-4" />}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1190,28 +1197,72 @@ function WalletDetailDialogBody({
             </div>
           </>
         )}
-        <div>
-          <dt className="text-xs text-muted-foreground">Public card link</dt>
-          <dd>
-            <a
-              href={data.url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary underline"
-            >
-              Open <ExternalLink className="size-3" />
-            </a>
-          </dd>
-        </div>
+        {kind === "spin" && (
+          <>
+            <div>
+              <dt className="text-xs text-muted-foreground">Visits balance</dt>
+              <dd className="font-medium">
+                {String(r["visits_balance"] ?? 0)} / {String(data.program?.["visits_per_spin"] ?? "?")}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Total spins</dt>
+              <dd className="font-medium">{String(r["total_spins"] ?? 0)}</dd>
+            </div>
+          </>
+        )}
+        {kind === "challenge" && (
+          <>
+            <div>
+              <dt className="text-xs text-muted-foreground">Streak balance</dt>
+              <dd className="font-medium">
+                {String(r["balance"] ?? 0)} / {String(data.program?.["days"] ?? "?")} days
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Completed</dt>
+              <dd className="font-medium">{String(r["completed_count"] ?? 0)}</dd>
+            </div>
+          </>
+        )}
+        {kind === "gift" && (
+          <>
+            <div>
+              <dt className="text-xs text-muted-foreground">Gift / Prize</dt>
+              <dd className="font-medium">{String(r["title"] ?? "—")}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Status</dt>
+              <dd className="font-medium">{r["redeemed_at"] ? `Collected ${when(String(r["redeemed_at"]))}` : "Ready"}</dd>
+            </div>
+          </>
+        )}
+        {data.url && (
+          <div>
+            <dt className="text-xs text-muted-foreground">Public card link</dt>
+            <dd>
+              <a
+                href={data.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary underline"
+              >
+                Open <ExternalLink className="size-3" />
+              </a>
+            </dd>
+          </div>
+        )}
       </dl>
 
       {allowManage ? (
         <div className="grid gap-3 rounded-xl border border-border p-3">
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={startEdit}>
-              Edit / Manage
-            </Button>
-            {data.frozen ? (
+            {kind !== "spin" && kind !== "challenge" && kind !== "gift" && (
+              <Button size="sm" variant="outline" onClick={startEdit}>
+                Edit / Manage
+              </Button>
+            )}
+            {kind !== "gift" && (data.frozen ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1234,7 +1285,7 @@ function WalletDetailDialogBody({
               >
                 <Lock className="size-3.5" /> Put on hold
               </Button>
-            )}
+            ))}
             {kind === "card" && data.in_wallet && (
               <Button
                 size="sm"

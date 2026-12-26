@@ -4,13 +4,16 @@
  * Tests: src/test/wallet-admin.test.ts.
  */
 
-export type WalletKind = "card" | "pack" | "voucher" | "account";
+export type WalletKind = "card" | "pack" | "voucher" | "account" | "spin" | "challenge" | "gift";
 
 export const WALLET_KIND_LABEL: Record<WalletKind, string> = {
   card: "Stamp card",
   pack: "Visit pack",
   voucher: "Personal voucher",
   account: "Balance / Membership",
+  spin: "Spin-to-Win",
+  challenge: "Streak challenge",
+  gift: "Gift / Prize",
 };
 
 /** What each card history entry is called, for owners, admins and customers. Admin reasons are never sent to customers. */

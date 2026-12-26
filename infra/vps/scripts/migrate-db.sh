@@ -280,6 +280,10 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/36-view-ser
   echo "[migrate] Applying service_role SELECT grants on summary views..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/36-view-service-role-grants.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/37-service-role-trigger-and-helper-grants.sql" ]]; then
+  echo "[migrate] Applying service_role EXECUTE grants on trigger & loyalty helper functions..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/37-service-role-trigger-and-helper-grants.sql" >/dev/null
+fi
 if [[ "${DRY_RUN}" == "false" ]]; then
   echo "[migrate] Reloading PostgREST schema cache..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';" >/dev/null || true

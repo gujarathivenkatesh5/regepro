@@ -8,7 +8,7 @@ import { readAllPages } from "./complete-read";
 import { maskPhone, type WalletKind } from "./wallet-admin";
 import type { UntypedDbClient } from "./untyped-db";
 
-const walletKindSchema = z.enum(["card", "pack", "voucher", "account"]);
+const walletKindSchema = z.enum(["card", "pack", "voucher", "account", "spin", "challenge", "gift"]);
 const uuid = z.string().uuid();
 const bizId = z.string().regex(BUSINESS_ID_RE);
 
@@ -114,7 +114,13 @@ async function resolveItemBusiness(
         ? "loyalty_visit_packs"
         : kind === "voucher"
           ? "customer_vouchers"
-          : "loyalty_accounts";
+          : kind === "spin"
+            ? "loyalty_spin_cards"
+            : kind === "challenge"
+              ? "loyalty_challenge_cards"
+              : kind === "gift"
+                ? "loyalty_gifts"
+                : "loyalty_accounts";
   const r = await db.from<{ business_id: string }>(table).select("business_id").eq("id", id).maybeSingle();
   if (r.error) throw new Error(r.error.message);
   return r.data?.business_id ?? null;
@@ -183,6 +189,9 @@ export type UnifiedWalletSummary = {
   packs: number;
   vouchers: number;
   accounts: number;
+  spin: number;
+  challenge: number;
+  gifts: number;
   frozen: number;
   in_wallet: number;
   inactive: number;
@@ -194,7 +203,7 @@ export const listAllWallets = createServerFn({ method: "POST" })
     z
       .object({
         businessId: bizId.optional(),
-        kind: z.enum(["all", "card", "pack", "voucher", "account"]).default("all"),
+        kind: z.enum(["all", "card", "pack", "voucher", "account", "spin", "challenge", "gift"]).default("all"),
         status: z
           .enum(["all", "active", "frozen", "inactive", "expired", "in_wallet", "reward_ready"])
           .default("all"),
@@ -237,6 +246,9 @@ export const listAllWallets = createServerFn({ method: "POST" })
               packs: 0,
               vouchers: 0,
               accounts: 0,
+              spin: 0,
+              challenge: 0,
+              gifts: 0,
               frozen: 0,
               in_wallet: 0,
               inactive: 0,
@@ -325,8 +337,65 @@ export const listAllWallets = createServerFn({ method: "POST" })
         updated_at: string;
       };
 
-      const [bizRows, progRows, custRows, cards, packs, vouchers, accounts, pointsRows, packPass, vchPass, accPass] =
-        await Promise.all([
+      type SpinProgRow = { id: string; name: string; visits_per_spin: number };
+      type SpinCardRow = {
+        id: string;
+        business_id: string;
+        program_id: string;
+        code: string;
+        customer_name: string;
+        phone_key: string;
+        visits_balance: number;
+        total_spins: number;
+        last_visit_at: string | null;
+        frozen: boolean;
+        created_at: string;
+      };
+      type ChalProgRow = { id: string; name: string; days: number };
+      type ChalCardRow = {
+        id: string;
+        business_id: string;
+        program_id: string;
+        code: string;
+        customer_name: string;
+        phone_key: string;
+        balance: number;
+        completed_count: number;
+        last_check_in_at: string | null;
+        frozen: boolean;
+        created_at: string;
+      };
+      type GiftRow = {
+        id: string;
+        business_id: string;
+        card_kind: string;
+        card_code: string;
+        customer_name: string;
+        title: string;
+        source: string;
+        expires_at: string;
+        redeemed_at: string | null;
+        created_at: string;
+      };
+
+      const [
+        bizRows,
+        progRows,
+        custRows,
+        cards,
+        packs,
+        vouchers,
+        accounts,
+        pointsRows,
+        packPass,
+        vchPass,
+        accPass,
+        spinProgs,
+        spinCards,
+        chalProgs,
+        chalCards,
+        gifts,
+      ] = await Promise.all([
           targetBusinessIds
             ? db
                 .from<BizRow>("businesses")
@@ -419,6 +488,40 @@ export const listAllWallets = createServerFn({ method: "POST" })
               .order("account_id")
               .range(a, b),
           ),
+          readAllPages<SpinProgRow>((a, b) =>
+            scopeEq(
+              db.from<SpinProgRow>("loyalty_spin_programs").select("id,name,visits_per_spin").order("id"),
+            ).range(a, b),
+          ).catch(() => [] as SpinProgRow[]),
+          readAllPages<SpinCardRow>((a, b) =>
+            scopeEq(
+              db
+                .from<SpinCardRow>("loyalty_spin_cards")
+                .select("id,business_id,program_id,code,customer_name,phone_key,visits_balance,total_spins,last_visit_at,frozen,created_at")
+                .order("id"),
+            ).range(a, b),
+          ).catch(() => [] as SpinCardRow[]),
+          readAllPages<ChalProgRow>((a, b) =>
+            scopeEq(
+              db.from<ChalProgRow>("loyalty_challenge_programs").select("id,name,days").order("id"),
+            ).range(a, b),
+          ).catch(() => [] as ChalProgRow[]),
+          readAllPages<ChalCardRow>((a, b) =>
+            scopeEq(
+              db
+                .from<ChalCardRow>("loyalty_challenge_cards")
+                .select("id,business_id,program_id,code,customer_name,phone_key,balance,completed_count,last_check_in_at,frozen,created_at")
+                .order("id"),
+            ).range(a, b),
+          ).catch(() => [] as ChalCardRow[]),
+          readAllPages<GiftRow>((a, b) =>
+            scopeEq(
+              db
+                .from<GiftRow>("loyalty_gifts")
+                .select("id,business_id,card_kind,card_code,customer_name,title,source,expires_at,redeemed_at,created_at")
+                .order("id"),
+            ).range(a, b),
+          ).catch(() => [] as GiftRow[]),
         ]);
 
       const bizMap = new Map(bizRows.map((b) => [b.id, b]));
@@ -428,6 +531,8 @@ export const listAllWallets = createServerFn({ method: "POST" })
       const packPassSet = new Set(packPass.map((p) => p.pack_id));
       const vchPassSet = new Set(vchPass.map((p) => p.voucher_id));
       const accPassSet = new Set(accPass.map((p) => p.account_id));
+      const spinProgMap = new Map(spinProgs.map((p) => [p.id, p]));
+      const chalProgMap = new Map(chalProgs.map((p) => [p.id, p]));
 
       const now = Date.now();
       const all: UnifiedWalletRow[] = [];
@@ -591,12 +696,97 @@ export const listAllWallets = createServerFn({ method: "POST" })
         });
       }
 
+      for (const s of spinCards) {
+        const b = bizMap.get(s.business_id);
+        const p = spinProgMap.get(s.program_id);
+        all.push({
+          kind: "spin",
+          id: s.id,
+          business_id: s.business_id,
+          bid: b?.bid ?? null,
+          business_name: b?.name ?? s.business_id,
+          program_name: p?.name ?? "Spin-to-Win",
+          name: s.customer_name,
+          phone_masked: maskPhone(s.phone_key),
+          code: s.code,
+          balance_label: `${s.visits_balance}/${p?.visits_per_spin ?? "?"} visits · ${s.total_spins} spins`,
+          raw_status: s.frozen ? "frozen" : "active",
+          status_label: s.frozen ? "On hold" : "Active",
+          frozen: s.frozen,
+          frozen_scope: null,
+          in_wallet: false,
+          reward_ready: !!p && s.visits_balance >= p.visits_per_spin,
+          expires_at: null,
+          created_at: s.created_at,
+          sort_at: s.last_visit_at ?? s.created_at,
+          url: `/spin/${s.code}`,
+        });
+      }
+
+      for (const ch of chalCards) {
+        const b = bizMap.get(ch.business_id);
+        const p = chalProgMap.get(ch.program_id);
+        all.push({
+          kind: "challenge",
+          id: ch.id,
+          business_id: ch.business_id,
+          bid: b?.bid ?? null,
+          business_name: b?.name ?? ch.business_id,
+          program_name: p?.name ?? "Challenge",
+          name: ch.customer_name,
+          phone_masked: maskPhone(ch.phone_key),
+          code: ch.code,
+          balance_label: `${ch.balance}/${p?.days ?? "?"} days · ${ch.completed_count} done`,
+          raw_status: ch.frozen ? "frozen" : "active",
+          status_label: ch.frozen ? "On hold" : "Active",
+          frozen: ch.frozen,
+          frozen_scope: null,
+          in_wallet: false,
+          reward_ready: !!p && ch.balance >= p.days,
+          expires_at: null,
+          created_at: ch.created_at,
+          sort_at: ch.last_check_in_at ?? ch.created_at,
+          url: `/challenge/${ch.code}`,
+        });
+      }
+
+      for (const g of gifts) {
+        const b = bizMap.get(g.business_id);
+        const expired = !!g.expires_at && new Date(g.expires_at).getTime() <= now;
+        const used = !!g.redeemed_at;
+        all.push({
+          kind: "gift",
+          id: g.id,
+          business_id: g.business_id,
+          bid: b?.bid ?? null,
+          business_name: b?.name ?? g.business_id,
+          program_name: `${g.card_kind} · ${g.source.replace(/_/g, " ")}`,
+          name: g.customer_name || "Customer gift",
+          phone_masked: "",
+          code: g.card_code,
+          balance_label: g.title,
+          raw_status: used ? "revoked" : "active",
+          status_label: used ? "Collected" : expired ? "Expired" : "Ready",
+          frozen: false,
+          frozen_scope: null,
+          in_wallet: false,
+          reward_ready: !used && !expired,
+          expires_at: g.expires_at,
+          created_at: g.created_at,
+          sort_at: g.redeemed_at ?? g.created_at,
+          url: "",
+        });
+      }
+
       const summary: UnifiedWalletSummary = {
         total: all.length,
         cards: cards.length,
         packs: packs.length,
         vouchers: vouchers.length,
         accounts: accounts.length,
+        spin: spinCards.length,
+        challenge: chalCards.length,
+        gifts: gifts.length,
         frozen: all.filter((r) => r.frozen).length,
         in_wallet: all.filter((r) => r.in_wallet).length,
         inactive: all.filter((r) => r.raw_status === "revoked" || r.raw_status === "refunded").length,
@@ -608,6 +798,8 @@ export const listAllWallets = createServerFn({ method: "POST" })
       for (const c of cards) phoneLookup.set(`card:${c.id}`, phoneKeyOf(c.phone));
       for (const k of packs) phoneLookup.set(`pack:${k.id}`, phoneKeyOf(k.phone));
       for (const v of vouchers) phoneLookup.set(`voucher:${v.id}`, phoneKeyOf(v.phone));
+      for (const s of spinCards) phoneLookup.set(`spin:${s.id}`, phoneKeyOf(s.phone_key));
+      for (const ch of chalCards) phoneLookup.set(`challenge:${ch.id}`, phoneKeyOf(ch.phone_key));
       for (const a of accounts) {
         const c = a.customer_id ? custMap.get(a.customer_id) : undefined;
         phoneLookup.set(`account:${a.id}`, c ? phoneKeyOf(c.phone) : "");
@@ -881,6 +1073,39 @@ export const getWalletItemDetail = createServerFn({ method: "POST" })
         note: String(e["note"] ?? ""),
         created_at: String(e["created_at"]),
       }));
+    } else if (data.kind === "spin") {
+      const sRes = await db.from<Record<string, unknown>>("loyalty_spin_cards").select("*").eq("id", data.id).single();
+      if (sRes.error || !sRes.data) throw new Error("wallet_item_not_found");
+      raw = sRes.data;
+      const pRes = await db
+        .from<Record<string, unknown>>("loyalty_spin_programs")
+        .select("*")
+        .eq("id", String(raw["program_id"]))
+        .maybeSingle();
+      program = pRes.data ?? null;
+      programName = String(program?.["name"] ?? "Spin-to-Win");
+      code = String(raw["code"]);
+      url = `/spin/${code}`;
+    } else if (data.kind === "challenge") {
+      const chRes = await db.from<Record<string, unknown>>("loyalty_challenge_cards").select("*").eq("id", data.id).single();
+      if (chRes.error || !chRes.data) throw new Error("wallet_item_not_found");
+      raw = chRes.data;
+      const pRes = await db
+        .from<Record<string, unknown>>("loyalty_challenge_programs")
+        .select("*")
+        .eq("id", String(raw["program_id"]))
+        .maybeSingle();
+      program = pRes.data ?? null;
+      programName = String(program?.["name"] ?? "Streak challenge");
+      code = String(raw["code"]);
+      url = `/challenge/${code}`;
+    } else if (data.kind === "gift") {
+      const gRes = await db.from<Record<string, unknown>>("loyalty_gifts").select("*").eq("id", data.id).single();
+      if (gRes.error || !gRes.data) throw new Error("wallet_item_not_found");
+      raw = gRes.data;
+      programName = String(raw["title"] ?? "Gift / Prize");
+      code = String(raw["card_code"]);
+      url = "";
     } else {
       const [aRes, eRes, aPass] = await Promise.all([
         db.from<Record<string, unknown>>("loyalty_accounts").select("*").eq("id", data.id).single(),
@@ -952,7 +1177,7 @@ export const getWalletItemDetail = createServerFn({ method: "POST" })
       events,
       program: program ? toScalarRecord(program) : null,
       in_wallet: inWallet,
-      frozen: !!raw["frozen_at"],
+      frozen: !!raw["frozen_at"] || raw["frozen"] === true,
       frozen_scope: raw["frozen_scope"] ? String(raw["frozen_scope"]) : null,
       frozen_reason: raw["frozen_reason"] ? String(raw["frozen_reason"]) : null,
       frozen_at: raw["frozen_at"] ? String(raw["frozen_at"]) : null,
@@ -1002,6 +1227,9 @@ export const createWalletItem = createServerFn({ method: "POST" })
     const pkey = phoneKeyOf(data.phone);
     if (pkey.length < 8) throw new Error("Enter a valid mobile number.");
     const expiresIso = data.expiresAt ? new Date(data.expiresAt).toISOString() : null;
+    if (data.kind === "spin" || data.kind === "challenge" || data.kind === "gift") {
+      throw new Error("Manage Spin, Challenge, and Gift items directly inside Stamp & Pass Suite.");
+    }
     const customerId = await findOrCreateCustomer(db, data.businessId, data.name, data.phone);
     const code = makeCode(8);
 
@@ -1260,6 +1488,9 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       }
     };
 
+    if (data.kind === "spin" || data.kind === "challenge" || data.kind === "gift") {
+      throw new Error("Edit Spin, Challenge, and Gift items directly inside Stamp & Pass Suite.");
+    }
     const p = data.patch;
     const updates: Record<string, unknown> = {};
     if (data.kind === "card") {
@@ -1456,6 +1687,24 @@ export const setWalletItemHold = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    if (data.kind === "gift") throw new Error("Gifts cannot be put on hold; delete them instead.");
+    if (data.kind === "spin" || data.kind === "challenge") {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const db = supabaseAdmin as unknown as UntypedDbClient;
+      const itemBiz = await resolveItemBusiness(db, data.kind, data.id);
+      if (!itemBiz) throw new Error("wallet_item_not_found");
+      await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+      const tbl = data.kind === "spin" ? "loyalty_spin_cards" : "loyalty_challenge_cards";
+      const u = await db.from(tbl).update({ frozen: data.hold, updated_at: new Date().toISOString() }).eq("id", data.id);
+      if (u.error) throw new Error(u.error.message);
+      await db.from("audit_logs").insert({
+        actor_id: context.userId,
+        business_id: itemBiz,
+        action: `wallet.${data.kind}_${data.hold ? "held" : "activated"}`,
+        details: { id: data.id, reason: data.reason },
+      });
+      return { frozen: data.hold, kind: data.kind, id: data.id };
+    }
     const client = context.supabase as RpcClient;
     // Call directly on authenticated client receiver so auth.uid() enforces Master Admin / Owner scope in SQL.
     const r = await client.rpc("wallet_set_hold", {
@@ -1513,6 +1762,29 @@ export const deleteWalletItem = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    if (data.kind === "spin" || data.kind === "challenge" || data.kind === "gift") {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const db = supabaseAdmin as unknown as UntypedDbClient;
+      const itemBiz = await resolveItemBusiness(db, data.kind, data.id);
+      if (!itemBiz) throw new Error("wallet_item_not_found");
+      await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+      const tbl =
+        data.kind === "spin"
+          ? "loyalty_spin_cards"
+          : data.kind === "challenge"
+            ? "loyalty_challenge_cards"
+            : "loyalty_gifts";
+      const snap = await db.from<Record<string, unknown>>(tbl).select("*").eq("id", data.id).maybeSingle();
+      const del = await db.from(tbl).delete().eq("id", data.id);
+      if (del.error) throw new Error(del.error.message);
+      await db.from("audit_logs").insert({
+        actor_id: context.userId,
+        business_id: itemBiz,
+        action: `wallet.${data.kind}_deleted`,
+        details: { id: data.id, snapshot: snap.data ?? null, reason: data.reason },
+      });
+      return { deleted: true, kind: data.kind, id: data.id };
+    }
     const client = context.supabase as RpcClient;
     // Call directly on authenticated client receiver so auth.uid() enforces Master Admin / Owner scope in SQL.
     const r = await client.rpc("admin_or_owner_wallet_delete", {
@@ -1541,6 +1813,55 @@ export const bulkWalletAction = createServerFn({ method: "POST" })
     let failed = 0;
     const errors: string[] = [];
     for (const item of data.items) {
+      if (item.kind === "spin" || item.kind === "challenge" || item.kind === "gift") {
+        try {
+          if (data.action === "delete") {
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            const db = supabaseAdmin as unknown as UntypedDbClient;
+            const itemBiz = await resolveItemBusiness(db, item.kind, item.id);
+            if (!itemBiz) throw new Error("wallet_item_not_found");
+            await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+            const tbl =
+              item.kind === "spin"
+                ? "loyalty_spin_cards"
+                : item.kind === "challenge"
+                  ? "loyalty_challenge_cards"
+                  : "loyalty_gifts";
+            const del = await db.from(tbl).delete().eq("id", item.id);
+            if (del.error) throw new Error(del.error.message);
+            await db.from("audit_logs").insert({
+              actor_id: context.userId,
+              business_id: itemBiz,
+              action: `wallet.${item.kind}_deleted`,
+              details: { id: item.id, reason: data.reason },
+            });
+          } else {
+            if (item.kind === "gift") throw new Error("Gifts cannot be put on hold.");
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            const db = supabaseAdmin as unknown as UntypedDbClient;
+            const itemBiz = await resolveItemBusiness(db, item.kind, item.id);
+            if (!itemBiz) throw new Error("wallet_item_not_found");
+            await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+            const tbl = item.kind === "spin" ? "loyalty_spin_cards" : "loyalty_challenge_cards";
+            const u = await db
+              .from(tbl)
+              .update({ frozen: data.action === "hold", updated_at: new Date().toISOString() })
+              .eq("id", item.id);
+            if (u.error) throw new Error(u.error.message);
+            await db.from("audit_logs").insert({
+              actor_id: context.userId,
+              business_id: itemBiz,
+              action: `wallet.${item.kind}_${data.action === "hold" ? "held" : "activated"}`,
+              details: { id: item.id, reason: data.reason },
+            });
+          }
+          ok += 1;
+        } catch (err) {
+          failed += 1;
+          if (errors.length < 3) errors.push(err instanceof Error ? err.message : String(err));
+        }
+        continue;
+      }
       const r =
         data.action === "delete"
           ? await client.rpc("admin_or_owner_wallet_delete", {

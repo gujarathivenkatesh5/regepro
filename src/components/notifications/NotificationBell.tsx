@@ -51,19 +51,19 @@ export function NotificationBell({ userId }: { userId: string }) {
           {unread > 0 && <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground tabular-nums">{unread > 99 ? "99+" : unread}</span>}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
+      <PopoverContent align="end" className="z-50 w-[22rem] max-w-[calc(100vw-2rem)] border border-border bg-card p-0 text-card-foreground shadow-xl">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <p className="text-sm font-medium">{settings ? "Notification settings" : "Notifications"}</p>
           <div className="flex items-center gap-1">
-            {!settings && <Button size="icon" variant="ghost" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
-            {!settings && <Button size="icon" variant="ghost" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
-            {!settings && <Button size="icon" variant="ghost" title="Clear read notifications" aria-label="Clear read notifications" onClick={clearRead}><Trash2 /></Button>}
+            {!settings && <Button size="icon" variant="ghost" title="Refresh" aria-label="Refresh notifications" onClick={() => void reload()}><RefreshCw /></Button>}
+            {!settings && <Button size="icon" variant="ghost" title="Mark all read" aria-label="Mark all as read" disabled={!unread} onClick={markAll}><CheckCheck /></Button>}
+            {!settings && <Button size="icon" variant="ghost" title="Clear read notifications" aria-label="Clear read notifications" disabled={!data.some((n) => !!n.read_at)} onClick={clearRead}><Trash2 /></Button>}
             {!settings && data.length > 0 && (
               <Button size="sm" variant={confirmClear ? "destructive" : "ghost"} className="h-8 px-2 text-xs" onClick={clearAll}>
                 {confirmClear ? "Confirm?" : "Clear all"}
               </Button>
             )}
-            <Button size="icon" variant="ghost" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
+            <Button size="icon" variant="ghost" title="Notification settings" aria-label="Notification settings" onClick={() => setSettings(!settings)}><Settings2 /></Button>
           </div>
         </div>
         {(settings ? prefs.error : error || unreadQuery.error) ? <div role="alert" className="space-y-2 p-4"><p className="text-sm text-destructive">Notifications could not be loaded.</p><Button variant="outline" size="sm" onClick={() => void (settings ? prefs.refetch() : Promise.all([refetch(), unreadQuery.refetch()]))}>Retry</Button></div> : (settings ? prefs.isLoading : isLoading) ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : settings ? (

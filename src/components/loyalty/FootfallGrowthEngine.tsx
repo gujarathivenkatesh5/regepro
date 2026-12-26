@@ -692,7 +692,7 @@ export function FootfallGrowthEngine({
     }
   }
 
-  async function triggerTestWebPush(opts?: { title?: string; body?: string }) {
+  async function triggerTestWebPush(opts?: { title?: string; body?: string; offer?: string; branchId?: string | null }) {
     setPushBusy(true);
     setPushMessage(null);
     try {
@@ -700,6 +700,8 @@ export function FootfallGrowthEngine({
         data: {
           businessId,
           customerId: pushTargetCustomerId || null,
+          branchId: opts?.branchId || null,
+          ...(opts?.offer ? { offer: opts.offer } : {}),
           title: opts?.title || "ReviewGeniePro test alert",
           body: opts?.body || "Web Push notifications are active and delivering cleanly.",
           url: `/manage/${businessId}?tab=loyalty`,
@@ -1152,6 +1154,8 @@ export function FootfallGrowthEngine({
                   void triggerTestWebPush({
                     title: campForm.offerTitle || campForm.name || "Campaign test",
                     body: campForm.messageBody || "Test alert to your header bell and Web Push device.",
+                    offer: campForm.offerTitle || campForm.name,
+                    branchId: campForm.branchId || null,
                   })
                 }
               >
@@ -1258,6 +1262,8 @@ export function FootfallGrowthEngine({
                         void triggerTestWebPush({
                           title: c.offer_title || c.name,
                           body: c.message_body || "Campaign preview notification",
+                          offer: c.offer_title || c.name,
+                          branchId: c.branch_id ?? null,
                         })
                       }
                     >

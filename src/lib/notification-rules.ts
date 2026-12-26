@@ -12,6 +12,8 @@ export const NOTIFICATION_KINDS = [
   { kind: "ticket", label: "Support tickets" },
   { kind: "order", label: "Shop orders" },
   { kind: "stock", label: "Low stock" },
+  { kind: "loyalty_campaign", label: "Loyalty & footfall campaigns" },
+  { kind: "web_push_test", label: "Web Push & notification tests" },
   { kind: "automation", label: "Automation alerts (incl. overdue invoices)" },
 ] as const;
 

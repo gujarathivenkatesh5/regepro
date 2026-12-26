@@ -1376,12 +1376,14 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
       .object({
         businessId: bizId,
         customerId: uuid.nullable().optional(),
+        branchId: uuid.nullable().optional(),
+        offer: z.string().trim().max(120).optional(),
         title: z.string().trim().min(1).max(120).default("ReviewGeniePro test alert"),
         body: z
           .string()
           .trim()
           .min(1)
-          .max(240)
+          .max(500)
           .default("Web Push is working properly on this device."),
         url: z.string().trim().max(300).optional(),
       })
@@ -1395,6 +1397,39 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
         ? data.url
         : `/manage/${data.businessId}?tab=loyalty`;
 
+    // Resolve template placeholders ({{customer_name}}, {{business_name}}, {{branch_name}}, {{offer}})
+    const [bizRes, branchRes, custRes] = await Promise.all([
+      db.from<{ name: string }>("businesses").select("name").eq("id", data.businessId).maybeSingle(),
+      data.branchId
+        ? db
+            .from<{ name: string }>("branches")
+            .select("name")
+            .eq("id", data.branchId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      data.customerId
+        ? db
+            .from<{ name: string }>("customers")
+            .select("name")
+            .eq("id", data.customerId)
+            .eq("business_id", data.businessId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const businessName = bizRes.data?.name || "Our Store";
+    const branchName = branchRes.data?.name || businessName;
+    const customerName = custRes.data?.name || "Valued customer";
+    const offerText = data.offer?.trim() || data.title;
+    const vars = {
+      customer_name: customerName,
+      business_name: businessName,
+      branch_name: branchName,
+      offer: offerText,
+    };
+    const renderedTitle = renderTemplate(data.title, vars).slice(0, 200);
+    const renderedBody = renderTemplate(data.body, vars).slice(0, 1000);
+
     // Always deliver to the signed-in owner/manager's header notification bell too.
     let inAppSent = false;
     try {
@@ -1402,8 +1437,8 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
         user_id: context.userId,
         business_id: data.businessId,
         kind: "web_push_test",
-        title: data.title.slice(0, 200),
-        body: data.body.slice(0, 1000),
+        title: renderedTitle,
+        body: renderedBody,
         link: safeUrl,
       });
       if (!bellRes.error) inAppSent = true;
@@ -1452,8 +1487,8 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
     let lastError: string | null = null;
     for (const sub of subs) {
       const res = await sendWebPushNotification(sub, {
-        title: data.title,
-        body: data.body,
+        title: renderedTitle,
+        body: renderedBody,
         url: safeUrl,
         tag: "reviewgeniepro-test-push",
       });
@@ -1479,8 +1514,8 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
       channel: "web_push",
       category: "transactional",
       recipient: `${subs.length} device(s)`,
-      subject: data.title,
-      body: data.body,
+      subject: renderedTitle,
+      body: renderedBody,
       status: sent > 0 ? "sent" : "failed",
       provider_error: sent > 0 ? null : lastError,
     });

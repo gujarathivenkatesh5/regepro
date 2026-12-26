@@ -244,12 +244,85 @@ export function chipDisplayStatus(c: { status: ChipStatus; writable: boolean; bu
   return out;
 }
 
-export function canWriteChip(c: { status: ChipStatus }): boolean {
-  return c.status !== "locked";
+export function canWriteChip(c: { status: ChipStatus; writable?: boolean }): boolean {
+  return c.status !== "locked" && c.writable !== false;
+}
+
+export function canSoftLockChip(c: { status: ChipStatus; writable?: boolean }): boolean {
+  return c.status !== "locked" && c.writable !== false;
+}
+
+export function canUnlockChip(c: { status: ChipStatus; writable?: boolean }): boolean {
+  return c.status !== "locked" && c.writable === false;
+}
+
+export function canEraseChip(c: { status: ChipStatus; writable?: boolean }): boolean {
+  return c.status !== "locked" && c.writable !== false;
 }
 
 export function canLockChip(c: { status: ChipStatus }): boolean {
   return c.status === "verified";
+}
+
+export type NfcPayloadKind = "url" | "text" | "phone" | "whatsapp" | "email" | "sms" | "vcard";
+
+/** Builds a clean NDEF record array for any common mobile NFC payload (URL, text, tel, WhatsApp, email, SMS, vCard). */
+export function buildNdefPayload(input: {
+  kind: NfcPayloadKind;
+  value: string;
+  label?: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+  org?: string;
+  website?: string;
+}): Array<{ recordType: "url" | "text" | "mime"; mediaType?: string; data: string }> {
+  const v = input.value.trim();
+  const label = (input.label ?? "").trim();
+  const records: Array<{ recordType: "url" | "text" | "mime"; mediaType?: string; data: string }> = [];
+
+  if (input.kind === "text") {
+    if (!v) throw new Error("Enter the text message to write.");
+    return [{ recordType: "text", data: v }];
+  }
+  if (input.kind === "phone") {
+    const clean = v.replace(/[^\d+]/g, "");
+    if (clean.replace(/\D/g, "").length < 6) throw new Error("Enter a valid phone number.");
+    records.push({ recordType: "url", data: `tel:${clean}` });
+  } else if (input.kind === "whatsapp") {
+    const digits = v.replace(/\D/g, "");
+    if (digits.length < 8) throw new Error("Enter a valid WhatsApp number with country code.");
+    const msg = label ? `?text=${encodeURIComponent(label)}` : "";
+    return [{ recordType: "url", data: `https://wa.me/${digits}${msg}` }];
+  } else if (input.kind === "email") {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new Error("Enter a valid email address.");
+    const subj = label ? `?subject=${encodeURIComponent(label)}` : "";
+    return [{ recordType: "url", data: `mailto:${v}${subj}` }];
+  } else if (input.kind === "sms") {
+    const clean = v.replace(/[^\d+]/g, "");
+    if (clean.replace(/\D/g, "").length < 6) throw new Error("Enter a valid mobile number.");
+    const body = label ? `?body=${encodeURIComponent(label)}` : "";
+    return [{ recordType: "url", data: `sms:${clean}${body}` }];
+  } else if (input.kind === "vcard") {
+    const name = (input.name ?? v).trim();
+    if (!name) throw new Error("Enter a contact name for the vCard.");
+    const lines = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `FN:${name}`,
+      ...(input.org?.trim() ? [`ORG:${input.org.trim()}`] : []),
+      ...(input.phone?.trim() ? [`TEL:${input.phone.trim()}`] : []),
+      ...(input.email?.trim() ? [`EMAIL:${input.email.trim()}`] : []),
+      ...(input.website?.trim() ? [`URL:${input.website.trim()}`] : []),
+      "END:VCARD",
+    ];
+    return [{ recordType: "mime", mediaType: "text/vcard", data: lines.join("\n") }];
+  } else {
+    if (!isSafeHttpsUrl(v)) throw new Error("Enter a valid https:// URL.");
+    records.push({ recordType: "url", data: v });
+  }
+  if (label) records.push({ recordType: "text", data: label });
+  return records;
 }
 
 /** First URL record from a Web NFC read, decoded. */
@@ -342,10 +415,18 @@ export function matchingCodes<T extends { code: string; label: string; campaign:
   return text ? codes.filter((code) => [code.code, code.label, code.campaign].some((value) => value.toLowerCase().includes(text))) : codes;
 }
 
-export function externalEncodingProblem(action: "write" | "verify" | "lock", status: ChipStatus, success: boolean, url: string): string | null {
-  if (status === "locked" && action !== "verify") return "This chip is locked and cannot be rewritten";
-  if (action === "lock" && success && !canLockChip({ status })) return "Read back and verify the chip before locking";
-  if (success && action !== "lock" && !isSafeHttpsUrl(url)) return "Paste the https:// link actually read from the chip";
+export type NfcLogAction = "write" | "verify" | "lock" | "erase" | "soft_lock" | "unlock" | "clone";
+
+export function externalEncodingProblem(action: NfcLogAction, status: ChipStatus, success: boolean, url: string): string | null {
+  if (status === "locked" && action !== "verify") {
+    return "This chip is permanently hardware-locked (OTP fuse burned) and cannot be unlocked, erased, or rewritten.";
+  }
+  if (action === "lock" && success && !canLockChip({ status })) {
+    return "Read back and verify the chip before permanently locking";
+  }
+  if (success && (action === "write" || action === "verify") && !isSafeHttpsUrl(url)) {
+    return "Paste the https:// link actually read from the chip";
+  }
   return null;
 }
 

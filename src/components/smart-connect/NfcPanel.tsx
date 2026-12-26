@@ -13,12 +13,14 @@ import {
   Download,
   Loader2,
   Lock,
+  LockOpen,
   Nfc,
   Plus,
   Radio,
   RefreshCw,
   ScanLine,
   Search,
+  Shield,
   SkipForward,
   Smartphone,
   Trash2,
@@ -30,7 +32,11 @@ import type { Database } from "@/integrations/supabase/types";
 import { readAllPages } from "@/lib/complete-read";
 import { deleteNfcChip } from "@/lib/smart-connect-admin.functions";
 import {
+  buildNdefPayload,
+  canEraseChip,
   canLockChip,
+  canSoftLockChip,
+  canUnlockChip,
   canWriteChip,
   chipDisplayStatus,
   chunk,
@@ -41,6 +47,8 @@ import {
   urlFromNdefRecords,
   validQuantity,
   type ChipStatus,
+  type NfcLogAction,
+  type NfcPayloadKind,
 } from "@/lib/smart-connect";
 import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { Button } from "@/components/ui/button";
@@ -72,9 +80,13 @@ type EncodingLog = Database["public"]["Tables"]["nfc_encoding_logs"]["Row"];
 // Minimal Web NFC typings (Chrome on Android). Not part of the standard DOM types yet.
 type NdefRecord = { recordType: string; data?: DataView | null };
 type NdefReadingEvent = Event & { serialNumber: string; message: { records: NdefRecord[] } };
+type NdefWriteRecord =
+  | { recordType: "empty" }
+  | { recordType: "url" | "text"; data: string }
+  | { recordType: "mime"; mediaType: string; data: Uint8Array };
 type NdefReaderLike = {
   write(
-    message: { records: { recordType: string; data: string }[] },
+    message: { records: NdefWriteRecord[] },
     opts?: { overwrite?: boolean; signal?: AbortSignal },
   ): Promise<void>;
   scan(opts?: { signal?: AbortSignal }): Promise<void>;
@@ -114,7 +126,7 @@ function haptic(pattern: number | number[]) {
 
 async function record(
   chipId: string,
-  action: "write" | "verify" | "lock",
+  action: NfcLogAction,
   method: "web_nfc" | "external_writer",
   url: string,
   uid: string,
@@ -134,10 +146,18 @@ async function record(
   return data;
 }
 
-async function writeUrlWithAbort(url: string, signal: AbortSignal): Promise<void> {
+async function writeRecordsWithAbort(records: NdefWriteRecord[], signal: AbortSignal): Promise<void> {
   const r = webNfc();
   if (!r) throw new Error("This browser can't write NFC chips. Open on Chrome for Android.");
-  await r.write({ records: [{ recordType: "url", data: url }] }, { overwrite: true, signal });
+  await r.write({ records }, { overwrite: true, signal });
+}
+
+async function writeUrlWithAbort(url: string, signal: AbortSignal): Promise<void> {
+  await writeRecordsWithAbort([{ recordType: "url", data: url }], signal);
+}
+
+async function eraseTagWithAbort(signal: AbortSignal): Promise<void> {
+  await writeRecordsWithAbort([{ recordType: "empty" }], signal);
 }
 
 async function readTagWithAbort(
@@ -188,6 +208,7 @@ export function NfcPanel() {
   const [openRegister, setOpenRegister] = useState(false);
   const [openQuickWrite, setOpenQuickWrite] = useState(false);
   const [openInspector, setOpenInspector] = useState(false);
+  const [openTools, setOpenTools] = useState(false);
   const [batchQueue, setBatchQueue] = useState<Chip[] | null>(null);
   const [encode, setEncode] = useState<Chip | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Chip | null>(null);
@@ -436,6 +457,9 @@ export function NfcPanel() {
             </Button>
             <Button size="sm" variant="glass" onClick={() => setOpenRegister(true)}>
               <Plus className="size-4" /> Register chips
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setOpenTools(true)}>
+              <Shield className="size-4" /> Tag tools (Erase / Clone / Custom)
             </Button>
           </div>
         </div>
@@ -763,6 +787,7 @@ export function NfcPanel() {
           onClose={() => setOpenInspector(false)}
         />
       )}
+      {openTools && <TagToolsDialog mobile={mobile} onClose={() => setOpenTools(false)} />}
       {batchQueue && (
         <BatchWriteDialog
           queue={batchQueue}
@@ -1432,12 +1457,13 @@ function EncodeDialog({
   const [busy, setBusy] = useState<string | null>(null);
   const [lockAsk, setLockAsk] = useState(false);
   const [ext, setExt] = useState({
-    action: "write" as "write" | "verify" | "lock",
+    action: "write" as NfcLogAction,
     url: "",
     uid: "",
     success: "yes",
     note: "",
   });
+  const [eraseAsk, setEraseAsk] = useState(false);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -1546,13 +1572,44 @@ function EncodeDialog({
         throw new Error(`Lock failed: ${errText(e)}`);
       }
       try {
-        const res = await record(current.id, "lock", "web_nfc", current.target_url, "", true, "Locked with Mobile Web NFC");
+        const res = await record(current.id, "lock", "web_nfc", current.target_url, "", true, "Locked permanently with Mobile Web NFC");
         haptic([100, 50, 100]);
-        if (res === "ok") toast.success("Chip locked permanently.");
+        if (res === "ok") toast.success("Chip permanently locked.");
         else toast.error(res ?? "Lock record not accepted");
       } catch {
         throw new Error("The chip was physically locked, but the result could not be saved. Confirm with an external reader; do not try to write it again.");
       }
+    });
+
+  const eraseWeb = () =>
+    run("erase", async () => {
+      const ctl = new AbortController();
+      abortRef.current = ctl;
+      const t = window.setTimeout(() => ctl.abort(), 30_000);
+      toast.info("Hold the NFC chip against your phone to erase it…");
+      try {
+        await eraseTagWithAbort(ctl.signal);
+      } catch (e) {
+        await record(current.id, "erase", "web_nfc", "", "", false, errText(e)).catch(() => undefined);
+        throw new Error(`Erase failed: ${errText(e)}`);
+      } finally {
+        window.clearTimeout(t);
+      }
+      const res = await record(current.id, "erase", "web_nfc", "", "", true, "Erased NDEF payload to empty with Mobile Web NFC");
+      haptic(80);
+      if (res === "ok") toast.success("Tag erased. It is blank and ready to rewrite.");
+      else toast.error(res ?? "Could not record erase.");
+    });
+
+  const softLockToggle = (lock: boolean) =>
+    run(lock ? "soft_lock" : "unlock", async () => {
+      const action: NfcLogAction = lock ? "soft_lock" : "unlock";
+      const detail = lock
+        ? "Soft-locked in dashboard (write-protected without burning hardware fuse)"
+        : "Unlocked in dashboard (rewritable again)";
+      const res = await record(current.id, action, "external_writer", current.target_url, current.chip_uid ?? "", true, detail);
+      if (res === "ok") toast.success(lock ? "Chip soft-locked (reversible)." : "Chip unlocked and rewritable.");
+      else toast.error(res ?? "Action not accepted");
     });
 
   const saveExternal = () =>
@@ -1563,7 +1620,11 @@ function EncodeDialog({
         current.id,
         ext.action,
         "external_writer",
-        ext.action === "lock" ? current.target_url : ext.url.trim(),
+        ext.action === "lock" || ext.action === "soft_lock" || ext.action === "unlock"
+          ? current.target_url
+          : ext.action === "erase"
+            ? ""
+            : ext.url.trim(),
         ext.uid.trim(),
         ext.success === "yes",
         `External writer. ${ext.note}`.trim(),
@@ -1613,14 +1674,23 @@ function EncodeDialog({
                 ))}
               </div>
               {current.chip_uid && <p className="mt-1 font-mono text-xs text-muted-foreground">Serial UID: {current.chip_uid}</p>}
-              {st === "locked" && <p className="mt-2 text-destructive">This chip is locked. It can't be rewritten.</p>}
+              {st === "locked" && (
+                <p className="mt-2 text-xs text-destructive">
+                  Permanently hardware-locked (OTP fuse burned). No phone, app, or USB reader can unlock, erase, or rewrite this physical chip.
+                </p>
+              )}
+              {st !== "locked" && !current.writable && (
+                <p className="mt-2 text-xs text-warning">
+                  Soft-locked (protected from accidental rewrites). Click Unlock below to edit, erase, or rewrite.
+                </p>
+              )}
             </div>
 
             {mobile.supported ? (
               <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <p className="mb-2 text-xs font-semibold text-primary">Mobile Web NFC (Android Chrome)</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="hero" disabled={!canWriteChip({ status: st }) || !!busy} onClick={() => void writeWeb()}>
+                  <Button variant="hero" disabled={!canWriteChip({ status: st, writable: current.writable }) || !!busy} onClick={() => void writeWeb()}>
                     {busy === "write" ? <Loader2 className="animate-spin" /> : <Nfc />}
                     {st === "pending" ? "Write to chip" : "Rewrite chip"}
                   </Button>
@@ -1628,10 +1698,24 @@ function EncodeDialog({
                     {busy === "verify" ? <Loader2 className="animate-spin" /> : <ScanLine />}
                     Read back &amp; verify
                   </Button>
-                  <Button variant="glass" disabled={!canLockChip({ status: st }) || !!busy} onClick={() => setLockAsk(true)}>
-                    <Lock /> Lock permanently
+                  <Button variant="outline" disabled={!canEraseChip({ status: st, writable: current.writable }) || !!busy} onClick={() => setEraseAsk(true)}>
+                    {busy === "erase" ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                    Erase tag
                   </Button>
-                  {(busy === "write" || busy === "verify") && (
+                  {canSoftLockChip({ status: st, writable: current.writable }) && (
+                    <Button variant="outline" disabled={!!busy} onClick={() => void softLockToggle(true)}>
+                      <Shield /> Soft lock
+                    </Button>
+                  )}
+                  {canUnlockChip({ status: st, writable: current.writable }) && (
+                    <Button variant="secondary" disabled={!!busy} onClick={() => void softLockToggle(false)}>
+                      <LockOpen /> Unlock
+                    </Button>
+                  )}
+                  <Button variant="destructive" disabled={!canLockChip({ status: st }) || !!busy} onClick={() => setLockAsk(true)}>
+                    <Lock /> Hardware lock (permanent)
+                  </Button>
+                  {(busy === "write" || busy === "verify" || busy === "erase") && (
                     <Button variant="outline" onClick={() => abortRef.current?.abort()}>
                       <XCircle /> Cancel tap
                     </Button>
@@ -1639,27 +1723,43 @@ function EncodeDialog({
                 </div>
               </div>
             ) : (
-              <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-muted-foreground">
-                {mobile.guidance}
-              </p>
+              <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-muted-foreground">
+                <p>{mobile.guidance}</p>
+                <div className="flex flex-wrap gap-2">
+                  {canSoftLockChip({ status: st, writable: current.writable }) && (
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void softLockToggle(true)}>
+                      <Shield className="size-3.5" /> Soft lock
+                    </Button>
+                  )}
+                  {canUnlockChip({ status: st, writable: current.writable }) && (
+                    <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void softLockToggle(false)}>
+                      <LockOpen className="size-3.5" /> Unlock
+                    </Button>
+                  )}
+                </div>
+              </div>
             )}
 
             <div className="rounded-xl border border-border/60 p-3">
-              <p className="font-medium">External NFC writer (NFC Tools / USB)</p>
-              <ol className="mt-1 list-decimal pl-5 text-muted-foreground">
+              <p className="font-medium">External NFC writer (NFC Tools Pro / TagWriter / USB ACR122U)</p>
+              <ol className="mt-1 list-decimal pl-5 text-xs text-muted-foreground">
                 <li>Copy the link above into your NFC writer app or USB writer as a URL record.</li>
-                <li>Write the chip, then read it back with the writer.</li>
-                <li>Paste the link the writer read from the chip below. Only what the writer actually reports is recorded.</li>
+                <li>For <b>password-protected unlock/lock</b> (NTAG213/215/216 <code>PWD_AUTH</code>), use NFC Tools Pro or a USB writer (Web NFC does not expose raw password APDUs).</li>
+                <li>Record the real outcome below — write, verify, erase, soft lock, password unlock, clone, or permanent lock.</li>
               </ol>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <div>
                   <Label>Step</Label>
-                  <Select value={ext.action} onValueChange={(v) => setExt({ ...ext, action: v as "write" | "verify" | "lock" })}>
+                  <Select value={ext.action} onValueChange={(v) => setExt({ ...ext, action: v as NfcLogAction })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="write">Written</SelectItem>
                       <SelectItem value="verify">Read back (verify)</SelectItem>
-                      <SelectItem value="lock" disabled={!canLockChip({ status: st })}>Locked</SelectItem>
+                      <SelectItem value="erase">Erased / formatted</SelectItem>
+                      <SelectItem value="soft_lock">Soft-locked (reversible)</SelectItem>
+                      <SelectItem value="unlock">Unlocked (password / soft)</SelectItem>
+                      <SelectItem value="clone">Cloned / copied</SelectItem>
+                      <SelectItem value="lock" disabled={!canLockChip({ status: st })}>Hardware locked (permanent)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1673,7 +1773,7 @@ function EncodeDialog({
                     </SelectContent>
                   </Select>
                 </div>
-                {ext.action !== "lock" && (
+                {ext.action !== "lock" && ext.action !== "erase" && ext.action !== "soft_lock" && ext.action !== "unlock" && (
                   <div className="sm:col-span-2">
                     <Label>Link reported by the writer</Label>
                     <Input value={ext.url} onChange={(e) => setExt({ ...ext, url: e.target.value })} placeholder="https://…" />
@@ -1714,25 +1814,286 @@ function EncodeDialog({
             </div>
           </div>
         )}
+        <AlertDialog open={eraseAsk} onOpenChange={setEraseAsk}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Erase this NFC tag?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Overwrites the NDEF payload on this unlocked tag with an empty record and resets its dashboard status to Pending encoding so it can be reused.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { setEraseAsk(false); void eraseWeb(); }}>
+                Tap &amp; erase tag
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <AlertDialog open={lockAsk} onOpenChange={setLockAsk}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Lock this chip permanently?</AlertDialogTitle>
+              <AlertDialogTitle>Permanently hardware-lock this chip?</AlertDialogTitle>
               <AlertDialogDescription>
-                A locked chip can never be rewritten.{" "}
+                This burns the physical read-only lock fuse (<code>makeReadOnly</code>). It can <strong>never</strong> be unlocked, erased, or rewritten by any phone or reader. Use <strong>Soft lock</strong> instead if you may want to rewrite it later.{" "}
                 {current.url_mode === "smart"
-                  ? "Its destination can still be changed in the Activation centre."
-                  : "The stored link can never change."}
+                  ? "Its Smart Link destination can still be changed in the Activation centre."
+                  : "The stored URL can never change."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction onClick={() => { setLockAsk(false); void lockWeb(); }}>
-                Lock chip
+                Lock permanently
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Standalone Mobile NFC Tag Tools — Erase, Clone/Copy, Custom Payloads (URL/Text/Phone/WhatsApp/Email/SMS/vCard), and Hardware Lock/Unlock Guide. */
+function TagToolsDialog({
+  mobile,
+  onClose,
+}: {
+  mobile: ReturnType<typeof detectMobileNfcSupport>;
+  onClose: () => void;
+}) {
+  const abortRef = useRef<AbortController | null>(null);
+  const [tool, setTool] = useState<"payload" | "erase" | "clone" | "lock">("payload");
+  const [kind, setKind] = useState<NfcPayloadKind>("url");
+  const [value, setValue] = useState("");
+  const [label, setLabel] = useState("");
+  const [vcard, setVcard] = useState({ name: "", org: "", phone: "", email: "", website: "" });
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [cloned, setCloned] = useState<Array<{ type: string; value: string }> | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function runTool(fn: (signal: AbortSignal) => Promise<void>) {
+    setBusy(true);
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    const t = window.setTimeout(() => ctl.abort(), 30_000);
+    try {
+      await fn(ctl.signal);
+    } catch (e) {
+      haptic([50, 40, 50]);
+      setStatus(errText(e));
+      toast.error(errText(e));
+    } finally {
+      window.clearTimeout(t);
+      setBusy(false);
+      abortRef.current = null;
+    }
+  }
+
+  const writeCustom = () =>
+    runTool(async (signal) => {
+      const built = buildNdefPayload({
+        kind,
+        value,
+        label,
+        ...vcard,
+      });
+      const enc = new TextEncoder();
+      const ndefRecords: NdefWriteRecord[] = built.map((r) =>
+        r.recordType === "mime"
+          ? { recordType: "mime", mediaType: r.mediaType ?? "text/vcard", data: enc.encode(r.data) }
+          : { recordType: r.recordType, data: r.data },
+      );
+      setStatus("Hold the NFC tag flat against the back of your phone…");
+      await writeRecordsWithAbort(ndefRecords, signal);
+      haptic([60, 40, 60]);
+      setStatus(`Written ${ndefRecords.length} NDEF record(s) (${kind.toUpperCase()}) successfully.`);
+      toast.success("Custom NFC payload written!");
+    });
+
+  const eraseAny = () =>
+    runTool(async (signal) => {
+      setStatus("Hold the unlocked NFC tag flat against your phone to erase…");
+      await eraseTagWithAbort(signal);
+      haptic(80);
+      setStatus("Tag erased (empty NDEF record written). Ready to reuse.");
+      toast.success("NFC tag erased!");
+    });
+
+  const readForClone = () =>
+    runTool(async (signal) => {
+      setStatus("Hold the SOURCE NFC tag against your phone to read…");
+      const data = await readTagWithAbort(signal);
+      if (!data.records.length) throw new Error("Source tag is empty.");
+      setCloned(data.records);
+      haptic(80);
+      setStatus(`Captured ${data.records.length} record(s). Now tap a blank TARGET tag and click Write clone.`);
+      toast.success("Source tag captured!");
+    });
+
+  const writeClone = () =>
+    runTool(async (signal) => {
+      if (!cloned?.length) throw new Error("Read a source tag first.");
+      const enc = new TextEncoder();
+      const ndefRecords: NdefWriteRecord[] = cloned.map((r) => {
+        if (r.type === "url" || r.type === "absolute-url") return { recordType: "url", data: r.value };
+        if (r.type === "mime") return { recordType: "mime", mediaType: "text/vcard", data: enc.encode(r.value) };
+        return { recordType: "text", data: r.value };
+      });
+      setStatus("Hold the TARGET blank NFC tag against your phone…");
+      await writeRecordsWithAbort(ndefRecords, signal);
+      haptic([60, 40, 60]);
+      setStatus(`Cloned ${ndefRecords.length} record(s) onto target tag.`);
+      toast.success("NFC tag cloned!");
+    });
+
+  const lockAny = () =>
+    runTool(async () => {
+      if (!window.confirm("PERMANENTLY lock this NFC tag read-only? Burned lock fuses can NEVER be unlocked.")) return;
+      const r = webNfc();
+      if (!r?.makeReadOnly) throw new Error("This browser can't lock NFC chips.");
+      setStatus("Hold the NFC tag flat against your phone to lock permanently…");
+      await r.makeReadOnly();
+      haptic([100, 50, 100]);
+      setStatus("NFC tag permanently hardware-locked (read-only).");
+      toast.success("Tag locked permanently.");
+    });
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) { abortRef.current?.abort(); onClose(); } }}>
+      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Shield className="size-5 text-primary" /> NFC Tag Tools (Erase / Clone / Payloads / Lock)
+          </DialogTitle>
+          <DialogDescription>
+            Every Web NFC capability supported in Android Chrome, plus clear hardware lock/unlock guidance.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!mobile.supported && (
+          <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-muted-foreground">
+            {mobile.guidance}
+          </p>
+        )}
+
+        <Tabs value={tool} onValueChange={(v) => { setTool(v as typeof tool); setStatus(""); }}>
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="payload">Payloads</TabsTrigger>
+            <TabsTrigger value="erase">Erase</TabsTrigger>
+            <TabsTrigger value="clone">Clone</TabsTrigger>
+            <TabsTrigger value="lock">Lock / Unlock</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="payload" className="mt-3 space-y-3">
+            <div className="grid gap-1.5">
+              <Label>Payload type</Label>
+              <Select value={kind} onValueChange={(v) => setKind(v as NfcPayloadKind)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="url">Website / Smart Link (URL)</SelectItem>
+                  <SelectItem value="text">Plain Text / Note</SelectItem>
+                  <SelectItem value="phone">Phone Call (tel:)</SelectItem>
+                  <SelectItem value="whatsapp">WhatsApp Chat</SelectItem>
+                  <SelectItem value="email">Email (mailto:)</SelectItem>
+                  <SelectItem value="sms">SMS Message</SelectItem>
+                  <SelectItem value="vcard">Business Contact Card (vCard)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {kind === "vcard" ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input placeholder="Full name *" value={vcard.name} onChange={(e) => setVcard({ ...vcard, name: e.target.value })} />
+                <Input placeholder="Business / Org" value={vcard.org} onChange={(e) => setVcard({ ...vcard, org: e.target.value })} />
+                <Input placeholder="Phone" value={vcard.phone} onChange={(e) => setVcard({ ...vcard, phone: e.target.value })} />
+                <Input placeholder="Email" value={vcard.email} onChange={(e) => setVcard({ ...vcard, email: e.target.value })} />
+                <Input className="sm:col-span-2" placeholder="Website (https://...)" value={vcard.website} onChange={(e) => setVcard({ ...vcard, website: e.target.value })} />
+              </div>
+            ) : (
+              <div className="grid gap-2">
+                <Input
+                  placeholder={
+                    kind === "url" ? "https://reviewgeniepro.in/s/..." :
+                    kind === "phone" || kind === "sms" || kind === "whatsapp" ? "+91 98765 43210" :
+                    kind === "email" ? "owner@business.com" : "Text message"
+                  }
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+                {kind !== "text" && (
+                  <Input
+                    placeholder={
+                      kind === "whatsapp" || kind === "sms" ? "Pre-filled message (optional)" :
+                      kind === "email" ? "Subject (optional)" : "Extra text label (optional)"
+                    }
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
+            <Button variant="hero" disabled={!mobile.supported || busy} onClick={() => void writeCustom()}>
+              {busy ? <Loader2 className="animate-spin" /> : <Nfc />} Write payload to tag
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="erase" className="mt-3 space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Overwrites any unlocked NFC tag with an empty NDEF record so tapping it does nothing and it can be cleanly rewritten. (Permanently hardware-locked tags cannot be erased.)
+            </p>
+            <Button variant="destructive" disabled={!mobile.supported || busy} onClick={() => void eraseAny()}>
+              {busy ? <Loader2 className="animate-spin" /> : <Trash2 />} Tap &amp; erase any unlocked tag
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="clone" className="mt-3 space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Reads all NDEF URL/Text/vCard records from one tag and copies them onto a blank target tag.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={!mobile.supported || busy} onClick={() => void readForClone()}>
+                <ScanLine /> 1. Read source tag
+              </Button>
+              <Button variant="hero" disabled={!mobile.supported || busy || !cloned?.length} onClick={() => void writeClone()}>
+                <Nfc /> 2. Write clone to target
+              </Button>
+            </div>
+            {cloned && (
+              <ul className="space-y-1 rounded-lg border border-border bg-muted/20 p-2 text-xs">
+                {cloned.map((r, i) => (
+                  <li key={i} className="break-all font-mono">[{r.type}] {r.value}</li>
+                ))}
+              </ul>
+            )}
+          </TabsContent>
+
+          <TabsContent value="lock" className="mt-3 space-y-3 text-xs">
+            <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-1.5 text-muted-foreground">
+              <p className="font-semibold text-foreground">Important NFC lock &amp; unlock hardware facts</p>
+              <ul className="list-disc pl-4 space-y-1">
+                <li><strong>Soft Lock / Unlock (Reversible):</strong> use <em>Soft lock</em> / <em>Unlock</em> inside any chip&apos;s Encode dialog to prevent accidental rewrites while staying editable.</li>
+                <li><strong>Password Lock / Unlock (NTAG213/215/216 PWD_AUTH):</strong> Web NFC in browsers cannot send raw password commands; use <em>NFC Tools Pro</em> or a USB writer (ACR122U) and record the result under External Writer.</li>
+                <li><strong>Permanent Hardware Lock (<code>makeReadOnly</code>):</strong> burns physical one-time-programmable lock fuses. <strong>No app, phone, or USB reader can ever unlock a permanently locked tag.</strong></li>
+              </ul>
+            </div>
+            <Button variant="destructive" disabled={!mobile.supported || busy} onClick={() => void lockAny()}>
+              <Lock /> Permanently hardware-lock tag
+            </Button>
+          </TabsContent>
+        </Tabs>
+
+        {busy && (
+          <Button variant="outline" size="sm" onClick={() => abortRef.current?.abort()}>
+            <XCircle /> Cancel active tap
+          </Button>
+        )}
+        {status && <p role="status" className="text-xs text-muted-foreground">{status}</p>}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => { abortRef.current?.abort(); onClose(); }}>Close</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

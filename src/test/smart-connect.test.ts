@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   activationProblem,
+  buildNdefPayload,
+  canEraseChip,
   canLockChip,
+  canSoftLockChip,
+  canUnlockChip,
   canWriteChip,
   chipDisplayStatus,
   decodeNdefRecords,
@@ -108,6 +112,21 @@ describe("NFC chips", () => {
     expect(decodeNdefRecords([{ recordType: "url", data: dv }])).toEqual([
       { type: "url", value: "https://reviewgeniepro.in/s/AB3K9QW2" },
     ]);
+  });
+
+  it("supports erase, soft lock, unlock, and multi-payload NDEF builders while respecting permanent hardware locks", () => {
+    expect(canSoftLockChip({ status: "verified", writable: true })).toBe(true);
+    expect(canUnlockChip({ status: "verified", writable: false })).toBe(true);
+    expect(canUnlockChip({ status: "locked", writable: false })).toBe(false);
+    expect(canEraseChip({ status: "encoded", writable: true })).toBe(true);
+    expect(canEraseChip({ status: "encoded", writable: false })).toBe(false);
+    expect(canEraseChip({ status: "locked", writable: false })).toBe(false);
+    expect(externalEncodingProblem("erase", "encoded", true, "")).toBeNull();
+    expect(externalEncodingProblem("unlock", "locked", true, "")).toMatch(/permanently hardware-locked/i);
+    expect(buildNdefPayload({ kind: "text", value: "Hello NFC" })).toEqual([{ recordType: "text", data: "Hello NFC" }]);
+    expect(buildNdefPayload({ kind: "phone", value: "+91 98765 43210" })).toEqual([{ recordType: "url", data: "tel:+919876543210" }]);
+    expect(buildNdefPayload({ kind: "whatsapp", value: "919876543210", label: "Hi" })).toEqual([{ recordType: "url", data: "https://wa.me/919876543210?text=Hi" }]);
+    expect(buildNdefPayload({ kind: "vcard", value: "", name: "Asha", phone: "+919876543210" })[0]?.mediaType).toBe("text/vcard");
   });
 });
 

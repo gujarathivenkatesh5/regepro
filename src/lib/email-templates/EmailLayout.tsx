@@ -14,7 +14,7 @@ import {
   Section,
   Text,
 } from '@react-email/components'
-import { BRAND } from '@/lib/brand'
+import { BRAND, ICON_QUERY } from '@/lib/brand'
 import { COMPANY } from '@/lib/company'
 
 export interface EmailLayoutProps {
@@ -26,7 +26,7 @@ export interface EmailLayoutProps {
 }
 
 const SITE_ORIGIN = BRAND.website.replace(/\/+$/, '')
-const LOGO_URL = `${SITE_ORIGIN}/android-chrome-192x192.png?v=3`
+const LOGO_URL = `${SITE_ORIGIN}/android-chrome-192x192.png${ICON_QUERY}`
 
 export function EmailLayout({
   previewText,

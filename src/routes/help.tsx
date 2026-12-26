@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { BookOpen, HelpCircle, Megaphone, MessageCircle, QrCode, ShieldCheck, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
-import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
 const TITLE = "Help & Support — ReviewGeniePro";
 const DESC = "Get started with ReviewGeniePro: connect your AI provider, set up your business profile, print staff QR cards, and reach our support team.";
@@ -16,7 +16,8 @@ export const Route = createFileRoute("/help")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESC },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/help")],
     scripts: [jsonLdScript(breadcrumbLd([{ name: "Home", path: "/" }, { name: "Help & Support", path: "/help" }]))],

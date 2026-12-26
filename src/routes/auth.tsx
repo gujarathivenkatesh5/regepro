@@ -12,6 +12,7 @@ import { Brand } from "@/components/Brand";
 import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
 import { signInWithIdentifier } from "@/lib/account.functions";
+import { brandSocialImageMeta } from "@/lib/seo";
 import { reportCloudFailure } from "@/lib/cloud-health-store";
 import {
   cleanOtpCode,
@@ -67,7 +68,8 @@ export const Route = createFileRoute("/auth")({
       { property: "og:title", content: "Sign in — ReviewGeniePro" },
       { property: "og:description", content: "Business owners and admins sign in here." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
   }),
   component: AuthPage,

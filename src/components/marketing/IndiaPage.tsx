@@ -4,7 +4,7 @@ import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Crumbs, ProductDetail } from "@/components/marketing/ProductDetail";
 import { EN_SITE, LanguageSwitcher, useSite, type Site } from "@/components/marketing/SiteLang";
 import { INDIA_STATES, locationProducts, type IndiaPage } from "@/lib/india-locations";
-import { breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
 import { alternateLinks, isRtl } from "@/lib/site-i18n";
 
 /** English path of an India page (prefix with site.href for other languages). */
@@ -51,7 +51,8 @@ export function indiaHead(p: IndiaPage | null, site: Site = EN_SITE) {
     meta: [
       { title }, { name: "description", content: desc.slice(0, 160) },
       { property: "og:title", content: title }, { property: "og:description", content: desc.slice(0, 160) },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical(site.href(path)), ...alternateLinks(SITE_URL, path)],
     scripts: [jsonLdScript(breadcrumbLd(trail(p, site))), ...(product ? [jsonLdScript(faqLd(product.faqs))] : [])],

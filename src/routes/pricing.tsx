@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { NeedHelpLine, SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { PUBLIC_PLANS, mergePlanPrices, planPriceLabel } from "@/lib/pricing";
 import { publicPlanPrices } from "@/lib/pricing.functions";
-import { SITE_NAME, SITE_URL, breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
+import { SITE_NAME, SITE_URL, brandSocialImageMeta, breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
 const TITLE = "Pricing — ReviewGeniePro plans";
 const DESC = "Compare ReviewGeniePro plans and choose available monthly or annual billing. Plan prices and availability follow the current plan settings.";
@@ -17,7 +17,8 @@ export const Route = createFileRoute("/pricing")({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },
       { property: "og:title", content: TITLE }, { property: "og:description", content: DESC },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/pricing")],
     scripts: [

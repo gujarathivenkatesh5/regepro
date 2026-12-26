@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { CheckCircle2, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
-import { breadcrumbLd, canonical, faqLd, industryBySlug, industryFaq, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, faqLd, industryBySlug, industryFaq, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
 import { CategoryIcon, ServiceIcon } from "@/components/icons/CategoryIcon";
 
 export const Route = createFileRoute("/industries/$slug")({
@@ -22,7 +22,8 @@ export const Route = createFileRoute("/industries/$slug")({
       meta: [
         { title }, { name: "description", content: desc },
         { property: "og:title", content: title }, { property: "og:description", content: desc },
-        { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+        { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+        ...brandSocialImageMeta(),
       ],
       links: [canonical(path)],
       scripts: [

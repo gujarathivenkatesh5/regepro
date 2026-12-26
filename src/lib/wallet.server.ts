@@ -1,7 +1,7 @@
 // Shared wallet sync service: loads a stamp card from the database (source of truth), issues pass records,
 // and pushes changes to Google Wallet. Apple devices fetch the newest pass through the PassKit web service.
 import { effectiveWalletState, walletRetryAt } from "./wallet-retry";
-import { BRAND } from "./brand";
+import { BRAND, ICON_QUERY } from "./brand";
 import { applePassJson, googleLoyaltyClass, googleLoyaltyObject, googlePackClass, googlePackObject, googleVoucherClass, googleVoucherObject, type WalletCard, type WalletLocation, type WalletPack, type WalletVoucher } from "./wallet-pass";
 import { appleConfig, googleConfig, type GoogleConfig } from "./wallet-config.server";
 import { updateLoyaltyObject } from "./google-wallet.server";
@@ -13,7 +13,7 @@ export const siteOrigin = () => (process.env["APP_ORIGIN"]?.trim() || BRAND.webs
 export const cardUrl = (code: string) => `${siteOrigin()}/stamp-card/${code}`;
 export const packUrl = (code: string) => `${siteOrigin()}/visit-pack/${code}`;
 export const voucherUrl = (code: string) => `${siteOrigin()}/my-voucher/${code}`;
-export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png?v=3`;
+export const googleLogoUrl = () => `${siteOrigin()}/android-chrome-512x512.png${ICON_QUERY}`;
 
 async function loadBusinessLocations(
   sa: Admin,

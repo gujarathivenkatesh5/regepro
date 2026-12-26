@@ -4,7 +4,7 @@ import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Crumbs } from "@/components/marketing/ProductDetail";
 import { postBySlug } from "@/lib/blog";
 import { catalogBySlug } from "@/lib/catalog";
-import { breadcrumbLd, canonical, jsonLdScript, SITE_NAME, SITE_URL } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, jsonLdScript, SITE_NAME, SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/blog/$slug")({
   staticData: { sitemap: true },
@@ -18,7 +18,8 @@ export const Route = createFileRoute("/blog/$slug")({
       meta: [
         { title }, { name: "description", content: p.description },
         { property: "og:title", content: title }, { property: "og:description", content: p.description },
-        { property: "og:type", content: "article" }, { name: "twitter:card", content: "summary" },
+        { property: "og:type", content: "article" }, { name: "twitter:card", content: "summary_large_image" },
+        ...brandSocialImageMeta(),
       ],
       links: [canonical(path)],
       scripts: [

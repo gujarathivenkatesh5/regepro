@@ -1,6 +1,6 @@
 // Shared branded HTML wrapper for transactional & business-white-label emails.
 // Keeps every inline HTML email mobile-responsive, dark-mode-safe, and free of unescaped user text.
-import { BRAND } from "./brand";
+import { BRAND, ICON_QUERY } from "./brand";
 import { COMPANY } from "./company";
 
 export function escapeEmailHtml(value: string): string {
@@ -48,7 +48,7 @@ export function renderBrandedEmailHtml(opts: BrandedEmailOptions): string {
   const heading = escapeEmailHtml(opts.heading);
   const body = escapeEmailHtml(opts.body);
   const preheader = escapeEmailHtml(opts.previewText || opts.heading);
-  const logoUrl = `${BRAND.website.replace(/\/+$/, "")}/android-chrome-192x192.png?v=3`;
+  const logoUrl = `${BRAND.website.replace(/\/+$/, "")}/android-chrome-192x192.png${ICON_QUERY}`;
   const href = opts.cta ? safeHref(opts.cta.url) : null;
   const isPlatform = !opts.whiteLabel && brandName === BRAND.name;
 

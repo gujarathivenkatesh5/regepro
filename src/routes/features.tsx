@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { BarChart3, Building2, CalendarCheck, FileText, Globe, Handshake, Mail, MessageCircle, MessageSquare, MessageSquareLock, QrCode, Reply, Sparkles, Star, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
-import { breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, jsonLdScript } from "@/lib/seo";
 
 const TITLE = "Features — Reviews, CRM, Staff Attendance & QR Marketing | ReviewGeniePro";
 const DESC = "Every ReviewGeniePro feature: AI-assisted Google reviews, private feedback, review replies, QR codes, landing pages, CRM and quotations, staff attendance, leave and multi-branch management.";
@@ -13,7 +13,8 @@ export const Route = createFileRoute("/features")({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },
       { property: "og:title", content: TITLE }, { property: "og:description", content: DESC },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/features")],
     scripts: [jsonLdScript(breadcrumbLd([{ name: "Home", path: "/" }, { name: "Features", path: "/features" }]))],

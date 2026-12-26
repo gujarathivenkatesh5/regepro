@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { COMPANY } from "@/lib/company";
+import { brandSocialImageMeta } from "@/lib/seo";
 
 export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -28,7 +29,8 @@ export function legalHead(path: string, title: string, desc: string) {
     meta: [
       { title: `${title} | ${COMPANY.brand}` }, { name: "description", content: desc },
       { property: "og:title", content: `${title} | ${COMPANY.brand}` }, { property: "og:description", content: desc },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [{ rel: "canonical", href: `https://reviewgeniepro.in${path}` }],
   };

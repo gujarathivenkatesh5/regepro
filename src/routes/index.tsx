@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { useBrand } from "@/hooks/use-brand";
 import { displayPhone } from "@/lib/brand-contact";
-import { GENERAL_FAQ, canonical, faqLd, industryList, industrySlug, jsonLdScript, organizationLd, websiteLd } from "@/lib/seo";
+import { GENERAL_FAQ, brandSocialImageMeta, canonical, faqLd, industryList, industrySlug, jsonLdScript, organizationLd, websiteLd } from "@/lib/seo";
 import { useSession } from "@/hooks/use-auth";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
@@ -25,6 +25,7 @@ export const Route = createFileRoute("/")({
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/")],
     scripts: [jsonLdScript(organizationLd()), jsonLdScript(websiteLd()), jsonLdScript(faqLd(GENERAL_FAQ.slice(0, 4)))],

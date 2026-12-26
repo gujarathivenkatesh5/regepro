@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CallLink, SiteFooter, SiteHeader, WhatsAppLink } from "@/components/brand/BrandContact";
 import { useBrand } from "@/hooks/use-brand";
 import { displayPhone } from "@/lib/brand-contact";
+import { brandSocialImageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/about")({
   staticData: { sitemap: true },
@@ -14,7 +15,8 @@ export const Route = createFileRoute("/about")({
       { property: "og:title", content: "About Us — ReviewGeniePro" },
       { property: "og:description", content: "One platform for reviews, sales, staff and growth. Partner With Us — call +91 88852 88817." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
   }),
   component: AboutPage,

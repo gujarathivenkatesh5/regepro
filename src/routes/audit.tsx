@@ -25,7 +25,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useBrand } from "@/hooks/use-brand";
 import { cleanCampaignCode } from "@/lib/brand-contact";
 import { storedReferral } from "@/lib/referral-capture";
-import { canonical } from "@/lib/seo";
+import { brandSocialImageMeta, canonical } from "@/lib/seo";
 import { runPublicPresenceAudit, type PresenceCheckResult } from "@/lib/audit-public.functions";
 
 const TITLE = "Free Google Review & Local Presence Score — ReviewGeniePro";
@@ -49,7 +49,8 @@ export const Route = createFileRoute("/audit")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESC },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/audit")],
   }),

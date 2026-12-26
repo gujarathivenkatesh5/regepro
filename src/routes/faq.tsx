@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
 import { Button } from "@/components/ui/button";
-import { GENERAL_FAQ, breadcrumbLd, canonical, faqLd, jsonLdScript } from "@/lib/seo";
+import { GENERAL_FAQ, brandSocialImageMeta, breadcrumbLd, canonical, faqLd, jsonLdScript } from "@/lib/seo";
 
 const TITLE = "Frequently Asked Questions | ReviewGeniePro";
 const DESC = "Answers about ReviewGeniePro: how it works, which businesses can use it, free trial, honest reviews, data safety and getting started.";
@@ -12,7 +12,8 @@ export const Route = createFileRoute("/faq")({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },
       { property: "og:title", content: TITLE }, { property: "og:description", content: DESC },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/faq")],
     scripts: [jsonLdScript(faqLd(GENERAL_FAQ)), jsonLdScript(breadcrumbLd([{ name: "Home", path: "/" }, { name: "FAQ", path: "/faq" }]))],

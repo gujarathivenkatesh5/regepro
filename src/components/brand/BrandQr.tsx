@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 import { buildQrSvg, drawQrPng, type QrDesign } from "@/lib/qr-art";
 import { displayPhone, type BrandSettings } from "@/lib/brand-contact";
 
-// QR artwork needs fixed print colours (not theme tokens): brand teal on white for reliable scanning.
-export const BRAND_QR_COLOUR = "#0e7490";
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0891b2"/><path d="M32 12l4.5 11.5L48 28l-11.5 4.5L32 44l-4.5-11.5L16 28l11.5-4.5z" fill="#ffffff"/><circle cx="47" cy="46" r="4" fill="#ffffff"/></svg>`;
+// QR artwork needs fixed print colours (not theme tokens): official ReviewGeniePro mark & brand indigo for reliable scanning.
+export const BRAND_QR_COLOUR = "#1C2AC8";
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 25 250 250"><rect x="18" y="25" width="250" height="250" rx="64" fill="#1C2AC8"/><rect x="57" y="65" width="172" height="139" rx="35" fill="#FFFFFF"/><path d="M91 180v49l58-49H91z" fill="#FFFFFF"/><path d="M143 88l14 28 31 5-22 22 5 31-28-15-28 15 5-31-22-22 31-5z" fill="#1C2AC8"/><path d="M111 181l34-32 24 21 44-51" fill="none" stroke="#FFFFFF" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/><path d="M194 119l20-7-3 21" fill="none" stroke="#FFFFFF" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/><path d="M111 181l34-32 24 21 44-51" fill="none" stroke="#1C2AC8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M194 119l20-7-3 21" fill="none" stroke="#1C2AC8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 export const BRAND_LOGO_DATA_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(LOGO_SVG)}`;
 
 export function brandQrDesign(url: string, cta: string, s: BrandSettings, phone: string | null): QrDesign {

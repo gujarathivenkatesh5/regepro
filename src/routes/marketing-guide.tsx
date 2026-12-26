@@ -38,7 +38,7 @@ import {
   type TemplateAudience,
   type TemplateChannel,
 } from "@/lib/marketing-playbook";
-import { breadcrumbLd, canonical, faqLd, jsonLdScript } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, faqLd, jsonLdScript } from "@/lib/seo";
 
 const TITLE = "Email, SMS & WhatsApp Marketing Guide — Businesses, Agencies, Affiliates & Students | ReviewGeniePro";
 const DESC =
@@ -54,6 +54,7 @@ export const Route = createFileRoute("/marketing-guide")({
       { property: "og:description", content: DESC },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/marketing-guide")],
     scripts: [

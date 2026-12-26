@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteFooter, SiteHeader } from "@/components/brand/BrandContact";
-import { breadcrumbLd, canonical, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, industryList, industrySlug, jsonLdScript } from "@/lib/seo";
 import { CategoryIcon } from "@/components/icons/CategoryIcon";
 
 const TITLE = "Industries We Serve — Review & Growth Solutions | ReviewGeniePro";
@@ -12,7 +12,8 @@ export const Route = createFileRoute("/industries/")({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },
       { property: "og:title", content: TITLE }, { property: "og:description", content: DESC },
-      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+      { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/industries")],
     scripts: [jsonLdScript(breadcrumbLd([{ name: "Home", path: "/" }, { name: "Industries", path: "/industries" }]))],

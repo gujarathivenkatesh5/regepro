@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { canonical } from "@/lib/seo";
+import { brandSocialImageMeta, canonical } from "@/lib/seo";
 
 const TITLE = "Affiliate programme — earn by referring businesses | ReviewGeniePro";
 const DESC = "Join the ReviewGeniePro affiliate programme. Share your link or QR code, refer local businesses and earn commission on every real paid plan.";
@@ -17,7 +17,8 @@ export const Route = createFileRoute("/affiliate-program")({
     meta: [
       { title: TITLE }, { name: "description", content: DESC },
       { property: "og:title", content: TITLE }, { property: "og:description", content: DESC }, { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
     links: [canonical("/affiliate-program")],
   }),

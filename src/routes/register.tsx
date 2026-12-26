@@ -23,6 +23,7 @@ import { PUBLIC_PLANS, mergePlanPrices } from "@/lib/pricing";
 import { publicPlanPrices } from "@/lib/pricing.functions";
 import { parseWhatsAppNumber } from "@/lib/whatsapp";
 import { isValidMobile } from "@/lib/account-rules";
+import { brandSocialImageMeta } from "@/lib/seo";
 import { applySignupPromoCode, attachReferral } from "@/lib/growth-owner.functions";
 import { previewPromoCode, type PublicPromoPreview } from "@/lib/promo-public.functions";
 import { clearPromoCode, parsePromoCode } from "@/lib/promo-capture";
@@ -56,6 +57,9 @@ export const Route = createFileRoute("/register")({
       { name: "description", content: "Create your ReviewGeniePro business account and start collecting more Google reviews." },
       { property: "og:title", content: "Register your business — ReviewGeniePro" },
       { property: "og:description", content: "Create your ReviewGeniePro business account and start collecting more Google reviews." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+      ...brandSocialImageMeta(),
     ],
   }),
   component: RegisterPage,

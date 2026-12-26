@@ -21,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { ThemeProvider, useTheme } from "@/components/theme/ThemeProvider";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { HIDE_BADGE_SCRIPT } from "@/lib/badge-script";
+import { ICON_QUERY } from "@/lib/brand";
 import { HIDE_MAP_ATTRIBUTION_SCRIPT } from "@/lib/map-attribution-script";
 import { useSession } from "@/hooks/use-auth";
 import { CloudStatusBanner } from "@/components/system/CloudStatusBanner";
@@ -142,12 +143,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico?v=3", sizes: "48x48" },
-      { rel: "icon", href: "/favicon.svg?v=3", type: "image/svg+xml" },
-      { rel: "icon", href: "/favicon-32x32.png?v=3", type: "image/png", sizes: "32x32" },
-      { rel: "icon", href: "/favicon-16x16.png?v=3", type: "image/png", sizes: "16x16" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=3", sizes: "180x180" },
-      { rel: "manifest", href: "/site.webmanifest?v=3" },
+      { rel: "shortcut icon", href: `/favicon.ico${ICON_QUERY}` },
+      { rel: "icon", href: `/favicon.ico${ICON_QUERY}`, sizes: "16x16 32x32 48x48" },
+      { rel: "icon", href: `/favicon.svg${ICON_QUERY}`, type: "image/svg+xml" },
+      { rel: "icon", href: `/favicon-48x48.png${ICON_QUERY}`, type: "image/png", sizes: "48x48" },
+      { rel: "icon", href: `/favicon-32x32.png${ICON_QUERY}`, type: "image/png", sizes: "32x32" },
+      { rel: "icon", href: `/favicon-16x16.png${ICON_QUERY}`, type: "image/png", sizes: "16x16" },
+      { rel: "apple-touch-icon", href: `/apple-touch-icon.png${ICON_QUERY}`, sizes: "180x180" },
+      { rel: "apple-touch-icon-precomposed", href: `/apple-touch-icon-precomposed.png${ICON_QUERY}`, sizes: "180x180" },
+      { rel: "manifest", href: `/site.webmanifest${ICON_QUERY}` },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {

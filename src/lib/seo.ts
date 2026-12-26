@@ -2,10 +2,24 @@
 // Covered by src/test/seo.test.ts.
 import { BUSINESS_TYPES, type BusinessTypeInfo } from "@/lib/business-types";
 import { BRAND_DEFAULTS, brandNumbers } from "@/lib/brand-contact";
+import { BRAND, ICON_QUERY } from "@/lib/brand";
 import { COMPANY } from "@/lib/company";
 
 export const SITE_URL = "https://reviewgeniepro.in";
 export const SITE_NAME = "ReviewGeniePro";
+export const SITE_LOGO_URL = `${SITE_URL}/android-chrome-512x512.png${ICON_QUERY}`;
+export const SITE_OG_IMAGE_URL = `${SITE_URL}${BRAND.ogImage}${ICON_QUERY}`;
+
+/** Open Graph & Twitter image tags for ReviewGeniePro's own public pages (never added in __root.tsx so business pages keep their own image). */
+export function brandSocialImageMeta() {
+  return [
+    { property: "og:image", content: SITE_OG_IMAGE_URL },
+    { property: "og:image:width", content: "1200" },
+    { property: "og:image:height", content: "630" },
+    { property: "og:image:alt", content: `${SITE_NAME} — ${BRAND.tagline}` },
+    { name: "twitter:image", content: SITE_OG_IMAGE_URL },
+  ];
+}
 
 export function canonical(path: string) {
   return { rel: "canonical", href: `${SITE_URL}${path === "/" ? "/" : path.replace(/\/+$/, "")}` };
@@ -22,6 +36,8 @@ export function organizationLd() {
     "@type": "Organization",
     name: SITE_NAME,
     url: SITE_URL,
+    logo: { "@type": "ImageObject", url: SITE_LOGO_URL, width: 512, height: 512 },
+    image: SITE_OG_IMAGE_URL,
     description: "Business growth platform for Google reviews, customer feedback, CRM, staff attendance and QR marketing.",
     email: COMPANY.email,
     founder: { "@type": "Person", name: COMPANY.proprietor },

@@ -8,4 +8,8 @@ export const BRAND = {
   sender: { name: "ReviewGeniePro", email: "hello@reviewgeniepro.in" },
   logoSvg: "/reviewgeniepro-logo.svg",
   iconSvg: "/favicon.svg",
+  ogImage: "/og-reviewgeniepro.png",
+  iconVersion: "4",
 } as const;
+
+export const ICON_QUERY = `?v=${BRAND.iconVersion}`;

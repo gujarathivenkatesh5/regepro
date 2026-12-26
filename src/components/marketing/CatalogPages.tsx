@@ -3,14 +3,15 @@ import { Crumbs, ProductDetail, StatusBadge } from "@/components/marketing/Produ
 import { EN_SITE, LanguageSwitcher, useSite, type Site } from "@/components/marketing/SiteLang";
 import { CATALOG, catalogBySlug, type CatalogItem } from "@/lib/catalog";
 import { INDIA_STATES, locationProducts } from "@/lib/india-locations";
-import { breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
+import { brandSocialImageMeta, breadcrumbLd, canonical, faqLd, jsonLdScript, SITE_URL } from "@/lib/seo";
 import { alternateLinks, isRtl } from "@/lib/site-i18n";
 
 function meta(title: string, desc: string) {
   return [
     { title }, { name: "description", content: desc.slice(0, 160) },
     { property: "og:title", content: title }, { property: "og:description", content: desc.slice(0, 160) },
-    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+    ...brandSocialImageMeta(),
   ];
 }
 const links = (site: Site, path: string) => [canonical(site.href(path)), ...alternateLinks(SITE_URL, path)];

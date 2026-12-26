@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Circle, Map as LeafletMap, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -16,6 +16,7 @@ import {
   MapPin,
   Megaphone,
   Pause,
+  Pencil,
   Play,
   Plus,
   Radio,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  Trash2,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "
 import { findLocation } from "@/lib/location.functions";
 import {
   createQuickBranch,
+  deleteFootfallCampaign,
   evaluateGeofenceTest,
   getFootfallWorkspace,
   getVapidPublicKey,
@@ -52,6 +55,7 @@ import {
   seedIndianOccasions,
   sendCampaignNotification,
   sendTestWebPush,
+  updateFootfallCampaign,
   updateFootfallCampaignStatus,
 } from "@/lib/footfall.functions";
 
@@ -256,6 +260,7 @@ export function FootfallGrowthEngine({
   businessId: string;
   canWrite: boolean;
 }) {
+  const qc = useQueryClient();
   const [tab, setTab] = useState<EngineTab>("overview");
   const [busy, setBusy] = useState(false);
 
@@ -263,6 +268,8 @@ export function FootfallGrowthEngine({
   const createBranchFn = useServerFn(createQuickBranch);
   const saveZoneFn = useServerFn(saveBranchZone);
   const saveCampFn = useServerFn(saveFootfallCampaign);
+  const updateCampFn = useServerFn(updateFootfallCampaign);
+  const deleteCampFn = useServerFn(deleteFootfallCampaign);
   const campStatusFn = useServerFn(updateFootfallCampaignStatus);
   const visitFn = useServerFn(recordVerifiedVisit);
   const geoTestFn = useServerFn(evaluateGeofenceTest);
@@ -302,6 +309,8 @@ export function FootfallGrowthEngine({
     segmentId: "",
     channels: ["in_app", "email"],
   });
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
+  const [selectedCampaignIds, setSelectedCampaignIds] = useState<Set<string>>(() => new Set());
   const [sendChannelByCampaign, setSendChannelByCampaign] = useState<
     Record<string, DeliveryChannel>
   >({});
@@ -669,7 +678,7 @@ export function FootfallGrowthEngine({
     }
   }
 
-  async function triggerTestWebPush() {
+  async function triggerTestWebPush(opts?: { title?: string; body?: string }) {
     setPushBusy(true);
     setPushMessage(null);
     try {
@@ -677,20 +686,25 @@ export function FootfallGrowthEngine({
         data: {
           businessId,
           customerId: pushTargetCustomerId || null,
-          title: "ReviewGeniePro test alert",
-          body: "Web Push notifications are active and delivering cleanly.",
+          title: opts?.title || "ReviewGeniePro test alert",
+          body: opts?.body || "Web Push notifications are active and delivering cleanly.",
           url: `/manage/${businessId}?tab=loyalty`,
         },
       });
-      await q.refetch();
+      await Promise.all([
+        q.refetch(),
+        qc.invalidateQueries({ queryKey: ["notifications"] }),
+        qc.invalidateQueries({ queryKey: ["notification-unread"] }),
+      ]);
       if (res.ok) {
-        const msg = `Test push sent to ${res.sent} device(s)${res.deactivated > 0 ? ` (${res.deactivated} expired removed)` : ""}.`;
+        const msg = `Sent! ${res.sent} Web Push device(s)${res.inAppSent ? " + header bell updated" : ""}${res.deactivated > 0 ? ` (${res.deactivated} expired removed)` : ""}.`;
         setPushMessage(msg);
         toast.success(msg);
       } else {
         const msg = res.error ?? "No active push subscriptions received the alert.";
         setPushMessage(msg);
-        toast.info(msg);
+        if (res.inAppSent) toast.success(msg);
+        else toast.info(msg);
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Could not send test push.";
@@ -998,32 +1012,136 @@ export function FootfallGrowthEngine({
                   onChange={(e) => setCampForm({ ...campForm, messageBody: e.target.value })}
                 />
               </div>
+              <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+                {editingCampaignId && (
+                  <Badge variant="outline" className="mr-1 text-xs">
+                    Editing saved campaign
+                  </Badge>
+                )}
+                <Button
+                  variant="hero"
+                  className="w-fit"
+                  disabled={busy || !campForm.name.trim()}
+                  onClick={() => {
+                    const payload = {
+                      businessId,
+                      templateKey: campForm.templateKey,
+                      name: campForm.name.trim(),
+                      branchId: campForm.branchId || null,
+                      segmentId: campForm.segmentId || null,
+                      radiusMeters: campForm.radiusMeters,
+                      offerTitle: campForm.offerTitle,
+                      messageBody: campForm.messageBody,
+                      channels: campForm.channels.length > 0 ? campForm.channels : ["in_app" as DeliveryChannel],
+                    };
+                    if (editingCampaignId) {
+                      void run(
+                        () =>
+                          updateCampFn({
+                            data: { ...payload, id: editingCampaignId },
+                          }).then(() => {
+                            setEditingCampaignId(null);
+                          }),
+                        "Campaign updated!",
+                      );
+                    } else {
+                      void run(
+                        () =>
+                          saveCampFn({
+                            data: { ...payload, status: "active" },
+                          }).then(() => undefined),
+                        "Footfall campaign activated!",
+                      );
+                    }
+                  }}
+                >
+                  <Megaphone className="size-4" />{" "}
+                  {editingCampaignId ? "Save changes" : "Activate campaign"}
+                </Button>
+                {editingCampaignId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditingCampaignId(null);
+                      setCampForm({
+                        templateKey: "nearby_customer",
+                        name: "Nearby Customer Campaign",
+                        offerTitle: "Special in-store benefit today",
+                        messageBody: "Welcome! You are near {{business_name}}. Visit today and enjoy {{offer}}.",
+                        radiusMeters: 500,
+                        branchId: "",
+                        segmentId: "",
+                        channels: ["in_app", "email"],
+                      });
+                    }}
+                  >
+                    Cancel edit
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {canWrite && campaigns.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={campaigns.every((c) => selectedCampaignIds.has(c.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedCampaignIds(new Set(campaigns.map((c) => c.id)));
+                      } else {
+                        setSelectedCampaignIds(new Set());
+                      }
+                    }}
+                  />
+                  Select all ({campaigns.length})
+                </label>
+                {selectedCampaignIds.size > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={busy}
+                    onClick={() => {
+                      const ids = Array.from(selectedCampaignIds);
+                      if (!window.confirm(`Permanently delete ${ids.length} selected campaign(s)? Notification logs are preserved.`)) {
+                        return;
+                      }
+                      void run(
+                        () =>
+                          deleteCampFn({ data: { businessId, ids } }).then(() => {
+                            setSelectedCampaignIds(new Set());
+                            if (editingCampaignId && ids.includes(editingCampaignId)) {
+                              setEditingCampaignId(null);
+                            }
+                          }),
+                        `Deleted ${ids.length} campaign(s)`,
+                      );
+                    }}
+                  >
+                    <Trash2 className="size-3.5" /> Delete selected ({selectedCampaignIds.size})
+                  </Button>
+                )}
+              </div>
               <Button
-                variant="hero"
-                className="w-fit"
-                disabled={busy || !campForm.name.trim()}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={pushBusy}
                 onClick={() =>
-                  void run(
-                    () =>
-                      saveCampFn({
-                        data: {
-                          businessId,
-                          templateKey: campForm.templateKey,
-                          name: campForm.name.trim(),
-                          branchId: campForm.branchId || null,
-                          segmentId: campForm.segmentId || null,
-                          radiusMeters: campForm.radiusMeters,
-                          offerTitle: campForm.offerTitle,
-                          messageBody: campForm.messageBody,
-                          channels: campForm.channels.length > 0 ? campForm.channels : ["in_app"],
-                          status: "active",
-                        },
-                      }).then(() => undefined),
-                    "Footfall campaign activated!",
-                  )
+                  void triggerTestWebPush({
+                    title: campForm.offerTitle || campForm.name || "Campaign test",
+                    body: campForm.messageBody || "Test alert to your header bell and Web Push device.",
+                  })
                 }
               >
-                <Megaphone className="size-4" /> Activate campaign
+                <Bell className="size-3.5" /> Test bell &amp; push
               </Button>
             </div>
           )}
@@ -1033,9 +1151,24 @@ export function FootfallGrowthEngine({
                 key={c.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"
               >
+                {canWrite && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select campaign ${c.name}`}
+                    checked={selectedCampaignIds.has(c.id)}
+                    onChange={(e) => {
+                      setSelectedCampaignIds((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(c.id);
+                        else next.delete(c.id);
+                        return next;
+                      });
+                    }}
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-medium">{c.name}</p>
+                    <p className="truncate font-medium">{c.name}</p>
                     <Badge
                       variant={c.status === "active" ? "default" : "secondary"}
                       className="capitalize"
@@ -1048,7 +1181,7 @@ export function FootfallGrowthEngine({
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">{c.offer_title}</p>
+                  <p className="truncate text-xs text-muted-foreground">{c.offer_title}</p>
                 </div>
                 {canWrite && (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1083,20 +1216,70 @@ export function FootfallGrowthEngine({
                         void run(() =>
                           sendCampFn({
                             data: { businessId, campaignId: c.id, channel },
-                          }).then((r) => {
-                            toast.success(
-                              `${channel}: ${r.sent} sent, ${r.queued} queued, ${r.skippedNoConsent} no consent, ${r.skippedFreqCap} freq-capped, ${r.notConfigured} unconfigured`,
-                            );
+                          }).then(async (r) => {
+                            await Promise.all([
+                              qc.invalidateQueries({ queryKey: ["notifications"] }),
+                              qc.invalidateQueries({ queryKey: ["notification-unread"] }),
+                            ]);
+                            const devHint =
+                              channel === "web_push" && r.sent === 0 && r.businessDeviceSubs > 0
+                                ? " (Owner test device detected — use Bell icon to test it, or link device to a consented customer.)"
+                                : "";
+                            const summary = `${CHANNEL_LABELS[channel] ?? channel}: ${r.sent} sent, ${r.queued} queued, ${r.skippedNoConsent} no consent, ${r.skippedFreqCap} freq-capped, ${r.notConfigured} unconfigured, ${r.failed} failed${devHint}`;
+                            if (r.sent + r.queued > 0) toast.success(summary);
+                            else toast.warning(summary);
                           }),
                         );
                       }}
                     >
                       <Send className="size-3.5" /> Send
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Test bell & Web Push on this device"
+                      aria-label={`Test bell and push for ${c.name}`}
+                      disabled={pushBusy}
+                      onClick={() =>
+                        void triggerTestWebPush({
+                          title: c.offer_title || c.name,
+                          body: c.message_body || "Campaign preview notification",
+                        })
+                      }
+                    >
+                      <Bell className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Edit campaign"
+                      aria-label={`Edit ${c.name}`}
+                      onClick={() => {
+                        setEditingCampaignId(c.id);
+                        setCampForm({
+                          templateKey: c.template_key || "custom",
+                          name: c.name,
+                          offerTitle: c.offer_title || "",
+                          messageBody: c.message_body || "",
+                          radiusMeters: Number(c.radius_meters ?? 500),
+                          branchId: c.branch_id ?? "",
+                          segmentId: c.segment_id ?? "",
+                          channels:
+                            Array.isArray(c.channels) && c.channels.length > 0
+                              ? (c.channels as DeliveryChannel[])
+                              : ["in_app"],
+                        });
+                        toast.info(`Loaded “${c.name}” into the builder above.`);
+                      }}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
                     {c.status === "active" ? (
                       <Button
                         size="sm"
                         variant="ghost"
+                        title="Pause campaign"
+                        aria-label={`Pause ${c.name}`}
                         onClick={() =>
                           void run(
                             () =>
@@ -1113,6 +1296,8 @@ export function FootfallGrowthEngine({
                       <Button
                         size="sm"
                         variant="ghost"
+                        title="Resume campaign"
+                        aria-label={`Resume ${c.name}`}
                         onClick={() =>
                           void run(
                             () =>
@@ -1126,6 +1311,33 @@ export function FootfallGrowthEngine({
                         <Play className="size-3.5" />
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      title="Delete campaign"
+                      aria-label={`Delete ${c.name}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`Permanently delete campaign “${c.name}”? Notification logs are preserved.`)) {
+                          return;
+                        }
+                        void run(
+                          () =>
+                            deleteCampFn({ data: { businessId, ids: [c.id] } }).then(() => {
+                              setSelectedCampaignIds((prev) => {
+                                const next = new Set(prev);
+                                next.delete(c.id);
+                                return next;
+                              });
+                              if (editingCampaignId === c.id) setEditingCampaignId(null);
+                            }),
+                          "Campaign deleted",
+                        );
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   </div>
                 )}
               </article>
@@ -2201,6 +2413,11 @@ export function FootfallGrowthEngine({
                     </Button>
                   )}
                 </div>
+              )}
+              {!pushTargetCustomerId && (
+                <p className="text-xs text-muted-foreground">
+                  Devices saved as <strong>Business device / owner test</strong> receive <strong>Send test push</strong> and campaign preview bell alerts. Campaign Web Push blasts target customers with <strong>Promo Web Push</strong> consent and a linked browser subscription.
+                </p>
               )}
               {!d.webPush?.configured && (
                 <p className="alert-clear-warning rounded-lg border px-3 py-2 text-xs font-medium">

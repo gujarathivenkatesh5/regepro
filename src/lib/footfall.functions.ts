@@ -805,6 +805,77 @@ export const saveFootfallCampaign = createServerFn({ method: "POST" })
     return row;
   });
 
+export const updateFootfallCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        id: uuid,
+        templateKey: z.string().max(60).optional(),
+        name: z.string().trim().min(1).max(120),
+        branchId: uuid.nullable().default(null),
+        segmentId: uuid.nullable().default(null),
+        radiusMeters: z.number().int().min(50).max(50000).nullable().default(500),
+        offerTitle: z.string().trim().max(120).default(""),
+        messageBody: z.string().trim().max(500).default(""),
+        channels: z
+          .array(z.enum(["in_app", "email", "web_push", "sms", "whatsapp"]))
+          .min(1)
+          .default(["in_app"]),
+        freqCapDays: z.number().int().min(1).max(365).optional(),
+        status: z.enum(["draft", "active", "paused", "ended"]).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { data: row, error } = await db
+      .from<FootfallCampaignRow>("footfall_campaigns")
+      .update({
+        ...(data.templateKey !== undefined ? { template_key: data.templateKey } : {}),
+        name: data.name,
+        branch_id: data.branchId,
+        segment_id: data.segmentId,
+        radius_meters: data.radiusMeters,
+        offer_title: data.offerTitle,
+        message_body: data.messageBody,
+        channels: data.channels,
+        ...(data.freqCapDays !== undefined ? { freq_cap_days: data.freqCapDays } : {}),
+        ...(data.status !== undefined ? { status: data.status } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const deleteFootfallCampaign = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        ids: z.array(uuid).min(1).max(100),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("footfall_campaigns")
+      .delete()
+      .eq("business_id", data.businessId)
+      .in("id", data.ids);
+    if (error) throw new Error(error.message);
+    return { ok: true, deleted: data.ids.length };
+  });
+
 export const updateFootfallCampaignStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -1318,17 +1389,39 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const safeUrl =
+      data.url && data.url.startsWith("/") && !data.url.startsWith("//")
+        ? data.url
+        : `/manage/${data.businessId}?tab=loyalty`;
+
+    // Always deliver to the signed-in owner/manager's header notification bell too.
+    let inAppSent = false;
+    try {
+      const bellRes = await db.from("notifications").insert({
+        user_id: context.userId,
+        business_id: data.businessId,
+        kind: "web_push_test",
+        title: data.title.slice(0, 200),
+        body: data.body.slice(0, 1000),
+        link: safeUrl,
+      });
+      if (!bellRes.error) inAppSent = true;
+    } catch {
+      // Non-fatal: continue attempting Web Push delivery.
+    }
+
     const { sendWebPushNotification, webPushConfigured } = await import("./web-push.server");
     if (!webPushConfigured()) {
       return {
         ok: false,
+        inAppSent,
         sent: 0,
         failed: 0,
         deactivated: 0,
         error: "Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY on the server to send Web Push alerts.",
       };
     }
-    const db = await dbAdmin();
     let query = db
       .from<PushSubscriptionRow>("push_subscriptions")
       .select("*")
@@ -1344,16 +1437,15 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
     if (subs.length === 0) {
       return {
         ok: false,
+        inAppSent,
         sent: 0,
         failed: 0,
         deactivated: 0,
-        error: "No active Web Push subscriptions found yet. Click Enable on this browser first.",
+        error: inAppSent
+          ? "In-app bell notification sent! For browser OS pop-ups, click Enable Web Push first."
+          : "No active Web Push subscriptions found yet. Click Enable Web Push first.",
       };
     }
-    const safeUrl =
-      data.url && data.url.startsWith("/") && !data.url.startsWith("//")
-        ? data.url
-        : `/manage/${data.businessId}?tab=loyalty`;
     let sent = 0;
     let failed = 0;
     let deactivated = 0;
@@ -1394,6 +1486,7 @@ export const sendTestWebPush = createServerFn({ method: "POST" })
     });
     return {
       ok: sent > 0,
+      inAppSent,
       sent,
       failed,
       deactivated,
@@ -1857,6 +1950,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
     const { sendWebPushNotification, webPushConfigured } = await import("./web-push.server");
 
     const subsByCust = new Map<string, PushSubscriptionRow[]>();
+    let businessDeviceSubs = 0;
     if (data.channel === "web_push") {
       const subsRes = await db
         .from<PushSubscriptionRow>("push_subscriptions")
@@ -1864,7 +1958,10 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .eq("active", true);
       for (const sub of subsRes.data ?? []) {
-        if (!sub.customer_id) continue;
+        if (!sub.customer_id) {
+          businessDeviceSubs++;
+          continue;
+        }
         const list = subsByCust.get(sub.customer_id) ?? [];
         list.push(sub);
         subsByCust.set(sub.customer_id, list);
@@ -2193,6 +2290,27 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
       }
     }
 
+    if (data.channel === "in_app") {
+      try {
+        const bellTitle = (camp.offer_title || camp.name).slice(0, 200);
+        const bellBody = (
+          sent > 0
+            ? `Campaign "${camp.name}" delivered in-app to ${sent} customer(s).${skippedNoConsent ? ` ${skippedNoConsent} skipped.` : ""}`
+            : `Campaign "${camp.name}" had 0 eligible customers (${skippedNoConsent} opted out, ${skippedFreqCap} frequency-capped).`
+        ).slice(0, 1000);
+        await db.from("notifications").insert({
+          user_id: userId,
+          business_id: data.businessId,
+          kind: "loyalty_campaign",
+          title: bellTitle,
+          body: bellBody,
+          link: `/manage/${data.businessId}?tab=loyalty`,
+        });
+      } catch {
+        // Non-fatal: keep loyalty_notification_log counts authoritative.
+      }
+    }
+
     return {
       sent,
       queued,
@@ -2200,6 +2318,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
       skippedFreqCap,
       notConfigured,
       failed,
+      businessDeviceSubs,
       sentOrQueued: sent + queued,
       suppressed: skippedNoConsent + skippedFreqCap + notConfigured + failed,
     };

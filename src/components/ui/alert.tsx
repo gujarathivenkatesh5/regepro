@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
-  "relative w-full rounded-xl border px-4 py-3 text-sm font-medium shadow-xs [&>svg+div]:translate-y-[-2px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg~*]:pl-7",
+  "relative w-full rounded-xl border px-4 py-3 text-sm font-medium shadow-xs [&>svg+div]:translate-y-[-2px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg~*:not([data-alert-dismiss])]:pl-7",
   {
     variants: {
       variant: {
@@ -40,9 +40,10 @@ const Alert = React.forwardRef<
     {onDismiss && (
       <button
         type="button"
+        data-alert-dismiss=""
         onClick={onDismiss}
         aria-label="Dismiss notice"
-        className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-md p-0 text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <X className="size-4" />
       </button>

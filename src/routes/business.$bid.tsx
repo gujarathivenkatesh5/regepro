@@ -1,14 +1,19 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { isValidBid, normaliseBid } from "@/lib/bid";
+import { cleanSource } from "@/lib/growth-rules";
 
-// Canonical business link: /business/BIZ-XXXXXXXX → the business's digital card.
+// Canonical business link: /business/BIZ-XXXXXXXX → the business's digital card (forwards ?src= attribution).
 export const Route = createFileRoute("/business/$bid")({
   staticData: { sitemap: false },
-  beforeLoad: async ({ params }) => {
+  validateSearch: (s: Record<string, unknown>): { src?: string } => {
+    const src = cleanSource(s["src"]);
+    return src ? { src } : {};
+  },
+  beforeLoad: async ({ params, search }) => {
     const bid = normaliseBid(params.bid);
     if (!isValidBid(bid)) throw notFound();
-    throw redirect({ to: "/card/$businessId", params: { businessId: bid } });
+    throw redirect({ to: "/card/$businessId", params: { businessId: bid }, ...(search.src ? { search: { src: search.src } } : {}) });
   },
   head: () => ({
     meta: [

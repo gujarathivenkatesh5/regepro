@@ -97,17 +97,18 @@ export type ResolvedTarget = {
  */
 export function destinationFor(code: string, t: ResolvedTarget): string | null {
   const id = t.business_id ?? "";
+  const src = `sc-${code.toLowerCase()}`;
   switch (t.destination_kind) {
     case "review":
-      return id ? `/r/${id}?src=sc-${code.toLowerCase()}` : null;
+      return id ? `/r/${id}?src=${src}` : null;
     case "card":
-      return id ? `/card/${id}` : null;
+      return id ? `/card/${id}?src=${src}` : null;
     case "landing":
-      return id && t.landing_slug ? `/p/${id}/${t.landing_slug}` : null;
+      return id && t.landing_slug ? `/p/${id}/${t.landing_slug}?src=${src}` : null;
     case "appreciation":
-      return t.staff_code ? `/appreciate/${t.staff_code}` : null;
+      return t.staff_code ? `/appreciate/${t.staff_code}?src=${src}` : null;
     case "offer":
-      return t.landing_slug ? `/offer/${encodeURIComponent(t.landing_slug)}?src=sc-${code.toLowerCase()}` : null;
+      return t.landing_slug ? `/offer/${encodeURIComponent(t.landing_slug)}?src=${src}` : null;
     case "custom":
       return t.custom_url && isSafeHttpsUrl(t.custom_url) ? t.custom_url : null;
     default:

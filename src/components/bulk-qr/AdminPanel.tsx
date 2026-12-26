@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -204,9 +205,9 @@ export function BulkQrAdmin({
       `${r.qr_id} ${r.status} ${r.product ?? ""}`.toLowerCase().includes(filter.toLowerCase()),
   );
   const availableCount = d.inventory.filter((r) => r.status === "available").length;
-  const handoffCount = d.events.filter((e) => e.event === "manual_handoff").length;
+  const handoffCount = d.events.filter((e) => e.event === "manual_handoff" || e.event === "resent").length;
   const opensCount = d.events.filter((e) => e.event === "link_open").length;
-  const regCount = d.events.filter((e) => e.event === "registration_saved").length;
+  const regCount = d.events.filter((e) => e.event === "registration_started" || e.event === "activated").length;
   const basicAct = d.inventory.filter((r) => r.product === "basic" && !!r.activated_at).length;
   const smartAct = d.inventory.filter((r) => r.product === "smart" && !!r.activated_at).length;
   const trialCount = d.inventory.filter((r) => !!r.trial_started_at).length;
@@ -1106,7 +1107,8 @@ export function BulkQrAdmin({
           </Card>
 
           <Card className="border-border shadow-sm">
-            <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-2 sm:flex-row">
+            <CardHeader className="flex flex-col gap-2 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base">Activity history</CardTitle>
               {isMaster && d.events.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -1151,6 +1153,10 @@ export function BulkQrAdmin({
                     <Trash2 className="size-3.5" /> Clear all
                   </Button>
                 </div>
+              )}
+              </div>
+              {isMaster && (
+                <LogRetentionControl logKey="bulk_qr_events" label="Bulk QR Activity & Scan Events" onCleared={() => void refresh()} />
               )}
             </CardHeader>
             <CardContent>

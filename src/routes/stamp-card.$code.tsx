@@ -13,7 +13,7 @@ import { SwipeToUse } from "@/components/loyalty/SwipeToUse";
 import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
 import { CARD, CounterCode } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
-import { getStampCard } from "@/lib/loyalty-public.functions";
+import { getStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { redeemPublicStampReward } from "@/lib/stamppass-public.functions";
 
 export const Route = createFileRoute("/stamp-card/$code")({
@@ -35,6 +35,11 @@ function CardPage() {
 
   useEffect(() => {
     setCard(initial);
+    if (initial?.program_id) {
+      void recordLoyaltyShareEvent({
+        data: { programId: initial.program_id, event: "card_view", channel: "direct", source: "stamp_card" },
+      }).catch(() => undefined);
+    }
   }, [initial]);
 
   useEffect(() => {

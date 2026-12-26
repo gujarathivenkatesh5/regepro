@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Gift, Loader2, Stamp, UserPlus } from "lucide-react";
@@ -7,12 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
-import { getStampProgram, joinStampCard } from "@/lib/loyalty-public.functions";
+import { getStampProgram, joinStampCard, recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
 import { cleanRefCode, loyaltyErrorMessage, phoneKey } from "@/lib/loyalty-stamps";
+import { cleanSource } from "@/lib/growth-rules";
 
 export const Route = createFileRoute("/join/$programId")({
   staticData: { sitemap: false },
-  validateSearch: (s: Record<string, unknown>): { ref?: string } => { const ref = cleanRefCode(s["ref"]); return ref ? { ref } : {}; },
+  validateSearch: (s: Record<string, unknown>): { ref?: string; src?: string } => {
+    const ref = cleanRefCode(s["ref"]);
+    const src = cleanSource(s["src"]);
+    return { ...(ref ? { ref } : {}), ...(src ? { src } : {}) };
+  },
   loader: ({ params }) => (/^[0-9a-f-]{36}$/i.test(params.programId) ? getStampProgram({ data: { programId: params.programId } }) : null),
   head: ({ loaderData }) => publicHead(loaderData ? `Join ${loaderData.name} — ${loaderData.business_name}` : "Join stamp card", loaderData ? `Collect ${loaderData.stamps_required} stamps and get ${loaderData.reward}.` : "Digital stamp card."),
   errorComponent: () => <Unavailable what="This stamp card" />,
@@ -22,12 +27,23 @@ export const Route = createFileRoute("/join/$programId")({
 
 function JoinPage() {
   const program = Route.useLoaderData();
-  const { ref } = Route.useSearch();
+  const { ref, src } = Route.useSearch();
   const join = useServerFn(joinStampCard);
   const navigate = useNavigate();
   const [f, setF] = useState({ name: "", phone: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!program) return;
+    void recordLoyaltyShareEvent({
+      data: {
+        programId: program.id,
+        event: "join_view",
+        channel: ref ? "referral" : (src || "direct"),
+        source: src || (ref ? "referral" : "direct"),
+      },
+    }).catch(() => undefined);
+  }, [program, ref, src]);
   if (!program) return <Unavailable what="This stamp card" />;
   const p = program;
   async function submit(e: FormEvent) {
@@ -37,7 +53,7 @@ function JoinPage() {
     if (!phoneKey(f.phone)) { setErr(loyaltyErrorMessage("invalid_phone")); return; }
     setBusy(true);
     try {
-      const res = await join({ data: { programId: p.id, name: f.name.trim(), phone: f.phone.trim(), ...(ref ? { ref } : {}) } });
+      const res = await join({ data: { programId: p.id, name: f.name.trim(), phone: f.phone.trim(), ...(ref ? { ref } : {}), ...(src ? { src } : {}) } });
       if ("code" in res) { await navigate({ to: "/stamp-card/$code", params: { code: res.code } }); return; }
       setErr(res.error === "limited" ? "Too many tries from this device. Please wait a few minutes." : loyaltyErrorMessage(res.error));
     } catch {

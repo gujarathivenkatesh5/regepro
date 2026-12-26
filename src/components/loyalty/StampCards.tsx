@@ -20,6 +20,7 @@ import { ProgramLifecycle } from "./ProgramLifecycle";
 import { pushWalletCard } from "@/lib/wallet.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { cardCodeFrom, cooldownMinutesLeft, limitAwareMessage, loyaltyErrorMessage, REFERRAL_REJECT_LABEL, REFERRAL_STATUS_LABEL } from "@/lib/loyalty-stamps";
+import { readAllPages } from "@/lib/complete-read";
 
 type Program = { id: string; name: string; status?: string; description: string; reward: string; stamps_required: number; cooldown_minutes: number; color: string; active: boolean; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; referral_monthly_limit: number };
 type Card = { id: string; program_id: string; name: string; phone: string; code: string; stamps: number; total_stamps: number; rewards_available: number; rewards_redeemed: number; last_stamp_at: string | null; created_at: string; frozen_at?: string | null; frozen_scope?: string | null };
@@ -32,13 +33,12 @@ export function StampCards({ businessId, canWrite, access }: { businessId: strin
   const { data, error } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const [p, c] = await Promise.all([
+      const [p, cards] = await Promise.all([
         db.from("loyalty_programs").select("id, name, description, reward, stamps_required, cooldown_minutes, color, active, status, referral_enabled, referrer_bonus_stamps, friend_bonus_stamps, referral_monthly_limit").eq("business_id", businessId).eq("card_type", "stamp").order("created_at", { ascending: false }),
-        db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(500),
+        readAllPages<Card>((from, to) => db.from("loyalty_cards").select("id, program_id, name, phone, code, stamps, total_stamps, rewards_available, rewards_redeemed, last_stamp_at, created_at").eq("business_id", businessId).order("created_at", { ascending: false }).order("id").range(from, to)),
       ]);
       if (p.error) throw p.error;
-      if (c.error) throw c.error;
-      return { programs: (p.data ?? []) as Program[], cards: (c.data ?? []) as Card[] };
+      return { programs: (p.data ?? []) as Program[], cards };
     },
   });
   const limits = useQuery({

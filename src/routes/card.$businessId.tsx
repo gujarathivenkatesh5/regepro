@@ -222,6 +222,7 @@ function CardPage() {
             href={b.maps_direction_link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${b.name} ${b.location}`)}`}
             target="_blank"
             rel="noreferrer"
+            onClick={() => void track({ data: { businessId: b.id, event: "directions_click", source, pageId: null } }).catch(() => undefined)}
             className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
           >
             <MapPin className="size-4" /> {b.location}
@@ -257,10 +258,10 @@ function CardPage() {
             </Button>
           )}
           {b.website && /^https?:\/\//i.test(b.website) && (
-            <Button asChild variant="glass"><a href={b.website} target="_blank" rel="noopener noreferrer"><Globe /> Website</a></Button>
+            <Button asChild variant="glass"><a href={b.website} target="_blank" rel="noopener noreferrer" onClick={() => void track({ data: { businessId: b.id, event: "cta_click", source: source || "website", pageId: null } }).catch(() => undefined)}><Globe /> Website</a></Button>
           )}
           {b.business_email && (
-            <Button asChild variant="glass"><a href={`mailto:${b.business_email}`}><Mail /> Email</a></Button>
+            <Button asChild variant="glass"><a href={`mailto:${b.business_email}`} onClick={() => void track({ data: { businessId: b.id, event: "cta_click", source: source || "email", pageId: null } }).catch(() => undefined)}><Mail /> Email</a></Button>
           )}
           {bookingEnabled && (
             <Button asChild variant="hero" className="sm:col-span-2">

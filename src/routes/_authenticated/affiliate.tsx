@@ -360,7 +360,7 @@ function AffiliateMetrics({ data }: { data: Awaited<ReturnType<typeof myAffiliat
         <option value="all">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option>
       </select></div>
     <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-      <Stat label="Link visits" value={range === "30" ? data.clicks30 : data.clicks} hint={range === "all" || range === "30" ? undefined : "All time (visits are counted in total and last 30 days only)"} />
+      <Stat label="Link visits" value={range === "30" ? data.clicks30 : range === "90" ? data.clicks90 : range === "365" ? data.clicks365 : data.clicks} />
       <Stat label="Owner sign-ups" value={m.signups} />
       <Stat label="Businesses created" value={m.businesses} />
       <Stat label="Active trials" value={m.trial} />

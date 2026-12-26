@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { clearPlatformActivityLogs } from "@/lib/admin-cleanup.functions";
+import { LogManagementCenter } from "./LogManagementCenter";
+import { LogRetentionControl } from "./LogRetentionControl";
 
 const LABELS: Record<string, string> = {
   "business.created": "Business created",
@@ -72,7 +74,15 @@ export function ActivityPanel() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not clear activity logs"),
   });
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {isMaster && (
+        <LogRetentionControl
+          logKey="audit_logs"
+          label="Platform Activity & Audit Log"
+          onCleared={() => void qc.invalidateQueries({ queryKey: ["audit-logs"] })}
+        />
+      )}
+      <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           {isMaster
@@ -158,6 +168,12 @@ export function ActivityPanel() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
+      {isMaster && (
+        <div className="pt-2">
+          <LogManagementCenter />
+        </div>
+      )}
     </div>
   );
 }

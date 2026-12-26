@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -406,6 +407,13 @@ export function HealthPanel({
           </div>
         </CardHeader>
         <CardContent>
+          {isAdmin && (
+            <div className="mb-3 grid gap-2">
+              <LogRetentionControl logKey="api_error_logs" label="API Error Logs" onCleared={() => void qc.invalidateQueries({ queryKey: qKey })} />
+              <LogRetentionControl logKey="api_health_checks" label="API Health Checks" onCleared={() => void qc.invalidateQueries({ queryKey: qKey })} />
+              <LogRetentionControl logKey="webhook_deliveries" label="Webhook Delivery Logs" onCleared={() => void qc.invalidateQueries({ queryKey: qKey })} />
+            </div>
+          )}
           {towerQ.error ? (
             <p className="text-sm text-destructive">{(towerQ.error as Error).message}</p>
           ) : filteredErrors.length === 0 ? (

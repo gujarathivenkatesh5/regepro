@@ -8,6 +8,7 @@ import { closeAllQueues, getQueue, QUEUE_NAMES } from "./queues";
 import { runBackgroundJob } from "../lib/background-job-runner.server";
 import type { RunnableJob } from "../lib/background-jobs";
 import { emailConfigured, sendEmail, type SendEmailInput } from "../lib/email.server";
+import { sendSmsMessage, sendWhatsappMessage, smsConfigured, whatsappConfigured } from "../lib/messaging.server";
 import { BUSINESS_ID_RE } from "../lib/business-id";
 
 const SCHEDULED_APP_JOBS: Array<{ name: RunnableJob; pattern: string }> = [
@@ -22,6 +23,7 @@ const SCHEDULED_DB_JOBS: Array<{ name: string; pattern: string; sql: string }> =
   { name: "review-qr-purge-expired", pattern: "27 2 * * *", sql: "SELECT public.review_qr_purge_expired()" },
   { name: "affiliate-coupon-expiry-reminders", pattern: "29 2 * * *", sql: "SELECT public.coupon_expiry_reminders()" },
   { name: "purge-expired-ai-logs", pattern: "30 2 * * *", sql: "SELECT public.purge_expired_ai_logs()" },
+  { name: "auto-clear-platform-logs", pattern: "35 2 * * *", sql: "SELECT public.run_auto_log_cleanups()" },
 ];
 
 async function registerSchedules() {
@@ -115,38 +117,18 @@ async function handleNotificationJob(job: Job) {
     return sendEmail(job.data as SendEmailInput);
   }
   if (job.name === "whatsapp") {
-    const token = process.env["WHATSAPP_ACCESS_TOKEN"];
-    const phoneId = process.env["WHATSAPP_PHONE_NUMBER_ID"];
-    if (!token || !phoneId) {
+    if (!whatsappConfigured()) {
       throw new UnrecoverableError("WhatsApp Cloud API is not configured (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).");
     }
-    const { to, text } = job.data as { to: string; text: string };
-    const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: text } }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`WhatsApp send failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
-    return { ok: true, channel: "whatsapp" };
+    const { to, text, otpCode } = job.data as { to: string; text: string; otpCode?: string };
+    return sendWhatsappMessage({ to, text, ...(otpCode ? { otpCode } : {}) });
   }
   if (job.name === "sms") {
-    const webhookUrl = process.env["SMS_PROVIDER_WEBHOOK_URL"];
-    const apiKey = process.env["SMS_PROVIDER_API_KEY"];
-    if (!webhookUrl) {
+    if (!smsConfigured()) {
       throw new UnrecoverableError("SMS provider is not configured (set SMS_PROVIDER_WEBHOOK_URL and SMS_PROVIDER_API_KEY).");
     }
-    const res = await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify(job.data),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`SMS send failed (${res.status})`);
-    return { ok: true, channel: "sms" };
+    const raw = job.data as { to?: string; text?: string; message?: string; purpose?: string };
+    return sendSmsMessage({ to: raw.to ?? "", text: raw.text ?? raw.message ?? "", ...(raw.purpose ? { purpose: raw.purpose } : {}) });
   }
   if (job.name === "web_push") {
     const { sendWebPushNotification } = await import("../lib/web-push.server");

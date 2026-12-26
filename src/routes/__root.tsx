@@ -218,18 +218,23 @@ function RootComponent() {
   );
 
   useEffect(() => {
-    let code: string | null = null;
+    const params = new URLSearchParams(window.location.search);
+    const urlRef = params.get("ref")?.trim() || null;
+    let code: string | null = urlRef;
     try {
-      code = captureReferral(window.location.search, window.localStorage);
+      const stored = captureReferral(window.location.search, window.localStorage);
+      if (stored) code = stored;
       capturePromoCode(window.location.search, window.localStorage);
     } catch {
-      /* storage blocked */
+      /* storage blocked — still track click via server */
     }
-    if (code)
+    if (urlRef || code) {
+      const sendCode = urlRef || code!;
       void trackAffiliateVisit({
-        data: { code, path: window.location.pathname.slice(0, 200) },
+        data: { code: sendCode, path: window.location.pathname.slice(0, 200) },
       }).catch(() => undefined);
-  }, []);
+    }
+  }, [router.state.location.href]);
 
   return (
     <QueryClientProvider client={queryClient}>

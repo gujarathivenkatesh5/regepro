@@ -18,6 +18,7 @@ import { aiAdminRequestLogs, listAiSetup } from "@/lib/ai-admin.functions";
 import { aiLogManagementInfo, clearAiLogs, listLegalHolds, releaseLegalHold, setAiLogRetention, setLegalHold } from "@/lib/data-management.functions";
 import { AI_LOG_CLEANUP_MODES, cleanupRequestError, isProtectedAiLog, retentionDaysValid, type AiLogCleanupMode } from "@/lib/log-rules";
 import { ALWAYS_KEPT } from "@/lib/deletion-rules";
+import { LogRetentionControl } from "./LogRetentionControl";
 
 const selectCls = "h-9 w-full min-w-0 max-w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-8 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm";
 const ERROR_KINDS = [["auth", "Key / sign-in"], ["rate", "Rate limited"], ["quota", "Quota or budget"], ["timeout", "Timed out"], ["model", "Model problem"], ["server", "Provider server"], ["blocked", "Blocked"], ["cancelled", "Cancelled"], ["other", "Other"]] as const;
@@ -126,6 +127,15 @@ export function AiLogManagementPanel({ openClearSignal = 0 }: { openClearSignal?
         <div className="grid min-w-0 content-start gap-1"><Label htmlFor="alm-status">Outcome</Label><div className="relative min-w-0"><select id="alm-status" className={selectCls} value={filters.status} onChange={(e) => set({ status: e.target.value as LogFilters["status"] })}><option value="all">All</option><option value="success">Successful</option><option value="failed">Failed</option></select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
         <div className="grid min-w-0 content-start gap-1"><Label htmlFor="alm-err">Error type</Label><div className="relative min-w-0"><select id="alm-err" className={selectCls} value={filters.errorKind} onChange={(e) => set({ errorKind: e.target.value })}><option value="">Any</option>{ERROR_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /></div></div>
       </div>
+      <LogRetentionControl
+        logKey="ai_call_logs"
+        label="AI Request Logs"
+        className="mb-3"
+        onCleared={() => {
+          void qc.invalidateQueries({ queryKey: ["ai-log-mgmt"] });
+          void qc.invalidateQueries({ queryKey: ["ai-admin-logs"] });
+        }}
+      />
       <p className="mb-3 text-xs text-muted-foreground">Successful requests from this month count towards plan usage and can't be cleared until the month ends. Totals are always kept as daily usage summaries. Logs older than {info.data?.retentionDays ?? 90} days are cleared automatically each night.</p>
       {hideLogs ? <p className="text-sm text-muted-foreground">AI request logs hidden from view.</p> : !ready || logs.isLoading ? <Loader2 className="animate-spin" /> : logs.error ? <p className="text-sm text-destructive">{errorMessage(logs.error)}</p> : !rows.length ? <p className="text-sm text-muted-foreground">No AI requests match these filters.</p> : (
         <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"><table className="w-full min-w-[820px] text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th className="w-8 py-1">{info.data?.canDelete && <Checkbox aria-label="Select all eligible logs on this page" disabled={eligibleIds.length === 0} checked={allEligibleSelected ? true : someEligibleSelected ? "indeterminate" : false} onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); for (const id of eligibleIds) { if (v) n.add(id); else n.delete(id); } return n; })} />}</th><th>When</th><th>Business</th><th>Feature</th><th>Provider / model</th><th>Outcome</th><th>Tokens</th><th>Cost</th><th>Time</th></tr></thead>

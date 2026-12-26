@@ -184,15 +184,31 @@ export const clearAdDeliveryLogs = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireMaster(context as AdminCtx);
-    const sql = getPg();
-    const rows =
-      data.mode === "failed"
-        ? ((await sql`DELETE FROM public.ad_event_deliveries WHERE status = 'failed' RETURNING id`) as unknown as Array<{ id: string }>)
-        : data.mode === "sent"
-          ? ((await sql`DELETE FROM public.ad_event_deliveries WHERE status = 'sent' RETURNING id`) as unknown as Array<{ id: string }>)
-          : ((await sql`DELETE FROM public.ad_event_deliveries RETURNING id`) as unknown as Array<{ id: string }>);
-    await writeCleanupAudit(context.userId, "ad_delivery_logs.cleared", { mode: data.mode, deleted: rows.length });
-    return { ok: true, deleted: rows.length };
+    let deleted = 0;
+    if (pgConfigured()) {
+      const sql = getPg();
+      const rows =
+        data.mode === "failed"
+          ? ((await sql`DELETE FROM public.ad_event_deliveries WHERE status = 'failed' RETURNING id`) as unknown as Array<{ id: string }>)
+          : data.mode === "sent"
+            ? ((await sql`DELETE FROM public.ad_event_deliveries WHERE status = 'sent' RETURNING id`) as unknown as Array<{ id: string }>)
+            : ((await sql`DELETE FROM public.ad_event_deliveries RETURNING id`) as unknown as Array<{ id: string }>);
+      deleted = rows.length;
+    } else {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const db = asUntypedDb(supabaseAdmin);
+      const q =
+        data.mode === "failed"
+          ? db.from("ad_event_deliveries").delete().eq("status", "failed")
+          : data.mode === "sent"
+            ? db.from("ad_event_deliveries").delete().eq("status", "sent")
+            : db.from("ad_event_deliveries").delete().not("id", "is", null);
+      const res = await q.select("id");
+      if (res.error) throw new Error(res.error.message);
+      deleted = Array.isArray(res.data) ? res.data.length : 0;
+    }
+    await writeCleanupAudit(context.userId, "ad_delivery_logs.cleared", { mode: data.mode, deleted });
+    return { ok: true, deleted };
   });
 
 export const clearApiErrorLogs = createServerFn({ method: "POST" })
@@ -236,24 +252,15 @@ export const clearBulkQrEvents = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireMaster(context as AdminCtx);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    let deleted = 0;
-    if (pgConfigured()) {
-      const sql = getPg();
-      const rows =
-        data.mode === "older_than_30d"
-          ? ((await sql`DELETE FROM public.bulk_qr_events WHERE created_at < ${new Date(Date.now() - 30 * 86_400_000).toISOString()}::timestamptz RETURNING id`) as unknown as Array<{ id: number }>)
-          : ((await sql`DELETE FROM public.bulk_qr_events RETURNING id`) as unknown as Array<{ id: number }>);
-      deleted = rows.length;
-    } else {
-      const q =
-        data.mode === "older_than_30d"
-          ? supabaseAdmin.from("bulk_qr_events").delete({ count: "exact" }).lt("created_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
-          : supabaseAdmin.from("bulk_qr_events").delete({ count: "exact" }).not("id", "is", null);
-      const res = await q;
-      if (res.error) throw new Error(res.error.message);
-      deleted = res.count ?? 0;
-    }
-    await writeCleanupAudit(context.userId, "bulk_qr_events.cleared", { mode: data.mode, deleted });
+    // Delegate to master_clear_logs RPC so app.master_log_clear bypasses the append-only trigger cleanly.
+    const rpc = (context.supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }).rpc.bind(context.supabase);
+    const res = await rpc("master_clear_logs", {
+      _log_key: "bulk_qr_events",
+      _mode: data.mode === "older_than_30d" ? "older_than" : "all",
+      _older_than_days: data.mode === "older_than_30d" ? 30 : null,
+      _reason: "Cleared from Bulk QR Admin Panel",
+    });
+    if (res.error) throw new Error(res.error.message);
+    const deleted = Number((res.data as { deleted?: number } | null)?.deleted ?? 0);
     return { ok: true, deleted };
   });

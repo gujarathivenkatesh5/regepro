@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/manage/shared";
 import { canPauseJob, describeSchedule, nextRun, runsPerDay, type RunnableJob } from "@/lib/background-jobs";
 import { listBackgroundJobs, runBackgroundJobNow, setBackgroundJobEnabled, type JobRow } from "@/lib/background-jobs.functions";
+import { LogRetentionControl } from "./LogRetentionControl";
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "—");
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
@@ -81,6 +82,7 @@ export function BackgroundJobsPanel() {
   const perDay = jobs.filter((j) => j.enabled).reduce((n, j) => n + (runsPerDay(j.schedule) ?? 0), 0);
   return (
     <SectionCard title="Background jobs" description="Work the app does by itself. Times are shown in your local time unless marked UTC." actions={<Button size="sm" variant="glass" onClick={() => void q.refetch()}><RefreshCw /> Refresh</Button>}>
+      <LogRetentionControl logKey="background_job_runs" label="Background Job Run Logs" className="mb-3" onCleared={() => void refresh()} />
       {q.isLoading ? <Loader2 className="animate-spin" /> : q.error ? <p role="alert" className="text-sm text-destructive">{message(q.error)}</p> : (
         <>
           <p className="mb-3 text-xs text-muted-foreground">About {Math.round(perDay * 10) / 10} scheduled starts a day in total. Schedules are managed in the self-hosted BullMQ worker (<code className="font-mono">src/worker/index.ts</code>).</p>

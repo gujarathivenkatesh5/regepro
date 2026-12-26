@@ -16,7 +16,8 @@ function CustomerCard() {
       return;
     }
     let cancelled = false;
-    void QRCode.toDataURL(a.code, { width: 360, margin: 2 })
+    const qrPayload = typeof window !== "undefined" ? window.location.href.split("?")[0] || a.code : a.code;
+    void QRCode.toDataURL(qrPayload, { width: 360, margin: 2 })
       .then((url) => {
         if (!cancelled) setQr(url);
       })

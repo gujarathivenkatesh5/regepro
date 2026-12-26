@@ -15,7 +15,7 @@ import {
   offerKindLabel,
   type OfferShareDetails,
 } from "@/lib/offer-share";
-import { sendOfferShareEmail } from "@/lib/offer-share.functions";
+import { recordOfferShareEvent, sendOfferShareEmail } from "@/lib/offer-share.functions";
 import { invitationOrigin } from "@/lib/public-origin";
 import { errorMessage } from "@/lib/db";
 
@@ -147,7 +147,21 @@ export function ShareOfferDialog({
 
   if (!offer) return null;
 
-  const copyText = (text: string, label: string) => {
+  const trackShare = (event: "shared" | "copied" | "downloaded", channel: string) => {
+    if (!offer) return;
+    void recordOfferShareEvent({
+      data: {
+        entityType: offer.kind === "coupon" ? "coupon" : "voucher",
+        code: offer.code,
+        event,
+        channel,
+        source: "admin_share_dialog",
+      },
+    }).catch(() => undefined);
+  };
+
+  const copyText = (text: string, label: string, channel = "link") => {
+    trackShare("copied", channel);
     void navigator.clipboard
       .writeText(text)
       .then(() => toast.success(`${label} copied`))
@@ -157,6 +171,7 @@ export function ShareOfferDialog({
   const downloadCard = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    trackShare("downloaded", "card_png");
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
     a.download = `reviewgeniepro-${offer.kind}-${offer.code.toLowerCase()}.png`;
@@ -165,6 +180,7 @@ export function ShareOfferDialog({
 
   const downloadQr = () => {
     if (!qrUrl) return;
+    trackShare("downloaded", "qr_png");
     const a = document.createElement("a");
     a.href = qrUrl;
     a.download = `reviewgeniepro-qr-${offer.code.toLowerCase()}.png`;
@@ -220,13 +236,13 @@ export function ShareOfferDialog({
             <Button size="sm" variant="outline" disabled={!qrUrl} onClick={downloadQr}>
               <QrCode /> Download QR PNG
             </Button>
-            <Button size="sm" variant="glass" onClick={() => copyText(offer.code, "Code")}>
+            <Button size="sm" variant="glass" onClick={() => copyText(offer.code, "Code", "code")}>
               <Copy /> Copy code
             </Button>
-            <Button size="sm" variant="glass" onClick={() => copyText(shareLink, "Signup link")}>
+            <Button size="sm" variant="glass" onClick={() => copyText(shareLink, "Signup link", "link")}>
               <Copy /> Copy link
             </Button>
-            <Button size="sm" variant="outline" onClick={() => copyText(message, "Message")}>
+            <Button size="sm" variant="outline" onClick={() => copyText(message, "Message", "message")}>
               <Copy /> Copy message
             </Button>
           </div>
@@ -246,7 +262,7 @@ export function ShareOfferDialog({
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-3">
               <Button size="sm" variant="hero" asChild>
-                <a href={buildOfferWhatsAppUrl(message, phone)} target="_blank" rel="noreferrer">
+                <a href={buildOfferWhatsAppUrl(message, phone)} target="_blank" rel="noreferrer" onClick={() => trackShare("shared", "whatsapp")}>
                   <MessageCircle /> Share on WhatsApp
                 </a>
               </Button>
@@ -255,7 +271,7 @@ export function ShareOfferDialog({
               </Button>
               {email.includes("@") && (
                 <Button size="sm" variant="ghost" asChild>
-                  <a href={buildOfferMailtoUrl(email, `ReviewGeniePro ${kindLabel}: ${offer.valueLabel}`, message)}>
+                  <a href={buildOfferMailtoUrl(email, `ReviewGeniePro ${kindLabel}: ${offer.valueLabel}`, message)} onClick={() => trackShare("shared", "mailto")}>
                     Open mail app
                   </a>
                 </Button>

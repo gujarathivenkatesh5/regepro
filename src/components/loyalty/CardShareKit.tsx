@@ -3,6 +3,8 @@ import QRCode from "qrcode";
 import { toast } from "sonner";
 import { Check, Copy, Download, Instagram, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { recordLoyaltyShareEvent } from "@/lib/loyalty-public.functions";
+import { invitationOrigin } from "@/lib/public-origin";
 import { readableTextOn } from "@/lib/theme";
 
 const SOURCES = [
@@ -213,7 +215,7 @@ export function CardShareKit({
   const [busyStory, setBusyStory] = useState(false);
 
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://reviewgeniepro.in";
+    typeof window !== "undefined" ? invitationOrigin() : "https://reviewgeniepro.in";
   const joinUrl = (src: string) => `${origin}/join/${programId}?src=${encodeURIComponent(src)}`;
   const headline = reward ? `Collect stamps for ${reward}` : `Join ${programName}`;
   const widgets = buildEmbedWidgets({
@@ -223,7 +225,14 @@ export function CardShareKit({
     accent: accentColor,
   });
 
+  function trackKitShare(channel: string) {
+    void recordLoyaltyShareEvent({
+      data: { programId, event: "share_click", channel, source: channel },
+    }).catch(() => undefined);
+  }
+
   function copy(id: string, text: string, msg: string) {
+    trackKitShare(id.replace(/^(src-|story-)/, ""));
     void navigator.clipboard
       ?.writeText(text)
       .then(() => {
@@ -251,6 +260,7 @@ export function CardShareKit({
             variant="hero"
             disabled={busyStory}
             onClick={() => {
+              trackKitShare("story_png");
               setBusyStory(true);
               void downloadStoryPng({
                 businessName,

@@ -280,9 +280,12 @@ export const myAffiliate = createServerFn({ method: "POST" })
     const minPayoutPaise = Number((settings as { min_payout_paise?: number } | null)?.min_payout_paise ?? 50000);
     const defaultPercent = Number((settings as { default_percent?: number } | null)?.default_percent ?? 10);
     const { data: aff } = await db.from("affiliates").select("*").eq("user_id", context.userId).maybeSingle();
-    if (!aff) return { businesses: [], paymentEvents: [] as { date: string; net_paise: number }[], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, minPayoutPaise, defaultPercent };
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const [{ data: code }, commissions, payouts, requests, coupons, clicks, clicks30] = await Promise.all([
+    if (!aff) return { businesses: [], paymentEvents: [] as { date: string; net_paise: number }[], signups: [] as string[], affiliate: null, code: null, referrals: [], commissions: [], payouts: [], requests: [], coupons: [], clicks: 0, clicks30: 0, clicks90: 0, clicks365: 0, minPayoutPaise, defaultPercent };
+    const nowMs = Date.now();
+    const since = new Date(nowMs - 30 * 86_400_000).toISOString();
+    const since90 = new Date(nowMs - 90 * 86_400_000).toISOString();
+    const since365 = new Date(nowMs - 365 * 86_400_000).toISOString();
+    const [{ data: code }, commissions, payouts, requests, coupons, clicks, clicks30, clicks90, clicks365] = await Promise.all([
       db.from("referral_codes").select("id, code").eq("affiliate_id", aff.id).maybeSingle(),
       readAllPages((from, to) => db.from("affiliate_commissions").select("id, amount_paise, status, created_at, payout_id, hold_until").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
       readAllPages((from, to) => db.from("payout_records").select("id, amount_paise, method, reference, paid_on").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
@@ -290,6 +293,8 @@ export const myAffiliate = createServerFn({ method: "POST" })
       readAllPages((from, to) => db.from("coupons").select("id, code, benefit, value, status, expires_at, used_count, total_limit, description").eq("affiliate_id", aff.id).order("created_at", { ascending: false }).range(from, to)),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id),
       db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since),
+      db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since90),
+      db.from("affiliate_link_clicks").select("id", { count: "exact", head: true }).eq("affiliate_id", aff.id).gte("created_at", since365),
     ]);
     const referrals = code
       ? await readAllPages((from, to) => db.from("platform_referrals").select("id, status, created_at, referred_business_id").eq("code_id", code.id).order("created_at", { ascending: false }).range(from, to))
@@ -329,7 +334,7 @@ export const myAffiliate = createServerFn({ method: "POST" })
     return {
       businesses, paymentEvents, signups,
       affiliate: aff, code: code?.code ?? null, referrals, commissions, payouts,
-      requests, coupons, clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, minPayoutPaise, defaultPercent,
+      requests, coupons, clicks: clicks.count ?? 0, clicks30: clicks30.count ?? 0, clicks90: clicks90.count ?? 0, clicks365: clicks365.count ?? 0, minPayoutPaise, defaultPercent,
     };
   });
 

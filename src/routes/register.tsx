@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { recordOfferShareEvent } from "@/lib/offer-share.functions";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
 import { findLocationPublic } from "@/lib/location.functions";
 import type { BusinessLocation } from "@/lib/business-location";
@@ -134,6 +135,15 @@ function RegisterPage() {
     if (!initial) return;
     setPromoInput(initial);
     void checkPromoFn({ data: { code: initial } }).then(setPromoPreview).catch(() => undefined);
+    void recordOfferShareEvent({
+      data: {
+        entityType: "voucher",
+        code: initial,
+        event: "viewed",
+        channel: "register_link",
+        source: codeParam ? "url_code" : "stored_code",
+      },
+    }).catch(() => undefined);
   }, [codeParam, checkPromoFn]);
   useEffect(() => { if (user?.email && !f.email) setF((p) => ({ ...p, email: user.email ?? "" })); }, [user, f.email]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));

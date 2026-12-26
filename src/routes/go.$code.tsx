@@ -4,7 +4,7 @@ import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Brand } from "@/components/Brand";
-import { brandQuery, trackBrand } from "@/hooks/use-brand";
+import { brandQuery } from "@/hooks/use-brand";
 import { BUILT_IN_QR, brandVcard, cleanCampaignCode, resolveBrandDestination, type BrandSettings } from "@/lib/brand-contact";
 
 // Scan target for our company's own QR codes: counts the scan, then opens WhatsApp / call / contact page / saved contact.
@@ -57,7 +57,11 @@ function GoPage() {
         if (data) { dest = data.destination; campaign = data.code; }
       }
       if (cancelled) return;
-      trackBrand("qr_scan", campaign || code, "/go");
+      // Wait briefly so external navigations (WhatsApp / tel: / mailto:) don't abort the scan log.
+      await Promise.race([
+        supabase.rpc("track_brand_event", { _kind: "qr_scan", _campaign: (campaign || code).slice(0, 60), _page: "/go" }).then(() => undefined, () => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 450)),
+      ]);
       if (!dest) { setMissing(true); return; }
       const r = resolveBrandDestination(dest, settings, campaign);
       if (r.kind === "external") window.location.replace(r.href);

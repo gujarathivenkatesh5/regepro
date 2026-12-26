@@ -79,10 +79,49 @@ export const sendOfferShareEmail = createServerFn({ method: "POST" })
       createdBy: context.userId,
     });
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("audit_logs").insert({
-      actor_id: context.userId,
-      action: "offer.shared_email",
-      details: { kind: data.kind, code, to: data.toEmail, provider: result.provider },
-    });
+    await Promise.all([
+      supabaseAdmin.from("audit_logs").insert({
+        actor_id: context.userId,
+        action: "offer.shared_email",
+        details: { kind: data.kind, code, to: data.toEmail, provider: result.provider },
+      }),
+      supabaseAdmin.rpc("track_offer_share_event" as never, {
+        _entity_type: data.kind === "coupon" ? "coupon" : "voucher",
+        _code: code,
+        _event: "emailed",
+        _channel: "email",
+        _source: "admin_share_dialog",
+        _actor_id: context.userId,
+      } as never),
+    ]);
     return { ok: true, provider: result.provider };
+  });
+
+/** Public/authenticated tracker for ShareOfferDialog buttons (copy/download/whatsapp) & /register?code= views. */
+export const recordOfferShareEvent = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        entityType: z.enum(["coupon", "voucher", "promotion"]).default("voucher"),
+        code: z.string().trim().min(2).max(60),
+        event: z.enum(["shared", "viewed", "copied", "downloaded", "emailed"]),
+        channel: z.string().trim().max(40).default(""),
+        source: z.string().trim().max(60).default(""),
+        entityId: z.string().uuid().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { visitorHash } = await import("./visitor.server");
+    const { createPublicClient } = await import("./public-client.server");
+    const res = await createPublicClient().rpc("track_offer_share_event" as never, {
+      _entity_type: data.entityType,
+      _code: data.code.toUpperCase(),
+      _event: data.event,
+      _channel: data.channel,
+      _source: data.source,
+      _visitor_hash: await visitorHash(`offer:${data.entityType}:${data.code.toUpperCase()}`),
+      _entity_id: data.entityId ?? null,
+    } as never);
+    return { ok: Boolean(res.data) };
   });

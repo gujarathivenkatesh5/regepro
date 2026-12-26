@@ -62,6 +62,7 @@ export const joinStampCard = createServerFn({ method: "POST" })
     name: z.string().trim().min(1).max(80),
     phone: z.string().trim().min(10).max(20),
     ref: z.string().trim().regex(/^[A-Za-z0-9]{4,12}$/).optional(),
+    src: z.string().trim().max(40).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ code: string } | { error: string }> => {
     const { getRequestIP } = await import("@tanstack/react-start/server");
@@ -80,7 +81,58 @@ export const joinStampCard = createServerFn({ method: "POST" })
       if (!known) console.error("loyalty_enroll", error?.message);
       return { error: known ?? "join_unconfirmed" };
     }
+    try {
+      const cleanSrc = (data.src ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+      const { data: prog } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      if (prog?.business_id) {
+        await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
+          _business_id: prog.business_id,
+          _event: "joined",
+          _program_id: data.programId,
+          _channel: data.ref ? "referral" : (cleanSrc || "direct"),
+          _source: cleanSrc || (data.ref ? "referral" : "direct"),
+          _visitor_hash: visitor,
+        } as never);
+      }
+    } catch {
+      // Non-fatal: never block card enrollment if analytics insert fails.
+    }
     return { code };
+  });
+
+/** Public/authenticated tracker for Loyalty / StampPass join views, share clicks, card/pack/voucher views & check-in scans. */
+export const recordLoyaltyShareEvent = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: z.string().min(4).max(40).optional(),
+        programId: z.string().uuid().optional(),
+        cardId: z.string().uuid().optional(),
+        event: z.enum(["join_view", "share_click", "joined", "checkin_view", "card_view", "pack_view", "voucher_view", "spin_view", "challenge_view"]),
+        channel: z.string().trim().max(40).default(""),
+        source: z.string().trim().max(40).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { visitorHash } = await import("./visitor.server");
+    let bizId = data.businessId ?? "";
+    if (!bizId && data.programId) {
+      const { data: p } = await supabaseAdmin.from("loyalty_programs").select("business_id").eq("id", data.programId).maybeSingle();
+      bizId = p?.business_id ?? "";
+    }
+    if (!bizId) return { ok: false };
+    const r = await supabaseAdmin.rpc("track_loyalty_share_event" as never, {
+      _business_id: bizId,
+      _event: data.event,
+      _program_id: data.programId ?? null,
+      _card_id: data.cardId ?? null,
+      _channel: data.channel,
+      _source: data.source,
+      _visitor_hash: await visitorHash(`loyalty:${bizId}:${data.programId ?? ""}:${data.cardId ?? ""}`),
+    } as never);
+    return { ok: Boolean(r.data) };
   });
 
 export type PublicVisitPack = { code: string; first_name: string; visits_total: number; visits_used: number; status: string; expires_at: string | null; sold_at: string;

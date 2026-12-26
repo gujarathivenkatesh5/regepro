@@ -1,10 +1,11 @@
 import { BusinessPageTheme } from "@/components/theme/BusinessTheme";
 import { getPublicBusinessTheme } from "@/lib/public-review.functions";
 import { businessThemeHeadScripts } from "@/lib/theme";
+import { useEffect } from "react";
 import { createFileRoute,notFound,redirect,Link } from "@tanstack/react-router";
 import { whatsappHref } from "@/lib/whatsapp";
 import { Phone,MessageCircle,MapPin,ExternalLink,Star } from "lucide-react";
-import { getBulkProfile } from "@/lib/bulk-qr/functions";
+import { getBulkProfile, recordBulkProfileEvent } from "@/lib/bulk-qr/functions";
 import { BulkIdentity } from "@/components/bulk-qr/Branding";
 import { PlatformSupportCta } from "@/components/brand/BrandContact";
 import { Button } from "@/components/ui/button";
@@ -29,8 +30,15 @@ function safeHttpHref(raw: string | null | undefined): string | null {
 }
 
 function Page() {
+  const { qrId } = Route.useParams();
   const p = Route.useLoaderData();
   const b = p.business;
+  useEffect(() => {
+    void recordBulkProfileEvent({ data: { qrId, event: "profile_view" } }).catch(() => undefined);
+  }, [qrId]);
+  const trackClick = (channel: string) => {
+    void recordBulkProfileEvent({ data: { qrId, event: "profile_click", channel } }).catch(() => undefined);
+  };
   const tel = telHref(b.phone);
   const locationLine = [b.city, b.state].filter(Boolean).join(", ");
   const waUrl = safeHttpHref(whatsappHref(b.whatsapp));
@@ -51,32 +59,32 @@ function Page() {
           <div className="mt-7 flex flex-wrap gap-3">
             {tel && (
               <Button asChild>
-                <a href={tel}><Phone />Call business</a>
+                <a href={tel} onClick={() => trackClick("call")}><Phone />Call business</a>
               </Button>
             )}
             {waUrl && (
               <Button variant="outline" asChild>
-                <a href={waUrl} target="_blank" rel="noopener noreferrer"><MessageCircle />Business WhatsApp</a>
+                <a href={waUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackClick("whatsapp")}><MessageCircle />Business WhatsApp</a>
               </Button>
             )}
             {mapsUrl && (
               <Button variant="outline" asChild>
-                <a href={mapsUrl} target="_blank" rel="noopener noreferrer"><MapPin />Google Maps</a>
+                <a href={mapsUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackClick("maps")}><MapPin />Google Maps</a>
               </Button>
             )}
             {websiteUrl && (
               <Button variant="outline" asChild>
-                <a href={websiteUrl} target="_blank" rel="noopener noreferrer"><ExternalLink />Website</a>
+                <a href={websiteUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackClick("website")}><ExternalLink />Website</a>
               </Button>
             )}
             {reviewUrl && (
               <Button variant="outline" asChild>
-                <a href={reviewUrl} target="_blank" rel="noopener noreferrer"><Star />Google Review</a>
+                <a href={reviewUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackClick("google_review")}><Star />Google Review</a>
               </Button>
             )}
             {p.product === "smart" && (
               <Button asChild>
-                <Link to="/r/$businessId" params={{ businessId: b.bid }}><Star />Write a genuine review</Link>
+                <Link to="/r/$businessId" params={{ businessId: b.bid }} search={{ src: `bq-${qrId.toLowerCase()}` }} onClick={() => trackClick("smart_review")}><Star />Write a genuine review</Link>
               </Button>
             )}
           </div>

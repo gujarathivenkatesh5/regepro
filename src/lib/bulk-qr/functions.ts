@@ -125,6 +125,12 @@ export const recordBulkVisit=createServerFn({method:"POST"}).inputValidator((d:u
   const {visitorHash}=await import("../visitor.server");const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
   const r=await supabaseAdmin.rpc("bulk_qr_visit",{_qr:data.qrId,_hash:tokenHash,_visitor:await visitorHash(`bulk:${data.qrId}`)});if(r.error)throw r.error;return {recorded:r.data};
 });
+export const recordBulkProfileEvent=createServerFn({method:"POST"}).inputValidator((d:unknown)=>z.object({qrId:z.string().min(3).max(40),event:z.enum(["profile_view","profile_click","activated_qr_rescan","qr_exported"]),channel:z.string().max(40).default("")}).parse(d)).handler(async({data})=>{
+  const {visitorHash}=await import("../visitor.server");
+  const {createPublicClient}=await import("../public-client.server");
+  const r=await createPublicClient().rpc("bulk_qr_profile_event" as never,{_qr_id:data.qrId,_event:data.event,_channel:data.channel,_visitor_hash:await visitorHash(`bulk-profile:${data.qrId}`)} as never);
+  return {recorded:Boolean(r.data)};
+});
 // "My QR" = activated codes the signed-in user owns directly OR that point at a business they may manage
 // (login-free activation leaves owner_id empty, so ownership comes from the business).
 async function managedBusinessIds(supabase: SupabaseClient<Database>): Promise<string[]> {

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { canLockChip, canWriteChip, chunk, validQuantity, externalEncodingProblem, chipDisplayStatus, isSafeHttpsUrl, urlFromNdefRecords, type ChipStatus } from "@/lib/smart-connect";
 import { errText, NONE, useScBusinessRefs, useScBusinesses, useScProducts, useScSettings } from "./data";
+import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { downloadCsv } from "./print";
 
 type Chip = Database["public"]["Tables"]["nfc_chips"]["Row"];
@@ -326,6 +327,7 @@ function EncodeDialog({ chip, onClose }: { chip: Chip; onClose: () => void }) {
           <DialogDescription>{current.url_mode === "fixed" ? "Fixed link — this exact link will be stored on the chip." : "Smart link — the chip stores a permanent platform link; its destination is set in the Activation centre."}</DialogDescription>
         </DialogHeader>
         {!readsReady([currentQuery, logsQuery]) ? <ReadState reads={[currentQuery, logsQuery]} /> : <div className="space-y-4 text-sm">
+          <LogRetentionControl logKey="nfc_encoding_logs" label="NFC Encoding Logs" onCleared={() => void refresh()} />
           <div className="rounded-xl border border-border/60 p-3">
             <p className="text-xs text-muted-foreground">Link to write (NDEF URL record)</p>
             <div className="flex items-center gap-2"><p className="break-all font-mono">{current.target_url}</p>

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { Brand } from "@/components/Brand";
+import { OtpLoginPanel } from "@/components/auth/OtpLoginPanel";
 import { NeedHelpLine } from "@/components/brand/BrandContact";
 import { supabase } from "@/integrations/supabase/client";
 import { signInWithIdentifier } from "@/lib/account.functions";
@@ -54,7 +55,7 @@ const OTP_KIND_LABELS: Record<OtpKind, { label: string; button: string; descript
 
 const searchSchema = z.object({
   redirect: z.string().optional(),
-  mode: z.enum(["signin", "signup", "forgot", "verify"]).optional(),
+  mode: z.enum(["signin", "signup", "forgot", "verify", "otp"]).optional(),
   type: z.enum(OTP_KINDS).optional(),
 });
 
@@ -89,7 +90,7 @@ function safeRedirect(r: string | undefined) {
 function AuthPage() {
   const { redirect, mode: initialMode, type: initialType } = Route.useSearch();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "verify">(
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "verify" | "otp">(
     initialMode ?? "signin",
   );
   const signInFn = useServerFn(signInWithIdentifier);
@@ -355,7 +356,19 @@ function AuthPage() {
           <Brand />
         </div>
         <div className="glass rounded-2xl p-6">
-          {mode === "verify" ? (
+          {mode === "otp" ? (
+            <>
+              <h1 className="text-2xl font-bold">Sign in with OTP</h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                One-time passwordless login via Email, SMS, or WhatsApp.
+              </p>
+              <OtpLoginPanel
+                initialIdentifier={email}
+                onSuccess={() => void navigate({ to: safeRedirect(redirect), replace: true })}
+                onBackToPassword={() => setMode("signin")}
+              />
+            </>
+          ) : mode === "verify" ? (
             <>
               <div className="mb-3 inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 {otpSentEmail ? (
@@ -525,10 +538,17 @@ function AuthPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <button
                           type="button"
-                          className="text-primary hover:underline"
+                          className="font-medium text-primary hover:underline"
+                          onClick={() => setMode("otp")}
+                        >
+                          Sign in with OTP
+                        </button>
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-primary hover:underline"
                           onClick={() => openVerify("recovery", isEmailIdentifier(email) ? email.trim() : "")}
                         >
-                          Have an email code?
+                          Have a code?
                         </button>
                         <button
                           type="button"

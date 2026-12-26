@@ -5,7 +5,7 @@ import { Archive, Copy, History, RotateCcw, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { readAllPages } from "@/lib/complete-read";
-import { assignedSmartQrHistory } from "@/lib/owner-smart-qr.functions";
+import { assignedSmartQrHistory, ownerSmartQrScanCounts } from "@/lib/owner-smart-qr.functions";
 import { invitationOrigin } from "@/lib/public-origin";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,6 +18,7 @@ import { SectionCard } from "./shared";
 export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
   const qc = useQueryClient();
   const historyFn = useServerFn(assignedSmartQrHistory);
+  const scanCountsFn = useServerFn(ownerSmartQrScanCounts);
   const [tab, setTab] = useState("inventory");
   const [search, setSearch] = useState("");
   const [selection, setSelection] = useState<Set<string>>(new Set());
@@ -30,6 +31,11 @@ export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
     else q = q.is("deleted_at", null).is("removed_at", null);
     return q.order("created_at", { ascending: false }).order("id").range(from, to);
   }) });
+  const scans = useQuery({
+    queryKey: ["assigned-smart-qr-scans", businessId],
+    queryFn: () => scanCountsFn({ data: { businessId } }),
+  });
+  const scanMap = new Map((scans.data ?? []).map((s) => [s.code_id, s]));
   const history = useQuery({ queryKey: ["assigned-smart-qr-history", historyId], enabled: !!historyId, queryFn: () => historyId ? historyFn({ data: { id: historyId } }) : Promise.resolve([]) });
   async function lifecycle(ids: string[], action: "soft_delete" | "archive" | "restore") {
     if (!window.confirm(`${action === "restore" ? "Restore" : action === "archive" ? "Archive" : "Delete"} ${ids.length} assigned QR code(s)?`)) return;
@@ -76,16 +82,23 @@ export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
                   <th className="w-10 px-3 py-2.5"><Checkbox aria-label="Select all assigned QR codes" checked={rows.length > 0 && rows.every((r) => selection.has(r.id))} onCheckedChange={(v) => setSelection(v ? new Set(rows.map((r) => r.id)) : new Set())} /></th>
                   <th className="px-3 py-2.5">QR ID / name</th>
                   <th className="px-3 py-2.5">Destination</th>
+                  <th className="px-3 py-2.5">Scans / Taps</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {rows.map((r) => (
+                {rows.map((r) => {
+                  const sc = scanMap.get(r.id);
+                  return (
                   <tr key={r.id} className="transition-colors hover:bg-muted/30">
                     <td className="px-3 py-2.5"><Checkbox aria-label={`Select assigned ${r.code}`} checked={selection.has(r.id)} onCheckedChange={(v) => setSelection((old) => { const next = new Set(old); if (v) next.add(r.id); else next.delete(r.id); return next; })} /></td>
                     <td className="px-3 py-2.5"><p className="font-mono text-xs font-medium">{r.code}</p><p className="text-xs text-muted-foreground">{r.label}</p>{r.removed_at && <p className="text-[11px] text-muted-foreground">{new Date(r.removed_at).toLocaleString()} · {r.remove_reason}</p>}</td>
                     <td className="px-3 py-2.5 text-xs capitalize">{r.destination_kind}</td>
+                    <td className="px-3 py-2.5 text-xs tabular-nums">
+                      <span className="font-medium">{sc?.qr_scans ?? 0} QR</span> · <span className="text-muted-foreground">{sc?.nfc_taps ?? 0} NFC</span>
+                      {sc?.last_scan_at && <p className="text-[11px] text-muted-foreground">{new Date(sc.last_scan_at).toLocaleDateString()}</p>}
+                    </td>
                     <td className="px-3 py-2.5"><span className="inline-flex rounded-full border border-border/70 bg-secondary/40 px-2 py-0.5 text-[11px] font-medium capitalize">{r.removed_at ? r.status_before_remove : r.status}</span></td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -98,7 +111,8 @@ export function AssignedSmartQrCodes({ businessId }: { businessId: string }) {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

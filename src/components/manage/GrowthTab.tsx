@@ -212,6 +212,8 @@ export function GrowthTab({ businessId }: { businessId: string }) {
       cardViews: c("card_view"),
       totalVisits: c("review_page_view") + c("landing_view") + c("card_view"),
       totalClicks: c("whatsapp_click") + c("phone_click") + c("directions_click") + c("cta_click"),
+      platformOpens: c("review_platform_open") + c("review_selected"),
+      qrRequested: c("qr_requested"),
       leads: leads.length,
       won: leads.filter((l) => l.status === "won").length,
       bookings: leads.filter((l) => l.landing_page_id && l.source !== "business_profile").length,
@@ -275,7 +277,10 @@ export function GrowthTab({ businessId }: { businessId: string }) {
   const sourceRows = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of data?.events ?? []) {
-      if (e.source && (e.event === "qr_scan" || e.event === "landing_view")) {
+      if (
+        e.source &&
+        ["qr_scan", "qr_requested", "landing_view", "card_view", "review_page_view"].includes(e.event)
+      ) {
         map.set(e.source, (map.get(e.source) ?? 0) + 1);
       }
     }

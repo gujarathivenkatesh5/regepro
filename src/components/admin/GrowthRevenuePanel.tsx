@@ -18,6 +18,7 @@ import { ReferralDisputes } from "@/components/affiliate/ReferralDisputes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { StatusBadge } from "@/components/ops/common";
+import { LogRetentionControl } from "./LogRetentionControl";
 import { errorMessage } from "@/lib/db";
 import { chunkIds } from "@/lib/chunk";
 import { formatInr } from "@/lib/billing-rules";
@@ -600,6 +601,12 @@ function Fraud({ isMasterAdmin, rows, onDone }: { isMasterAdmin: boolean; rows: 
         </div>
       ) : undefined}
     >
+      {isMasterAdmin && (
+        <div className="mb-3 grid gap-2">
+          <LogRetentionControl logKey="fraud_events" label="Fraud Review Log" onCleared={onDone} />
+          <LogRetentionControl logKey="offer_share_events" label="Voucher & Coupon Share Logs" onCleared={onDone} />
+        </div>
+      )}
       {rows.length ? <ul className="grid gap-1 text-sm">{rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-2 border-t border-border py-1.5"><AlertTriangle className={`size-4 ${r.severity === "high" ? "text-destructive" : "text-warning"}`} /><span className="font-medium">{LABELS[r.kind] ?? r.kind}</span>
           {r.business_id && <span className="font-mono text-xs text-muted-foreground">#{r.business_id}</span>}<span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN")}</span>

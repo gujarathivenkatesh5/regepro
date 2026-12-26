@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Eye, Globe, Loader2, Mail, RefreshCw, Send, Trash2, XCircle } from "lucide-react";
 import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { clearEmailLogs } from "@/lib/admin-cleanup.functions";
+import { LogRetentionControl } from "./LogRetentionControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -303,6 +304,14 @@ export function EmailDomainAdminPanel() {
 
         {/* Delivery Logs */}
         <div className="mt-4">
+          {isMaster && (
+            <LogRetentionControl
+              logKey="email_logs"
+              label="Transactional Email Logs"
+              className="mb-2"
+              onCleared={() => void q.refetch()}
+            />
+          )}
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Recent Email Logs</h3>
             {isMaster && s && s.logs.length > 0 && (

@@ -193,7 +193,7 @@ function ReviewPage() {
   const track = useServerFn(trackEvent);
   const trackLink = useReviewLinkTracking();
   const source = cleanSource(Route.useSearch().src) || (scanned ? "staff-qr" : "");
-  const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open" | "phone_click" | "directions_click", eventSource = source) =>
+  const trackOnce = (event: "review_page_view" | "qr_scan" | "google_open" | "phone_click" | "directions_click" | "cta_click", eventSource = source) =>
     void track({ data: { businessId: business.id, event, source: eventSource, pageId: null } }).catch(() => undefined);
   // An opened link is only ever counted as "opened", never as a posted review.
   const trackShare = (p: SharePlatform) => {
@@ -202,7 +202,7 @@ function ReviewPage() {
 
   useEffect(() => {
     trackOnce("review_page_view");
-    if (source) trackOnce("qr_scan");
+    if (qrContext || scanned) trackOnce("qr_scan");
   }, [business.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -844,7 +844,7 @@ function ReviewPage() {
             ))}
             {actions.extraLink && (
               <Button variant="glass" asChild>
-                <a href={actions.extraLink.url} target="_blank" rel="noopener noreferrer">
+                <a href={actions.extraLink.url} target="_blank" rel="noopener noreferrer" onClick={() => trackOnce("cta_click")}>
                   <Link2 /> {actions.extraLink.label}
                 </a>
               </Button>
@@ -853,7 +853,7 @@ function ReviewPage() {
         </section>
       )}
 
-      <PhoneAndMaps b={business} onPhone={() => trackOnce("phone_click")} onMaps={() => trackOnce("directions_click", "suggest-edit")} />
+      <PhoneAndMaps b={business} onPhone={() => trackOnce("phone_click")} onMaps={() => trackOnce("directions_click")} />
       <div className="mt-8">
         <BusinessContact b={applySocial(business, chosenLocation(locations, place)?.social)} hidePhone />
       </div>

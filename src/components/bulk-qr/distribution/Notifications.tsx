@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useIsAdmin, useSession } from "@/hooks/use-auth";
 import { clearAdminNotifications } from "@/lib/admin-cleanup.functions";
+import { LogRetentionControl } from "@/components/admin/LogRetentionControl";
 import { getAdminNotifications, markNotificationsRead, setNotificationMutes } from "@/lib/bulk-qr/distribution.functions";
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "@/lib/bulk-qr/distribution";
 import { NativeSelect, fmt } from "./shared";
@@ -52,6 +53,13 @@ export function NotificationsSection({ onOpen }: { onOpen: (link: string | null)
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not clear notifications"),
   });
   return <div className="space-y-3">
+    {isMaster && (
+      <LogRetentionControl
+        logKey="admin_notifications"
+        label="Admin Notifications"
+        onCleared={() => void qc.invalidateQueries({ queryKey: KEY })}
+      />
+    )}
     <div className="flex flex-wrap items-end gap-2">
       <NativeSelect id="ntf-category" label="Category" value={category} onChange={setCategory}><option value="">All (except muted)</option>{NOTIFICATION_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</NativeSelect>
       <div><Label htmlFor="ntf-search" className="text-xs">Search</Label><Input id="ntf-search" className="h-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Business, QR ID or Lead ID" /></div>

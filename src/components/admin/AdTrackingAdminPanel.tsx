@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { LogRetentionControl } from "./LogRetentionControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -333,7 +334,7 @@ export function AdTrackingAdminPanel() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionCard title="Revenue & Conversions by Platform">
-              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[420px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Platform</th><th>Events</th><th>Purchases</th><th>Verified Revenue</th></tr>
@@ -356,7 +357,7 @@ export function AdTrackingAdminPanel() {
             </SectionCard>
 
             <SectionCard title="Traffic Channels">
-              <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+            <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
                 <table className="w-full min-w-[360px] text-left text-xs tabular-nums">
                   <thead className="border-b border-border text-muted-foreground">
                     <tr><th className="py-2">Channel</th><th>Events</th><th>Verified Revenue</th></tr>
@@ -679,6 +680,10 @@ export function AdTrackingAdminPanel() {
               ) : undefined
             }
           >
+            <div className="mb-3 grid gap-2">
+              <LogRetentionControl logKey="ad_event_deliveries" label="Ad Conversion Delivery Logs" onCleared={reload} />
+              <LogRetentionControl logKey="ad_conversion_events" label="Ad Conversion Events" onCleared={reload} />
+            </div>
             <div className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
               <table className="w-full min-w-[700px] text-left text-xs tabular-nums">
                 <thead className="border-b border-border text-muted-foreground">

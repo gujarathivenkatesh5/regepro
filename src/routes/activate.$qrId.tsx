@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
-import { getBulkInvitation,getBulkBrand } from "@/lib/bulk-qr/functions";
+import { getBulkInvitation,getBulkBrand,recordBulkProfileEvent } from "@/lib/bulk-qr/functions";
 import { ActivationWizard } from "@/components/bulk-qr/ActivationWizard";
 import type { Invitation } from "@/lib/bulk-qr/rules";
 
@@ -13,6 +13,7 @@ export const Route=createFileRoute("/activate/$qrId")({
     }
     const invitation=await getBulkInvitation({data:{qrId:params.qrId,token:deps.token}}).catch((e:unknown):Invitation=>({available:false,reason:e instanceof Error&&e.message?e.message:"Invitation unavailable"}));
     if(invitation.available&&invitation.activated){
+      await recordBulkProfileEvent({data:{qrId:params.qrId,event:"activated_qr_rescan",channel:invitation.destination??""}}).catch(()=>undefined);
       if(invitation.destination==="google"&&invitation.googleUrl)throw redirect({href:invitation.googleUrl});
       throw redirect({to:"/qr-business/$qrId",params:{qrId:params.qrId}});
     }

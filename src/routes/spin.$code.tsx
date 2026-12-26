@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import QRCode from "qrcode";
-import { Gift, Loader2, RotateCw, Sparkles } from "lucide-react";
+import { Gift, RotateCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { SpinWheel } from "@/components/loyalty/SpinWheel";
+import { SwipeToUse } from "@/components/loyalty/SwipeToUse";
+import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
 import {
   CARD,
   CardActivity,
@@ -14,7 +16,11 @@ import {
   CounterCode,
 } from "@/components/loyalty/CustomerCardParts";
 import { PublicShell, Unavailable, publicHead } from "@/components/public/PublicShell";
-import { getPublicSpinCard, playPublicSpinWheel } from "@/lib/stamppass-public.functions";
+import {
+  getPublicSpinCard,
+  playPublicSpinWheel,
+  redeemPublicGift,
+} from "@/lib/stamppass-public.functions";
 import { prizeOddsPercent } from "@/lib/stamppass-rules";
 
 export const Route = createFileRoute("/spin/$code")({
@@ -36,15 +42,29 @@ export const Route = createFileRoute("/spin/$code")({
 function SpinCardPage() {
   const initial = Route.useLoaderData();
   const playFn = useServerFn(playPublicSpinWheel);
+  const claimGiftFn = useServerFn(redeemPublicGift);
   const [card, setCard] = useState(initial);
   const [qr, setQr] = useState("");
   const [spinning, setSpinning] = useState(false);
+  const [targetIndex, setTargetIndex] = useState<number | null>(null);
+  const [spinSeq, setSpinSeq] = useState(0);
+  const [pendingOutcome, setPendingOutcome] = useState<{
+    title: string;
+    blank: boolean;
+    balance: number;
+    giftId: string | null;
+    cost: number;
+  } | null>(null);
   const [result, setResult] = useState<{ title: string; blank: boolean } | null>(null);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [proof, setProof] = useState<string | null>(null);
 
   useEffect(() => {
     setCard(initial);
     setResult(null);
     setSpinning(false);
+    setTargetIndex(null);
+    setPendingOutcome(null);
   }, [initial]);
 
   useEffect(() => {
@@ -69,6 +89,42 @@ function SpinCardPage() {
     };
   }, [card?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const finishSpin = useCallback(() => {
+    setSpinning(false);
+    if (!pendingOutcome) return;
+    const o = pendingOutcome;
+    setPendingOutcome(null);
+    setResult({ title: o.title, blank: o.blank });
+    setCard((prev) =>
+      prev
+        ? {
+            ...prev,
+            visits_balance: o.balance,
+            total_spins: prev.total_spins + 1,
+            ...(o.giftId
+              ? {
+                  gifts: [
+                    {
+                      id: o.giftId,
+                      title: o.title,
+                      redeemed_at: null,
+                      expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+                    },
+                    ...prev.gifts,
+                  ],
+                }
+              : {}),
+            history: [
+              { title: o.title, tx_type: "spin", amount: -o.cost, at: new Date().toISOString() },
+              ...prev.history,
+            ],
+          }
+        : prev,
+    );
+    if (o.blank) toast(o.title);
+    else toast.success(`You won: ${o.title}`);
+  }, [pendingOutcome]);
+
   if (!card) return <Unavailable what="This spin card" />;
 
   const cost = Math.max(1, card.visits_per_spin);
@@ -77,6 +133,7 @@ function SpinCardPage() {
   const needed = Math.max(0, cost - card.visits_balance);
   const odds = prizeOddsPercent(card.prizes);
   const pendingGifts = card.gifts.filter((g) => !g.redeemed_at);
+  const isDoubleToday = Array.isArray(card.double_days) && card.double_days.includes(new Date().getDay());
 
   async function onSpin() {
     if (!card || spinning || !canSpinNow) return;
@@ -84,44 +141,41 @@ function SpinCardPage() {
     setResult(null);
     try {
       const r = await playFn({ data: { code: card.code } });
-      setResult({ title: r.prize.title, blank: r.blank });
+      setPendingOutcome({
+        title: r.prize.title,
+        blank: r.blank,
+        balance: r.balance,
+        giftId: r.giftId,
+        cost,
+      });
+      setTargetIndex(r.prizeIndex);
+      setSpinSeq((n) => n + 1);
+    } catch (e) {
+      setSpinning(false);
+      toast.error(e instanceof Error ? e.message : "Could not spin right now.");
+    }
+  }
+
+  async function onClaimGift(giftId: string) {
+    if (!card || claimingId) return;
+    setClaimingId(giftId);
+    try {
+      const r = await claimGiftFn({ data: { code: card.code, giftId } });
       setCard((prev) =>
         prev
           ? {
               ...prev,
-              visits_balance: r.balance,
-              total_spins: prev.total_spins + 1,
-              ...(r.giftId
-                ? {
-                    gifts: [
-                      {
-                        id: r.giftId,
-                        title: r.prize.title,
-                        redeemed_at: null,
-                        expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-                      },
-                      ...prev.gifts,
-                    ],
-                  }
-                : {}),
-              history: [
-                {
-                  title: r.prize.title,
-                  tx_type: "spin",
-                  amount: -cost,
-                  at: new Date().toISOString(),
-                },
-                ...prev.history,
-              ],
+              gifts: prev.gifts.map((g) =>
+                g.id === giftId ? { ...g, redeemed_at: r.redeemedAt } : g,
+              ),
             }
           : prev,
       );
-      if (r.blank) toast(r.prize.title);
-      else toast.success(`You won: ${r.prize.title}`);
+      setProof(r.title);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not spin right now.");
+      toast.error(e instanceof Error ? e.message : "Could not claim gift.");
     } finally {
-      setSpinning(false);
+      setClaimingId(null);
     }
   }
 
@@ -130,6 +184,11 @@ function SpinCardPage() {
       title={card.business_name}
       subtitle={`Hi ${card.first_name}, here is your Spin-to-Win card`}
     >
+      {isDoubleToday && (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-warning/35 bg-warning-container px-3 py-2 text-xs font-semibold text-warning">
+          <Sparkles className="size-4" aria-hidden /> Today is a 2× Double Visits day!
+        </div>
+      )}
       <CardFace
         label="Spin-to-Win card"
         eyebrow="Spin-to-Win"
@@ -148,39 +207,41 @@ function SpinCardPage() {
               : card.description || "Collect visits to unlock a spin."
           }
         />
-        <Button
-          type="button"
-          variant={canSpinNow ? "hero" : "outline"}
-          className="h-12 w-full rounded-lg font-semibold"
-          disabled={!canSpinNow || spinning}
-          onClick={() => void onSpin()}
-        >
-          {spinning ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : (
-            <RotateCw className="size-4" aria-hidden />
-          )}
-          {spinning
-            ? "Spinning…"
-            : canSpinNow
-              ? `Spin now (${cost} visit${cost > 1 ? "s" : ""})`
-              : !card.allow_phone_spin
-                ? "Ask at the counter to spin"
-                : !card.active
-                  ? "Programme paused"
-                  : card.frozen
-                    ? "Card on hold"
-                    : `Need ${needed} more visit${needed > 1 ? "s" : ""} to spin`}
-        </Button>
+
+        {card.prizes.length > 0 && (
+          <div className="py-2">
+            <SpinWheel
+              prizes={card.prizes}
+              accentColor={card.color}
+              spinning={spinning}
+              targetIndex={targetIndex}
+              spinSeq={spinSeq}
+              disabled={!canSpinNow}
+              onSpinClick={() => void onSpin()}
+              onSpinEnd={finishSpin}
+            />
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              {spinning
+                ? "Drawing your prize on the server…"
+                : canSpinNow
+                  ? `Tap SPIN to play (${cost} visit${cost > 1 ? "s" : ""})`
+                  : !card.allow_phone_spin
+                    ? "Ask counter staff to spin this wheel for you."
+                    : !card.active
+                      ? "This programme is paused."
+                      : card.frozen
+                        ? "This card is on hold."
+                        : `Need ${needed} more visit${needed > 1 ? "s" : ""} to unlock a spin.`}
+            </p>
+          </div>
+        )}
       </CardFace>
 
       {result && (
         <div
           role="status"
           className={`flex items-center gap-3 rounded-2xl border p-4 ${
-            result.blank
-              ? "border-border bg-card"
-              : "border-success/40 bg-success/10"
+            result.blank ? "border-border bg-card" : "border-success/40 bg-success-container/60"
           }`}
         >
           {result.blank ? (
@@ -195,25 +256,34 @@ function SpinCardPage() {
             <p className="text-xs text-muted-foreground">
               {result.blank
                 ? "Collect more visits for your next spin."
-                : "Show this card at the counter to claim your prize."}
+                : "Swipe below when you're at the counter to collect your prize."}
             </p>
           </div>
         </div>
       )}
 
       {pendingGifts.length > 0 && (
-        <section className={`${CARD} grid gap-2`} aria-label="Prizes ready to claim">
+        <section className={`${CARD} grid gap-3`} aria-label="Prizes ready to claim">
           <div className="flex items-center gap-2">
             <Gift className="size-4 text-success" aria-hidden />
             <h2 className="text-sm font-semibold">Prizes ready to claim</h2>
           </div>
-          <ul className="divide-y divide-border text-sm">
+          <ul className="grid gap-3 text-sm">
             {pendingGifts.map((g) => (
-              <li key={g.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="min-w-0 truncate font-medium">{g.title}</span>
-                <Badge variant="secondary" className="shrink-0 tabular-nums">
-                  Until {new Date(g.expires_at).toLocaleDateString()}
-                </Badge>
+              <li key={g.id} className="grid gap-2 rounded-xl border border-border bg-surface-alt/50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate font-medium">{g.title}</span>
+                  <Badge variant="secondary" className="shrink-0 tabular-nums">
+                    Until {new Date(g.expires_at).toLocaleDateString()}
+                  </Badge>
+                </div>
+                {card.allow_phone_spin && card.active && !card.frozen && (
+                  <SwipeToUse
+                    label={`Swipe to collect ${g.title}`}
+                    busy={claimingId === g.id}
+                    onConfirm={() => onClaimGift(g.id)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -226,7 +296,10 @@ function SpinCardPage() {
           <ul className="divide-y divide-border text-sm">
             {card.prizes.map((p, i) => (
               <li key={`${p.title}-${i}`} className="flex items-center justify-between gap-2 py-1.5">
-                <span className="min-w-0 truncate">{p.title}</span>
+                <span className="min-w-0 truncate">
+                  {p.title}
+                  {p.blank && <span className="ml-1.5 text-[11px] text-muted-foreground">(no prize)</span>}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                   {odds[i] ?? 0}%
                 </span>
@@ -251,6 +324,15 @@ function SpinCardPage() {
             text: `${h.title}${h.amount > 0 ? ` (+${h.amount})` : h.amount < 0 ? ` (${h.amount})` : ""}`,
             at: h.at,
           }))}
+        />
+      )}
+
+      {proof && (
+        <LiveUsedProof
+          businessName={card.business_name}
+          customerName={card.first_name}
+          rewardTitle={proof}
+          onClose={() => setProof(null)}
         />
       )}
     </PublicShell>

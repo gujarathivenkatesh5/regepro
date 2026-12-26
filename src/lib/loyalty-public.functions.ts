@@ -3,7 +3,8 @@ import { z } from "zod";
 
 export type PublicStampProgram = { id: string; name: string; description: string; reward: string; stamps_required: number; color: string; business_name: string; logo_url: string | null; referral_enabled?: boolean; friend_bonus_stamps?: number };
 export type PublicStampCard = { code: string; first_name: string; stamps: number; rewards_available: number; rewards_redeemed: number; program_name: string; reward: string; stamps_required: number; color: string; active: boolean; business_name: string; logo_url: string | null;
-  program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean };
+  program_id: string; ref_code: string; referral_enabled: boolean; referrer_bonus_stamps: number; friend_bonus_stamps: number; friends_joined: number; friends_rewarded: number; in_wallet: boolean; frozen?: boolean;
+  stamp_style?: "ink_seal" | "badge" | "postage"; bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves"; treat_at?: number | null; treat?: string | null; double_days?: number[]; allow_phone_redeem?: boolean };
 
 /** Join page: active programme of a publicly listed business, read with the public key. */
 export const getStampProgram = createServerFn({ method: "GET" })
@@ -22,7 +23,36 @@ export const getStampCard = createServerFn({ method: "GET" })
     const { createPublicClient } = await import("./public-client.server");
     const { data: row, error } = await createPublicClient().rpc("loyalty_card_public", { _code: data.code });
     if (error) { console.error("loyalty_card_public", error.message); return null; }
-    return (row as PublicStampCard | null) ?? null;
+    const card = (row as PublicStampCard | null) ?? null;
+    if (!card) return null;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { asUntypedDb } = await import("./untyped-db");
+      const { data: enh } = await asUntypedDb(supabaseAdmin)
+        .from("loyalty_card_enhancements")
+        .select("treat_at, treat, double_days, stamp_style, bg_pattern, allow_phone_redeem")
+        .eq("program_id", card.program_id)
+        .maybeSingle();
+      if (enh) {
+        const e = enh as {
+          treat_at?: number | null;
+          treat?: string | null;
+          double_days?: number[];
+          stamp_style?: "ink_seal" | "badge" | "postage";
+          bg_pattern?: "none" | "rings" | "grid" | "dots" | "stripes" | "waves";
+          allow_phone_redeem?: boolean;
+        };
+        card.treat_at = e.treat_at ?? null;
+        card.treat = e.treat ?? null;
+        card.double_days = Array.isArray(e.double_days) ? e.double_days : [];
+        card.stamp_style = e.stamp_style ?? "ink_seal";
+        card.bg_pattern = e.bg_pattern ?? "none";
+        card.allow_phone_redeem = e.allow_phone_redeem !== false;
+      }
+    } catch {
+      // Non-fatal: card still renders cleanly with defaults if enhancement row isn't created yet.
+    }
+    return card;
   });
 
 /** Join a stamp card. No login; rate-limited per hashed IP (10 per 10 minutes). Joining again with the same mobile returns the same card. */

@@ -10,6 +10,7 @@ import {
   Flame,
   Gift,
   Loader2,
+  Palette,
   Plus,
   RotateCcw,
   Sparkles,
@@ -24,14 +25,23 @@ import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { LiveUsedProof } from "@/components/loyalty/LiveUsedProof";
+import { SpinWheel } from "@/components/loyalty/SpinWheel";
+import { StampCardFace } from "@/components/loyalty/StampCardFace";
+import { CardShareKit } from "@/components/loyalty/CardShareKit";
+import { removeSolidLogoBackground } from "@/lib/logo-bg-remove";
 import {
+  BG_PATTERNS,
   CHALLENGE_LAYOUTS,
   DEFAULT_SPIN_PRIZES,
   prizeOddsPercent,
+  STAMP_STYLES,
   WEEKDAYS,
+  type BgPattern,
   type ChallengeLayout,
+  type EarnByMode,
   type RestPeriod,
   type SpinPrize,
+  type StampStyle,
 } from "@/lib/stamppass-rules";
 import {
   challengeCheckIn,
@@ -40,6 +50,7 @@ import {
   importLoyaltyCsv,
   issueChallengeCard,
   issueSpinCard,
+  saveCardEnhancement,
   saveChallengeProgram,
   saveLoyaltyAutomations,
   saveSpinProgram,
@@ -47,7 +58,7 @@ import {
   spinWheelDraw,
 } from "@/lib/stamppass.functions";
 
-type SuiteTab = "spin" | "challenge" | "gifts" | "automations" | "import";
+type SuiteTab = "spin" | "challenge" | "gifts" | "design" | "automations" | "import";
 
 export function StampPassSuite({
   businessId,
@@ -77,6 +88,7 @@ export function StampPassSuite({
   const issueChalFn = useServerFn(issueChallengeCard);
   const checkInFn = useServerFn(challengeCheckIn);
   const saveAutoFn = useServerFn(saveLoyaltyAutomations);
+  const saveEnhFn = useServerFn(saveCardEnhancement);
   const importFn = useServerFn(importLoyaltyCsv);
 
   const q = useQuery({
@@ -125,6 +137,22 @@ export function StampPassSuite({
     stationEnabled: true,
   });
 
+  const [designProgramId, setDesignProgramId] = useState("");
+  const [designForm, setDesignForm] = useState({
+    stampStyle: "ink_seal" as StampStyle,
+    bgPattern: "rings" as BgPattern,
+    treatAt: "" as string,
+    treat: "",
+    earnBy: "visit" as EarnByMode,
+    amountPerStamp: 100,
+    doubleDays: [] as number[],
+    allowPhoneRedeem: true,
+    stampAgain: "owners" as "owners" | "anyone",
+    expireAfterDays: 0,
+  });
+  const [previewLogoUrl, setPreviewLogoUrl] = useState<string | null>(null);
+  const [removingBg, setRemovingBg] = useState(false);
+
   const [csvText, setCsvText] = useState("");
   const [csvKind, setCsvKind] = useState<"customers_only" | "stamp" | "spin" | "challenge">(
     "customers_only",
@@ -165,7 +193,30 @@ export function StampPassSuite({
   const chalCards = d?.challengeCards ?? [];
   const gifts = d?.gifts ?? [];
   const pendingGifts = gifts.filter((g) => !g.redeemed_at);
+  const metrics = d?.metrics ?? { newRegulars: 0, slippingAway: 0, goneQuiet: 0, phoneRedemptions15m: 0 };
   const odds = prizeOddsPercent(spinForm.prizes);
+  const activeDesignProg = stampProgs.find((p) => p.id === designProgramId) ?? stampProgs[0] ?? null;
+
+  useEffect(() => {
+    if (!activeDesignProg) return;
+    const saved = (d?.enhancements ?? []).find((e) => e.program_id === activeDesignProg.id);
+    setDesignForm({
+      stampStyle: saved?.stamp_style ?? "ink_seal",
+      bgPattern: saved?.bg_pattern ?? "none",
+      treatAt: saved?.treat_at ? String(saved.treat_at) : "",
+      treat: saved?.treat ?? "",
+      earnBy: saved?.earn_by ?? "visit",
+      amountPerStamp: Number(saved?.amount_per_stamp ?? 100),
+      doubleDays: Array.isArray(saved?.double_days) ? saved.double_days : [],
+      allowPhoneRedeem: saved?.allow_phone_redeem !== false,
+      stampAgain: saved?.stamp_again ?? "owners",
+      expireAfterDays: Number(saved?.expire_after_days ?? 0),
+    });
+  }, [activeDesignProg?.id, d?.enhancements]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (d?.businessLogoUrl && !previewLogoUrl) setPreviewLogoUrl(d.businessLogoUrl);
+  }, [d?.businessLogoUrl, previewLogoUrl]);
 
   async function run(action: () => Promise<void>, okMsg?: string) {
     setBusy(true);
@@ -217,6 +268,7 @@ export function StampPassSuite({
             { id: "spin", label: "Spin to Win", Icon: Dices, count: spinProgs.length },
             { id: "challenge", label: "Challenges", Icon: Flame, count: chalProgs.length },
             { id: "gifts", label: "Gifts & Prizes", Icon: Gift, count: pendingGifts.length },
+            { id: "design", label: "Design & Share", Icon: Palette, count: stampProgs.length },
             { id: "automations", label: "Automations", Icon: Bell, count: null },
             { id: "import", label: "CSV Import", Icon: Upload, count: null },
           ] as const
@@ -311,45 +363,46 @@ export function StampPassSuite({
                   })}
                 </div>
               </div>
-              <div className="grid gap-1.5">
-                <Label>Weighted prize slices</Label>
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_250px] lg:items-center">
                 <div className="grid gap-1.5">
-                  {spinForm.prizes.map((p, i) => (
-                    <div
-                      key={`${p.title}-${i}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
-                    >
-                      <span className="font-medium">
-                        {p.title}{" "}
-                        {p.blank && (
-                          <Badge variant="outline" className="ml-1">
-                            No prize
-                          </Badge>
-                        )}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="tabular-nums text-muted-foreground">
-                          Weight {p.weight} ({odds[i]}%)
+                  <Label>Weighted prize slices</Label>
+                  <div className="grid gap-1.5">
+                    {spinForm.prizes.map((p, i) => (
+                      <div
+                        key={`${p.title}-${i}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+                      >
+                        <span className="font-medium">
+                          {p.title}{" "}
+                          {p.blank && (
+                            <Badge variant="outline" className="ml-1">
+                              No prize
+                            </Badge>
+                          )}
                         </span>
-                        {spinForm.prizes.length > 2 && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              setSpinForm({
-                                ...spinForm,
-                                prizes: spinForm.prizes.filter((_, idx) => idx !== i),
-                              })
-                            }
-                          >
-                            Remove
-                          </Button>
-                        )}
+                        <div className="flex items-center gap-2">
+                          <span className="tabular-nums text-muted-foreground">
+                            Weight {p.weight} ({odds[i]}%)
+                          </span>
+                          {spinForm.prizes.length > 2 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setSpinForm({
+                                  ...spinForm,
+                                  prizes: spinForm.prizes.filter((_, idx) => idx !== i),
+                                })
+                              }
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-1 flex flex-wrap gap-2">
+                    ))}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-2">
                   <Input
                     placeholder="New prize title"
                     className="min-w-[160px] flex-1"
@@ -396,6 +449,11 @@ export function StampPassSuite({
                   >
                     <Plus className="size-3.5" /> Add slice
                   </Button>
+                </div>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-3">
+                  <p className="mb-1 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Live wheel preview</p>
+                  <SpinWheel prizes={spinForm.prizes} size={220} disabled />
                 </div>
               </div>
               <Button
@@ -1236,6 +1294,278 @@ export function StampPassSuite({
             )}
           </div>
         </SectionCard>
+      )}
+
+      {/* TAB: DESIGN, EARNING RULES, RETENTION & SHARE KIT */}
+      {tab === "design" && (
+        <div className="grid min-w-0 gap-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat label="New regulars (4+ stamps)" value={metrics.newRegulars} />
+            <Stat label="Slipping away (14–30d)" value={metrics.slippingAway} />
+            <Stat label="Gone quiet (30d+)" value={metrics.goneQuiet} />
+            <Stat label="Used on phone (15m)" value={metrics.phoneRedemptions15m} hint="Live counter check" />
+          </div>
+
+          <SectionCard
+            title="Stamp Card Design & Earning Rules"
+            description="StampPass 1.4.2 stamp seal styles, background patterns, milestone treats, earn-by mode, double-stamp days, and customer phone redemption toggle."
+          >
+            {stampProgs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Create a stamp card programme first in the Stamp Cards tab to customize its design and share kit.
+              </p>
+            ) : activeDesignProg ? (
+              <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="grid min-w-0 gap-4">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="sp-design-prog">Stamp card programme</Label>
+                    <select
+                      id="sp-design-prog"
+                      className="h-9 w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2.5 text-sm"
+                      value={activeDesignProg.id}
+                      onChange={(e) => setDesignProgramId(e.target.value)}
+                    >
+                      {stampProgs.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.stamps_required} stamps)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label>Stamp seal style</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {STAMP_STYLES.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => setDesignForm((f) => ({ ...f, stampStyle: st.id }))}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${designForm.stampStyle === st.id ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label>Card background pattern</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {BG_PATTERNS.map((bp) => (
+                          <button
+                            key={bp.id}
+                            type="button"
+                            onClick={() => setDesignForm((f) => ({ ...f, bgPattern: bp.id }))}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${designForm.bgPattern === bp.id ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                          >
+                            {bp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-treat-at">Small gift at stamp # (optional)</Label>
+                      <Input
+                        id="sp-treat-at"
+                        type="number"
+                        min={1}
+                        max={Math.max(1, activeDesignProg.stamps_required - 1)}
+                        placeholder="e.g. 4"
+                        value={designForm.treatAt}
+                        onChange={(e) => setDesignForm((f) => ({ ...f, treatAt: e.target.value }))}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-treat-text">Milestone gift text</Label>
+                      <Input
+                        id="sp-treat-text"
+                        maxLength={60}
+                        placeholder="e.g. Free cookie"
+                        value={designForm.treat}
+                        onChange={(e) => setDesignForm((f) => ({ ...f, treat: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-earn-by">Earn stamps by</Label>
+                      <select
+                        id="sp-earn-by"
+                        className="h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-sm"
+                        value={designForm.earnBy}
+                        onChange={(e) => setDesignForm((f) => ({ ...f, earnBy: e.target.value as EarnByMode }))}
+                      >
+                        <option value="visit">Per visit</option>
+                        <option value="item">Per item (+1/+2/+3)</option>
+                        <option value="amount">Per amount spent</option>
+                      </select>
+                    </div>
+                    {designForm.earnBy === "amount" && (
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="sp-amt-per">Spend per 1 stamp</Label>
+                        <Input
+                          id="sp-amt-per"
+                          type="number"
+                          min={1}
+                          value={designForm.amountPerStamp}
+                          onChange={(e) => setDesignForm((f) => ({ ...f, amountPerStamp: Number(e.target.value) || 100 }))}
+                        />
+                      </div>
+                    )}
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="sp-expire-days">Expire after days (0 = never)</Label>
+                      <Input
+                        id="sp-expire-days"
+                        type="number"
+                        min={0}
+                        max={1825}
+                        value={designForm.expireAfterDays}
+                        onChange={(e) => setDesignForm((f) => ({ ...f, expireAfterDays: Math.max(0, Number(e.target.value) || 0) }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-1.5">
+                    <Label>Double-stamp weekdays (2× stamps)</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAYS.map((w) => {
+                        const on = designForm.doubleDays.includes(w.id);
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() =>
+                              setDesignForm((f) => ({
+                                ...f,
+                                doubleDays: on ? f.doubleDays.filter((x) => x !== w.id) : [...f.doubleDays, w.id],
+                              }))
+                            }
+                            className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${on ? "border-primary bg-primary/15 font-semibold text-primary" : "border-border text-muted-foreground"}`}
+                          >
+                            {w.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs sm:text-sm">
+                      <Label htmlFor="sp-phone-redeem" className="cursor-pointer font-normal">Customers use rewards on their phone</Label>
+                      <Switch
+                        id="sp-phone-redeem"
+                        checked={designForm.allowPhoneRedeem}
+                        onCheckedChange={(c) => setDesignForm((f) => ({ ...f, allowPhoneRedeem: c }))}
+                      />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label htmlFor="sp-stamp-again" className="text-xs">Stamp again during wait time</Label>
+                      <select
+                        id="sp-stamp-again"
+                        className="h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-sm"
+                        value={designForm.stampAgain}
+                        onChange={(e) => setDesignForm((f) => ({ ...f, stampAgain: e.target.value as "owners" | "anyone" }))}
+                      >
+                        <option value="owners">Owners only</option>
+                        <option value="anyone">Any counter staff</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {canWrite && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="hero"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(
+                            () =>
+                              saveEnhFn({
+                                data: {
+                                  businessId,
+                                  programId: activeDesignProg.id,
+                                  treatAt: designForm.treatAt ? Number(designForm.treatAt) : null,
+                                  treat: designForm.treat.trim() || null,
+                                  earnBy: designForm.earnBy,
+                                  amountPerStamp: designForm.amountPerStamp,
+                                  doubleDays: designForm.doubleDays,
+                                  stampStyle: designForm.stampStyle,
+                                  bgPattern: designForm.bgPattern,
+                                  allowPhoneRedeem: designForm.allowPhoneRedeem,
+                                  stampAgain: designForm.stampAgain,
+                                  expireAfterDays: designForm.expireAfterDays,
+                                },
+                              }).then(() => undefined),
+                            "Card design & earning rules saved",
+                          )
+                        }
+                      >
+                        <Sparkles className="size-4" /> Save design &amp; rules
+                      </Button>
+                      {previewLogoUrl && (
+                        <Button
+                          variant="outline"
+                          disabled={removingBg}
+                          onClick={() => {
+                            setRemovingBg(true);
+                            void removeSolidLogoBackground(previewLogoUrl)
+                              .then((png) => {
+                                setPreviewLogoUrl(png);
+                                toast.success("Logo background cleaned in preview");
+                              })
+                              .catch((e) => toast.error(e instanceof Error ? e.message : "Could not process logo"))
+                              .finally(() => setRemovingBg(false));
+                          }}
+                        >
+                          {removingBg ? "Cleaning…" : "Preview logo without background"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid content-start gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live customer card preview</p>
+                  <StampCardFace
+                    title={activeDesignProg.name}
+                    subtitle={`3 of ${activeDesignProg.stamps_required} stamps · ${activeDesignProg.reward || "Free reward"}`}
+                    pill={`${Math.round((3 / Math.max(1, activeDesignProg.stamps_required)) * 100)}%`}
+                    stamps={3}
+                    required={activeDesignProg.stamps_required}
+                    color={activeDesignProg.color ?? null}
+                    logoUrl={previewLogoUrl}
+                    stampStyle={designForm.stampStyle}
+                    bgPattern={designForm.bgPattern}
+                    watermarkText={businessName}
+                    treatAt={designForm.treatAt ? Number(designForm.treatAt) : null}
+                    treat={designForm.treat.trim() || null}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </SectionCard>
+
+          {activeDesignProg && (
+            <SectionCard
+              title="Share Kit & Website Widgets"
+              description="Generate a 1080×1920 Instagram Story PNG with tracked QR, copy channel links, or embed 5 no-script loyalty widgets on any website."
+            >
+              <CardShareKit
+                businessName={businessName}
+                programId={activeDesignProg.id}
+                programName={activeDesignProg.name}
+                reward={activeDesignProg.reward || "a free reward"}
+                accentColor={activeDesignProg.color || "#1C2AC8"}
+                logoUrl={previewLogoUrl}
+              />
+            </SectionCard>
+          )}
+        </div>
       )}
 
       {proof && (

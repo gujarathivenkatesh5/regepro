@@ -122,8 +122,33 @@ export interface LoyaltyAutomationSettingsRow {
 export interface StampProgramSummaryRow {
   id: string;
   name: string;
+  reward?: string;
+  color?: string;
   stamps_required: number;
   active: boolean;
+}
+
+export interface CardEnhancementRow {
+  program_id: string;
+  business_id: string;
+  treat_at: number | null;
+  treat: string | null;
+  earn_by: "visit" | "item" | "amount";
+  amount_per_stamp: number;
+  double_days: number[];
+  stamp_style: "ink_seal" | "badge" | "postage";
+  bg_pattern: "none" | "rings" | "grid" | "dots" | "stripes" | "waves";
+  allow_phone_redeem: boolean;
+  stamp_again: "owners" | "anyone";
+  expire_after_days: number;
+  updated_at?: string;
+}
+
+export interface RetentionMetrics {
+  newRegulars: number;
+  slippingAway: number;
+  goneQuiet: number;
+  phoneRedemptions15m: number;
 }
 
 export interface LoyaltyTxExtRow {
@@ -194,11 +219,11 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         { onConflict: "business_id", ignoreDuplicates: true },
       );
 
-    const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx] =
+    const [stampProgs, spinProgs, spinCards, chalProgs, chalCards, gifts, auto, tx, enhRes, bizRes, stampCardsRes] =
       await Promise.all([
         db
           .from<StampProgramSummaryRow>("loyalty_programs")
-          .select("id, name, stamps_required, active")
+          .select("id, name, reward, color, stamps_required, active")
           .eq("business_id", data.businessId)
           .order("created_at", { ascending: false }),
         db
@@ -240,7 +265,44 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .order("created_at", { ascending: false })
         .limit(80),
+      db
+        .from<CardEnhancementRow>("loyalty_card_enhancements")
+        .select("program_id, business_id, treat_at, treat, earn_by, amount_per_stamp, double_days, stamp_style, bg_pattern, allow_phone_redeem, stamp_again, expire_after_days, updated_at")
+        .eq("business_id", data.businessId),
+      db
+        .from<{ logo_url?: string | null }>("businesses")
+        .select("logo_url")
+        .eq("id", data.businessId)
+        .maybeSingle(),
+      db
+        .from<{ total_stamps?: number; last_stamp_at?: string | null; created_at?: string }>("loyalty_cards")
+        .select("total_stamps, last_stamp_at, created_at")
+        .eq("business_id", data.businessId)
+        .limit(1000),
     ]);
+
+    const nowMs = Date.now();
+    const dayMs = 86_400_000;
+    const allCards = stampCardsRes.data ?? [];
+    const txRows = tx.data ?? [];
+    let newRegulars = 0;
+    let slippingAway = 0;
+    let goneQuiet = 0;
+    for (const c of allCards) {
+      if (Number(c.total_stamps ?? 0) >= 4) newRegulars++;
+      const lastMs = Date.parse(c.last_stamp_at ?? c.created_at ?? "") || 0;
+      if (lastMs > 0) {
+        const idleDays = (nowMs - lastMs) / dayMs;
+        if (idleDays >= 30) goneQuiet++;
+        else if (idleDays >= 14) slippingAway++;
+      }
+    }
+    const phoneRedemptions15m = txRows.filter(
+      (t) =>
+        t.by_customer_phone &&
+        (t.tx_type === "redeem" || t.tx_type === "spin") &&
+        nowMs - (Date.parse(t.created_at) || 0) <= 15 * 60_000,
+    ).length;
 
     return {
       stampPrograms: stampProgs.data ?? [],
@@ -250,8 +312,70 @@ export const getStampPassSuite = createServerFn({ method: "POST" })
       challengeCards: chalCards.data ?? [],
       gifts: gifts.data ?? [],
       automation: auto.data ?? null,
-      transactions: tx.data ?? [],
+      transactions: txRows,
+      enhancements: enhRes.data ?? [],
+      businessLogoUrl: bizRes.data?.logo_url ?? null,
+      metrics: { newRegulars, slippingAway, goneQuiet, phoneRedemptions15m } satisfies RetentionMetrics,
     };
+  });
+
+/** Saves StampPass 1.4.0/1.4.1 design & earning rules for a stamp card program (all columns of loyalty_card_enhancements). */
+export const saveCardEnhancement = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        businessId: bizId,
+        programId: uuid,
+        treatAt: z.number().int().min(1).max(49).nullable(),
+        treat: z.string().trim().max(60).nullable(),
+        earnBy: z.enum(["visit", "item", "amount"]).default("visit"),
+        amountPerStamp: z.number().finite().min(0).max(1_000_000).default(100),
+        doubleDays: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+        stampStyle: z.enum(["ink_seal", "badge", "postage"]).default("ink_seal"),
+        bgPattern: z.enum(["none", "rings", "grid", "dots", "stripes", "waves"]).default("none"),
+        allowPhoneRedeem: z.boolean().default(true),
+        stampAgain: z.enum(["owners", "anyone"]).default("owners"),
+        expireAfterDays: z.number().int().min(0).max(1825).default(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const prog = await db
+      .from<{ id: string; stamps_required: number }>("loyalty_programs")
+      .select("id, stamps_required")
+      .eq("id", data.programId)
+      .eq("business_id", data.businessId)
+      .maybeSingle();
+    if (!prog.data) throw new Error("Stamp card programme not found.");
+    const reqStamps = Math.max(2, Number(prog.data.stamps_required ?? 8));
+    if (data.treatAt !== null && data.treatAt >= reqStamps) {
+      throw new Error(`Milestone treat must be before stamp #${reqStamps}.`);
+    }
+    const cleanTreat = data.treat?.trim() || null;
+    const cleanTreatAt = cleanTreat ? data.treatAt : null;
+    const { error } = await db.from("loyalty_card_enhancements").upsert(
+      {
+        program_id: data.programId,
+        business_id: data.businessId,
+        treat_at: cleanTreatAt,
+        treat: cleanTreat,
+        earn_by: data.earnBy,
+        amount_per_stamp: data.amountPerStamp,
+        double_days: [...new Set(data.doubleDays)],
+        stamp_style: data.stampStyle,
+        bg_pattern: data.bgPattern,
+        allow_phone_redeem: data.allowPhoneRedeem,
+        stamp_again: data.stampAgain,
+        expire_after_days: data.expireAfterDays,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "program_id" },
+    );
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
   });
 
 // --- Spin-to-Win ---

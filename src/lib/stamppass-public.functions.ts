@@ -98,6 +98,7 @@ export type PublicChallengeCard = {
   finish_label: string | null;
   finish_url: string | null;
   color: string;
+  allow_phone_redeem: boolean;
   active: boolean;
   business_id: string;
   business_name: string;
@@ -376,7 +377,7 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
         .maybeSingle(),
       db
         .from("loyalty_challenge_programs")
-        .select("id, name, reward, days, layout, rest_per, rest_days, closed_days, finish_label, finish_url, color, active")
+        .select("id, name, reward, days, layout, rest_per, rest_days, closed_days, finish_label, finish_url, color, allow_phone_redeem, active")
         .eq("id", card.program_id)
         .maybeSingle(),
       db
@@ -408,6 +409,7 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
       finish_label?: string | null;
       finish_url?: string | null;
       color?: string;
+      allow_phone_redeem?: boolean;
       active?: boolean;
     } | null;
     if (!isBusinessOpen(biz) || !prog) return null;
@@ -447,6 +449,7 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
       finish_label: prog.finish_label ?? null,
       finish_url: prog.finish_url && /^https:\/\//i.test(prog.finish_url) ? prog.finish_url : null,
       color: prog.color || "#5574FF",
+      allow_phone_redeem: prog.allow_phone_redeem !== false,
       active: prog.active !== false,
       business_id: card.business_id,
       business_name: biz?.name || "Business",
@@ -459,5 +462,177 @@ export const getPublicChallengeCard = createServerFn({ method: "GET" })
           at: t.created_at,
         }),
       ),
+    };
+  });
+
+/** StampPass 1.4.1: customer swipes to claim a won Spin-to-Win / bonus gift right in front of staff. */
+export const redeemPublicGift = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ code: codeSchema, giftId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = asUntypedDb(supabaseAdmin);
+    const { data: cardRow } = await db
+      .from("loyalty_spin_cards")
+      .select("id, program_id, business_id, code, frozen")
+      .eq("code", data.code)
+      .maybeSingle();
+    if (!cardRow) throw new Error("Card not found.");
+    const card = cardRow as { id: string; program_id: string; business_id: string; code: string; frozen?: boolean };
+    if (card.frozen) throw new Error("This card is on hold right now.");
+    const { data: prog } = await db
+      .from("loyalty_spin_programs")
+      .select("allow_phone_spin, active")
+      .eq("id", card.program_id)
+      .maybeSingle();
+    if (!prog || (prog as { active?: boolean }).active === false) throw new Error("This programme is paused.");
+    if ((prog as { allow_phone_spin?: boolean }).allow_phone_spin === false) {
+      throw new Error("Please ask counter staff to hand over this gift.");
+    }
+    const nowIso = new Date().toISOString();
+    const { data: gift, error } = await db
+      .from("loyalty_gifts")
+      .update({ redeemed_at: nowIso, redeemed_by_phone: true })
+      .eq("id", data.giftId)
+      .eq("business_id", card.business_id)
+      .eq("card_code", card.code)
+      .is("redeemed_at", null)
+      .gt("expires_at", nowIso)
+      .select("id, title")
+      .maybeSingle();
+    if (error) throw new Error("Could not redeem gift right now.");
+    if (!gift) throw new Error("This gift was already used or expired.");
+    const g = gift as { id: string; title: string };
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: card.business_id,
+      card_kind: "gift",
+      card_code: card.code,
+      tx_type: "redeem",
+      amount: -1,
+      balance_after: 0,
+      title: `Gift claimed: ${g.title}`,
+      by_customer_phone: true,
+      idempotency_key: `phone-gift:${g.id}`,
+    });
+    return { ok: true as const, giftId: g.id, title: g.title, redeemedAt: nowIso };
+  });
+
+/** StampPass 1.4.1: customer swipes to claim a completed Challenge reward in front of staff. */
+export const redeemPublicChallengeReward = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = asUntypedDb(supabaseAdmin);
+    const { data: cardRow } = await db
+      .from("loyalty_challenge_cards")
+      .select("id, program_id, business_id, code, balance, completed_count, frozen")
+      .eq("code", data.code)
+      .maybeSingle();
+    if (!cardRow) throw new Error("Challenge card not found.");
+    const card = cardRow as { id: string; program_id: string; business_id: string; code: string; balance: number; completed_count?: number; frozen?: boolean };
+    if (card.frozen) throw new Error("This card is on hold right now.");
+    const { data: progRow } = await db
+      .from("loyalty_challenge_programs")
+      .select("days, reward, allow_phone_redeem, active")
+      .eq("id", card.program_id)
+      .maybeSingle();
+    const prog = progRow as { days?: number; reward?: string; allow_phone_redeem?: boolean; active?: boolean } | null;
+    if (!prog || prog.active === false) throw new Error("This challenge is paused.");
+    if (prog.allow_phone_redeem === false) {
+      throw new Error("Please ask counter staff to redeem this reward.");
+    }
+    const targetDays = Math.max(1, Number(prog.days ?? 14));
+    if (Number(card.balance ?? 0) < targetDays) throw new Error("Challenge is not complete yet.");
+    const nowIso = new Date().toISOString();
+    const { data: updated, error } = await db
+      .from("loyalty_challenge_cards")
+      .update({
+        balance: 0,
+        completed_count: Number(card.completed_count ?? 0) + 1,
+        progress: { finished: true },
+        updated_at: nowIso,
+      })
+      .eq("id", card.id)
+      .gte("balance", targetDays)
+      .neq("frozen", true)
+      .select("id")
+      .maybeSingle();
+    if (error || !updated) throw new Error("Reward already claimed or balance changed.");
+    await db.from("loyalty_transactions_ext").insert({
+      business_id: card.business_id,
+      card_kind: "challenge",
+      card_code: card.code,
+      tx_type: "redeem",
+      amount: -targetDays,
+      balance_after: 0,
+      title: `Challenge reward claimed: ${prog.reward ?? "Reward"}`,
+      by_customer_phone: true,
+      idempotency_key: `phone-chal:${card.id}:${crypto.randomUUID()}`,
+    });
+    return { ok: true as const, reward: prog.reward ?? "Reward", completedCount: Number(card.completed_count ?? 0) + 1 };
+  });
+
+/** StampPass 1.4.1: customer swipes to use a ready Stamp Card reward in front of staff (only when allow_phone_redeem is enabled). */
+export const redeemPublicStampReward = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ code: codeSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = asUntypedDb(supabaseAdmin);
+    const { data: cardRow } = await db
+      .from("loyalty_cards")
+      .select("id, program_id, business_id, code, rewards_available, rewards_redeemed, frozen_at")
+      .eq("code", data.code)
+      .maybeSingle();
+    if (!cardRow) throw new Error("Stamp card not found.");
+    const card = cardRow as { id: string; program_id: string; business_id: string; code: string; rewards_available: number; rewards_redeemed: number; frozen_at?: string | null };
+    if (card.frozen_at) throw new Error("This card is on hold right now.");
+    const [progRes, enhRes] = await Promise.all([
+      db.from("loyalty_programs").select("reward, active").eq("id", card.program_id).maybeSingle(),
+      db.from("loyalty_card_enhancements").select("allow_phone_redeem").eq("program_id", card.program_id).maybeSingle(),
+    ]);
+    const prog = progRes.data as { reward?: string; active?: boolean } | null;
+    if (!prog || prog.active === false) throw new Error("This programme is paused.");
+    const enh = enhRes.data as { allow_phone_redeem?: boolean } | null;
+    if (enh && enh.allow_phone_redeem === false) {
+      throw new Error("Please ask counter staff to redeem this reward.");
+    }
+    const avail = Number(card.rewards_available ?? 0);
+    if (avail < 1) throw new Error("No reward ready to redeem yet.");
+    const { data: updated, error } = await db
+      .from("loyalty_cards")
+      .update({
+        rewards_available: avail - 1,
+        rewards_redeemed: Number(card.rewards_redeemed ?? 0) + 1,
+      })
+      .eq("id", card.id)
+      .eq("rewards_available", avail)
+      .is("frozen_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error || !updated) throw new Error("Card balance changed. Please refresh.");
+    await Promise.all([
+      db.from("loyalty_card_events").insert({
+        card_id: card.id,
+        business_id: card.business_id,
+        kind: "redeem",
+        amount: -1,
+        note: "Used on customer's phone",
+      }),
+      db.from("loyalty_transactions_ext").insert({
+        business_id: card.business_id,
+        card_kind: "stamp",
+        card_code: card.code,
+        tx_type: "redeem",
+        amount: -1,
+        balance_after: avail - 1,
+        title: `Reward used on phone: ${prog.reward ?? "Reward"}`,
+        by_customer_phone: true,
+        idempotency_key: `phone-stamp:${card.id}:${crypto.randomUUID()}`,
+      }),
+    ]);
+    return {
+      ok: true as const,
+      rewardsAvailable: avail - 1,
+      rewardsRedeemed: Number(card.rewards_redeemed ?? 0) + 1,
+      reward: prog.reward ?? "Reward",
     };
   });

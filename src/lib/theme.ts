@@ -179,14 +179,30 @@ export function contrastWarning(custom: CustomColors): string | null {
 /** Tiny script run in <head> before the page paints, so a saved theme never flashes the wrong colours. */
 export const THEME_BOOT_SCRIPT = `(function(){try{var d=document.documentElement,s=JSON.parse(localStorage.getItem(${JSON.stringify(BOOT_KEY)})||"null"),m=s&&s.mode||${JSON.stringify(DEFAULT_APPEARANCE.mode)},k=m==="system"?matchMedia("(prefers-color-scheme: dark)").matches:m!=="light";d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.style.colorScheme=k?"dark":"light";if(s){for(var a in s.attrs)d.setAttribute("data-"+a,s.attrs[a]);for(var v in s.vars)d.style.setProperty(v,s.vars[v]);}}catch(e){}})();`;
 
-export type BusinessThemeChoice = { palette: PaletteId; mode: "light" | "dark" };
+export type BusinessThemeChoice = {
+  palette: PaletteId | (string & {});
+  mode: "light" | "dark";
+  custom?: CustomColors;
+  radius?: Radius;
+  sidebar?: SidebarStyle;
+};
 
-/** Synchronous <head> script for SSR business pages so the owner/admin theme paints on frame 0 with no visitor-theme flash. */
+/** Synchronous <head> script for SSR business pages so the owner/admin theme (including Enterprise Studio tokens) paints on frame 0 with no flash. */
 export function businessThemeHeadScripts(bt: BusinessThemeChoice | null | undefined) {
   if (!bt) return [];
+  const vars = bt.custom ? customColorVars(bt.custom) : {};
+  const attrs: Record<string, string> = { palette: bt.palette };
+  if (bt.radius) attrs["radius"] = bt.radius;
+  if (bt.sidebar) attrs["sidebar"] = bt.sidebar;
+  const attrsCode = Object.entries(attrs)
+    .map(([k, v]) => `d.setAttribute(${JSON.stringify(`data-${k}`)},${JSON.stringify(v)});`)
+    .join("");
+  const varsCode = Object.entries(vars)
+    .map(([k, v]) => `d.style.setProperty(${JSON.stringify(k)},${JSON.stringify(v)});`)
+    .join("");
   return [
     {
-      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.style.colorScheme=k?"dark":"light";d.setAttribute("data-palette",${JSON.stringify(bt.palette)});}catch(e){}})();`,
+      children: `(function(){try{var d=document.documentElement,k=${JSON.stringify(bt.mode !== "light")};d.classList.toggle("dark",k);d.classList.toggle("light",!k);d.removeAttribute("style");d.style.colorScheme=k?"dark":"light";${attrsCode}${varsCode}}catch(e){}})();`,
     },
   ];
 }

@@ -1206,3 +1206,114 @@ export function validateThemeImport(rawText: string):
     },
   };
 }
+
+import {
+  DEFAULT_APPEARANCE,
+  PALETTES,
+  type Appearance,
+  type BusinessThemeChoice,
+  type PaletteId,
+} from "./theme";
+
+const CLASSIC_PALETTE_IDS = new Set<string>(PALETTES.map((p) => p.id));
+
+/** Converts an Enterprise Theme Studio preset into a full Appearance object (preserving caller density/motion if supplied). */
+export function appearanceFromCatalogTheme(
+  t: ThemeDefinition,
+  base?: Partial<Pick<Appearance, "density" | "motion">> & { modeOverride?: "light" | "dark" },
+): Appearance {
+  return {
+    mode: base?.modeOverride ?? t.mode,
+    palette: "default",
+    custom: { ...t.tokens.colors },
+    density: base?.density ?? DEFAULT_APPEARANCE.density,
+    radius: t.tokens.radius,
+    sidebar: t.tokens.sidebar,
+    motion: base?.motion ?? DEFAULT_APPEARANCE.motion,
+  };
+}
+
+/** Finds the built-in Enterprise Theme Studio ID matching a set of custom colors (if any). */
+export function matchingCatalogThemeId(custom: CustomColors): string | null {
+  if (!custom.primary || !custom.background || !custom.card || !custom.foreground) return null;
+  const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
+  const hit = THEME_CATALOG.find(
+    (t) =>
+      norm(t.tokens.colors.primary) === norm(custom.primary) &&
+      norm(t.tokens.colors.background) === norm(custom.background) &&
+      norm(t.tokens.colors.card) === norm(custom.card) &&
+      norm(t.tokens.colors.foreground) === norm(custom.foreground),
+  );
+  return hit?.id ?? null;
+}
+
+/** Expands a saved palette ID (either one of 17 classic PALETTES or any of the 74 Enterprise Theme Studio IDs) into full tokens. */
+export function expandBusinessThemeChoice(
+  paletteId: string | null | undefined,
+  mode: "light" | "dark",
+): BusinessThemeChoice {
+  const cleanId = typeof paletteId === "string" ? paletteId.trim() : "";
+  if (CLASSIC_PALETTE_IDS.has(cleanId)) {
+    return { palette: cleanId as PaletteId, mode };
+  }
+  const studio = cleanId ? themeById(cleanId) : undefined;
+  if (studio) {
+    return {
+      palette: studio.id,
+      mode,
+      custom: { ...studio.tokens.colors },
+      radius: studio.tokens.radius,
+      sidebar: studio.tokens.sidebar,
+    };
+  }
+  return { palette: DEFAULT_APPEARANCE.palette, mode };
+}
+
+/**
+ * Resolves a business's public theme supporting BOTH the 17 classic palettes AND all 74 Enterprise Theme Studio themes.
+ * Master Admin enforce wins; otherwise the business's own saved theme; otherwise platform default.
+ */
+export function resolveBusinessThemeWithCatalog(raw: unknown): BusinessThemeChoice {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const clean = (v: unknown): BusinessThemeChoice | null => {
+    if (!v || typeof v !== "object") return null;
+    const r = v as Record<string, unknown>;
+    const mode: "light" | "dark" =
+      r["mode"] === "light" || r["mode"] === "dark" ? r["mode"] : "dark";
+    return expandBusinessThemeChoice(
+      typeof r["palette"] === "string" ? r["palette"] : null,
+      mode,
+    );
+  };
+  const policy = clean(o["policy"]);
+  const enforce = !!(
+    o["policy"] &&
+    typeof o["policy"] === "object" &&
+    (o["policy"] as Record<string, unknown>)["enforce"] === true
+  );
+  if (policy && enforce) return policy;
+  return clean(o["business"]) ?? policy ?? { palette: DEFAULT_APPEARANCE.palette, mode: "dark" };
+}
+
+/** Converts a saved PaletteId or Studio Theme ID into an Appearance suitable for saving to the user's own Admin/Business portal. */
+export function appearanceFromThemeChoice(
+  choice: { palette: string; mode: "light" | "dark" },
+  base?: Partial<Pick<Appearance, "density" | "motion">>,
+): Appearance {
+  const studio = themeById(choice.palette);
+  if (studio) {
+    return appearanceFromCatalogTheme(studio, { ...base, modeOverride: choice.mode });
+  }
+  const classic = CLASSIC_PALETTE_IDS.has(choice.palette)
+    ? (choice.palette as PaletteId)
+    : DEFAULT_APPEARANCE.palette;
+  return {
+    mode: choice.mode,
+    palette: classic,
+    custom: {},
+    density: base?.density ?? DEFAULT_APPEARANCE.density,
+    radius: DEFAULT_APPEARANCE.radius,
+    sidebar: DEFAULT_APPEARANCE.sidebar,
+    motion: base?.motion ?? DEFAULT_APPEARANCE.motion,
+  };
+}

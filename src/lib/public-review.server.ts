@@ -731,12 +731,12 @@ async function similarityOf(sb: ReturnType<typeof createPublicClient>, businessI
 
 /** Server-side lookup of a business's public theme so SSR paints the owner's theme on frame 0 without flashing. */
 export async function loadPublicBusinessTheme(key: string) {
-  const { resolveBusinessTheme } = await import("./theme");
+  const { resolveBusinessThemeWithCatalog } = await import("./theme-catalog");
   const sb = createPublicClient();
   const { data, error } = await sb.rpc("public_business_theme", { _key: key });
   if (error) {
     console.error("Public business theme read failed", error.message);
     return null;
   }
-  return resolveBusinessTheme(data);
+  return resolveBusinessThemeWithCatalog(data);
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  appearanceFromThemeChoice,
   exportThemeJson,
+  matchingCatalogThemeId,
+  resolveBusinessThemeWithCatalog,
   THEME_CATALOG,
   THEME_CATEGORIES,
   themeById,
@@ -8,6 +11,7 @@ import {
   themeToCssVars,
   validateThemeImport,
 } from "@/lib/theme-catalog";
+import { businessThemeHeadScripts } from "@/lib/theme";
 
 describe("Enterprise Global Theme Catalog", () => {
   it("contains all 74 built-in themes across all 7 collections with unique IDs", () => {
@@ -42,5 +46,35 @@ describe("Enterprise Global Theme Catalog", () => {
     expect(validateThemeImport('{"name":"XSS <script>alert(1)</script>"}').ok).toBe(false);
     expect(validateThemeImport('{"name":"CSS","tokens":{"colors":{"primary":"url(http://evil.com)"}}}').ok).toBe(false);
     expect(validateThemeImport("not json").ok).toBe(false);
+  });
+
+  it("resolves Enterprise Theme Studio IDs identically across Admin, Business, and Review pages", () => {
+    const corp = themeById("corp-blue")!;
+    const resolved = resolveBusinessThemeWithCatalog({
+      policy: { palette: "blue", mode: "dark", enforce: false },
+      business: { palette: "corp-blue", mode: "light" },
+    });
+    expect(resolved.palette).toBe("corp-blue");
+    expect(resolved.mode).toBe("light");
+    expect(resolved.custom).toEqual(corp.tokens.colors);
+    expect(resolved.radius).toBe(corp.tokens.radius);
+    expect(resolved.sidebar).toBe(corp.tokens.sidebar);
+
+    const [script] = businessThemeHeadScripts(resolved);
+    expect(script?.children).toContain("--primary");
+    expect(script?.children).toContain("data-radius");
+    expect(script?.children).toContain("data-sidebar");
+
+    const portal = appearanceFromThemeChoice({ palette: "corp-blue", mode: "light" }, { density: "compact" });
+    expect(portal.density).toBe("compact");
+    expect(portal.custom).toEqual(corp.tokens.colors);
+    expect(matchingCatalogThemeId(portal.custom)).toBe("corp-blue");
+
+    const enforced = resolveBusinessThemeWithCatalog({
+      policy: { palette: "luxury-gold", mode: "dark", enforce: true },
+      business: { palette: "corp-blue", mode: "light" },
+    });
+    expect(enforced.palette).toBe("luxury-gold");
+    expect(enforced.mode).toBe("dark");
   });
 });

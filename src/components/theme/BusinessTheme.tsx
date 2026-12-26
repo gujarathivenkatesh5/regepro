@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { resolveBusinessTheme, type BusinessThemeChoice } from "@/lib/theme";
+import { type BusinessThemeChoice } from "@/lib/theme";
+import { resolveBusinessThemeWithCatalog } from "@/lib/theme-catalog";
 import { useTheme } from "./ThemeProvider";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -19,7 +20,7 @@ export function businessThemeQuery(
     queryFn: async () => {
       const { data, error } = await supabase.rpc("public_business_theme", { _key: key ?? "" });
       if (error) throw error;
-      return resolveBusinessTheme(data);
+      return resolveBusinessThemeWithCatalog(data);
     },
   };
 }

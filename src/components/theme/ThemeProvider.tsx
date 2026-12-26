@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import {
   BOOT_KEY, DEFAULT_APPEARANCE, STORAGE_KEY, appearanceAttrs, customColorVars, parseAppearance, resolveMode,
-  type Appearance,
+  type Appearance, type BusinessThemeChoice,
 } from "@/lib/theme";
 
 type Ctx = {
@@ -17,7 +17,7 @@ type Ctx = {
   /** Show a choice on screen without saving it (settings preview). Pass null to go back to the saved one. */
   preview: (next: Appearance | null) => void;
   /** A business's customer page shows that business's theme while mounted; null goes back to the visitor's own. */
-  setBusinessTheme: (theme: Pick<Appearance, "palette" | "mode"> | null) => void;
+  setBusinessTheme: (theme: BusinessThemeChoice | null) => void;
 };
 
 const ThemeContext = createContext<Ctx | null>(null);
@@ -64,7 +64,7 @@ function readLocal(): Appearance {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [appearance, setAppearance] = useState<Appearance>(DEFAULT_APPEARANCE);
   const [previewing, setPreviewing] = useState<Appearance | null>(null);
-  const [businessTheme, setBusinessTheme] = useState<Pick<Appearance, "palette" | "mode"> | null>(null);
+  const [businessTheme, setBusinessTheme] = useState<BusinessThemeChoice | null>(null);
   const [resolved, setResolved] = useState<"light" | "dark">("dark");
   const [ready, setReady] = useState(false);
   const userIdRef = useRef<string | null>(null);
@@ -94,7 +94,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const shown = useMemo(
-    () => previewing ?? (businessTheme ? { ...DEFAULT_APPEARANCE, ...businessTheme } : appearance),
+    () =>
+      previewing ??
+      (businessTheme
+        ? {
+            ...DEFAULT_APPEARANCE,
+            mode: businessTheme.mode,
+            palette: (businessTheme.palette as Appearance["palette"]) || "default",
+            custom: businessTheme.custom ?? {},
+            radius: businessTheme.radius ?? DEFAULT_APPEARANCE.radius,
+            sidebar: businessTheme.sidebar ?? DEFAULT_APPEARANCE.sidebar,
+          }
+        : appearance),
     [previewing, businessTheme, appearance],
   );
   useEffect(() => {

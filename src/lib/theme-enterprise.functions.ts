@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { validateThemeImport, type ThemeTokens } from "./theme-catalog";
+import { matchingCatalogThemeId, validateThemeImport, type ThemeTokens } from "./theme-catalog";
 import { asUntypedDb } from "./untyped-db";
 
 export interface CustomThemeRow {
@@ -218,10 +218,11 @@ export const publishCustomTheme = createServerFn({ method: "POST" })
       published_by: userId,
     });
     const modeForBiz = t.mode === "light" ? "light" : "dark";
+    const matchedPalette = matchingCatalogThemeId(t.tokens.colors) ?? "default";
     await db.from("business_themes").upsert(
       {
         business_id: data.businessId,
-        palette: "default",
+        palette: matchedPalette,
         mode: modeForBiz,
         updated_by: userId,
         updated_at: new Date().toISOString(),

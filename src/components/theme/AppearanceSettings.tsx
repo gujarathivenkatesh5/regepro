@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
-import { Check, Monitor, Moon, Palette, RotateCcw, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Palette, RotateCcw, Sparkles, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { EnterpriseThemePicker } from "@/components/theme/EnterpriseThemePicker";
+import {
+  appearanceFromCatalogTheme,
+  matchingCatalogThemeId,
+  THEME_CATALOG,
+} from "@/lib/theme-catalog";
 import {
   CUSTOM_KEYS,
   DEFAULT_APPEARANCE,
@@ -213,7 +219,7 @@ export function AppearanceSettings() {
               type="button"
               role="radio"
               aria-checked={appearance.palette === p.id}
-              onClick={() => apply({ palette: p.id })}
+              onClick={() => apply({ palette: p.id, custom: {} })}
               className={cn(
                 "flex items-center gap-2 rounded-lg border p-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 appearance.palette === p.id
@@ -235,6 +241,31 @@ export function AppearanceSettings() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="grid gap-2.5 rounded-xl border border-border bg-surface-alt/40 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <Sparkles className="size-4 text-primary" aria-hidden /> Enterprise Theme Studio ({THEME_CATALOG.length} Themes)
+            </p>
+            <p className="text-xs text-muted-foreground">
+              The exact same 74 curated themes available for Admin, Business dashboards, and customer review pages.
+            </p>
+          </div>
+        </div>
+        <EnterpriseThemePicker
+          selectedId={matchingCatalogThemeId(appearance.custom)}
+          onSelect={(t) => {
+            apply(
+              appearanceFromCatalogTheme(t, {
+                density: appearance.density,
+                motion: appearance.motion,
+              }),
+            );
+            toast.success(`Applied "${t.name}" theme`);
+          }}
+        />
       </div>
 
       <details

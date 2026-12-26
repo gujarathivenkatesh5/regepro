@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { friendlyDbError } from "@/lib/db-errors";
-import type { PaletteId } from "@/lib/theme";
-import { PaletteGrid } from "@/components/theme/BusinessThemeSettings";
+import { appearanceFromThemeChoice } from "@/lib/theme-catalog";
+import { useTheme } from "@/components/theme/ThemeProvider";
+import { PaletteGrid, type ThemeChoice } from "@/components/theme/BusinessThemeSettings";
 import { THEME_CATALOG, THEME_CATEGORIES } from "@/lib/theme-catalog";
 import { adminToggleCatalogTheme } from "@/lib/theme-enterprise.functions";
 import { useServerFn } from "@tanstack/react-start";
@@ -12,11 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-type Policy = { palette: PaletteId; mode: "light" | "dark"; enforce: boolean };
+type Policy = ThemeChoice & { enforce: boolean };
 
 /** Master Admin: platform default theme for business customer pages, optionally enforced on every business. */
 export function PlatformThemePolicyCard() {
   const qc = useQueryClient();
+  const { appearance, save: savePortalTheme } = useTheme();
   const toggleTheme = useServerFn(adminToggleCatalogTheme);
   const catalogQ = useQuery({
     queryKey: ["platform-theme-catalog"],
@@ -107,13 +109,22 @@ export function PlatformThemePolicyCard() {
               aria-label="Use for every business"
             />
           </label>
-          <Button
-            className="justify-self-start"
-            disabled={save.isPending}
-            onClick={() => save.mutate(p)}
-          >
-            Save platform theme
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={save.isPending} onClick={() => save.mutate(p)}>
+              Save platform theme
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={save.isPending}
+              onClick={() => {
+                savePortalTheme(appearanceFromThemeChoice(p, { density: appearance.density, motion: appearance.motion }));
+                toast.success("Applied this theme to your Admin portal too");
+              }}
+            >
+              Apply to my Admin portal too
+            </Button>
+          </div>
           <div className="mt-4 grid gap-2 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold">

@@ -276,6 +276,10 @@ if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/35-stamppas
   echo "[migrate] Applying full StampPass 1.4.2 parity patch..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/35-stamppass-full-parity.sql" >/dev/null
 fi
+if [[ "${DRY_RUN}" == "false" && -f "${REPO_ROOT}/infra/vps/postgres/36-view-service-role-grants.sql" ]]; then
+  echo "[migrate] Applying service_role SELECT grants on summary views..."
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -f "${REPO_ROOT}/infra/vps/postgres/36-view-service-role-grants.sql" >/dev/null
+fi
 if [[ "${DRY_RUN}" == "false" ]]; then
   echo "[migrate] Reloading PostgREST schema cache..."
   psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';" >/dev/null || true

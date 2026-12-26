@@ -351,7 +351,7 @@ export function WalletManagementPanel({
 
       <div className="glass rounded-2xl p-5">
         <form
-          className={`grid grid-cols-1 gap-3 ${businessId ? "md:grid-cols-[minmax(0,2fr)_12rem_12rem_auto]" : "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_12rem_12rem_auto]"}`}
+          className={`grid grid-cols-1 gap-3 ${businessId ? "md:grid-cols-[minmax(0,2fr)_11rem_11rem_auto]" : "md:grid-cols-[minmax(0,1.6fr)_minmax(11rem,1fr)_10.5rem_10.5rem_auto]"}`}
           onSubmit={(e) => {
             e.preventDefault();
             run();
@@ -367,7 +367,7 @@ export function WalletManagementPanel({
             <Input
               value={business}
               onChange={(e) => setBusiness(e.target.value)}
-              placeholder="Business ID / BID (optional)"
+              placeholder="Business ID (optional)"
               aria-label="Business ID"
             />
           )}

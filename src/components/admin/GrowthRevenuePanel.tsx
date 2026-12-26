@@ -50,7 +50,13 @@ export function GrowthRevenuePanel({ section }: { section?: "overview" | "campai
     queryFn: () => load({ data: { from: iso(range.from), to: isoEnd(range.to) } }),
     enabled: !isStandalone,
   });
-  const refresh = () => qc.invalidateQueries({ queryKey: ["growth-admin"] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["commercial-hub"] });
+    void qc.invalidateQueries({ queryKey: ["plan-prices"] });
+    void qc.invalidateQueries({ queryKey: ["my-growth"] });
+    void qc.invalidateQueries({ queryKey: ["admin-referral-analytics"] });
+    return qc.invalidateQueries({ queryKey: ["growth-admin"] });
+  };
   if (section === "attribution") return <AttributionSettings />;
   if (section === "disputes") return <ReferralDisputes />;
   if (section === "commission-rules") return <CommissionRules />;

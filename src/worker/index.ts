@@ -118,7 +118,7 @@ async function handleNotificationJob(job: Job) {
     const token = process.env["WHATSAPP_ACCESS_TOKEN"];
     const phoneId = process.env["WHATSAPP_PHONE_NUMBER_ID"];
     if (!token || !phoneId) {
-      throw new Error("WhatsApp Cloud API is not configured (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).");
+      throw new UnrecoverableError("WhatsApp Cloud API is not configured (set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID).");
     }
     const { to, text } = job.data as { to: string; text: string };
     const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
@@ -134,7 +134,7 @@ async function handleNotificationJob(job: Job) {
     const webhookUrl = process.env["SMS_PROVIDER_WEBHOOK_URL"];
     const apiKey = process.env["SMS_PROVIDER_API_KEY"];
     if (!webhookUrl) {
-      throw new Error("SMS provider is not configured (set SMS_PROVIDER_WEBHOOK_URL and SMS_PROVIDER_API_KEY).");
+      throw new UnrecoverableError("SMS provider is not configured (set SMS_PROVIDER_WEBHOOK_URL and SMS_PROVIDER_API_KEY).");
     }
     const res = await fetch(webhookUrl, {
       method: "POST",

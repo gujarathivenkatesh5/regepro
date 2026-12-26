@@ -434,7 +434,7 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
                 <p className="mt-1 break-all text-muted-foreground" data-testid="card-qr-link">{s.qrUrl}</p>
                 {source.staffName && <p className="mt-1">Staff: {source.staffName}{source.department ? ` · ${source.department}` : ""}</p>}
                 {linkChanged && (
-                  <div className="mt-2 flex items-start gap-2 rounded-lg bg-amber-500/10 p-2 text-amber-700 dark:text-amber-300">
+                  <div className="mt-2 flex items-start gap-2 rounded-lg border border-warning/35 bg-warning-container p-2 text-warning">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                     <div>
                       <p>This QR's link has changed since the card was saved.</p>
@@ -442,7 +442,7 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
                     </div>
                   </div>
                 )}
-                {source && !liveSource && source.key !== CUSTOM_KEY && <p className="mt-2 text-amber-700 dark:text-amber-300">This QR is no longer active in your account. The card keeps its saved link.</p>}
+                {source && !liveSource && source.key !== CUSTOM_KEY && <p className="mt-2 text-warning">This QR is no longer active in your account. The card keeps its saved link.</p>}
               </div>
             ) : null}
 

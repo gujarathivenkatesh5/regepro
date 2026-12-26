@@ -983,7 +983,7 @@ export function RedirectManagerPanel(props: Props) {
                         <td className="px-4 py-3 text-right tabular-nums text-xs">{d.max_redirects}</td>
                         <td className="px-4 py-3 text-right">
                           {canManage && normalizeHost(d.domain) !== activeHost && d.domain !== "localhost" && d.domain !== "127.0.0.1" && (
-                            <Button size="icon" variant="ghost" className="text-destructive" onClick={() => deleteDomainMut.mutate(d.id)}>
+                            <Button size="icon" variant="ghost" aria-label={`Delete domain ${d.domain}`} className="text-destructive" onClick={() => deleteDomainMut.mutate(d.id)}>
                               <Trash2 className="size-4" />
                             </Button>
                           )}

@@ -1591,8 +1591,16 @@ export function PlatformHealthPanel() {
             <span className="min-w-0">Transactional email (SMTP / Resend)</span> {ok(h.env.email)}
           </li>
           <li className="flex min-w-0 items-center justify-between gap-2">
-            <span className="min-w-0">WhatsApp / SMS providers</span> <Badge variant="outline" className="shrink-0">Not connected</Badge>
+            <span className="min-w-0">WhatsApp (Meta Cloud API)</span> {h.env.whatsapp ? ok(true) : <Badge variant="outline" className="shrink-0">Not connected</Badge>}
           </li>
+          <li className="flex min-w-0 items-center justify-between gap-2">
+            <span className="min-w-0">SMS provider webhook</span> {h.env.sms ? ok(true) : <Badge variant="outline" className="shrink-0">Not connected</Badge>}
+          </li>
+          {typeof h.env.redis === "boolean" && (
+            <li className="flex min-w-0 items-center justify-between gap-2">
+              <span className="min-w-0">Queue &amp; cache (Redis)</span> {ok(h.env.redis)}
+            </li>
+          )}
         </ul>
       </SectionCard>
       <div className="grid min-w-0 grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-4">

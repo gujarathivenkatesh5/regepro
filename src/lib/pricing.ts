@@ -108,12 +108,12 @@ export function mergePlanPrices(plans: PublicPlan[], db: DbPrice[]): MergedPubli
     if (row.status !== "active" || !isPublic) {
       return { item: { ...p, name, tagline, features, price: null, annual: null, trialDays: row.trial_days || null, active: false, isPublic }, pos, idx };
     }
-    if (p.cta === "contact") {
-      return { item: { ...p, name, tagline, features, annual: null, trialDays: row.trial_days || null, active: true, isPublic }, pos, idx };
-    }
     const monthly = row.monthly_price == null ? null : Number(row.monthly_price);
     const rawAnnual = row.annual_price != null && Number(row.annual_price) > 0 ? Number(row.annual_price) : null;
     const annual = rawAnnual ?? (monthly && monthly > 0 ? monthly * 12 : null);
+    if (p.cta === "contact") {
+      return { item: { ...p, name, tagline, features, price: monthly ?? p.price, annual, trialDays: row.trial_days || null, active: true, isPublic }, pos, idx };
+    }
     return { item: { ...p, name, tagline, features, price: monthly, annual, trialDays: row.trial_days || null, active: true, isPublic }, pos, idx };
   });
 

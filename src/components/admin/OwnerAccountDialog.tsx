@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, Copy, KeyRound, Loader2, Mail, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -73,7 +74,7 @@ export function PasswordOnce({
       <p>Login: <span className="font-mono">{login}</span></p>
       <div className="flex gap-2">
         <Input readOnly value={password} className="font-mono" aria-label="Temporary password" />
-        <Button variant="glass" onClick={() => navigator.clipboard?.writeText(copyText).then(() => toast.success("Copied all login & review details"))}>
+        <Button variant="glass" onClick={() => navigator.clipboard?.writeText(copyText).then(() => toast.success("Copied all login & review details")).catch(() => toast.error("Could not copy. Select and copy manually."))}>
           <Copy /> Copy all
         </Button>
       </div>
@@ -107,7 +108,7 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="glass max-h-[90vh] max-w-md overflow-y-auto">
+      <DialogContent className="glass max-h-[90dvh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Owner login — {businessName || `#${businessId}`}</DialogTitle>
           <DialogDescription>
@@ -128,11 +129,11 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
             </div>
           )}
           {email.trim().includes("@") && (
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
+            <label htmlFor="ow-send-mail" className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                id="ow-send-mail"
                 checked={sendMail}
-                onChange={(e) => setSendMail(e.target.checked)}
+                onCheckedChange={(v) => setSendMail(v === true)}
               />
               <Mail className="size-3.5 text-primary" />
               <span>Email login details &amp; temporary password (copy fallback always shown)</span>
@@ -141,10 +142,10 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
           {account && (
             <div className="grid gap-2 rounded-xl border border-border p-3 text-sm">
               <p>Password: {account.must_change_password ? "temporary — owner hasn't changed it yet" : "set by the owner"}</p>
-              <label className="flex items-center justify-between">
-                Credentials given to the owner
-                <Switch checked={account.credentials_delivered} onCheckedChange={(v) => act(async () => { await delivered({ data: { businessId, delivered: v } }); await done(); })} />
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="ow-delivered" className="cursor-pointer font-normal">Credentials given to the owner</Label>
+                <Switch id="ow-delivered" checked={account.credentials_delivered} onCheckedChange={(v) => act(async () => { await delivered({ data: { businessId, delivered: v } }); await done(); })} />
+              </div>
             </div>
           )}
         </div>
@@ -166,7 +167,7 @@ export function OwnerAccountDialog({ businessId, businessName, account, onClose 
                   if (r.emailSent) toast.success(`New password emailed${r.fallbackUsed ? " via fallback" : ""}`);
                   await done();
                 })}><KeyRound /> Reset password</Button>
-                <Button variant="ghost" disabled={busy} onClick={() => confirmRemove ? act(async () => { await remove({ data: { businessId } }); await done(); toast.success("Owner access removed"); onClose(); }) : setConfirmRemove(true)}>
+                <Button variant={confirmRemove ? "destructive" : "ghost"} disabled={busy} onClick={() => confirmRemove ? act(async () => { await remove({ data: { businessId } }); await done(); toast.success("Owner access removed"); onClose(); }) : setConfirmRemove(true)}>
                   <UserMinus /> {confirmRemove ? "Confirm remove" : "Remove access"}
                 </Button>
               </div>

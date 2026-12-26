@@ -1,4 +1,5 @@
 import { ConfirmIdInput } from "@/components/common/ConfirmIdInput";
+import { isBusinessId } from "@/lib/business-id";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -541,7 +542,7 @@ function ReallocateBusinessIdDialog({ preset, onClose }: { preset: RetiredBusine
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1">
               <Label htmlFor="ra-id">Business ID (6 or 10 chars)</Label>
-              <Input id="ra-id" value={businessId} disabled={!!preset} onChange={(e) => setBusinessId(e.target.value.toUpperCase())} placeholder="e.g. MD8DSUJZS7" className="font-mono" />
+              <Input id="ra-id" value={businessId} disabled={!!preset} maxLength={10} onChange={(e) => setBusinessId(e.target.value.toUpperCase())} placeholder="e.g. MD8DSUJZS7" className="font-mono" />
             </div>
             <div className="grid gap-1">
               <Label htmlFor="ra-bid">Original BIZ code (optional)</Label>
@@ -564,13 +565,13 @@ function ReallocateBusinessIdDialog({ preset, onClose }: { preset: RetiredBusine
             <Label htmlFor="ra-reason">Reason (required)</Label>
             <Input id="ra-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Inactive customer returned after 1 year" maxLength={500} />
           </div>
-          {normId.length >= 6 && (
+          {isBusinessId(normId) && (
             <ConfirmIdInput id="ra-confirm" expected={normId} value={typed} onChange={setTyped} label="Type the Business ID to confirm:" />
           )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="hero" disabled={normId.length < 6 || !confirmIdMatches(typed, normId) || name.trim().length < 2 || reason.trim().length < 5 || mut.isPending} onClick={() => mut.mutate()}>
+          <Button variant="hero" disabled={!isBusinessId(normId) || !confirmIdMatches(typed, normId) || name.trim().length < 2 || reason.trim().length < 5 || mut.isPending} onClick={() => mut.mutate()}>
             {mut.isPending ? <Loader2 className="animate-spin" /> : <RotateCcw className="size-4" />} Reallocate Business ID
           </Button>
         </DialogFooter>

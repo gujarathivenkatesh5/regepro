@@ -409,7 +409,7 @@ function ManagePage() {
     };
     frame = requestAnimationFrame(seek);
     return () => cancelAnimationFrame(frame);
-  });
+  }, [current, tab]);
   const biz = data?.business;
   const { data: pendingPayments = [] } = useQuery({
     queryKey: ["pending-payments", businessId, biz?.subscription_status, biz?.paid_until],

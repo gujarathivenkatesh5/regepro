@@ -158,7 +158,7 @@ export function unifiedCheckoutQuote(input: {
   let voucher = coupon > 0 ? 0 : Math.max(0, Math.round(input.voucherPaise));
   let code = coupon + voucher;
 
-  if (auto > 0 && code > 0 && !input.autoDiscountStackable && !input.codeStackable) {
+  if (auto > 0 && code > 0 && (!input.autoDiscountStackable || !input.codeStackable)) {
     if (code >= auto) {
       auto = 0;
     } else {
@@ -181,6 +181,10 @@ export function unifiedCheckoutQuote(input: {
     } else {
       referral = 0;
     }
+  }
+  if (auto > 0 && referral > 0 && !input.autoDiscountStackable) {
+    if (referral > auto) auto = 0;
+    else referral = 0;
   }
   referral = Math.min(referral, Math.max(0, room - auto - code));
   const rawWallet = Math.max(0, Math.round(input.walletBalancePaise));

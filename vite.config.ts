@@ -27,7 +27,7 @@ export default defineConfig({
       devOptions: { enabled: false },
       workbox: {
         navigateFallback: null,
-        globPatterns: ["assets/**/*.{css,woff2}", "offline.html", "favicon.svg", "android-chrome-*.png", "apple-touch-icon.png", "site.webmanifest"],
+        globPatterns: ["assets/**/*.{css,woff2}", "offline.html", "favicon.svg", "reviewgeniepro-logo.svg", "android-chrome-*.png", "apple-touch-icon.png", "site.webmanifest"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {

@@ -74,7 +74,7 @@ export const walletSignInWithMobile = createServerFn({ method: "POST" })
     }
 
     const [{ data: ownerMeta }, { data: staffMeta }] = await Promise.all([
-      supabaseAdmin.from("owner_accounts").select("must_change_password, temp_password_expires_at").eq("login_email", loginEmail).maybeSingle(),
+      supabaseAdmin.from("owner_accounts").select("must_change_password, temp_password_expires_at").eq("user_id", auth.session.user.id).maybeSingle(),
       supabaseAdmin.from("staff_members").select("must_change_password, temp_password_expires_at").is("deleted_at", null).eq("login_email", loginEmail).eq("must_change_password", true).limit(1),
     ]);
     if (ownerMeta && tempPasswordExpired(ownerMeta.must_change_password, ownerMeta.temp_password_expires_at, new Date())) {
@@ -83,8 +83,15 @@ export const walletSignInWithMobile = createServerFn({ method: "POST" })
     }
     const sl = staffMeta?.[0];
     if (sl && tempPasswordExpired(sl.must_change_password, sl.temp_password_expires_at, new Date())) {
-      await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
-      throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
+      const [masterRole, platformAdmin] = await Promise.all([
+        supabaseAdmin.from("user_roles").select("id").eq("user_id", auth.session.user.id).eq("role", "admin").limit(1),
+        supabaseAdmin.from("platform_admins").select("id").eq("user_id", auth.session.user.id).eq("active", true).limit(1),
+      ]);
+      const isPlatformAdmin = (masterRole.data?.length ?? 0) > 0 || (platformAdmin.data?.length ?? 0) > 0;
+      if (!isPlatformAdmin) {
+        await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined);
+        throw new Error("Your temporary password has expired. Please ask your manager for a new one.");
+      }
     }
 
     return { access_token: auth.session.access_token, refresh_token: auth.session.refresh_token };

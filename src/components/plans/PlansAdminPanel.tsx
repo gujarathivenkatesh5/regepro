@@ -184,6 +184,8 @@ export function PlansAdminPanel() {
     void qc.invalidateQueries({ queryKey: ["subscription-status"] });
     void qc.invalidateQueries({ queryKey: ["billing"] });
     void qc.invalidateQueries({ queryKey: ["business-plan-admin"] });
+    void qc.invalidateQueries({ queryKey: ["commercial-hub"] });
+    void qc.invalidateQueries({ queryKey: ["admin-commission-rules"] });
     return qc.invalidateQueries({ queryKey: ["admin-plans"] });
   };
   const toInput = (r: PlanRow): PlanInput => ({
@@ -250,14 +252,14 @@ export function PlansAdminPanel() {
   };
   const Table = ({ rows }: { rows: PlanRow[] }) => (
     <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-sm tabular-nums">
-      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">Plan &amp; description</th><th>Monthly</th><th>Yearly</th><th>Trial</th><th>Limits summary</th><th>Features</th><th>Used by</th><th>Status</th><th /></tr></thead>
+      <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5 pr-3">Plan &amp; description</th><th className="px-3">Monthly</th><th className="px-3">Yearly</th><th className="px-3">Trial</th><th className="px-3">Limits summary</th><th className="px-3">Features</th><th className="px-3">Used by</th><th className="px-3">Status</th><th className="pl-3" /></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-t border-border">
-          <td className="py-1.5 max-w-[260px]"><p className="font-medium">{r.name}{r.is_public === false ? <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">(hidden)</span> : null}</p>{(() => { const pd = parsePlanDescription(r.description); return (pd.tagline || pd.bullets.length > 0) ? <p className="truncate text-xs text-muted-foreground">{pd.tagline || `${pd.bullets.length} custom bullet(s)`}{pd.tagline && pd.bullets.length > 0 ? ` · ${pd.bullets.length} item(s)` : ""}</p> : null; })()}<p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
-          <td>{inr(r.monthly_price)}</td><td>{inr(r.annual_price != null && Number(r.annual_price) > 0 ? Number(r.annual_price) : r.monthly_price != null && Number(r.monthly_price) > 0 ? Number(r.monthly_price) * 12 : null)}</td><td>{r.trial_days ? `${r.trial_days} d` : "—"}</td>
-          <td className="text-xs text-muted-foreground">Staff {fmtLim(r.max_staff)} · Br {fmtLim(r.max_branches)} · Dept {fmtLim(r.max_departments)} · AI {fmtLim(r.max_ai_drafts_month)}/{fmtLim(r.max_ai_requests_month)} · QR {fmtLim(r.max_qr_codes)} · {fmtLim(r.max_storage_mb)} MB</td>
-          <td className="text-xs">{r.features === null ? "All" : `${r.features.length} / ${FEATURE_KEYS.length}`}</td><td className="text-xs">{usageSummary(r.usage)}</td>
-          <td><StatusBadge value={r.status === "active" ? "active" : r.status === "archived" ? "failed" : "pending"} label={r.status} /></td>
+          <td className="max-w-[260px] py-2 pr-3"><p className="font-medium">{r.name}{r.is_public === false ? <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">(hidden)</span> : null}</p>{(() => { const pd = parsePlanDescription(r.description); return (pd.tagline || pd.bullets.length > 0) ? <p className="truncate text-xs text-muted-foreground">{pd.tagline || `${pd.bullets.length} custom bullet(s)`}{pd.tagline && pd.bullets.length > 0 ? ` · ${pd.bullets.length} item(s)` : ""}</p> : null; })()}<p className="font-mono text-xs text-muted-foreground">{r.id}{r.custom_business_id ? <> · Business ID <BusinessIdLabel id={r.custom_business_id} /></> : null}</p></td>
+          <td className="whitespace-nowrap px-3">{inr(r.monthly_price)}</td><td className="whitespace-nowrap px-3">{inr(r.annual_price != null && Number(r.annual_price) > 0 ? Number(r.annual_price) : r.monthly_price != null && Number(r.monthly_price) > 0 ? Number(r.monthly_price) * 12 : null)}</td><td className="whitespace-nowrap px-3">{r.trial_days ? `${r.trial_days} d` : "—"}</td>
+          <td className="px-3 text-xs text-muted-foreground">Staff {fmtLim(r.max_staff)} · Br {fmtLim(r.max_branches)} · Dept {fmtLim(r.max_departments)} · AI {fmtLim(r.max_ai_drafts_month)}/{fmtLim(r.max_ai_requests_month)} · QR {fmtLim(r.max_qr_codes)} · {fmtLim(r.max_storage_mb)} MB</td>
+          <td className="whitespace-nowrap px-3 text-xs">{r.features === null ? "All" : `${r.features.length} / ${FEATURE_KEYS.length}`}</td><td className="whitespace-nowrap px-3 text-xs">{usageSummary(r.usage)}</td>
+          <td className="px-3"><StatusBadge value={r.status === "active" ? "active" : r.status === "archived" ? "failed" : "pending"} label={r.status} /></td>
           {actions(r)}
         </tr>))}</tbody>
     </table></div>

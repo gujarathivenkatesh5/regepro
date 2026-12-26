@@ -137,12 +137,17 @@ export function WalletManagementPanel({
   });
 
   const refresh = async () => {
-    await qc.invalidateQueries({ queryKey: ["unified-wallets"] });
-    await qc.invalidateQueries({ queryKey: ["admin-wallets"] });
-    await qc.invalidateQueries({ queryKey: ["card-holders"] });
-    await qc.invalidateQueries({ queryKey: ["visit-packs"] });
-    await qc.invalidateQueries({ queryKey: ["customer-vouchers"] });
-    await qc.invalidateQueries({ queryKey: ["loyalty-accounts"] });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["unified-wallets"] }),
+      qc.invalidateQueries({ queryKey: ["admin-wallets"] }),
+      qc.invalidateQueries({ queryKey: ["admin-wallet-status"] }),
+      qc.invalidateQueries({ queryKey: ["admin-loyalty-overview"] }),
+      qc.invalidateQueries({ queryKey: ["business-wallet-passes"] }),
+      qc.invalidateQueries({ queryKey: ["card-holders"] }),
+      qc.invalidateQueries({ queryKey: ["visit-packs"] }),
+      qc.invalidateQueries({ queryKey: ["customer-vouchers"] }),
+      qc.invalidateQueries({ queryKey: ["loyalty-accounts"] }),
+    ]);
   };
 
   const run = (next?: Partial<typeof applied>) => {

@@ -129,7 +129,7 @@ function IssueDialog({ businessId, templates, money, onClose, onIssued }: { busi
             <>
               <SimpleSelect id="cv-kind" label="Type" value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[{ value: "discount", label: "Discount" }, { value: "reward", label: "Free reward" }]} />
               {f.kind === "discount" ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <SimpleSelect id="cv-dt" label="Discount" value={f.discount_type} onChange={(v) => setF({ ...f, discount_type: v })} options={[{ value: "percent", label: "Percent off" }, { value: "amount", label: "Amount off" }]} />
                   <div className="grid gap-1.5"><Label htmlFor="cv-val">{f.discount_type === "percent" ? "Percent" : "Amount"}</Label><Input id="cv-val" inputMode="decimal" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} /></div>
                 </div>

@@ -703,7 +703,8 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="icon"
                           variant="outline"
-                          className="size-6"
+                          className="size-8 sm:size-7"
+                          aria-label={`Decrease quantity for ${c.name}`}
                           onClick={() =>
                             setCart((p) =>
                               p
@@ -718,7 +719,8 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="icon"
                           variant="outline"
-                          className="size-6"
+                          className="size-8 sm:size-7"
+                          aria-label={`Increase quantity for ${c.name}`}
                           onClick={() =>
                             setCart((p) =>
                               p.map((x) => (x.id === c.id ? { ...x, qty: x.qty + 1 } : x)),
@@ -730,7 +732,8 @@ export function RestaurantFloorPosPanel({
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="size-6 text-destructive"
+                          className="size-8 text-destructive sm:size-7"
+                          aria-label={`Remove ${c.name}`}
                           onClick={() => setCart((p) => p.filter((x) => x.id !== c.id))}
                         >
                           <Trash2 className="size-3" />
@@ -740,7 +743,7 @@ export function RestaurantFloorPosPanel({
                   ))}
                 </ul>
               )}
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                 <div>
                   <Label className="text-[11px]">Discount ({bizLocale.symbol})</Label>
                   <Input

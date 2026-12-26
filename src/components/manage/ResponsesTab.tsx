@@ -292,7 +292,7 @@ function AddReviewDialog({ open, onOpenChange, businessId, team, services, onSav
             <Label htmlFor="ar-text">Review text</Label>
             <Textarea id="ar-text" rows={5} maxLength={5000} value={f.review_text} onChange={(e) => setF({ ...f, review_text: e.target.value })} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <SimpleSelect id="ar-staff" label="Staff mentioned" value={f.staff_mentioned || "__none"} onChange={(v) => setF({ ...f, staff_mentioned: v === "__none" ? "" : v })} options={[{ value: "__none", label: "None" }, ...team.filter((t) => t.name).map((t) => ({ value: t.name, label: t.name }))]} />
             <SimpleSelect id="ar-svc" label="Service / product" value={f.service_mentioned || "__none"} onChange={(v) => setF({ ...f, service_mentioned: v === "__none" ? "" : v })} options={[{ value: "__none", label: "Not specific" }, ...services.filter((s) => s.name).map((s) => ({ value: s.name, label: s.name }))]} />
           </div>

@@ -37,6 +37,7 @@ export default defineConfig({
           "assets/**/*.{css,woff2}",
           "offline.html",
           "favicon.svg",
+          "reviewgeniepro-logo.svg",
           "android-chrome-*.png",
           "apple-touch-icon.png",
           "site.webmanifest",

@@ -297,7 +297,7 @@ export function MasterBiDashboard({
           const inner = (
             <>
               <div className="flex items-start justify-between gap-1">
-                <p className={`truncate text-xs font-medium ${labelCls}`}>{c.label}</p>
+                <p className={`text-xs font-medium leading-tight ${labelCls}`}>{c.label}</p>
                 {canJump && <ArrowUpRight className={`size-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${labelCls}`} aria-hidden />}
               </div>
               <p className={`mt-1.5 font-display text-2xl font-normal tabular-nums ${valCls}`}>{c.value}</p>

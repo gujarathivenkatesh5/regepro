@@ -72,6 +72,12 @@ export function BillingTab({ businessId, selectedPlan, selectedMonths, initialCo
     void qc.invalidateQueries({ queryKey: ["subscription-status", businessId] });
     void qc.invalidateQueries({ queryKey: ["plan-prices", businessId] });
     void qc.invalidateQueries({ queryKey: ["entitlements", businessId] });
+    void qc.invalidateQueries({ queryKey: ["pending-payments", businessId] });
+    void qc.invalidateQueries({ queryKey: ["dashboard-pending-payments"] });
+    void qc.invalidateQueries({ queryKey: ["manage", businessId] });
+    void qc.invalidateQueries({ queryKey: ["my-growth"] });
+    void qc.invalidateQueries({ queryKey: ["growth-admin"] });
+    void qc.invalidateQueries({ queryKey: ["finance-payments"] });
   };
   const planName = (id: string) => plans.find((p) => p.id === id)?.name ?? PLAN_NAMES[id] ?? id;
   async function doSchedule(plan: string) {

@@ -37,7 +37,7 @@ function SmartConnectPage() {
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <SmartConnectWorkspace
           selectedTab={search.tab}
-          onTabChange={(tab) => void navigate({ search: { tab } })}
+          onTabChange={(tab) => void navigate({ search: { tab }, replace: true, resetScroll: false })}
         />
       </main>
     </div>

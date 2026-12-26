@@ -65,7 +65,7 @@ export const signInWithIdentifier = createServerFn({ method: "POST" })
     const { data: acc } = await supabaseAdmin
       .from("owner_accounts")
       .select("must_change_password, temp_password_expires_at")
-      .eq("login_email", email)
+      .eq("user_id", auth.session.user.id)
       .maybeSingle();
     if (acc && tempPasswordExpired(acc.must_change_password, acc.temp_password_expires_at, new Date())) {
       { await supabaseAdmin.auth.admin.signOut(auth.session.access_token).catch(() => undefined); throw new Error("Your temporary password has expired. Please ask your admin for a new one."); }

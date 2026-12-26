@@ -428,6 +428,21 @@
     line-height: normal;
   }
 
+  select.appearance-none {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: none;
+  }
+
+  select.appearance-none::-ms-expand {
+    display: none;
+  }
+
+  select.appearance-none::picker-icon {
+    display: none;
+  }
+
   select,
   input[type="date"],
   input[type="datetime-local"],
@@ -445,6 +460,12 @@
   select,
   [cmdk-input] {
     font-size: 16px !important;
+  }
+
+  :root[data-density="compact"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  :root[data-density="compact"] select,
+  :root[data-density="compact"] [role="combobox"] {
+    min-height: 2.375rem;
   }
 }
 

@@ -190,6 +190,8 @@ function ApiCenterPage() {
                     }
                     return { ...s, business: v };
                   },
+                  replace: true,
+                  resetScroll: false,
                 })
               }
             >
@@ -213,7 +215,13 @@ function ApiCenterPage() {
         </div>
         <Tabs
           value={active}
-          onValueChange={(v) => navigate({ search: (s) => ({ ...s, tab: v as Tab }) })}
+          onValueChange={(v) =>
+            navigate({
+              search: (s) => ({ ...s, tab: v as Tab }),
+              replace: true,
+              resetScroll: false,
+            })
+          }
           className="space-y-4"
         >
           {loadError && (

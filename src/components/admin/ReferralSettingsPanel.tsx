@@ -48,7 +48,7 @@ export function ReferralSettingsPanel() {
       const { error } = await supabase.rpc("admin_save_loyalty_settings", { _s: body as never });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success("Referral settings saved"); setDraft(null); void qc.invalidateQueries({ queryKey: LIMITS_KEY }); },
+    onSuccess: () => { toast.success("Referral settings saved"); setDraft(null); void qc.invalidateQueries({ queryKey: LIMITS_KEY }); void qc.invalidateQueries({ queryKey: ["admin-referral-analytics"] }); void qc.invalidateQueries({ queryKey: ["growth-admin"] }); },
     onError: (e) => toast.error(msg(e)),
   });
 

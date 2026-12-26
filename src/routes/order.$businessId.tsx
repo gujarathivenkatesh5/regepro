@@ -124,7 +124,7 @@ function OrderPage() {
         orderId={order}
         token={orderToken}
         business={data.business}
-        onNew={() => navigate({ search: table ? { table } : {} })}
+        onNew={() => navigate({ search: table ? { table } : {}, resetScroll: false })}
       />
     );
 
@@ -180,7 +180,7 @@ function OrderPage() {
       });
       toast.success(`Order #${r.orderNo} placed`);
       setCart([]);
-      navigate({ search: { ...(table ? { table } : {}), order: r.orderId, t: r.token } });
+      navigate({ search: { ...(table ? { table } : {}), order: r.orderId, t: r.token }, resetScroll: false });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not place the order");
     } finally {
@@ -374,7 +374,7 @@ function OrderPage() {
         </div>
       )}
       {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
             <p className="font-semibold tabular-nums">
               {count} item{count > 1 ? "s" : ""} · {money(total)}

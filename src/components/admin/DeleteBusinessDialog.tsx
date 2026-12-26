@@ -28,7 +28,7 @@ export function DeleteBusinessDialog({ business, onClose }: Props) {
 
   const done = (msg: string) => {
     qc.invalidateQueries({ queryKey: ["admin-businesses"] });
-    qc.invalidateQueries({ queryKey: ["deleted-businesses"] });
+    qc.invalidateQueries({ queryKey: ["recovery-center"] });
     toast.success(msg);
     onClose();
   };

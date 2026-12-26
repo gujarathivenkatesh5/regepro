@@ -79,7 +79,7 @@ export async function discoverSavedKey(db: Db, keyId: string, businessId: string
   try {
     const ids = await providerModels({ ...provider.data, protocol, extra_headers }, await decryptSecret(key.data.ciphertext, key.data.iv, secret));
     const count = await saveDiscoveredModels(db, provider.data.id, ids);
-    const unavailable = await reconcileMissingDiscoveredModels(db, provider.data.id, ids);
+    const unavailable = !businessId ? await reconcileMissingDiscoveredModels(db, provider.data.id, ids) : 0;
     let update = db.from("ai_provider_keys").update({ discovery_status: "ok", last_discovered_at: new Date().toISOString(), discovery_error: null, discovered_model_count: count }).eq("id", keyId);
     update = key.data.rotated_at ? update.eq("rotated_at", key.data.rotated_at) : update.is("rotated_at", null);
     const result = await update;

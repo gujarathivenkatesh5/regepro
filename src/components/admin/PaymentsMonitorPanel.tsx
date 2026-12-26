@@ -21,7 +21,7 @@ export function PaymentsMonitorPanel() {
     if (!r) return;
     const paise = Math.round(Number(r.amount) * 100);
     if (!(paise >= 100) || paise > r.left) { toast.error(`Enter between ₹1 and ${formatInr(r.left)}`); return; }
-    try { const x = await refund({ data: { paymentId: r.id, amountPaise: paise, reason: r.reason } }); toast.success(`Refund ${x.status}`); setR(null); void qc.invalidateQueries({ queryKey: ["payments-monitor"] }); }
+    try { const x = await refund({ data: { paymentId: r.id, amountPaise: paise, reason: r.reason } }); toast.success(`Refund ${x.status}`); setR(null); void qc.invalidateQueries({ queryKey: ["payments-monitor"] }); void qc.invalidateQueries({ queryKey: ["finance-payments"] }); void qc.invalidateQueries({ queryKey: ["finance-renewals"] }); void qc.invalidateQueries({ queryKey: ["growth-admin"] }); void qc.invalidateQueries({ queryKey: ["billing"] }); }
     catch (e) { toast.error(errorMessage(e)); }
   }
   if (isLoading) return <Loader2 className="animate-spin" />;

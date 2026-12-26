@@ -228,7 +228,11 @@ export const createOwnerAccount = createServerFn({ method: "POST" })
       throw new Error("Couldn't save the owner login. Please try again.");
     }
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
-    if (link.error) throw new Error("Owner login was created, but linking it to the business failed. Please try again.");
+    if (link.error) {
+      await admin.from("owner_accounts").delete().eq("user_id", userId);
+      await admin.auth.admin.deleteUser(userId);
+      throw new Error("Owner login was created, but linking it to the business failed. Please try again.");
+    }
     const mail = canEmail
       ? await sendCredentialsEmail({
           to: email,
@@ -328,8 +332,12 @@ export const updateOwnerAccount = createServerFn({ method: "POST" })
       .update({ full_name: data.owner.fullName, login_email: email, mobile, updated_at: new Date().toISOString() })
       .eq("user_id", acc.user_id);
     if (upd.error) throw new Error("Couldn't save the updated owner details. Please try again.");
+    const prevEmail = acc.login_email.toLowerCase();
     const link = await admin.from("business_owners").upsert({ business_id: data.businessId, email });
     if (link.error) throw new Error("Owner details were saved, but updating business access failed. Please try again.");
+    if (email !== prevEmail) {
+      await admin.from("business_owners").delete().eq("business_id", data.businessId).eq("email", prevEmail);
+    }
     // Keep user_metadata.wallet_mobile and active staff login_mobile synced so email & mobile login always match.
     const { syncAuthWalletMobileMeta } = await import("./mobile-auth.server");
     await syncAuthWalletMobileMeta(admin, acc.user_id, mobile);

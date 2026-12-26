@@ -20,7 +20,7 @@ export const commissionRulesData = createServerFn({ method: "POST" })
 
 const ruleSchema = z.object({
   id: z.string().uuid().nullable(), planId: z.string().max(100).nullable(), affiliateId: z.string().uuid().nullable(),
-  commissionType: z.enum(["percent", "fixed"]), percent: z.number().min(0).max(100), fixedPaise: z.number().int().min(0).max(100_000_000),
+  commissionType: z.enum(["percent", "fixed"]), percent: z.number().min(0).max(90), fixedPaise: z.number().int().min(0).max(100_000_000),
   recurring: z.boolean(), recurringPayments: z.number().int().min(1).max(120).nullable(), minPaymentPaise: z.number().int().min(0).max(100_000_000),
   holdDays: z.number().int().min(0).max(365).nullable(), startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), active: z.boolean(), note: z.string().max(300),

@@ -311,8 +311,22 @@ export const platformHealth = createServerFn({ method: "POST" }).middleware([req
     import("./razorpay.server"),
     import("./email.server"),
   ]);
+  const whatsapp = Boolean(process.env["WHATSAPP_ACCESS_TOKEN"] && process.env["WHATSAPP_PHONE_NUMBER_ID"]);
+  const sms = Boolean(process.env["SMS_PROVIDER_WEBHOOK_URL"]);
+  const redis = Boolean(process.env["REDIS_URL"]);
   return {
-    env: { ai: builtinAiConfigured(), google: !!process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"], cron: cronSecretConfigured(), aiKeys: !!process.env["AI_KEYS_SECRET"], payments: razorpayConfigured(), email: emailConfigured() },
+    env: {
+      ai: builtinAiConfigured(),
+      google: !!process.env["GOOGLE_BUSINESS_PROFILE_API_KEY"],
+      cron: cronSecretConfigured(),
+      aiKeys: !!process.env["AI_KEYS_SECRET"],
+      payments: razorpayConfigured(),
+      email: emailConfigured(),
+      whatsapp,
+      sms,
+      messaging: whatsapp || sms,
+      redis,
+    },
     queuePending: q.count ?? 0, queueFailed: failed.count ?? 0,
     lastAutomationRun: ((runs.data ?? []) as { created_at: string }[])[0]?.created_at ?? null,
     googleLinked: syncs.length, googleLastSync: syncs.map((s) => s.last_synced_at).filter(Boolean).sort().at(-1) ?? null, googleErrors: syncs.filter((s) => s.sync_error).length,

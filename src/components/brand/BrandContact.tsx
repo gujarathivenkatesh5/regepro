@@ -223,15 +223,15 @@ export function BrandFloatingContact() {
           </a>
         )}
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-card p-3 md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 gap-2 border-t border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
         {numbers.call && (
-          <a href={telHref(numbers.call)} onClick={() => trackBrand("call_click")} className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-brand px-2.5 py-3 text-[13px] font-semibold text-primary-foreground tabular-nums">
-            <Phone className="size-4 shrink-0" /> Call {displayPhone(numbers.call)}
+          <a href={telHref(numbers.call)} onClick={() => trackBrand("call_click")} aria-label={`Call ${displayPhone(numbers.call)}`} className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-brand px-2.5 py-3 text-[13px] font-semibold text-primary-foreground tabular-nums ${numbers.whatsapp ? "" : "col-span-2"}`}>
+            <Phone className="size-4 shrink-0" /> <span className="truncate"><span className="hidden min-[430px]:inline">Call {displayPhone(numbers.call)}</span><span className="min-[430px]:hidden">Call us</span></span>
           </a>
         )}
         {numbers.whatsapp && (
-          <a href={waHref(numbers.whatsapp, settings.whatsapp_message)} target="_blank" rel="noopener noreferrer" onClick={() => trackBrand("whatsapp_click")} className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-success px-2.5 py-3 text-[13px] font-semibold text-success-foreground ${numbers.call ? "" : "col-span-2"}`}>
-            <MessageCircle className="size-4 shrink-0" /> WhatsApp us
+          <a href={waHref(numbers.whatsapp, settings.whatsapp_message)} target="_blank" rel="noopener noreferrer" onClick={() => trackBrand("whatsapp_click")} className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-success px-2.5 py-3 text-[13px] font-semibold text-success-foreground ${numbers.call ? "" : "col-span-2"}`}>
+            <MessageCircle className="size-4 shrink-0" /> <span className="truncate">WhatsApp us</span>
           </a>
         )}
       </div>

@@ -40,18 +40,24 @@ async function requireOpsPermission(
   supabase: SupabaseClient<Database>,
   businessId: string,
   perms: string[],
+  opts?: { branchId?: string | null; write?: boolean },
 ) {
   const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
-  const [canBiz, isAdmin, permOk] = await Promise.all([
+  const [canBiz, isAdmin, permOk, viewAs] = await Promise.all([
     supabase.rpc("can_manage_business", { _business_id: businessId }),
     supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
     perms.length
       ? supabase.rpc("has_any_business_permission", {
           _business_id: businessId,
           _permissions: perms,
+          ...(opts?.branchId ? { _branch_id: opts.branchId } : {}),
         })
       : Promise.resolve({ data: false }),
+    opts?.write ? supabase.rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false }),
   ]);
+  if (opts?.write && viewAs.data === true) {
+    throw new Error("Exit View-As before making changes.");
+  }
   if (canBiz.data === true || isAdmin.data === true || permOk.data === true) {
     return {
       userId,
@@ -1737,7 +1743,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           tax_rate: 0,
         });
       }
-      const { data: inv } = await db
+      const { data: inv, error: invErr } = await db
         .from<{ id: string }>("invoices")
         .insert({
           business_id: data.businessId,
@@ -1756,10 +1762,12 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
+      if (invErr) throw new Error(`Could not create invoice: ${invErr.message}`);
       if (inv) {
         invoiceId = inv.id;
         createdInvoice = true;
-        await db.from("customer_orders").update({ invoice_id: inv.id }).eq("id", ord.id);
+        const ordInv = await db.from("customer_orders").update({ invoice_id: inv.id }).eq("id", ord.id);
+        if (ordInv.error) throw new Error(`Could not link invoice to order: ${ordInv.error.message}`);
       }
     }
 
@@ -1782,11 +1790,12 @@ export const recordPosPayment = createServerFn({ method: "POST" })
             created_by: userId,
           }));
         if (rowsToMirror.length > 0) {
-          await db.from("invoice_payments").insert(rowsToMirror);
+          const m = await db.from("invoice_payments").insert(rowsToMirror);
+          if (m.error) throw new Error(`Could not record invoice payment: ${m.error.message}`);
         }
       } else {
         const signedAmount = data.status === "refunded" ? -Math.abs(data.amount) : data.amount;
-        await db.from("invoice_payments").insert({
+        const m = await db.from("invoice_payments").insert({
           business_id: data.businessId,
           invoice_id: invoiceId,
           amount: signedAmount,
@@ -1799,8 +1808,9 @@ export const recordPosPayment = createServerFn({ method: "POST" })
           paid_on: new Date().toISOString().slice(0, 10),
           created_by: userId,
         });
+        if (m.error) throw new Error(`Could not record invoice payment: ${m.error.message}`);
       }
-      await db
+      const invUpd = await db
         .from("invoices")
         .update({
           amount_paid: rec.paidTotal,
@@ -1815,10 +1825,12 @@ export const recordPosPayment = createServerFn({ method: "POST" })
         })
         .eq("id", invoiceId)
         .eq("business_id", data.businessId);
+      if (invUpd.error) throw new Error(`Could not update invoice totals: ${invUpd.error.message}`);
     }
 
     // Award real loyalty points once (if loyalty is enabled) before stamping loyalty_awarded_at
     if (rec.paymentStatus === "paid" && !ord.loyalty_awarded_at && ord.customer_id) {
+      let shouldStamp = true;
       const { data: ls } = await db
         .from<{ enabled?: boolean; points_per_100?: number }>("loyalty_settings")
         .select("enabled, points_per_100")
@@ -1827,7 +1839,7 @@ export const recordPosPayment = createServerFn({ method: "POST" })
       if (ls?.enabled && Number(ls.points_per_100 ?? 0) > 0) {
         const pts = Math.floor((rec.paidTotal / 100) * Number(ls.points_per_100));
         if (pts > 0) {
-          await db.from("loyalty_ledger").insert({
+          const led = await db.from("loyalty_ledger").insert({
             business_id: data.businessId,
             customer_id: ord.customer_id,
             points: pts,
@@ -1836,22 +1848,30 @@ export const recordPosPayment = createServerFn({ method: "POST" })
             note: `Auto points for POS order ${ord.order_no}`,
             created_by: userId,
           });
+          if (led.error) {
+            console.error("POS loyalty award failed", led.error.message);
+            shouldStamp = false;
+          }
         }
       }
-      await db
-        .from("customer_orders")
-        .update({ loyalty_awarded_at: new Date().toISOString() })
-        .eq("id", ord.id);
+      if (shouldStamp) {
+        const stampUpd = await db
+          .from("customer_orders")
+          .update({ loyalty_awarded_at: new Date().toISOString() })
+          .eq("id", ord.id);
+        if (stampUpd.error) console.error("Could not stamp loyalty_awarded_at", stampUpd.error.message);
+      }
     }
 
-    await db.from("order_status_events").insert({
+    const ev = await db.from("order_status_events").insert({
       business_id: data.businessId,
       order_id: ord.id,
       event_type: data.status === "refunded" ? "payment_refunded" : "payment_recorded",
       to_status: rec.paymentStatus,
-      detail: `${data.method.toUpperCase()} ₹${data.amount} (${data.status})`,
+      detail: `${data.method.toUpperCase()} ${data.amount} (${data.status})`,
       actor_id: userId,
     });
+    if (ev.error) console.error("order_status_events insert failed", ev.error.message);
 
     return { ...rec, deductedItems, invoiceId };
   });
@@ -2193,23 +2213,44 @@ export const closeCashShift = createServerFn({ method: "POST" })
       "finance.manage",
     ]);
     const db = await dbAdmin();
-    const { data: shift } = await db
+    const { data: shift, error: shiftErr } = await db
       .from<CashShiftRow>("cash_drawer_shifts")
       .select("*")
       .eq("id", data.shiftId)
       .eq("business_id", data.businessId)
       .maybeSingle();
+    if (shiftErr) throw new Error(shiftErr.message);
     if (!shift) throw new Error("Shift not found.");
-    const cashPays = await db
-      .from<PosPaymentRow>("pos_payments")
-      .select("amount, status, method")
-      .eq("business_id", data.businessId)
-      .eq("method", "cash")
-      .gte("created_at", shift.opened_at);
-    const cashSales = (cashPays.data ?? [])
+    let shiftBranchId: string | null = null;
+    if (shift.terminal_id) {
+      const { data: term, error: termErr } = await db
+        .from<{ branch_id: string | null }>("pos_terminals")
+        .select("branch_id")
+        .eq("id", shift.terminal_id)
+        .eq("business_id", data.businessId)
+        .maybeSingle();
+      if (termErr) throw new Error(termErr.message);
+      shiftBranchId = term?.branch_id ?? null;
+    }
+    const cashPayRows = await readAllPages<PosPaymentRow>((from, to) => {
+      let q = db
+        .from<PosPaymentRow>("pos_payments")
+        .select(
+          shiftBranchId
+            ? "id, amount, status, method, customer_orders!inner(branch_id)"
+            : "id, amount, status, method",
+        )
+        .eq("business_id", data.businessId)
+        .eq("method", "cash")
+        .gte("created_at", shift.opened_at);
+      if (shiftBranchId) q = q.eq("customer_orders.branch_id", shiftBranchId);
+      else if (shift.terminal_id) q = q.eq("terminal_id", shift.terminal_id);
+      return q.order("id").range(from, to);
+    });
+    const cashSales = cashPayRows
       .filter((p) => p.status === "verified")
       .reduce((s, p) => s + Number(p.amount), 0);
-    const cashRefunds = (cashPays.data ?? [])
+    const cashRefunds = cashPayRows
       .filter((p) => p.status === "refunded")
       .reduce((s, p) => s + Number(p.amount), 0);
     const { expectedCash, variance } = computeDrawerVariance(
@@ -2218,7 +2259,7 @@ export const closeCashShift = createServerFn({ method: "POST" })
       cashRefunds,
       data.countedCash,
     );
-    await db
+    const closeUpd = await db
       .from("cash_drawer_shifts")
       .update({
         closed_by: userId,
@@ -2230,6 +2271,7 @@ export const closeCashShift = createServerFn({ method: "POST" })
         closed_at: new Date().toISOString(),
       })
       .eq("id", shift.id);
+    if (closeUpd.error) throw new Error(closeUpd.error.message);
     return { expectedCash, variance };
   });
 

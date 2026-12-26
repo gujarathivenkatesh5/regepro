@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "@/lib/complete-read";
 import {
@@ -189,7 +190,10 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     const latestPaidByBiz = new Map<string, (typeof paidAll)[number]>();
     for (const p of paidAll) {
       if (!p.business_id) continue;
-      if (!latestPaidByBiz.has(p.business_id)) latestPaidByBiz.set(p.business_id, p);
+      const existing = latestPaidByBiz.get(p.business_id);
+      const pTime = Date.parse(p.paid_at ?? p.created_at ?? "") || 0;
+      const exTime = existing ? (Date.parse(existing.paid_at ?? existing.created_at ?? "") || 0) : -1;
+      if (!existing || pTime > exTime) latestPaidByBiz.set(p.business_id, p);
     }
     const mrrPaise = nonArchivedBiz.reduce((s, b) => {
       if (b.account_status !== "active" || b.subscription_status !== "active") return s;
@@ -409,11 +413,30 @@ export const getMasterBiSnapshot = createServerFn({ method: "POST" })
     };
   });
 
+async function assertAdminWrite(supabase: BiRpc, userId: string) {
+  const [master, sec] = await Promise.all([
+    supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    supabase.rpc("has_platform_permission", { _perm: "security.manage" }),
+  ]);
+  if (master.data === true || sec.data === true) return;
+  if (master.error && sec.error) {
+    throw new Error("Could not verify your admin permissions. Please try again.");
+  }
+  throw new Error(
+    "Missing permission: Security settings (main admin or security.manage required to update BI rules).",
+  );
+}
+
+const biRuleSchema = z.object({
+  healthRules: z.record(z.string(), z.number().finite().min(0).max(1_000_000)).optional(),
+  alertRules: z.record(z.string(), z.union([z.number().finite().min(0).max(1_000_000), z.boolean()])).optional(),
+});
+
 export const saveAdminBiSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { healthRules?: HealthRules; alertRules?: AlertRules }) => d)
+  .inputValidator((d: unknown) => biRuleSchema.parse(d))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertAdminWrite(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const update: Record<string, unknown> = { updated_by: context.userId, updated_at: new Date().toISOString() };
     if (data.healthRules) update["health_rules"] = data.healthRules;

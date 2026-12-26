@@ -55,11 +55,11 @@ function PricingPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {plans.map((p) => (
               <article key={p.id} className={`glass relative flex min-w-0 flex-col rounded-2xl p-5 ${p.popular ? "ring-2 ring-primary" : ""}`}>
-                {p.popular && <Badge className="absolute -top-3 left-5">Most popular</Badge>}
+                {p.popular && p.active && (p.cta === "contact" || p.price !== null || p.annual !== null) && <Badge className="absolute -top-3 left-5">Most popular</Badge>}
                 <h2 className="text-lg font-semibold">{p.name}</h2>
                 {p.tagline && <p className="text-sm text-muted-foreground">{p.tagline}</p>}
                 <p className="mt-4 text-3xl font-extrabold tabular-nums">{p.price !== null ? planPriceLabel(p) : p.annual !== null ? `₹${p.annual.toLocaleString("en-IN")}/year` : planPriceLabel(p)}</p>
-                {p.annual ? <p className="text-xs text-muted-foreground tabular-nums">or ₹{p.annual.toLocaleString("en-IN")}/year{p.price && p.annual < p.price * 12 ? ` (save ₹${(p.price * 12 - p.annual).toLocaleString("en-IN")})` : ""}</p> : null}
+                {p.price !== null && p.annual ? <p className="text-xs text-muted-foreground tabular-nums">or ₹{p.annual.toLocaleString("en-IN")}/year{p.price && p.annual < p.price * 12 ? ` (save ₹${(p.price * 12 - p.annual).toLocaleString("en-IN")})` : ""}</p> : null}
                 {p.trialDays ? <p className="mt-1 text-xs text-muted-foreground tabular-nums">{p.trialDays}-day trial</p> : null}
                 {p.features.length > 0 ? (
                   <ul className="mt-4 grid flex-1 gap-2 text-sm">

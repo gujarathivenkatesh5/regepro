@@ -314,7 +314,7 @@ function WorkPage() {
               aria-selected={current === t.id}
               size="sm"
               variant={current === t.id ? "secondary" : "ghost"}
-              onClick={() => navigate({ search: { view: t.id }, replace: true })}
+              onClick={() => navigate({ search: { view: t.id }, replace: true, resetScroll: false })}
             >
               {t.label}
             </Button>
@@ -328,7 +328,7 @@ function WorkPage() {
             allowed={(target) => visible.some((t) => t.id === target)}
             onJump={(target) => {
               if (visible.some((t) => t.id === target)) {
-                void navigate({ search: { view: target }, replace: true });
+                void navigate({ search: { view: target }, replace: true, resetScroll: false });
               }
             }}
           />
@@ -359,7 +359,7 @@ function WorkPage() {
           businessId={w.business_id}
           perms={perms}
           myStaffId={w.staff_id}
-          onGo={(t) => navigate({ search: { view: t }, replace: true })}
+          onGo={(t) => navigate({ search: { view: t }, replace: true, resetScroll: false })}
         />
       )}
       {current === "leads" && <PipelineTab businessId={w.business_id} perms={perms} />}
@@ -431,7 +431,7 @@ function WorkPage() {
             myStaffId={staffId}
             onNavigate={(next) => {
               if (visible.some((t) => t.id === next)) {
-                void navigate({ search: { view: next }, replace: true });
+                void navigate({ search: { view: next }, replace: true, resetScroll: false });
               }
             }}
           />

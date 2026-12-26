@@ -107,7 +107,12 @@ export function CommercialHubPanel({ section }: { section?: "vouchers" | "discou
   const [dealPrice, setDealPrice] = useState("9999");
   const [dealCycle, setDealCycle] = useState<"monthly" | "quarterly" | "half_yearly" | "annual" | "lifetime">("annual");
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["commercial-hub"] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["growth-admin"] });
+    void qc.invalidateQueries({ queryKey: ["plan-prices"] });
+    void qc.invalidateQueries({ queryKey: ["my-growth"] });
+    return qc.invalidateQueries({ queryKey: ["commercial-hub"] });
+  };
 
   const resetVoucherForm = () => { setVEditId(null); setVDiscountType("fixed"); setVKind("gift"); setVName(""); setVPrefix("GIFT"); setVCustomCode(""); setVRupees("500"); setVPercent("10"); setVCount("1"); setVBiz(""); setVMaxUses("1"); setVExpiresAt(""); };
 

@@ -56,8 +56,13 @@ async function requireWalletAccess(
   }
   const perms = opts.mode === "view" ? ["wallets.view", "wallets.manage"] : ["wallets.manage"];
   const isPlatform = await hasPlatformPermOrMaster(context, perms);
-  if (isPlatform && !opts.businessId) {
-    return { isPlatform: true, isMaster: false, scope: "platform", businessId: null };
+  if (isPlatform) {
+    return {
+      isPlatform: true,
+      isMaster: false,
+      scope: opts.businessId ? "owner" : "platform",
+      businessId: opts.businessId ?? null,
+    };
   }
   if (opts.businessId) {
     const allowed = await client.rpc("has_business_permission", {
@@ -213,7 +218,7 @@ export const listAllWallets = createServerFn({ method: "POST" })
       const db = supabaseAdmin as unknown as UntypedDbClient;
 
       let targetBusinessIds: string[] | null = auth.businessId ? [auth.businessId] : null;
-      const bizFilter = data.business.trim();
+      const bizFilter = data.business.trim().replace(/[^a-zA-Z0-9_-]/g, "");
       if (!auth.businessId && bizFilter) {
         const up = bizFilter.toUpperCase();
         const found = await db
@@ -320,7 +325,7 @@ export const listAllWallets = createServerFn({ method: "POST" })
         updated_at: string;
       };
 
-      const [bizRows, progRows, custRows, cards, packs, vouchers, accounts, packPass, vchPass, accPass] =
+      const [bizRows, progRows, custRows, cards, packs, vouchers, accounts, pointsRows, packPass, vchPass, accPass] =
         await Promise.all([
           targetBusinessIds
             ? db
@@ -382,6 +387,14 @@ export const listAllWallets = createServerFn({ method: "POST" })
                 .order("id"),
             ).range(a, b),
           ),
+          readAllPages<{ business_id: string; customer_id: string; balance: number }>((a, b) =>
+            scopeEq(
+              db
+                .from<{ business_id: string; customer_id: string; balance: number }>("customer_points")
+                .select("business_id,customer_id,balance")
+                .order("customer_id"),
+            ).range(a, b),
+          ),
           readAllPages<{ pack_id: string }>((a, b) =>
             db
               .from<{ pack_id: string }>("visit_pack_wallet_passes")
@@ -411,6 +424,7 @@ export const listAllWallets = createServerFn({ method: "POST" })
       const bizMap = new Map(bizRows.map((b) => [b.id, b]));
       const progMap = new Map(progRows.map((p) => [p.id, p]));
       const custMap = new Map(custRows.map((c) => [c.id, c]));
+      const pointsMap = new Map(pointsRows.map((pt) => [`${pt.business_id}:${pt.customer_id}`, Number(pt.balance ?? 0)]));
       const packPassSet = new Set(packPass.map((p) => p.pack_id));
       const vchPassSet = new Set(vchPass.map((p) => p.voucher_id));
       const accPassSet = new Set(accPass.map((p) => p.account_id));
@@ -561,7 +575,9 @@ export const listAllWallets = createServerFn({ method: "POST" })
           balance_label:
             a.card_type === "membership"
               ? `${a.tier || "Member"} tier`
-              : `${Number(a.balance ?? 0)} (${a.card_type})`,
+              : a.card_type === "points" && a.customer_id
+                ? `${pointsMap.get(`${a.business_id}:${a.customer_id}`) ?? 0} (points)`
+                : `${Number(a.balance ?? 0)} (${a.card_type})`,
           raw_status: a.status,
           status_label: label,
           frozen,
@@ -1169,7 +1185,7 @@ export const createWalletItem = createServerFn({ method: "POST" })
       .single();
     if (ins.error || !ins.data) throw new Error(ins.error?.message || "Couldn't create balance card.");
     if (ctype === "points" && data.initialBalance > 0) {
-      await db.from("loyalty_ledger").insert({
+      const led = await db.from("loyalty_ledger").insert({
         business_id: data.businessId,
         customer_id: customerId,
         points: Math.round(data.initialBalance),
@@ -1178,8 +1194,9 @@ export const createWalletItem = createServerFn({ method: "POST" })
         reference: `Account ${ins.data.code}`,
         created_by: context.userId,
       });
+      if (led.error) throw new Error(led.error.message);
     }
-    await db.from("loyalty_account_events").insert({
+    const ev = await db.from("loyalty_account_events").insert({
       account_id: ins.data.id,
       business_id: data.businessId,
       kind: "issue",
@@ -1190,6 +1207,7 @@ export const createWalletItem = createServerFn({ method: "POST" })
       request_id: crypto.randomUUID(),
       created_by: context.userId,
     });
+    if (ev.error) throw new Error(ev.error.message);
     await db.from("audit_logs").insert({
       actor_id: context.userId,
       business_id: data.businessId,
@@ -1235,13 +1253,19 @@ export const updateWalletItem = createServerFn({ method: "POST" })
     const db = supabaseAdmin as unknown as UntypedDbClient;
     const itemBiz = await resolveItemBusiness(db, data.kind, data.id);
     if (!itemBiz) throw new Error("wallet_item_not_found");
-    await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+    const auth = await requireWalletAccess(context, { mode: "manage", businessId: itemBiz });
+    const guardAdminHold = (row: Record<string, unknown>) => {
+      if (!auth.isPlatform && row["frozen_at"] && row["frozen_scope"] !== "owner") {
+        throw new Error("This wallet item is on hold by Master Admin and cannot be edited by the business owner.");
+      }
+    };
 
     const p = data.patch;
     const updates: Record<string, unknown> = {};
     if (data.kind === "card") {
       const before = await db.from<Record<string, unknown>>("loyalty_cards").select("*").eq("id", data.id).single();
       if (before.error || !before.data) throw new Error("wallet_item_not_found");
+      guardAdminHold(before.data);
       if (p.name !== undefined) updates["name"] = p.name;
       if (p.phone !== undefined) {
         updates["phone"] = p.phone;
@@ -1273,6 +1297,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
     if (data.kind === "pack") {
       const before = await db.from<Record<string, unknown>>("loyalty_visit_packs").select("*").eq("id", data.id).single();
       if (before.error || !before.data) throw new Error("wallet_item_not_found");
+      guardAdminHold(before.data);
       const nextTotal = p.visits_total ?? Number(before.data["visits_total"] ?? 1);
       const nextUsed = p.visits_used ?? Number(before.data["visits_used"] ?? 0);
       if (nextUsed > nextTotal) throw new Error("Visits used cannot exceed total visits.");
@@ -1310,6 +1335,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
     if (data.kind === "voucher") {
       const before = await db.from<Record<string, unknown>>("customer_vouchers").select("*").eq("id", data.id).single();
       if (before.error || !before.data) throw new Error("wallet_item_not_found");
+      guardAdminHold(before.data);
       const nextMax = p.max_uses ?? Number(before.data["max_uses"] ?? 1);
       const nextUsed = p.used_count ?? Number(before.data["used_count"] ?? 0);
       if (nextUsed > nextMax) throw new Error("Used count cannot exceed max uses.");
@@ -1358,6 +1384,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
     // account
     const before = await db.from<Record<string, unknown>>("loyalty_accounts").select("*").eq("id", data.id).single();
     if (before.error || !before.data) throw new Error("wallet_item_not_found");
+    guardAdminHold(before.data);
     const ctype = String(before.data["card_type"]);
     if (p.tier !== undefined) updates["tier"] = p.tier;
     if (p.expires_at !== undefined) updates["expires_at"] = p.expires_at ? new Date(p.expires_at).toISOString() : null;
@@ -1376,7 +1403,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
         const cur = Number(ptsRes.data?.balance ?? 0);
         delta = Math.round(p.balance) - cur;
         if (delta !== 0) {
-          await db.from("loyalty_ledger").insert({
+          const led = await db.from("loyalty_ledger").insert({
             business_id: itemBiz,
             customer_id: custId,
             points: delta,
@@ -1385,6 +1412,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
             reference: `Account ${String(before.data["code"])}`,
             created_by: context.userId,
           });
+          if (led.error) throw new Error(led.error.message);
         }
       } else if (ctype !== "membership") {
         delta = p.balance - Number(before.data["balance"] ?? 0);
@@ -1394,7 +1422,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
     updates["updated_at"] = new Date().toISOString();
     const u = await db.from("loyalty_accounts").update(updates).eq("id", data.id);
     if (u.error) throw new Error(u.error.message);
-    await db.from("loyalty_account_events").insert({
+    const ev = await db.from("loyalty_account_events").insert({
       account_id: data.id,
       business_id: itemBiz,
       kind: p.status === "active" && before.data["status"] === "revoked" ? "restore" : p.status === "revoked" ? "revoke" : "edit",
@@ -1405,6 +1433,7 @@ export const updateWalletItem = createServerFn({ method: "POST" })
       request_id: crypto.randomUUID(),
       created_by: context.userId,
     });
+    if (ev.error) throw new Error(ev.error.message);
     await db.from("audit_logs").insert({
       actor_id: context.userId,
       business_id: itemBiz,

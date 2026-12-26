@@ -310,28 +310,26 @@ function AccountPage() {
         {/* Tabbed Settings Workspace */}
         <Tabs value={activeTab} onValueChange={setTab} className="space-y-4">
           {!forced && (
-            <div className="overflow-x-auto pb-1">
-              <TabsList className="inline-flex h-auto min-w-full justify-start gap-1 rounded-xl border border-border bg-card p-1.5 sm:min-w-0">
-                <TabsTrigger
-                  value="security"
-                  className="gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
-                >
-                  <KeyRound className="size-3.5" /> Profile &amp; Security
-                </TabsTrigger>
-                <TabsTrigger
-                  value="appearance"
-                  className="gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
-                >
-                  <Palette className="size-3.5" /> Appearance
-                </TabsTrigger>
-                <TabsTrigger
-                  value="sessions"
-                  className="gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:text-sm"
-                >
-                  <ShieldCheck className="size-3.5" /> Wallets, Workspaces &amp; Sessions
-                </TabsTrigger>
-              </TabsList>
-            </div>
+            <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-xl border border-border bg-card p-1.5 sm:inline-flex sm:w-auto">
+              <TabsTrigger
+                value="security"
+                className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
+              >
+                <KeyRound className="size-3.5 shrink-0" /> Profile &amp; Security
+              </TabsTrigger>
+              <TabsTrigger
+                value="appearance"
+                className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
+              >
+                <Palette className="size-3.5 shrink-0" /> Appearance
+              </TabsTrigger>
+              <TabsTrigger
+                value="sessions"
+                className="gap-1.5 rounded-lg px-3 py-2 text-xs font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground sm:px-3.5 sm:text-sm"
+              >
+                <ShieldCheck className="size-3.5 shrink-0" /> <span className="sm:hidden">Wallets &amp; Sessions</span><span className="hidden sm:inline">Wallets, Workspaces &amp; Sessions</span>
+              </TabsTrigger>
+            </TabsList>
           )}
 
           {/* TAB 1: PROFILE & SECURITY */}

@@ -105,7 +105,7 @@ export function OverviewTab({
             .order("review_date", { ascending: false })
             .order("id")
             .range(from, to),
-        ).catch(() => []),
+        ),
         supabase
           .from("review_inbox")
           .select("id", { count: "exact", head: true })
@@ -142,7 +142,7 @@ export function OverviewTab({
             .neq("status", "hidden")
             .order("id")
             .range(from, to),
-        ).catch(() => []),
+        ),
       ]);
 
       const inboxRows = inboxRes ?? [];

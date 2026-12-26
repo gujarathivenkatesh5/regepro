@@ -62,6 +62,11 @@ import {
 import {
   challengeCheckIn,
   collectOrUndoGift,
+  deleteChallengeCard,
+  deleteChallengeProgram,
+  deleteLoyaltyGift,
+  deleteSpinCard,
+  deleteSpinProgram,
   getStampPassSuite,
   importLoyaltyCsv,
   issueChallengeCard,
@@ -97,11 +102,16 @@ export function StampPassSuite({
 
   const loadFn = useServerFn(getStampPassSuite);
   const saveSpinFn = useServerFn(saveSpinProgram);
+  const deleteSpinProgFn = useServerFn(deleteSpinProgram);
+  const deleteSpinCardFn = useServerFn(deleteSpinCard);
   const issueSpinFn = useServerFn(issueSpinCard);
   const visitSpinFn = useServerFn(spinCardAddVisit);
   const drawSpinFn = useServerFn(spinWheelDraw);
   const giftFn = useServerFn(collectOrUndoGift);
+  const deleteGiftFn = useServerFn(deleteLoyaltyGift);
   const saveChalFn = useServerFn(saveChallengeProgram);
+  const deleteChalProgFn = useServerFn(deleteChallengeProgram);
+  const deleteChalCardFn = useServerFn(deleteChallengeCard);
   const issueChalFn = useServerFn(issueChallengeCard);
   const checkInFn = useServerFn(challengeCheckIn);
   const saveAutoFn = useServerFn(saveLoyaltyAutomations);
@@ -523,6 +533,36 @@ export function StampPassSuite({
             </div>
           )}
 
+          {spinProgs.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {spinProgs.map((p) => (
+                <div key={p.id} className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="text-muted-foreground tabular-nums">{p.visits_per_spin} visits/spin</span>
+                  {canWrite && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6 text-destructive hover:text-destructive"
+                      aria-label={`Delete wheel ${p.name}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`Delete Spin-to-Win wheel “${p.name}” and its customer passes?`)) return;
+                        void run(
+                          () => deleteSpinProgFn({ data: { businessId, id: p.id } }).then(() => undefined),
+                          "Spin wheel deleted",
+                        );
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {spinProgs.length > 0 && canWrite && (
             <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 md:grid-cols-4">
               <select
@@ -639,6 +679,23 @@ export function StampPassSuite({
                         }
                       >
                         <Sparkles className="size-3.5" /> Spin wheel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-8 text-destructive hover:text-destructive"
+                        aria-label={`Delete spin card ${c.code}`}
+                        disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm(`Delete spin card ${c.code} (${c.customer_name})?`)) return;
+                          void run(
+                            () => deleteSpinCardFn({ data: { businessId, id: c.id } }).then(() => undefined),
+                            "Spin card deleted",
+                          );
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
                       </Button>
                     </div>
                   )}
@@ -846,6 +903,36 @@ export function StampPassSuite({
             </div>
           )}
 
+          {chalProgs.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {chalProgs.map((p) => (
+                <div key={p.id} className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="text-muted-foreground tabular-nums">{p.days} days</span>
+                  {canWrite && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6 text-destructive hover:text-destructive"
+                      aria-label={`Delete challenge ${p.name}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (!window.confirm(`Delete challenge “${p.name}” and its participant cards?`)) return;
+                        void run(
+                          () => deleteChalProgFn({ data: { businessId, id: p.id } }).then(() => undefined),
+                          "Challenge deleted",
+                        );
+                      }}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {chalProgs.length > 0 && canWrite && (
             <div className="mb-5 grid gap-2 rounded-xl border border-border bg-surface-alt/40 p-4 md:grid-cols-4">
               <select
@@ -966,6 +1053,23 @@ export function StampPassSuite({
                             <Gift className="size-3.5" /> Claim reward
                           </Button>
                         )}
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 text-destructive hover:text-destructive"
+                          aria-label={`Delete challenge card ${c.code}`}
+                          disabled={busy}
+                          onClick={() => {
+                            if (!window.confirm(`Delete challenge card ${c.code} (${c.customer_name})?`)) return;
+                            void run(
+                              () => deleteChalCardFn({ data: { businessId, id: c.id } }).then(() => undefined),
+                              "Challenge card deleted",
+                            );
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1058,6 +1162,23 @@ export function StampPassSuite({
                             <RotateCcw className="size-3.5" /> Undo
                           </Button>
                         )}
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 text-destructive hover:text-destructive"
+                          aria-label={`Delete gift ${g.title}`}
+                          disabled={busy}
+                          onClick={() => {
+                            if (!window.confirm(`Delete gift “${g.title}”?`)) return;
+                            void run(
+                              () => deleteGiftFn({ data: { businessId, id: g.id } }).then(() => undefined),
+                              "Gift deleted",
+                            );
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
                       </div>
                     )}
                   </article>

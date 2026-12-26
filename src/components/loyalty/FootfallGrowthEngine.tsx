@@ -39,8 +39,13 @@ import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import { findLocation } from "@/lib/location.functions";
 import {
+  clearFootfallLogs,
   createQuickBranch,
+  deleteAutomationRule,
+  deleteCustomerSegment,
   deleteFootfallCampaign,
+  deleteOccasion,
+  deleteVerifiedVisit,
   evaluateGeofenceTest,
   getFootfallWorkspace,
   getVapidPublicKey,
@@ -55,6 +60,8 @@ import {
   seedIndianOccasions,
   sendCampaignNotification,
   sendTestWebPush,
+  toggleAutomationRule,
+  toggleOccasion,
   updateFootfallCampaign,
   updateFootfallCampaignStatus,
 } from "@/lib/footfall.functions";
@@ -275,8 +282,15 @@ export function FootfallGrowthEngine({
   const geoTestFn = useServerFn(evaluateGeofenceTest);
   const consentFn = useServerFn(saveCustomerConsent);
   const seedOccFn = useServerFn(seedIndianOccasions);
+  const toggleOccFn = useServerFn(toggleOccasion);
+  const deleteOccFn = useServerFn(deleteOccasion);
   const segFn = useServerFn(saveCustomerSegment);
+  const deleteSegFn = useServerFn(deleteCustomerSegment);
+  const deleteVisitFn = useServerFn(deleteVerifiedVisit);
   const ruleFn = useServerFn(saveAutomationRule);
+  const toggleRuleFn = useServerFn(toggleAutomationRule);
+  const deleteRuleFn = useServerFn(deleteAutomationRule);
+  const clearLogsFn = useServerFn(clearFootfallLogs);
   const sendCampFn = useServerFn(sendCampaignNotification);
   const vapidFn = useServerFn(getVapidPublicKey);
   const savePushSubFn = useServerFn(savePushSubscription);
@@ -1953,9 +1967,29 @@ export function FootfallGrowthEngine({
           )}
 
           <div className="grid gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Recent geofence evaluations
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Recent geofence evaluations
+              </h3>
+              {canWrite && (d?.geofenceEvents ?? []).length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm("Clear all geofence evaluation logs for this business?")) return;
+                    void run(
+                      () => clearLogsFn({ data: { businessId, logType: "geofence" } }).then(() => undefined),
+                      "Geofence logs cleared",
+                    );
+                  }}
+                >
+                  <Trash2 className="size-3.5" /> Clear log
+                </Button>
+              )}
+            </div>
             {(d?.geofenceEvents ?? []).length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                 No geofence evaluations recorded yet. Run a test above to verify distance, consent, and quiet-hour gates.
@@ -2008,11 +2042,44 @@ export function FootfallGrowthEngine({
                 key={o.id}
                 className="rounded-xl border border-border bg-surface-alt/60 p-3.5"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium text-sm">{o.name}</p>
-                  <Badge variant="outline" className="tabular-nums text-[11px]">
-                    {String(o.day).padStart(2, "0")}/{String(o.month).padStart(2, "0")}
-                  </Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="outline" className="tabular-nums text-[11px]">
+                      {String(o.day).padStart(2, "0")}/{String(o.month).padStart(2, "0")}
+                    </Badge>
+                    {canWrite && (
+                      <>
+                        <Switch
+                          aria-label={`Toggle ${o.name}`}
+                          checked={o.enabled !== false}
+                          onCheckedChange={(enabled) =>
+                            void run(
+                              () => toggleOccFn({ data: { businessId, id: o.id, enabled } }).then(() => undefined),
+                              enabled ? "Occasion enabled" : "Occasion paused",
+                            )
+                          }
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-7 text-destructive hover:text-destructive"
+                          aria-label={`Delete ${o.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            if (!window.confirm(`Delete occasion “${o.name}”?`)) return;
+                            void run(
+                              () => deleteOccFn({ data: { businessId, id: o.id } }).then(() => undefined),
+                              "Occasion deleted",
+                            );
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{o.message_template}</p>
                 {o.reward_offer && (
@@ -2086,12 +2153,59 @@ export function FootfallGrowthEngine({
             </div>
           )}
           <div className="grid gap-2 md:grid-cols-3">
-            {(d?.segments ?? []).map((s) => (
-              <article key={s.id} className="rounded-xl border border-border bg-card p-3.5 text-xs">
-                <p className="text-sm font-semibold">{s.name}</p>
-                <p className="mt-1 text-muted-foreground">{JSON.stringify(s.rules)}</p>
-              </article>
-            ))}
+            {(d?.segments ?? []).map((s) => {
+              const rules = (s.rules ?? {}) as Record<string, unknown>;
+              const parts: string[] = [];
+              if (rules["minVisits"] !== undefined && rules["minVisits"] !== null) {
+                parts.push(`Min ${String(rules["minVisits"])} visits`);
+              }
+              if (rules["inactiveDays"] !== undefined && rules["inactiveDays"] !== null) {
+                parts.push(`Inactive ${String(rules["inactiveDays"])}d`);
+              }
+              if (rules["optedInOnly"]) parts.push("Opted-in only");
+              return (
+                <article key={s.id} className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-card p-3.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 truncate text-sm font-semibold">{s.name}</p>
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 shrink-0 text-destructive hover:text-destructive"
+                        aria-label={`Delete segment ${s.name}`}
+                        disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm(`Delete segment “${s.name}”?`)) return;
+                          void run(
+                            () => deleteSegFn({ data: { businessId, id: s.id } }).then(() => undefined),
+                            "Segment deleted",
+                          );
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {parts.length > 0 ? (
+                      parts.map((pt) => (
+                        <Badge key={pt} variant="outline" className="text-[11px]">
+                          {pt}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-muted-foreground">All customers</span>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+            {(d?.segments ?? []).length === 0 && (
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground md:col-span-3">
+                No segments created yet. Add one above to target VIP or lapsed customers.
+              </p>
+            )}
           </div>
         </SectionCard>
       )}
@@ -2202,20 +2316,47 @@ export function FootfallGrowthEngine({
               </Button>
             </div>
           )}
-          <ul className="divide-y divide-border text-xs">
-            {(d?.visits ?? []).slice(0, 15).map((v) => (
-              <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  <strong>{v.customer_name || "Guest"}</strong> ·{" "}
-                  {v.verification_method.replace(/_/g, " ")}{" "}
-                  {v.purchase_amount ? `· ₹${v.purchase_amount}` : ""}
-                </span>
-                <span className="tabular-nums text-muted-foreground">
-                  {new Date(v.visited_at).toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
+          {(d?.visits ?? []).length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              No verified store visits logged yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border text-xs">
+              {(d?.visits ?? []).slice(0, 15).map((v) => (
+                <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>
+                    <strong>{v.customer_name || "Guest"}</strong> ·{" "}
+                    {v.verification_method.replace(/_/g, " ")}{" "}
+                    {v.purchase_amount ? `· ₹${v.purchase_amount}` : ""}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="tabular-nums text-muted-foreground">
+                      {new Date(v.visited_at).toLocaleString()}
+                    </span>
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-destructive hover:text-destructive"
+                        aria-label="Delete visit"
+                        disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm("Remove this verified visit record?")) return;
+                          void run(
+                            () => deleteVisitFn({ data: { businessId, id: v.id } }).then(() => undefined),
+                            "Visit removed",
+                          );
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </SectionCard>
       )}
 
@@ -2302,19 +2443,57 @@ export function FootfallGrowthEngine({
             {(d?.automationRules ?? []).map((r) => (
               <div
                 key={r.id}
-                className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-xs"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs"
               >
-                <div>
-                  <p className="font-semibold text-sm">{r.name}</p>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{r.name}</p>
                   <p className="text-muted-foreground">
-                    When: {r.trigger_key} → {r.action_type}
+                    When: {r.trigger_key.replace(/_/g, " ")} → {r.action_type.replace(/_/g, " ")}
                   </p>
                 </div>
-                <Badge variant={r.enabled ? "default" : "secondary"}>
-                  {r.enabled ? "Active" : "Off"}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant={r.enabled ? "default" : "secondary"}>
+                    {r.enabled ? "Active" : "Off"}
+                  </Badge>
+                  {canWrite && (
+                    <>
+                      <Switch
+                        aria-label={`Toggle rule ${r.name}`}
+                        checked={r.enabled}
+                        onCheckedChange={(enabled) =>
+                          void run(
+                            () => toggleRuleFn({ data: { businessId, id: r.id, enabled } }).then(() => undefined),
+                            enabled ? "Rule activated" : "Rule paused",
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-destructive hover:text-destructive"
+                        aria-label={`Delete rule ${r.name}`}
+                        disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm(`Delete automation rule “${r.name}”?`)) return;
+                          void run(
+                            () => deleteRuleFn({ data: { businessId, id: r.id } }).then(() => undefined),
+                            "Automation rule deleted",
+                          );
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
+            {(d?.automationRules ?? []).length === 0 && (
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                No automation rules yet. Add one above to automate win-back, birthday, or geofence journeys.
+              </p>
+            )}
           </div>
         </SectionCard>
       )}
@@ -2603,26 +2782,55 @@ export function FootfallGrowthEngine({
                 </div>
               </div>
             )}
-            <ul className="mt-4 divide-y divide-border text-xs">
-              {(d.notifications ?? []).slice(0, 10).map((n) => (
-                <li key={n.id} className="flex min-w-0 items-center justify-between gap-2 py-2">
-                  <span className="min-w-0 flex-1 truncate">
-                    <strong>{n.channel}</strong> · {n.recipient} · {n.subject}
-                  </span>
-                  <Badge
-                    variant={
-                      n.status === "sent" || n.status === "delivered"
-                        ? "default"
-                        : n.status === "failed"
-                          ? "destructive"
-                          : "outline"
-                    }
-                  >
-                    {n.status}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Recent notification log ({(d.notifications ?? []).length})
+              </h3>
+              {canWrite && (d.notifications ?? []).length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm("Clear all loyalty notification logs for this business?")) return;
+                    void run(
+                      () => clearLogsFn({ data: { businessId, logType: "notifications" } }).then(() => undefined),
+                      "Notification log cleared",
+                    );
+                  }}
+                >
+                  <Trash2 className="size-3.5" /> Clear log
+                </Button>
+              )}
+            </div>
+            {(d.notifications ?? []).length === 0 ? (
+              <p className="mt-2 rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                No notifications logged yet.
+              </p>
+            ) : (
+              <ul className="mt-1 divide-y divide-border text-xs">
+                {(d.notifications ?? []).slice(0, 10).map((n) => (
+                  <li key={n.id} className="flex min-w-0 items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 flex-1 truncate">
+                      <strong>{CHANNEL_LABELS[n.channel] ?? n.channel}</strong> · {n.recipient} · {n.subject}
+                    </span>
+                    <Badge
+                      variant={
+                        n.status === "sent" || n.status === "delivered"
+                          ? "default"
+                          : n.status === "failed"
+                            ? "destructive"
+                            : "outline"
+                      }
+                    >
+                      {n.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
           </SectionCard>
         </div>
       )}

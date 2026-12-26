@@ -1721,6 +1721,114 @@ export const seedIndianOccasions = createServerFn({ method: "POST" })
     return { added: toAdd.length };
   });
 
+export const toggleOccasion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid, enabled: z.boolean() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("occasion_calendar")
+      .update({ enabled: data.enabled })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteOccasion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("occasion_calendar")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteCustomerSegment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("customer_segments")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteVerifiedVisit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("customer_visits")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const toggleAutomationRule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, id: uuid, enabled: z.boolean() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_automation_rules")
+      .update({ enabled: data.enabled })
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteAutomationRule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: uuid }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_automation_rules")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const clearFootfallLogs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ businessId: bizId, logType: z.enum(["geofence", "notifications"]) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const tbl = data.logType === "geofence" ? "geofence_events" : "loyalty_notification_log";
+    const { error } = await db.from(tbl).delete().eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const saveCustomerSegment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>

@@ -1201,7 +1201,7 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
                   consent_whatsapp: Boolean(phone),
                 }
               : {}),
-            notes: `Imported via StampPass CSV${balance > 0 ? ` · Old balance: ${balance}` : ""}`,
+            notes: `Imported via loyalty CSV${balance > 0 ? ` · Old balance: ${balance}` : ""}`,
             ...(birthday ? { custom: { birthday } } : {}),
           })
           .select("id")
@@ -1231,4 +1231,79 @@ export const importLoyaltyCsv = createServerFn({ method: "POST" })
     });
 
     return { imported, skipped, totalRows: parsed.rows.length, mapping: map, problems };
+  });
+
+export const deleteSpinProgram = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_spin_programs")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteSpinCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_spin_cards")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteChallengeProgram = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_challenge_programs")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteChallengeCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_challenge_cards")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const deleteLoyaltyGift = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
+    const db = await dbAdmin();
+    const { error } = await db
+      .from("loyalty_gifts")
+      .delete()
+      .eq("id", data.id)
+      .eq("business_id", data.businessId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });

@@ -5,17 +5,27 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { isPlausiblePlaceId, parseCoordinates, parseMapsUrl } from "./place-ids";
 
 const bizId = z.string().regex(BUSINESS_ID_RE);
 type Rpc = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 
-async function need(sb: Rpc, businessId: string, key: string, msg: string) {
+async function need(context: { supabase: unknown; userId: string }, businessId: string, key: string, msg: string) {
+  if (await isMasterAdmin(context)) return;
+  const sb = context.supabase as Rpc;
   const [{ data: manage }, { data: allowed }] = await Promise.all([
     sb.rpc("can_manage_business", { _business_id: businessId }),
     sb.rpc("has_feature", { _business_id: businessId, _key: key }),
   ]);
   if (manage !== true || allowed !== true) throw new Error(msg);
+}
+
+async function placeDb(context: { supabase: import("@supabase/supabase-js").SupabaseClient<import("@/integrations/supabase/types").Database>; userId: string }) {
+  const master = await isMasterAdmin(context);
+  if (!master) return { sb: context.supabase, master: false as const };
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return { sb: supabaseAdmin, master: true as const };
 }
 
 export type PlaceRecord = {
@@ -28,22 +38,22 @@ export const listPlaceIds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId }).parse(d))
   .handler(async ({ data, context }) => {
-    const sb = context.supabase;
-    const [{ data: rows, error }, { data: branches }, { data: perms }] = await Promise.all([
+    const { sb, master } = await placeDb(context);
+    const [{ data: rows, error }, { data: branches }, permsRes] = await Promise.all([
       sb.from("place_id_records").select("*").eq("business_id", data.businessId).order("is_primary", { ascending: false }).order("created_at"),
       sb.from("branches").select("id, name").eq("business_id", data.businessId).order("name"),
-      sb.rpc("business_permissions", { _business_id: data.businessId }),
+      master ? Promise.resolve({ data: {} }) : context.supabase.rpc("business_permissions", { _business_id: data.businessId }),
     ]);
     if (error) throw new Error("Could not load Place IDs");
     const ids = (rows ?? []).map((r) => r.id);
     const { data: pids } = ids.length ? await sb.from("entity_ids").select("public_id, entity_key").eq("entity_type", "location").in("entity_key", ids) : { data: [] };
     const pmap = new Map((pids ?? []).map((p) => [p.entity_key, p.public_id]));
     const bmap = new Map((branches ?? []).map((b) => [b.id, b.name]));
-    const p = (perms ?? {}) as Record<string, boolean>;
+    const p = (permsRes.data ?? {}) as Record<string, boolean>;
     return {
       records: (rows ?? []).map((r) => ({ ...r, public_id: pmap.get(r.id) ?? null, branch_name: r.branch_id ? (bmap.get(r.branch_id) ?? null) : null })) as PlaceRecord[],
       branches: (branches ?? []) as { id: string; name: string }[],
-      can: { view: p["place_ids_view"] !== false, edit: p["place_ids_edit"] !== false, verify: p["place_ids_verify"] !== false },
+      can: master ? { view: true, edit: true, verify: true } : { view: p["place_ids_view"] !== false, edit: p["place_ids_edit"] !== false, verify: p["place_ids_verify"] !== false },
     };
   });
 
@@ -61,14 +71,15 @@ export const savePlaceId = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => fields.extend({ businessId: bizId, id: z.string().uuid().optional(), placeId: z.string().trim().refine(isPlausiblePlaceId, "That doesn't look like a Google Place ID").optional() }).parse(d))
   .handler(async ({ data, context }) => {
+    const { sb } = await placeDb(context);
     const row = { branch_id: data.branchId, label: data.label, address: data.address, latitude: data.latitude, longitude: data.longitude, maps_url: data.mapsUrl, is_primary: data.isPrimary };
     if (data.id) {
-      const { error } = await context.supabase.from("place_id_records").update(row).eq("id", data.id).eq("business_id", data.businessId);
+      const { error } = await sb.from("place_id_records").update(row).eq("id", data.id).eq("business_id", data.businessId);
       if (error) throw new Error(error.message.includes("row-level") ? "You don't have permission to edit Place IDs" : "Could not save");
       return { id: data.id };
     }
     if (!data.placeId) throw new Error("Enter a Place ID");
-    const { data: created, error } = await context.supabase.from("place_id_records").insert({ ...row, business_id: data.businessId, place_id: data.placeId }).select("id").single();
+    const { data: created, error } = await sb.from("place_id_records").insert({ ...row, business_id: data.businessId, place_id: data.placeId }).select("id").single();
     if (error) {
       if (error.code === "23505") throw new Error("This Place ID is already saved for this business/branch");
       throw new Error(error.message.includes("row-level") ? "You don't have permission to add Place IDs" : "Could not save");
@@ -80,7 +91,8 @@ export const deletePlaceId = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { error, count } = await context.supabase.from("place_id_records").delete({ count: "exact" }).eq("id", data.id).eq("business_id", data.businessId);
+    const { sb } = await placeDb(context);
+    const { error, count } = await sb.from("place_id_records").delete({ count: "exact" }).eq("id", data.id).eq("business_id", data.businessId);
     if (error || !count) throw new Error("Could not remove (check your permission)");
     return { ok: true };
   });
@@ -89,7 +101,8 @@ export const placeIdUsage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, placeId: z.string().trim().refine(isPlausiblePlaceId) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: r, error } = await context.supabase.rpc("place_id_usage", { _business_id: data.businessId, _place_id: data.placeId });
+    const { sb } = await placeDb(context);
+    const { data: r, error } = await sb.rpc("place_id_usage", { _business_id: data.businessId, _place_id: data.placeId });
     if (error) throw new Error("Could not check duplicates");
     return r as { same_business: number; other_businesses: number };
   });
@@ -98,11 +111,11 @@ export const importPlaceIds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
     businessId: bizId,
-    rows: z.array(z.object({ place_id: z.string().refine(isPlausiblePlaceId), label: z.string().max(160), address: z.string().max(400), latitude: z.number().nullable(), longitude: z.number().nullable(), branch: z.string().max(120) })).max(500),
+    rows: z.array(z.object({ place_id: z.string().refine(isPlausiblePlaceId), label: z.string().max(160), address: z.string().max(400), latitude: z.number().nullable(), longitude: z.number().nullable(), branch: z.string().max(120) })).max(5000),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    const sb = context.supabase;
-    await need(sb as unknown as Rpc, data.businessId, "place_ids_edit", "You don't have permission to import Place IDs");
+    await need(context, data.businessId, "place_ids_edit", "You don't have permission to import Place IDs");
+    const { sb } = await placeDb(context);
     const { data: branches } = await sb.from("branches").select("id, name").eq("business_id", data.businessId);
     const byName = new Map((branches ?? []).map((b) => [b.name.trim().toLowerCase(), b.id]));
     let added = 0; const skipped: string[] = [];
@@ -120,7 +133,8 @@ export const placeIdHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, recordId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }): Promise<PlaceHistoryRow[]> => {
-    let q = context.supabase.from("place_id_history").select("id, record_id, action, before, after, created_at").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(100);
+    const { sb } = await placeDb(context);
+    let q = sb.from("place_id_history").select("id, record_id, action, before, after, created_at").eq("business_id", data.businessId).order("created_at", { ascending: false }).limit(100);
     if (data.recordId) q = q.eq("record_id", data.recordId);
     const { data: rows, error } = await q;
     if (error) throw new Error("Could not load history");
@@ -135,7 +149,7 @@ export const searchGooglePlaces = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, mode: z.enum(["text", "maps_url", "coordinates"]), query: z.string().trim().min(2).max(500) }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context.supabase as unknown as Rpc, data.businessId, "place_ids_edit", "You don't have permission to look up Place IDs");
+    await need(context, data.businessId, "place_ids_edit", "You don't have permission to look up Place IDs");
     const { pickPlacesCredential, placesTextSearch, placesNearby, placeDetails, recordUse } = await import("./integration-credentials.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const cred = await pickPlacesCredential(supabaseAdmin, data.businessId);
@@ -168,8 +182,9 @@ export const verifyPlaceId = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bizId, id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    await need(context.supabase as unknown as Rpc, data.businessId, "place_ids_verify", "You don't have permission to verify Place IDs");
-    const { data: rec } = await context.supabase.from("place_id_records").select("id, place_id, address, latitude, longitude, maps_url, label").eq("id", data.id).eq("business_id", data.businessId).maybeSingle();
+    await need(context, data.businessId, "place_ids_verify", "You don't have permission to verify Place IDs");
+    const { sb } = await placeDb(context);
+    const { data: rec } = await sb.from("place_id_records").select("id, place_id, address, latitude, longitude, maps_url, label").eq("id", data.id).eq("business_id", data.businessId).maybeSingle();
     if (!rec) throw new Error("Place ID not found");
     const { pickPlacesCredential, placeDetails, recordUse } = await import("./integration-credentials.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

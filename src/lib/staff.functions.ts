@@ -1,26 +1,31 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { generateTempPassword, isMobileLoginEmail, isValidMobile, mobileLoginEmail, normalizeMobile, passwordStrongEnough, TEMP_PASSWORD_DAYS } from "./account-rules";
 import { EMAIL_RE } from "./review-rules";
 
 type Caller = { supabase: import("@supabase/supabase-js").SupabaseClient<import("@/integrations/supabase/types").Database>; userId: string };
 
-/** Load the staff row with the caller's own session (RLS) and require staff.manage for its branch. */
+/** Load the staff row with the caller's own session (RLS) and require staff.manage for its branch. Master Admin bypasses branch/View-As gates. */
 async function authorise(context: Caller, staffId: string) {
-  const { data: staff } = await context.supabase
+  const master = await isMasterAdmin(context);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const reader = master ? supabaseAdmin : context.supabase;
+  const { data: staff } = await reader
     .from("staff_members")
     .select("id, business_id, branch_id, full_name, user_id, email, login_email, login_created_here")
     .eq("id", staffId)
     .maybeSingle();
   if (!staff) throw new Error("Staff member not found.");
-  const { data: ok } = await context.supabase.rpc("has_business_permission", {
-    _business_id: staff.business_id,
-    _permission: "staff.manage",
-    ...(staff.branch_id ? { _branch_id: staff.branch_id } : {}),
-  });
-  if (!ok) throw new Error("You are not allowed to manage this staff member's login.");
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  if (!master) {
+    const { data: ok } = await context.supabase.rpc("has_business_permission", {
+      _business_id: staff.business_id,
+      _permission: "staff.manage",
+      ...(staff.branch_id ? { _branch_id: staff.branch_id } : {}),
+    });
+    if (!ok) throw new Error("You are not allowed to manage this staff member's login.");
+  }
   return { staff, admin: supabaseAdmin };
 }
 

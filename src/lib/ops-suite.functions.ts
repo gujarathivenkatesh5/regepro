@@ -55,7 +55,7 @@ async function requireOpsPermission(
       : Promise.resolve({ data: false }),
     opts?.write ? supabase.rpc("view_as_active_for", { _business_id: businessId }) : Promise.resolve({ data: false }),
   ]);
-  if (opts?.write && viewAs.data === true) {
+  if (opts?.write && viewAs.data === true && isAdmin.data !== true) {
     throw new Error("Exit View-As before making changes.");
   }
   if (canBiz.data === true || isAdmin.data === true || permOk.data === true) {

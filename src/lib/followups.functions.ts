@@ -4,6 +4,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "@/lib/admin-perms.server";
 import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { readAllPages } from "@/lib/complete-read";
 import { asUntypedDb } from "@/lib/untyped-db";
@@ -168,14 +169,23 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }): Promise<FollowUpsPayload> => {
     const rpc = context.supabase as unknown as RpcCaller;
-    const { data: allowed } = await rpc.rpc("can_manage_business", {
-      _business_id: data.businessId,
-    });
-    if (allowed !== true) {
-      throw new Error("You don't have permission to manage this business.");
+    const master = await isMasterAdmin(context);
+    let readClient: unknown = context.supabase;
+    let bookingRpc: RpcCaller = rpc;
+    if (master) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      readClient = supabaseAdmin;
+      bookingRpc = supabaseAdmin as unknown as RpcCaller;
+    } else {
+      const { data: allowed } = await rpc.rpc("can_manage_business", {
+        _business_id: data.businessId,
+      });
+      if (allowed !== true) {
+        throw new Error("You don't have permission to manage this business.");
+      }
     }
 
-    const db = asUntypedDb(context.supabase);
+    const db = asUntypedDb(readClient);
     const now = new Date();
     const nowMs = now.getTime();
     const lapsedCutoffMs = nowMs - 30 * 86_400_000;
@@ -193,7 +203,7 @@ export const getReadyFollowUps = createServerFn({ method: "POST" })
       programs,
     ] = await Promise.all([
       db.from("businesses").select("name").eq("id", data.businessId).maybeSingle(),
-      rpc.rpc("booking_page", { _business_id: data.businessId }),
+      bookingRpc.rpc("booking_page", { _business_id: data.businessId }),
       readAllPages<CustomerRow>((from, to) =>
         db
           .from<CustomerRow>("customers")

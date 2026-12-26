@@ -3,6 +3,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { generateText } from "./ai.server";
 import { buildAppreciationAnalysisPrompt } from "./appreciation-prompts";
 import { draftAiObjectList, draftAiText, draftAiTextList, parseStructuredAiOutput } from "./ai-output";
@@ -20,12 +21,18 @@ export const analyzeAppreciation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: z.string().regex(BUSINESS_ID_RE), staffId: z.string().uuid().nullable().default(null) }).parse(d))
   .handler(async ({ data, context }): Promise<AppreciationAnalysis> => {
-    const sb = context.supabase;
-    const { data: allowed } = await sb.rpc("has_any_business_permission", {
-      _business_id: data.businessId,
-      _permissions: ["appreciation.view", "appreciation.manage"],
-    });
-    if (!allowed) throw new Error("You can't see staff appreciation for this business");
+    const master = await isMasterAdmin(context);
+    let sb = context.supabase;
+    if (master) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      sb = supabaseAdmin;
+    } else {
+      const { data: allowed } = await sb.rpc("has_any_business_permission", {
+        _business_id: data.businessId,
+        _permissions: ["appreciation.view", "appreciation.manage"],
+      });
+      if (!allowed) throw new Error("You can't see staff appreciation for this business");
+    }
     const { data: biz } = await sb.from("businesses").select("name").eq("id", data.businessId).maybeSingle();
     let q = sb
       .from("staff_appreciations")

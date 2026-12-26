@@ -5,6 +5,7 @@ import { repairReviewText } from "./review-quality";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { generateText } from "./ai.server";
@@ -34,13 +35,20 @@ type Sb = SupabaseClient<Database>;
 const businessId = z.string().regex(BUSINESS_ID_RE);
 const languageSchema = z.enum(REVIEW_LANGUAGES);
 
-async function loadContext(sb: Sb, id: string) {
-  const { data: allowed } = await sb.rpc("can_manage_business", { _business_id: id });
-  if (!allowed) throw new Error("You can't manage this business");
+async function loadContext(sb: Sb, id: string, userId?: string) {
+  let db = sb;
+  const master = userId ? await isMasterAdmin({ supabase: sb, userId }) : false;
+  if (master) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    db = supabaseAdmin;
+  } else {
+    const { data: allowed } = await sb.rpc("can_manage_business", { _business_id: id });
+    if (!allowed) throw new Error("You can't manage this business");
+  }
   const [b, services, team] = await Promise.all([
-    sb.from("businesses").select("id, name, location, business_type, custom_business_type_name, description, owner_name, owner_gender").eq("id", id).maybeSingle(),
-    sb.from("business_services").select("name").eq("business_id", id).order("position"),
-    sb.from("business_team").select("name, role, gender").eq("business_id", id).order("position"),
+    db.from("businesses").select("id, name, location, business_type, custom_business_type_name, description, owner_name, owner_gender").eq("id", id).maybeSingle(),
+    db.from("business_services").select("name").eq("business_id", id).order("position"),
+    db.from("business_team").select("name, role, gender").eq("business_id", id).order("position"),
   ]);
   if (b.error) throw b.error;
   if (services.error) throw services.error;
@@ -48,6 +56,7 @@ async function loadContext(sb: Sb, id: string) {
   if (!b.data) throw new Error("Business not found");
   const business = b.data;
   return {
+    db,
     business,
     category: business.custom_business_type_name || getBusinessType(business.business_type).label,
     services: (services.data ?? []).map((s) => s.name),
@@ -61,7 +70,7 @@ export const generateReviewReply = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
     const startedAt = Date.now();
-    const prep = await prepareReviewReply(sb, data);
+    const prep = await prepareReviewReply(sb, data, context.userId);
     const { buildSafeReplyTelemetry, resolveEffectiveReplyLanguage } = await import("./reply-integration");
     const resolvedLanguage = resolveEffectiveReplyLanguage(data.language, prep.review.review_text);
     const raw = await generateText(prep.prompt, "low", "default", { businessId: prep.review.business_id, feature: "review_reply", taskSettings: prep.taskSettings });
@@ -101,7 +110,7 @@ export const generateReviewReply = createServerFn({ method: "POST" })
         })));
       }
     });
-    await saveGeneratedReplies(sb, prep.review, replies, data, context.userId);
+    await saveGeneratedReplies(prep.db, prep.review, replies, data, context.userId);
     return { replies, staffMentioned: prep.staff?.name ?? null, replyType: classification.primaryType };
   });
 
@@ -118,8 +127,8 @@ export const analyzeReviews = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId }).parse(d))
   .handler(async ({ data, context }): Promise<ReviewInsights> => {
-    const sb = context.supabase;
-    const ctx = await loadContext(sb, data.businessId);
+    const ctx = await loadContext(context.supabase, data.businessId, context.userId);
+    const sb = ctx.db;
     const since = new Date(Date.now() - 180 * 86_400_000).toISOString();
     const [inbox, feedback, drafts] = await Promise.all([
       sb.from("review_inbox").select("rating, review_text, staff_mentioned, service_mentioned").eq("business_id", data.businessId).gte("created_at", since).limit(100),
@@ -182,9 +191,9 @@ export const generateLandingContent = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }): Promise<LandingContent> => {
-    const ctx = await loadContext(context.supabase, data.businessId);
+    const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
+    const taskSettings = await loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth");
     const { assertSafeContent } = await import("./review-safety");
     const out = parseStructuredAiOutput(
         await generateText(
@@ -200,7 +209,7 @@ export const generateLandingContent = createServerFn({ method: "POST" })
       landingSchema,
     );
     assertSafeContent(JSON.stringify(out), "landing_ai");
-    await context.supabase.from("content_generations").insert({
+    await ctx.db.from("content_generations").insert({
       business_id: data.businessId,
       tool: "landing_ai",
       language: data.language,
@@ -230,9 +239,9 @@ export const generateContent = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const ctx = await loadContext(context.supabase, data.businessId);
+    const ctx = await loadContext(context.supabase, data.businessId, context.userId);
     const { loadBusinessAiTaskSettings } = await import("./ai-task-settings.server");
-    const taskSettings = await loadBusinessAiTaskSettings(context.supabase, data.businessId, "growth");
+    const taskSettings = await loadBusinessAiTaskSettings(ctx.db, data.businessId, "growth");
     const { assertSafeContent } = await import("./review-safety");
     const parsed = parseStructuredAiOutput(
         await generateText(

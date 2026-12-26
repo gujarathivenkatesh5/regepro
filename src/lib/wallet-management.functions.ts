@@ -1531,7 +1531,7 @@ export const bulkWalletAction = createServerFn({ method: "POST" })
       .object({
         action: z.enum(["hold", "activate", "delete"]),
         reason: z.string().trim().min(3).max(300),
-        items: z.array(z.object({ kind: walletKindSchema, id: uuid })).min(1).max(100),
+        items: z.array(z.object({ kind: walletKindSchema, id: uuid })).min(1).max(5000),
       })
       .parse(d),
   )

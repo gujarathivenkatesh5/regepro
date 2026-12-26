@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { couponEligible, normalizeCode, type Coupon } from "./growth-revenue";
 import { evaluateVoucher } from "./commercial-rules";
 import { formatInr } from "./billing-rules";
@@ -131,8 +132,11 @@ export const redeemBenefitCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; code: string }) => z.object({ businessId: bizId, code: z.string().min(4).max(40) }).parse(d))
   .handler(async ({ data, context }): Promise<{ benefit: string; value: number; checkoutCode?: string; label?: string }> => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) throw new Error("You can't manage this business");
+    const master = await isMasterAdmin(context);
+    if (!master) {
+      const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      if (!allowed) throw new Error("You can't manage this business");
+    }
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());
     if ((failed ?? 0) >= 10) throw new Error("Too many wrong codes. Please try again in an hour.");
@@ -193,8 +197,11 @@ export const applySignupPromoCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { businessId: string; code: string }) => z.object({ businessId: bizId, code: z.string().min(4).max(40) }).parse(d))
   .handler(async ({ data, context }): Promise<{ mode: "redeemed" | "checkout" | "ignored"; code: string; benefit?: string; value?: number; label?: string; reason?: string }> => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
-    if (!allowed) return { mode: "ignored", code: data.code, reason: "Business access denied" };
+    const master = await isMasterAdmin(context);
+    if (!master) {
+      const { data: allowed } = await context.supabase.rpc("can_manage_business", { _business_id: data.businessId });
+      if (!allowed) return { mode: "ignored", code: data.code, reason: "Business access denied" };
+    }
     const { supabaseAdmin: sa } = await import("@/integrations/supabase/client.server");
     const code = normalizeCode(data.code);
     const { count: failed } = await sa.from("coupon_attempts").select("id", { count: "exact", head: true }).eq("business_id", data.businessId).eq("ok", false).gte("created_at", new Date(Date.now() - 3600_000).toISOString());

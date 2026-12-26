@@ -118,15 +118,27 @@ export async function buildReplyPromptFromDb(
   return { prompt, staff, staffList, taskSettings };
 }
 
-export async function prepareReviewReply(sb: Sb, data: ReviewReplyInput) {
-  const { data: review } = await sb.from("review_inbox").select("*").eq("id", data.reviewId).maybeSingle();
+export async function prepareReviewReply(sb: Sb, data: ReviewReplyInput, userId?: string) {
+  let db = sb;
+  let master = false;
+  if (userId) {
+    const roleRes = await sb.rpc("has_role", { _user_id: userId, _role: "admin" });
+    if (roleRes.data === true) {
+      master = true;
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      db = supabaseAdmin;
+    }
+  }
+  const { data: review } = await db.from("review_inbox").select("*").eq("id", data.reviewId).maybeSingle();
   if (!review) throw new Error("Review not found");
-  const { data: allowed } = await sb.rpc("can_manage_business", { _business_id: review.business_id });
-  if (!allowed) throw new Error("You can't manage this business");
+  if (!master) {
+    const { data: allowed } = await sb.rpc("can_manage_business", { _business_id: review.business_id });
+    if (!allowed) throw new Error("You can't manage this business");
+  }
   const editing = data.action !== "generate" && data.action !== "alternatives";
   if (editing && !data.currentText.trim()) throw new Error("Write or generate a reply first.");
   const count = data.action === "alternatives" ? 3 : 1;
-  const { prompt, staff, staffList, taskSettings } = await buildReplyPromptFromDb(sb, review.business_id, review, {
+  const { prompt, staff, staffList, taskSettings } = await buildReplyPromptFromDb(db, review.business_id, review, {
     tone: data.tone,
     length: data.length,
     language: data.language,
@@ -134,7 +146,7 @@ export async function prepareReviewReply(sb: Sb, data: ReviewReplyInput) {
     currentText: data.currentText,
     count,
   });
-  return { review, prompt, count, staff, staffList, taskSettings };
+  return { db, review, prompt, count, staff, staffList, taskSettings };
 }
 
 export async function saveGeneratedReplies(sb: Sb, review: { id: string; business_id: string }, replies: string[], data: ReviewReplyInput, userId: string) {

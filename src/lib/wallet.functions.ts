@@ -2,6 +2,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 
 const codeSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9]{6,12}$/) });
 
@@ -76,16 +77,20 @@ export const pushWalletPack = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data, context }) => {
-    // RLS: the caller must be able to see the pack (business manager/staff).
-    const { data: pack } = await context.supabase.from("loyalty_visit_packs").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
+    const master = await isMasterAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const reader = master ? supabaseAdmin : context.supabase;
+    // RLS: the caller must be able to see the pack (business manager/staff). Master Admin has full control.
+    const { data: pack } = await reader.from("loyalty_visit_packs").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!pack) return { ok: false };
-    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
-    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: pack.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
-    if (allowed.error || allowed.data !== true) return { ok: false };
+    if (!master) {
+      // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+      const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: pack.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
+      if (allowed.error || allowed.data !== true) return { ok: false };
+    }
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: q } = await supabaseAdmin.from("visit_pack_wallet_queue").select("queued_at").eq("pack_id", pack.id).maybeSingle();
     if (!q) return { ok: true };
     const { syncGooglePack } = await import("./wallet.server");
@@ -108,16 +113,20 @@ export const pushWalletCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data, context }) => {
-    // RLS: the caller must be able to see the card (business manager/staff).
-    const { data: card } = await context.supabase.from("loyalty_cards").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
+    const master = await isMasterAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const reader = master ? supabaseAdmin : context.supabase;
+    // RLS: the caller must be able to see the card (business manager/staff). Master Admin has full control.
+    const { data: card } = await reader.from("loyalty_cards").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!card) return { ok: false };
-    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
-    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: card.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
-    if (allowed.error || allowed.data !== true) return { ok: false };
+    if (!master) {
+      // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+      const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: card.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
+      if (allowed.error || allowed.data !== true) return { ok: false };
+    }
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: q } = await supabaseAdmin.from("wallet_sync_queue").select("queued_at").eq("card_id", card.id).maybeSingle();
     if (!q) return { ok: true };
     const { syncGoogleCard } = await import("./wallet.server");
@@ -167,16 +176,20 @@ export const pushWalletVoucher = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => codeSchema.parse(d))
   .handler(async ({ data, context }) => {
-    // RLS: the caller must be able to see the voucher (business manager/staff).
-    const { data: v } = await context.supabase.from("customer_vouchers").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
+    const master = await isMasterAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const reader = master ? supabaseAdmin : context.supabase;
+    // RLS: the caller must be able to see the voucher (business manager/staff). Master Admin has full control.
+    const { data: v } = await reader.from("customer_vouchers").select("id, business_id").eq("code", data.code.toUpperCase()).maybeSingle();
     if (!v) return { ok: false };
-    // Looking is not enough: only staff who may change loyalty records can trigger a sync.
-    const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: v.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
-    if (allowed.error || allowed.data !== true) return { ok: false };
+    if (!master) {
+      // Looking is not enough: only staff who may change loyalty records can trigger a sync.
+      const allowed = await context.supabase.rpc("has_any_business_permission", { _business_id: v.business_id, _permissions: [...WALLET_PUSH_PERMISSIONS] });
+      if (allowed.error || allowed.data !== true) return { ok: false };
+    }
     const { googleConfig } = await import("./wallet-config.server");
     const g = googleConfig();
     if (!g) return { ok: true, skipped: true };
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: q } = await supabaseAdmin.from("customer_voucher_wallet_queue").select("queued_at").eq("voucher_id", v.id).maybeSingle();
     if (!q) return { ok: true };
     const { syncGoogleVoucher } = await import("./wallet.server");

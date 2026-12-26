@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { BUSINESS_ID_RE } from "./business-id";
 import { getPg, pgConfigured } from "./pg.server";
 import { lookupAttributionForEntity, recordAndDispatchAdEvent, upsertAdAttribution } from "./ad-conversions.server";
@@ -21,10 +22,13 @@ export const linkMyAdAttribution = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     if (data.businessId) {
-      const { data: allowed } = await context.supabase.rpc("can_manage_business", {
-        _business_id: data.businessId,
-      });
-      if (!allowed) throw new Error("Not allowed to link this business.");
+      const master = await isMasterAdmin(context);
+      if (!master) {
+        const { data: allowed } = await context.supabase.rpc("can_manage_business", {
+          _business_id: data.businessId,
+        });
+        if (!allowed) throw new Error("Not allowed to link this business.");
+      }
     }
     if (pgConfigured()) {
       const sql = getPg();

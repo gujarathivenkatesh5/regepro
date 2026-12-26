@@ -110,11 +110,21 @@ type RpcCaller = {
 };
 
 async function assertManage(supabase: unknown, businessId: string) {
-  const { data } = await (supabase as RpcCaller).rpc("can_manage_business", {
+  const rpc = (supabase as RpcCaller).rpc.bind(supabase);
+  const { data } = await rpc("can_manage_business", {
     _business_id: businessId,
   });
-  if (data !== true) throw new Error("You don't have permission to manage this business.");
-  return asUntypedDb(supabase);
+  if (data === true) return asUntypedDb(supabase);
+  const auth = (supabase as { auth?: { getUser?: () => Promise<{ data: { user: { id: string } | null } }> } }).auth;
+  const userId = auth?.getUser ? (await auth.getUser()).data.user?.id : undefined;
+  if (userId) {
+    const adminRes = await rpc("has_role", { _user_id: userId, _role: "admin" });
+    if (adminRes.data === true) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      return asUntypedDb(supabaseAdmin);
+    }
+  }
+  throw new Error("You don't have permission to manage this business.");
 }
 
 // -------- Global Settings --------

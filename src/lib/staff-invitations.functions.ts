@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { BUSINESS_ID_RE } from "./business-id";
 import { BRAND } from "./brand";
 
@@ -26,12 +27,15 @@ export const sendStaffInvitationEmail = createServerFn({ method: "POST" })
       .maybeSingle();
     if (invErr || !inv) throw new Error("Invitation not found.");
 
-    const { data: allowed } = await context.supabase.rpc("has_business_permission", {
-      _business_id: inv.business_id,
-      _permission: "staff.manage",
-      ...(inv.branch_id ? { _branch_id: inv.branch_id } : {}),
-    });
-    if (!allowed) throw new Error("You don't have permission to send staff invitations.");
+    const master = await isMasterAdmin(context);
+    if (!master) {
+      const { data: allowed } = await context.supabase.rpc("has_business_permission", {
+        _business_id: inv.business_id,
+        _permission: "staff.manage",
+        ...(inv.branch_id ? { _branch_id: inv.branch_id } : {}),
+      });
+      if (!allowed) throw new Error("You don't have permission to send staff invitations.");
+    }
     if (inv.status !== "pending") throw new Error("Only pending invitations can be emailed.");
     if (Date.parse(inv.expires_at) < Date.now()) {
       throw new Error("This invitation has expired. Create a new invitation instead.");

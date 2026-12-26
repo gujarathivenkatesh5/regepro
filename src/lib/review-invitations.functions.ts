@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import type { Database } from "@/integrations/supabase/types";
 import { invitationBlockMessage, reviewInvitationBlock, type ReviewInvitationChannel } from "./review-invitation-rules";
 
@@ -11,9 +12,14 @@ const channelSchema = z.enum(["whatsapp", "sms", "email", "link"]);
 
 type Sb = SupabaseClient<Database>;
 
-async function assertManager(supabase: Sb, id: string) {
-  const { data, error } = await supabase.rpc("can_manage_business", { _business_id: id });
+async function assertManager(context: { supabase: Sb; userId: string }, id: string): Promise<Sb> {
+  if (await isMasterAdmin(context)) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return supabaseAdmin;
+  }
+  const { data, error } = await context.supabase.rpc("can_manage_business", { _business_id: id });
   if (error || !data) throw new Error("You can't manage review invitations for this business.");
+  return context.supabase;
 }
 
 async function optOutContacts(supabase: Sb, id: string): Promise<string[]> {
@@ -41,9 +47,9 @@ export const prepareReviewInvitation = createServerFn({ method: "POST" })
     consent: z.boolean().default(false),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertManager(context.supabase, data.businessId);
-    const optOuts = data.recipient ? await optOutContacts(context.supabase, data.businessId) : [];
-    const savedCrmConsent = await crmConsent(context.supabase, data.businessId, data.channel, data.recipient);
+    const db = await assertManager(context, data.businessId);
+    const optOuts = data.recipient ? await optOutContacts(db, data.businessId) : [];
+    const savedCrmConsent = await crmConsent(db, data.businessId, data.channel, data.recipient);
     const block = reviewInvitationBlock({
       channel: data.channel,
       recipient: data.recipient,
@@ -52,7 +58,7 @@ export const prepareReviewInvitation = createServerFn({ method: "POST" })
       ...(savedCrmConsent !== undefined ? { crmConsent: savedCrmConsent } : {}),
     });
     if (block) throw new Error(invitationBlockMessage(block));
-    const { data: row, error } = await context.supabase.from("review_invitations").insert({
+    const { data: row, error } = await db.from("review_invitations").insert({
       business_id: data.businessId,
       channel: data.channel,
       recipient: data.recipient,
@@ -71,15 +77,15 @@ export const recordReviewInvitationHandoff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId, invitationId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    await assertManager(context.supabase, data.businessId);
-    const { data: row, error } = await context.supabase.from("review_invitations")
+    const db = await assertManager(context, data.businessId);
+    const { data: row, error } = await db.from("review_invitations")
       .select("id, channel, recipient, consent, status")
       .eq("id", data.invitationId)
       .eq("business_id", data.businessId)
       .maybeSingle();
     if (error || !row || row.status !== "prepared") throw new Error("This invitation is no longer ready to open.");
-    const optOuts = row.recipient ? await optOutContacts(context.supabase, data.businessId) : [];
-    const savedCrmConsent = await crmConsent(context.supabase, data.businessId, row.channel as ReviewInvitationChannel, row.recipient);
+    const optOuts = row.recipient ? await optOutContacts(db, data.businessId) : [];
+    const savedCrmConsent = await crmConsent(db, data.businessId, row.channel as ReviewInvitationChannel, row.recipient);
     const block = reviewInvitationBlock({
       channel: row.channel as ReviewInvitationChannel,
       recipient: row.recipient,
@@ -88,7 +94,7 @@ export const recordReviewInvitationHandoff = createServerFn({ method: "POST" })
       ...(savedCrmConsent !== undefined ? { crmConsent: savedCrmConsent } : {}),
     });
     if (block) throw new Error(invitationBlockMessage(block));
-    const { data: updated, error: updateError } = await context.supabase.from("review_invitations").update({
+    const { data: updated, error: updateError } = await db.from("review_invitations").update({
       status: "handoff_opened",
       handoff_opened_at: new Date().toISOString(),
     }).eq("id", data.invitationId).eq("business_id", data.businessId).eq("status", "prepared").select("id").maybeSingle();
@@ -112,8 +118,8 @@ export const sendReviewInvitationEmail = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    await assertManager(context.supabase, data.businessId);
-    const { data: row, error } = await context.supabase
+    const db = await assertManager(context, data.businessId);
+    const { data: row, error } = await db
       .from("review_invitations")
       .select("id, channel, recipient, consent, status, message")
       .eq("id", data.invitationId)
@@ -129,8 +135,8 @@ export const sendReviewInvitationEmail = createServerFn({ method: "POST" })
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       throw new Error("Enter a valid customer email address.");
     }
-    const optOuts = await optOutContacts(context.supabase, data.businessId);
-    const savedCrmConsent = await crmConsent(context.supabase, data.businessId, "email", to);
+    const optOuts = await optOutContacts(db, data.businessId);
+    const savedCrmConsent = await crmConsent(db, data.businessId, "email", to);
     const block = reviewInvitationBlock({
       channel: "email",
       recipient: to,
@@ -168,7 +174,7 @@ export const sendReviewInvitationEmail = createServerFn({ method: "POST" })
       createdBy: context.userId,
     });
 
-    const { error: updateError } = await context.supabase
+    const { error: updateError } = await db
       .from("review_invitations")
       .update({
         status: "handoff_opened",

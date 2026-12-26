@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "./complete-read";
+import { chunkIds } from "./chunk";
 import { requirePerm } from "./admin-perms.server";
 
 /**
@@ -96,7 +97,7 @@ type Outcome = { id: string; label: string; outcome: "processed" | "skipped" | "
 const kind = z.enum(["bulk_qr", "bulk_campaign", "bulk_batch", "smart_qr", "smart_batch"]);
 
 /** Restore eligible revoked records. Bulk QR invitations get a brand-new secure link; the old one never works again. */
-export const restoreRevoked = auth.inputValidator((d: unknown) => z.object({ kind, ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d)).handler(async ({ data, context }): Promise<Outcome[]> => {
+export const restoreRevoked = auth.inputValidator((d: unknown) => z.object({ kind, ids: z.array(z.string().uuid()).min(1).max(5000) }).parse(d)).handler(async ({ data, context }): Promise<Outcome[]> => {
   const { db } = await requirePerm(context, "revoked.restore", { module: data.kind.startsWith("smart") ? "smart" : "bulk", action: "restore", target: data.kind });
   const out: Outcome[] = [];
   if (data.kind === "bulk_qr") {
@@ -113,11 +114,13 @@ export const restoreRevoked = auth.inputValidator((d: unknown) => z.object({ kin
       out.push({ id, label: id, outcome: r.error ? "skipped" : "processed", reason: r.error?.message ?? "" });
     }
   } else if (data.kind === "smart_qr") {
-    const r = await context.supabase.rpc("smart_codes_bulk", { _ids: data.ids, _action: "restore_revoked", _reason: "" });
-    if (r.error) throw new Error(r.error.message);
-    const v = r.data as { skipped: { id: string; code: string; reason: string }[] };
-    const skipped = new Map(v.skipped.map((s) => [s.id, s]));
-    for (const id of data.ids) { const s = skipped.get(id); out.push({ id, label: s?.code ?? id, outcome: s ? "skipped" : "processed", reason: s?.reason ?? "" }); }
+    for (const chunk of chunkIds(data.ids, 200)) {
+      const r = await context.supabase.rpc("smart_codes_bulk", { _ids: chunk, _action: "restore_revoked", _reason: "" });
+      if (r.error) throw new Error(r.error.message);
+      const v = r.data as { skipped: { id: string; code: string; reason: string }[] };
+      const skipped = new Map(v.skipped.map((s) => [s.id, s]));
+      for (const id of chunk) { const s = skipped.get(id); out.push({ id, label: s?.code ?? id, outcome: s ? "skipped" : "processed", reason: s?.reason ?? "" }); }
+    }
   } else {
     for (const id of data.ids) {
       const r = await context.supabase.rpc("smart_batch_revoke", { _batch: id, _action: "restore", _reason: "" });
@@ -128,18 +131,25 @@ export const restoreRevoked = auth.inputValidator((d: unknown) => z.object({ kin
 });
 
 /** Move eligible revoked QR codes to Deleted (IDs are never reused; history is kept). Permanent purge stays switched off until a retention period is set. */
-export const deleteRevoked = auth.inputValidator((d: unknown) => z.object({ kind: z.enum(["bulk_qr", "smart_qr"]), ids: z.array(z.string().uuid()).min(1).max(500), reason: z.string().trim().min(3, "Enter a reason (at least 3 characters)").max(300) }).parse(d)).handler(async ({ data, context }): Promise<Outcome[]> => {
+export const deleteRevoked = auth.inputValidator((d: unknown) => z.object({ kind: z.enum(["bulk_qr", "smart_qr"]), ids: z.array(z.string().uuid()).min(1).max(5000), reason: z.string().trim().min(3, "Enter a reason (at least 3 characters)").max(300) }).parse(d)).handler(async ({ data, context }): Promise<Outcome[]> => {
   const { db } = await requirePerm(context, "revoked.delete", { module: data.kind === "smart_qr" ? "smart" : "bulk", action: "delete_revoked" });
+  const out: Outcome[] = [];
   if (data.kind === "bulk_qr") {
-    const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: "delete_qr", _ids: data.ids, _payload: { reason: data.reason } });
-    if (r.error) throw new Error(r.error.message);
-    return (r.data as unknown as { results: { id: string; qrId: string | null; outcome: Outcome["outcome"]; reason: string }[] }).results.map((x) => ({ id: x.id, label: x.qrId ?? x.id, outcome: x.outcome, reason: x.reason }));
+    for (const chunk of chunkIds(data.ids, 200)) {
+      const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: "delete_qr", _ids: chunk, _payload: { reason: data.reason } });
+      if (r.error) throw new Error(r.error.message);
+      out.push(...(r.data as unknown as { results: { id: string; qrId: string | null; outcome: Outcome["outcome"]; reason: string }[] }).results.map((x) => ({ id: x.id, label: x.qrId ?? x.id, outcome: x.outcome, reason: x.reason })));
+    }
+    return out;
   }
-  const r = await context.supabase.rpc("smart_codes_bulk", { _ids: data.ids, _action: "soft_delete", _reason: data.reason });
-  if (r.error) throw new Error(r.error.message);
-  const v = r.data as { skipped: { id: string; code: string; reason: string }[] };
-  const skipped = new Map(v.skipped.map((s) => [s.id, s]));
-  return data.ids.map((id) => { const s = skipped.get(id); return { id, label: s?.code ?? id, outcome: s ? "skipped" : "processed", reason: s?.reason ?? "" }; });
+  for (const chunk of chunkIds(data.ids, 200)) {
+    const r = await context.supabase.rpc("smart_codes_bulk", { _ids: chunk, _action: "soft_delete", _reason: data.reason });
+    if (r.error) throw new Error(r.error.message);
+    const v = r.data as { skipped: { id: string; code: string; reason: string }[] };
+    const skipped = new Map(v.skipped.map((s) => [s.id, s]));
+    for (const id of chunk) { const s = skipped.get(id); out.push({ id, label: s?.code ?? id, outcome: s ? "skipped" : "processed", reason: s?.reason ?? "" }); }
+  }
+  return out;
 });
 
 /** Export needs its own permission, checked here — viewing alone does not allow downloading. */

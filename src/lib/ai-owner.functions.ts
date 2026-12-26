@@ -8,6 +8,7 @@ import { BUSINESS_ID_RE } from "@/lib/business-id";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { AI_FEATURE_IDS, KEY_STRATEGIES, ownDefaultStillUsable } from "./ai-features";
 import { DEFAULT_AI_HUB_PERMISSIONS, aiHubPermissionAllowed, canManageBusinessAiKeys, canSelectAiMode, classifyAiError, featureAllowed, guessModelType, isRunnableTextGenerationModel, isTextGenerationModelType, isTransientAiFailure, modelAllowedForBusiness, providerAllowedForBusiness, type AiHubPermission } from "./ai-hub-rules";
 import { isValidAiAnalyticsDateRange, type AiSummary } from "./ai-analytics";
@@ -20,10 +21,12 @@ type Ctx = { supabase: unknown; userId: string };
 type Db = UntypedDbClient & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
 
 async function manager(context: Ctx, businessId: string, required: AiHubPermission | readonly AiHubPermission[] = "view"): Promise<Db> {
-  const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("can_manage_business", { _business_id: businessId });
-  if (!data) throw new Error("You can't manage this business.");
+  const master = await isMasterAdmin(context);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as unknown as Db;
+  if (master) return db;
+  const { data } = await (context.supabase as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown }> }).rpc("can_manage_business", { _business_id: businessId });
+  if (!data) throw new Error("You can't manage this business.");
   const current = await access(db, businessId);
   const needed = typeof required === "string" ? [required] : required;
   if (needed.some((permission) => !aiHubPermissionAllowed(current.hub_permissions, permission))) {
@@ -95,11 +98,13 @@ async function testableProvider(db: Db, businessId: string, providerId: string) 
   return p;
 }
 
-async function requireBusinessTextModel(db: Db, businessId: string, providerId: string | null, model: string) {
+async function requireBusinessTextModel(db: Db, businessId: string, providerId: string | null, model: string, master = false) {
   if (!providerId) return;
-  const a = await access(db, businessId);
-  if (!providerAllowedForBusiness(a, providerId)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
-  if (!modelAllowedForBusiness(a, model)) throw new Error("This AI model is not allowed for your business. Request it in Settings → Access & permissions.");
+  if (!master) {
+    const a = await access(db, businessId);
+    if (!providerAllowedForBusiness(a, providerId)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
+    if (!modelAllowedForBusiness(a, model)) throw new Error("This AI model is not allowed for your business. Request it in Settings → Access & permissions.");
+  }
   await usableProvider(db, businessId, providerId);
   const { data: row, error } = await db.from<{ id: string; provider_id: string; model_id: string; status: string; test_status: string; model_type: string }>("ai_models").select("id,provider_id,model_id,status,test_status,model_type").eq("provider_id", providerId).eq("model_id", model).maybeSingle();
   if (error || !row) throw new Error("AI model could not be loaded.");
@@ -114,9 +119,10 @@ async function requireBusinessTextModel(db: Db, businessId: string, providerId: 
 export const myBusinessAi = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId);
     const a = await access(db, data.businessId);
-    const can = (permission: AiHubPermission) => aiHubPermissionAllowed(a.hub_permissions, permission);
+    const can = (permission: AiHubPermission) => master || aiHubPermissionAllowed(a.hub_permissions, permission);
     const [c, k, p, own, r, l, br] = await Promise.all([
       can("usage") ? db.from("ai_business_counters").select("month, month_requests, day, day_requests, month_cost").eq("business_id", data.businessId).maybeSingle() : Promise.resolve({ data: null }),
       can("keys") ? db.from("ai_provider_keys").select("id, provider_id, label, last4, active, priority, role, weight, key_group, branch_ids, cooldown_until, last_test_ok, last_test_at, last_success_at, last_error, rotated_at").eq("business_id", data.businessId).order("priority") : Promise.resolve({ data: [] }),
@@ -129,12 +135,12 @@ export const myBusinessAi = createServerFn({ method: "POST" }).middleware([requi
     for (const result of [c, k, p, own, r, l, br]) if ("error" in result && result.error) throw new Error("AI configuration could not be loaded.");
     // Root cause of the old "only Gemini" list: it showed only providers switched on for platform keys.
     // The catalogue now lists every provider; keys can be added to any connectable one allowed for this business.
-    const catalog = ((p.data ?? []) as CatalogProvider[]).filter((x) => providerAllowedForBusiness(a, x.id));
-    const providers = [...catalog.filter((x) => !x.catalogue_only).map((x) => ({ id: x.id, name: x.name })), ...((own.data ?? []) as { id: string; name: string }[])].filter((x) => providerAllowedForBusiness(a, x.id));
+    const catalog = ((p.data ?? []) as CatalogProvider[]).filter((x) => master || providerAllowedForBusiness(a, x.id));
+    const providers = [...catalog.filter((x) => !x.catalogue_only).map((x) => ({ id: x.id, name: x.name })), ...((own.data ?? []) as { id: string; name: string }[])].filter((x) => master || providerAllowedForBusiness(a, x.id));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const rawModels = (can("models") || can("routes")) && providers.length ? await readAllPages((from, to) => supabaseAdmin.from("ai_models").select("id,provider_id,model_id,alias,model_type,test_status").in("provider_id", providers.map((x) => x.id)).eq("status", "enabled").order("model_id").order("id").range(from, to)) : [];
     const { scopedModelRows } = await import("./ai-model-runs.server");
-    const models = await scopedModelRows(supabaseAdmin, rawModels.filter((m) => modelAllowedForBusiness(a, m.model_id)), data.businessId);
+    const models = await scopedModelRows(supabaseAdmin, rawModels.filter((m) => master || modelAllowedForBusiness(a, m.model_id)), data.businessId);
     const month = new Date().toISOString().slice(0, 7); const day = new Date().toISOString().slice(0, 10);
     const cc = c.data as { month: string; month_requests: number; day: string; day_requests: number; month_cost: number } | null;
     return {
@@ -153,10 +159,11 @@ export const myBusinessAi = createServerFn({ method: "POST" }).middleware([requi
 export const addMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, providerId: z.string().uuid(), label: z.string().trim().min(1).max(80), key: z.string().trim().min(8).max(500), priority: z.number().int().min(0).max(100).default(0), role: z.enum(["primary", "backup"]).default("primary"), weight: z.number().int().min(1).max(1000).default(1), keyGroup: z.string().trim().max(80).default(""), branchIds: z.array(z.string().uuid()).max(200).default([]) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const p = await testableProvider(db, data.businessId, data.providerId);
-    if (!p.business_owned && !providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
+    if (!master && !p.business_owned && !providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This AI provider is not allowed for your business. Request it in Settings → Access & permissions.");
     const s = secret();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
@@ -198,8 +205,9 @@ const keyRef = z.object({ businessId: bid, keyId: z.string().uuid() });
 export const testMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => keyRef.parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const k = check(await db.from("ai_provider_keys").select("provider_id, ciphertext, iv").eq("id", data.keyId).eq("business_id", data.businessId).single()) as { provider_id: string; ciphertext: string; iv: string };
     const p = await testableProvider(db, data.businessId, k.provider_id);
     const { decryptSecret } = await import("./ai-crypto"); const { providerModels } = await import("./ai-providers.server");
@@ -240,8 +248,9 @@ export const testMyAiKey = createServerFn({ method: "POST" }).middleware([requir
 export const updateMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => keyRef.extend({ label: z.string().trim().min(1).max(80).optional(), weight: z.number().int().min(1).max(1000).optional(), key_group: z.string().trim().max(80).optional(), active: z.boolean().optional(), priority: z.number().int().min(0).max(100).optional(), role: z.enum(["primary", "backup"]).optional() }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const { businessId, keyId, ...v } = data;
     if (v.active === true) {
       const key = check(await db.from("ai_provider_keys").select("last_test_ok").eq("id", keyId).eq("business_id", businessId).single()) as { last_test_ok: boolean | null };
@@ -255,11 +264,12 @@ export const updateMyAiKey = createServerFn({ method: "POST" }).middleware([requ
 export const rotateMyAiKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => keyRef.extend({ key: z.string().trim().min(8).max(500) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const k = check(await db.from("ai_provider_keys").select("provider_id").eq("id", data.keyId).eq("business_id", data.businessId).single()) as { provider_id: string };
     const p = await testableProvider(db, data.businessId, k.provider_id);
-    if (!providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This provider isn't allowed for your business.");
+    if (!master && !providerAllowedForBusiness(await access(db, data.businessId), p.id)) throw new Error("This provider isn't allowed for your business.");
     const { discoverSavedKey } = await import("./ai-discovery.server");
     const { saveKeyThenDiscover } = await import("./ai-key-save.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -289,8 +299,9 @@ export const removeMyAiKey = createServerFn({ method: "POST" }).middleware([requ
 export const saveMyGateway = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, id: z.string().uuid().optional(), name: z.string().trim().min(1).max(80), protocol: z.enum(["openai", "anthropic", "gemini", "custom"]), base_url: z.string().url().max(300), active: z.boolean(), auth_header: z.enum(["bearer", "x-api-key", "api-key", "none"]).optional(), timeout_ms: z.number().int().min(2000).max(120000).optional(), max_retries: z.number().int().min(0).max(3).optional(), default_model: z.string().max(160).optional() }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "providers"]);
-    if (!(await access(db, data.businessId)).allow_custom_gateway) throw new Error("Custom gateways aren't switched on for this business. Request it in Settings → Access & permissions.");
+    if (!master && !(await access(db, data.businessId)).allow_custom_gateway) throw new Error("Custom gateways aren't switched on for this business. Request it in Settings → Access & permissions.");
     const { safeEndpoint } = await import("./ai-hub-rules");
     const safe = safeEndpoint(data.base_url); if (!safe.ok) throw new Error(safe.reason);
     const { endpointProblem } = await import("./ai/provider-registry");
@@ -328,13 +339,14 @@ export const deleteMyGateway = createServerFn({ method: "POST" }).middleware([re
 export const saveMyFeatureRoute = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, feature: z.enum(AI_FEATURE_IDS), providerId: z.string().uuid().nullable(), model: z.string().max(160), backupProviderId: z.string().uuid().nullable(), backupModel: z.string().max(160) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "routes"]);
     const currentAccess = await access(db, data.businessId);
-    if (!canManageBusinessAiKeys(currentAccess)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
-    if (!featureAllowed(currentAccess, data.feature)) throw new Error("This AI feature isn't included for this business. See Settings → Access & permissions for why.");
+    if (!master && !canManageBusinessAiKeys(currentAccess)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !featureAllowed(currentAccess, data.feature)) throw new Error("This AI feature isn't included for this business. See Settings → Access & permissions for why.");
     for (const [pid, m] of [[data.providerId, data.model], [data.backupProviderId, data.backupModel]] as const) {
       if (!pid) continue;
-      await requireBusinessTextModel(db, data.businessId, pid, m);
+      await requireBusinessTextModel(db, data.businessId, pid, m, master);
     }
     check(await db.rpc("save_ai_feature_route", { _business: data.businessId, _feature: data.feature, _provider: data.providerId, _model: data.model, _backup: data.backupProviderId, _backup_model: data.backupModel }));
     await audit(db, context, data.businessId, "ai_route.business_update", { feature: data.feature });
@@ -356,8 +368,9 @@ export const saveMyAiLimits = createServerFn({ method: "POST" }).middleware([req
 export const saveMyAiStrategy = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, strategy: z.enum(KEY_STRATEGIES) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys", "routes"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: own AI API keys aren't enabled for this business. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: own AI API keys aren't enabled for this business. Request it in Settings → Access & permissions.");
     check(await db.from("business_ai_access").update({ key_strategy: data.strategy, updated_at: new Date().toISOString() }).eq("business_id", data.businessId).select("business_id").single());
     await audit(db, context, data.businessId, "ai_strategy.business_update", { strategy: data.strategy });
     return { ok: true };
@@ -366,11 +379,14 @@ export const saveMyAiStrategy = createServerFn({ method: "POST" }).middleware([r
 export const saveMyAiMode = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, mode: z.enum(["platform", "byok", "hybrid"]) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "routes"]);
-    const current = await access(db, data.businessId);
-    const policyBlock = modeBlockMessage(data.mode, current.modePolicy);
-    if (policyBlock) throw new Error(policyBlock);
-    if (!canSelectAiMode(data.mode, current)) throw new Error("Your administrator hasn't enabled that AI mode for this business. Request it in Settings → Access & permissions.");
+    if (!master) {
+      const current = await access(db, data.businessId);
+      const policyBlock = modeBlockMessage(data.mode, current.modePolicy);
+      if (policyBlock) throw new Error(policyBlock);
+      if (!canSelectAiMode(data.mode, current)) throw new Error("Your administrator hasn't enabled that AI mode for this business. Request it in Settings → Access & permissions.");
+    }
     const existing = check(await db.from("business_ai_access").select("business_id").eq("business_id", data.businessId).maybeSingle()) as { business_id: string } | null;
     const write = existing
       ? await db.from("business_ai_access").update({ preferred_mode: data.mode, updated_at: new Date().toISOString() }).eq("business_id", data.businessId)
@@ -383,8 +399,9 @@ export const saveMyAiMode = createServerFn({ method: "POST" }).middleware([requi
 export const saveMyDefaultModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, providerId: z.string().uuid().nullable(), model: z.string().trim().max(160) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "routes"]);
-    if (data.providerId) await requireBusinessTextModel(db, data.businessId, data.providerId, data.model);
+    if (data.providerId) await requireBusinessTextModel(db, data.businessId, data.providerId, data.model, master);
     const existing = check(await db.from("business_ai_access").select("business_id").eq("business_id", data.businessId).maybeSingle()) as { business_id: string } | null;
     const patch = { default_provider: data.providerId, default_model: data.providerId ? data.model : "", updated_at: new Date().toISOString() };
     check(existing
@@ -414,14 +431,15 @@ export const myAiOverview = createServerFn({ method: "POST" }).middleware([requi
 export const myAiModels = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
     const current = await access(db, data.businessId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const keys = await readAllPages((from, to) => supabaseAdmin.from("ai_provider_keys").select("id,provider_id,label,active,last_test_ok").eq("business_id", data.businessId).eq("scope", "business").order("id").range(from, to));
-    const pids = [...new Set(keys.map((k) => k.provider_id))].filter((id) => providerAllowedForBusiness(current, id));
+    const pids = [...new Set(keys.map((k) => k.provider_id))].filter((id) => master || providerAllowedForBusiness(current, id));
     const rows = pids.length ? await readAllPages((from, to) => supabaseAdmin.from("ai_models").select("id,provider_id,model_id,model_type,status,test_status,test_error,last_tested_at,capabilities,context_window,max_output,price_in_per_m,price_out_per_m").in("provider_id", pids).in("status", ["enabled", "pending", "discovered"]).order("model_id").order("id").range(from, to)) : [];
     const { scopedModelRows } = await import("./ai-model-runs.server");
-    const models = await scopedModelRows(supabaseAdmin, rows.filter((m) => modelAllowedForBusiness(current, m.model_id)), data.businessId);
+    const models = await scopedModelRows(supabaseAdmin, rows.filter((m) => master || modelAllowedForBusiness(current, m.model_id)), data.businessId);
     return { keys: keys.filter((k) => pids.includes(k.provider_id)), models };
   });
 
@@ -429,8 +447,9 @@ export const myAiModels = createServerFn({ method: "POST" }).middleware([require
 export const discoverMyModels = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, keyId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { discoverSavedKey } = await import("./ai-discovery.server");
     const result = await discoverSavedKey(supabaseAdmin, data.keyId, data.businessId);
@@ -444,10 +463,11 @@ export const discoverMyModels = createServerFn({ method: "POST" }).middleware([r
 export const addMyAiModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, providerId: z.string().uuid(), modelId: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9][A-Za-z0-9._:/+-]*$/) }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
     const current = await access(db, data.businessId);
-    if (!canManageBusinessAiKeys(current)) throw new Error("Own AI keys aren't enabled for this business.");
-    if (!providerAllowedForBusiness(current, data.providerId) || !modelAllowedForBusiness(current, data.modelId)) throw new Error("This provider or model isn't allowed for your business.");
+    if (!master && !canManageBusinessAiKeys(current)) throw new Error("Own AI keys aren't enabled for this business.");
+    if (!master && (!providerAllowedForBusiness(current, data.providerId) || !modelAllowedForBusiness(current, data.modelId))) throw new Error("This provider or model isn't allowed for your business.");
     const provider = await testableProvider(db, data.businessId, data.providerId);
     if (!provider.business_owned || provider.business_id !== data.businessId) throw new Error("Models for shared providers are added by the platform admin. Add your own provider to add custom models.");
     if (!isTextGenerationModelType(guessModelType(data.modelId))) throw new Error("Only text-generation models can be tested here.");
@@ -482,12 +502,13 @@ export const myAiLogs = createServerFn({ method: "POST" }).middleware([requireSu
 export const testMyModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, modelId: z.string().uuid(), keyId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "models", "keys"]);
     const current = await access(db, data.businessId);
-    if (!canManageBusinessAiKeys(current)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(current)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const { data: m } = await db.from<{ status: string; model_type: string; provider_id: string; model_id: string }>("ai_models").select("status, model_type, provider_id, model_id").eq("id", data.modelId).maybeSingle();
     if (!m || m.status === "rejected" || m.status === "disabled" || !isTextGenerationModelType(m.model_type)) throw new Error("Choose an enabled text-generation model.");
-    if (!providerAllowedForBusiness(current, m.provider_id) || !modelAllowedForBusiness(current, m.model_id)) throw new Error("This provider or model isn't allowed for your business.");
+    if (!master && (!providerAllowedForBusiness(current, m.provider_id) || !modelAllowedForBusiness(current, m.model_id))) throw new Error("This provider or model isn't allowed for your business.");
     const { runModelTest } = await import("./ai-model-test.server");
     const r = await runModelTest(db, data.modelId, data.keyId, { businessId: data.businessId, scope: "business" });
     await audit(db, context, data.businessId, "ai.model_tested", { model: r.model, ok: r.ok });
@@ -498,9 +519,10 @@ export const testMyModel = createServerFn({ method: "POST" }).middleware([requir
 export const testAndAllotMyModels = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, runId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "models", "keys", "routes"]);
     const current = await access(db, data.businessId);
-    if (!canManageBusinessAiKeys(current)) throw new Error("Own AI API keys are not enabled for this business.");
+    if (!master && !canManageBusinessAiKeys(current)) throw new Error("Own AI API keys are not enabled for this business.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { startModelRun, stepModelRun } = await import("./ai-model-runs.server");
     return data.runId ? stepModelRun(supabaseAdmin, context.userId, data.businessId, data.runId, current) : startModelRun(supabaseAdmin, context.userId, data.businessId, current);
@@ -519,9 +541,10 @@ function importProgress(job: Record<string, unknown>) {
 export const startMyAiKeyImport = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ businessId: bid, providerId: z.string().uuid(), expectedCount: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), fileName: z.string().trim().max(160).default("") }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys", "bulk_import"]);
     const a = await access(db, data.businessId);
-    if (!canManageBusinessAiKeys(a)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
+    if (!master && !canManageBusinessAiKeys(a)) throw new Error("Missing permission: Add & manage your own AI API keys. Request it in Settings → Access & permissions.");
     const provider = await usableProvider(db, data.businessId, data.providerId);
     const sourceFileName = data.fileName.replace(/[^A-Za-z0-9_. -]/g, "_").slice(0, 120);
     const { data: job, error } = await db.from("ai_key_import_jobs").insert({
@@ -540,12 +563,13 @@ export const processMyAiKeyImportChunk = createServerFn({ method: "POST" }).midd
     items: z.array(z.object({ label: z.string().trim().max(80).default(""), key: z.string().trim().min(8).max(500) })).min(1).max(50),
   }).parse(d))
   .handler(async ({ data, context }) => {
+    const master = await isMasterAdmin(context);
     const db = await manager(context, data.businessId, ["view", "keys", "bulk_import"]);
     const { data: row } = await db.from("ai_key_import_jobs").select(importJobColumns).eq("id", data.jobId).eq("business_id", data.businessId).eq("created_by", context.userId).maybeSingle();
     if (!row) throw new Error("This import isn't available to your account.");
     const job = row as Record<string, unknown>;
     if (job["status"] !== "processing") return importProgress(job);
-    if (!canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Your administrator has disabled API key management; this import is paused.");
+    if (!master && !canManageBusinessAiKeys(await access(db, data.businessId))) throw new Error("Your administrator has disabled API key management; this import is paused.");
     await usableProvider(db, data.businessId, String(job["provider_id"]));
     const nextOffset = Number(job["next_offset"]);
     if (data.offset < nextOffset) return importProgress(job);

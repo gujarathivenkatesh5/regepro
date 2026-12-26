@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { hasPlatformPermOrMaster } from "@/lib/admin-perms.server";
+import { hasPlatformPermOrMaster, isMasterAdmin } from "@/lib/admin-perms.server";
 
 function makeClient(handlers: {
   hasRole: () => { data: unknown; error?: { message: string } | null };
@@ -68,5 +68,28 @@ describe("hasPlatformPermOrMaster", () => {
     await expect(
       hasPlatformPermOrMaster({ supabase: client, userId: "u4" }, "access.manage"),
     ).rejects.toThrow("Could not verify your admin permissions");
+  });
+});
+
+describe("isMasterAdmin", () => {
+  it("preserves receiver binding and returns true only for admin role", async () => {
+    const adminClient = makeClient({
+      hasRole: () => ({ data: true, error: null }),
+      hasPerm: () => ({ data: false, error: null }),
+    });
+    expect(await isMasterAdmin({ supabase: adminClient, userId: "u-master" })).toBe(true);
+
+    const userClient = makeClient({
+      hasRole: () => ({ data: false, error: null }),
+      hasPerm: () => ({ data: true, error: null }),
+    });
+    expect(await isMasterAdmin({ supabase: userClient, userId: "u-user" })).toBe(false);
+    expect(await isMasterAdmin({ supabase: userClient })).toBe(false);
+
+    const errClient = makeClient({
+      hasRole: () => ({ data: null, error: { message: "rpc error" } }),
+      hasPerm: () => ({ data: false, error: null }),
+    });
+    expect(await isMasterAdmin({ supabase: errClient, userId: "u-err" })).toBe(false);
   });
 });

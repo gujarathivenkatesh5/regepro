@@ -4,17 +4,22 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { branchSettingsSchema } from "./ai-branch-rules";
 import { isRunnableTextGenerationModel } from "./ai-hub-rules";
 import { readAllPages } from "./complete-read";
 
 const scope = z.object({ businessId: z.string().regex(BUSINESS_ID_RE) });
-async function allowed(client: SupabaseClient<Database>, businessId: string) {
-  const access = await client.rpc("can_manage_business", { _business_id: businessId });
-  if (access.error || !access.data) throw new Error("Business access denied.");
-  for (const permission of ["view", "keys", "routes"]) {
-    const result = await client.rpc("business_ai_hub_allowed", { _business_id: businessId, _permission: permission });
-    if (result.error || !result.data) throw new Error("AI branch configuration is not permitted.");
+async function allowed(context: { supabase: SupabaseClient<Database>; userId: string }, businessId: string) {
+  const master = await isMasterAdmin(context);
+  if (!master) {
+    const client = context.supabase;
+    const access = await client.rpc("can_manage_business", { _business_id: businessId });
+    if (access.error || !access.data) throw new Error("Business access denied.");
+    for (const permission of ["view", "keys", "routes"]) {
+      const result = await client.rpc("business_ai_hub_allowed", { _business_id: businessId, _permission: permission });
+      if (result.error || !result.data) throw new Error("AI branch configuration is not permitted.");
+    }
   }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
@@ -22,7 +27,7 @@ async function allowed(client: SupabaseClient<Database>, businessId: string) {
 
 export const myAiBranches = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.parse(data)).handler(async ({ data, context }) => {
-    const db = await allowed(context.supabase, data.businessId);
+    const db = await allowed(context, data.businessId);
     const branches = await readAllPages((from, to) => db.from("branches").select("id, name").eq("business_id", data.businessId).is("deleted_at", null).is("archived_at", null).order("name").order("id").range(from, to));
     const settings = await db.from("business_ai_branch_settings").select("branch_id, key_strategy, routes, updated_at").eq("business_id", data.businessId);
     const keys = await readAllPages((from, to) => db.from("ai_provider_keys").select("id, label, branch_ids").eq("business_id", data.businessId).eq("scope", "business").order("id").range(from, to));
@@ -33,8 +38,8 @@ export const myAiBranches = createServerFn({ method: "POST" }).middleware([requi
 export const saveAiBranch = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.extend({ branchId: z.string().uuid(), settings: branchSettingsSchema.nullable() }).parse(data))
   .handler(async ({ data, context }) => {
-    const db = await allowed(context.supabase, data.businessId);
-    const branch = await context.supabase.from("branches").select("id").eq("id", data.branchId).eq("business_id", data.businessId).single();
+    const db = await allowed(context, data.businessId);
+    const branch = await db.from("branches").select("id").eq("id", data.branchId).eq("business_id", data.businessId).single();
     if (branch.error || !branch.data) throw new Error("Branch access denied.");
     if (data.settings) {
       for (const route of Object.values(data.settings.routes)) {
@@ -57,9 +62,9 @@ export const saveAiBranch = createServerFn({ method: "POST" }).middleware([requi
 export const assignAiKeyBranches = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => scope.extend({ keyId: z.string().uuid(), branchIds: z.array(z.string().uuid()) }).parse(data))
   .handler(async ({ data, context }) => {
-    const db = await allowed(context.supabase, data.businessId);
+    const db = await allowed(context, data.businessId);
     for (const id of data.branchIds) {
-      const branch = await context.supabase.from("branches").select("id").eq("id", id).eq("business_id", data.businessId).single();
+      const branch = await db.from("branches").select("id").eq("id", id).eq("business_id", data.businessId).single();
       if (branch.error || !branch.data) throw new Error("Branch access denied.");
     }
     const result = await db.from("ai_provider_keys").update({ branch_ids: [...new Set(data.branchIds)] }).eq("id", data.keyId).eq("business_id", data.businessId).eq("scope", "business").select("id").single();

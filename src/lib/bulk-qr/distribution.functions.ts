@@ -3,7 +3,8 @@ import { z } from "zod";
 import { whatsappNumberField } from "../whatsapp";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { readAllPages } from "../complete-read";
-import type { BulkOutcome, DistBatch, DistCampaign, DistQr, DistRecord, Lead } from "./distribution";
+import { chunkIds } from "../chunk";
+import { mergeOutcomes, type BulkOutcome, type DistBatch, type DistCampaign, type DistQr, type DistRecord, type Lead } from "./distribution";
 import { requirePerm, holds, type RpcClient } from "../admin-perms.server";
 import type { PlatformPermission } from "../platform-admin";
 import { DIST_ACTIONS, GROUP_ACTIONS, distActionPerm, groupActionPerms } from "./permissions";
@@ -74,7 +75,7 @@ export const getDistributionData = createServerFn({ method: "GET" }).middleware(
 const channel = z.enum(["whatsapp", "sms", "email", "social", "copy", "qr_download", "print"]);
 export const distAction = auth.inputValidator((d: unknown) => z.object({
   action: z.enum(DIST_ACTIONS),
-  ids: z.array(uuid).min(1).max(500),
+  ids: z.array(uuid).min(1).max(5000),
   payload: z.object({
     name: z.string().max(100).optional(), contact: z.string().max(255).optional(), email: z.string().max(255).optional(), channel: channel.optional(),
     notes: z.string().max(2000).optional(), message: z.string().max(2000).optional(), reason: z.string().max(300).optional(),
@@ -87,19 +88,30 @@ export const distAction = auth.inputValidator((d: unknown) => z.object({
   const perms: PlatformPermission[] = data.action === "delete_qr" ? ["bulk.delete", "revoked.delete"] : [distActionPerm(data.action)];
   const { db } = await need(context, perms, data.action);
   if (data.createOnly) {
-    const [taken, qr] = await Promise.all([
-      db.from("bulk_qr_recipients").select("qr_id").in("qr_id", data.ids).is("deleted_at", null),
-      db.from("bulk_qr_inventory").select("id,qr_id,business_id,deleted_at,status").in("id", data.ids),
-    ]);
-    if (taken.error) throw new Error(taken.error.message);
-    if (qr.error) throw new Error(qr.error.message);
-    const blocked = qr.data.find((q) => q.business_id || q.deleted_at || taken.data.some((t) => t.qr_id === q.id) || !["available", "shared", "opened"].includes(q.status));
-    if (qr.data.length !== data.ids.length) throw new Error("Some selected QR codes no longer exist.");
+    const takenRows: { qr_id: string }[] = [];
+    const qrRows: { id: string; qr_id: string; business_id: string | null; deleted_at: string | null; status: string }[] = [];
+    for (const chunk of chunkIds(data.ids, 40)) {
+      const [taken, qr] = await Promise.all([
+        db.from("bulk_qr_recipients").select("qr_id").in("qr_id", chunk).is("deleted_at", null),
+        db.from("bulk_qr_inventory").select("id,qr_id,business_id,deleted_at,status").in("id", chunk),
+      ]);
+      if (taken.error) throw new Error(taken.error.message);
+      if (qr.error) throw new Error(qr.error.message);
+      takenRows.push(...taken.data);
+      qrRows.push(...qr.data);
+    }
+    const takenSet = new Set(takenRows.map((t) => t.qr_id));
+    const blocked = qrRows.find((q) => q.business_id || q.deleted_at || takenSet.has(q.id) || !["available", "shared", "opened"].includes(q.status));
+    if (qrRows.length !== data.ids.length) throw new Error("Some selected QR codes no longer exist.");
     if (blocked) throw new Error(`${blocked.qr_id} is no longer available — it was assigned or claimed. Pick another QR code.`);
   }
-  const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: data.action, _ids: data.ids, _payload: data.payload });
-  if (r.error) throw new Error(r.error.message);
-  return r.data as unknown as BulkOutcome;
+  const outcomes: BulkOutcome[] = [];
+  for (const chunk of chunkIds(data.ids, 200)) {
+    const r = await db.rpc("bulk_qr_dist_action", { _actor: context.userId, _action: data.action, _ids: chunk, _payload: data.payload });
+    if (r.error) throw new Error(r.error.message);
+    outcomes.push(r.data as unknown as BulkOutcome);
+  }
+  return mergeOutcomes(outcomes);
 });
 
 export const groupAction = auth.inputValidator((d: unknown) => z.object({
@@ -154,7 +166,7 @@ export const updateLead = auth.inputValidator((d: unknown) => z.object({
 });
 
 export const deleteBulkQrLeads = auth.inputValidator((d: unknown) => z.object({
-  ids: z.array(uuid).min(1).max(200),
+  ids: z.array(uuid).min(1).max(5000),
   reason: z.string().trim().max(300).default(""),
 }).parse(d)).handler(async ({ data, context }) => {
   const roleRes = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
@@ -162,11 +174,17 @@ export const deleteBulkQrLeads = auth.inputValidator((d: unknown) => z.object({
   const client = context.supabase as unknown as {
     rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
   };
+  let deleted = 0;
+  let activityDeleted = 0;
   // Call directly on the authenticated client receiver so auth.uid() matches Master Admin in Postgres.
-  const r = await client.rpc("master_delete_bulk_qr_leads", { _ids: data.ids, _reason: data.reason });
-  if (r.error) throw new Error(r.error.message);
-  const res = (r.data && typeof r.data === "object" ? r.data : {}) as { deleted?: unknown; activityDeleted?: unknown };
-  return { deleted: Number(res.deleted ?? 0), activityDeleted: Number(res.activityDeleted ?? 0) };
+  for (const chunk of chunkIds(data.ids, 200)) {
+    const r = await client.rpc("master_delete_bulk_qr_leads", { _ids: chunk, _reason: data.reason });
+    if (r.error) throw new Error(r.error.message);
+    const res = (r.data && typeof r.data === "object" ? r.data : {}) as { deleted?: unknown; activityDeleted?: unknown };
+    deleted += Number(res.deleted ?? 0);
+    activityDeleted += Number(res.activityDeleted ?? 0);
+  }
+  return { deleted, activityDeleted };
 });
 
 // ---------- Recipient directory ----------
@@ -191,7 +209,7 @@ export const removeContact = auth.inputValidator((d: unknown) => z.object({ id: 
   return { removed: r.data.length };
 });
 /** Imports skip rows whose mobile already exists (counted as duplicates), so a re-import never creates copies. */
-export const importContacts = auth.inputValidator((d: unknown) => z.object({ rows: z.array(z.object({ name: z.string(), mobile: z.string(), email: z.string(), business_name: z.string(), city: z.string() })).min(1).max(2000) }).parse(d)).handler(async ({ data, context }) => {
+export const importContacts = auth.inputValidator((d: unknown) => z.object({ rows: z.array(z.object({ name: z.string(), mobile: z.string(), email: z.string(), business_name: z.string(), city: z.string() })).min(1).max(5000) }).parse(d)).handler(async ({ data, context }) => {
   const { db } = await need(context, "bulk.recipients.manage", "contact.import");
   const existing = await readAllPages((a, b) => db.from("bulk_qr_contacts").select("mobile").is("deleted_at", null).neq("mobile", "").order("id").range(a, b));
   const seen = new Set(existing.map((e) => e.mobile));
@@ -204,7 +222,10 @@ export const importContacts = auth.inputValidator((d: unknown) => z.object({ row
     if (parsed.data.mobile) seen.add(parsed.data.mobile);
     rows.push({ name: parsed.data.name, mobile: parsed.data.mobile, email: parsed.data.email, business_name: parsed.data.business_name, city: parsed.data.city, created_by: context.userId });
   }
-  if (rows.length) { const r = await db.from("bulk_qr_contacts").insert(rows); if (r.error) throw new Error(r.error.message); }
+  for (const chunk of chunkIds(rows, 200)) {
+    const r = await db.from("bulk_qr_contacts").insert(chunk);
+    if (r.error) throw new Error(r.error.message);
+  }
   return { added: rows.length, duplicates, invalid };
 });
 

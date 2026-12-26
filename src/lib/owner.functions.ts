@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { whatsappNumberField } from "./whatsapp";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isMasterAdmin } from "./admin-perms.server";
 import { generateText } from "./ai.server";
 import { parseStructuredAiOutput } from "./ai-output";
 import { businessConfigDraftSchema, type AiBusinessConfig } from "./business-config-draft";
@@ -27,12 +28,19 @@ export const generateBusinessConfig = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("can_manage_business", {
-      _business_id: data.businessId,
-    });
-    if (!allowed) throw new Error("You can't edit this business");
+    const master = await isMasterAdmin(context);
+    let reader = context.supabase;
+    if (master) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      reader = supabaseAdmin;
+    } else {
+      const { data: allowed } = await context.supabase.rpc("can_manage_business", {
+        _business_id: data.businessId,
+      });
+      if (!allowed) throw new Error("You can't edit this business");
+    }
 
-    const { data: existing } = await context.supabase
+    const { data: existing } = await reader
       .from("businesses")
       .select("name, location, country")
       .eq("id", data.businessId)

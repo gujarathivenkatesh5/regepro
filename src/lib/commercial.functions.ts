@@ -9,6 +9,8 @@ import { z } from "zod";
 import { marketingLimitsSchema } from "./marketing-limits";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasPlatformPermOrMaster } from "./admin-perms.server";
+import { chunkIds } from "./chunk";
+import { readAllPages } from "./complete-read";
 import { evaluateVoucher } from "./commercial-rules";
 import { COUPON_CODE_RE, normalizeCode } from "./growth-revenue";
 
@@ -36,21 +38,21 @@ export const listCommercialHub = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { db, isMasterAdmin } = await requireAdminCtx(context);
     const [vouchers, discounts, marketingPlans, assignments, deals, priceHistory] = await Promise.all([
-      db.from("platform_vouchers").select("*").order("created_at", { ascending: false }).limit(200),
-      db.from("platform_discounts").select("*").order("priority", { ascending: true }).limit(200),
-      db.from("marketing_plans").select("*").order("monthly_price", { ascending: true }).limit(100),
-      db.from("business_marketing_plans").select("*, marketing_plans(name, tier)").order("created_at", { ascending: false }).limit(200),
-      db.from("custom_pricing_deals").select("*").order("created_at", { ascending: false }).limit(200),
-      db.from("plan_price_history").select("*").order("created_at", { ascending: false }).limit(100),
+      readAllPages((from, to) => db.from("platform_vouchers").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("platform_discounts").select("*").order("priority", { ascending: true }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("marketing_plans").select("*").order("monthly_price", { ascending: true }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("business_marketing_plans").select("*, marketing_plans(name, tier)").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("custom_pricing_deals").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
+      readAllPages((from, to) => db.from("plan_price_history").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
     ]);
     return {
       isMasterAdmin,
-      vouchers: ok(vouchers) ?? [],
-      discounts: ok(discounts) ?? [],
-      marketingPlans: ok(marketingPlans) ?? [],
-      assignments: ok(assignments) ?? [],
-      deals: ok(deals) ?? [],
-      priceHistory: ok(priceHistory) ?? [],
+      vouchers,
+      discounts,
+      marketingPlans,
+      assignments,
+      deals,
+      priceHistory,
     };
   });
 
@@ -64,8 +66,8 @@ export const createVouchers = createServerFn({ method: "POST" })
     discountType: z.enum(["fixed", "percent"]).default("fixed"),
     valueRupees: z.number().min(0).max(10_000_000).default(0),
     percentValue: z.number().min(0).max(100).nullable().default(null),
-    maxUses: z.number().int().min(1).max(1000).default(1),
-    count: z.number().int().min(1).max(50).default(1),
+    maxUses: z.number().int().min(1).max(1_000_000).default(1),
+    count: z.number().int().min(1).max(5000).default(1),
     targetBusinessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
     expiresAt: z.string().nullable().default(null),
   }).parse(d))
@@ -104,11 +106,14 @@ export const createVouchers = createServerFn({ method: "POST" })
         created_by: context.userId,
       };
     });
-    const insRes = await db.from("platform_vouchers").insert(rows).select("id, code");
-    if (insRes.error?.code === "23505") throw new Error("That voucher code already exists. Choose a different code.");
-    const inserted = ok(insRes);
+    const inserted: { id: string; code: string }[] = [];
+    for (const batch of chunkIds(rows, 100)) {
+      const insRes = await db.from("platform_vouchers").insert(batch).select("id, code");
+      if (insRes.error?.code === "23505") throw new Error("That voucher code already exists. Choose a different code.");
+      inserted.push(...(ok(insRes) ?? []));
+    }
     await db.from("audit_logs").insert({ actor_id: context.userId, action: "voucher.created", details: { count: rows.length, prefix: data.prefix, kind: data.voucherKind } });
-    return { created: inserted ?? [] };
+    return { created: inserted };
   });
 
 export const redeemVoucherAdmin = createServerFn({ method: "POST" })
@@ -167,7 +172,7 @@ export const updatePlatformVoucher = createServerFn({ method: "POST" })
     discountType: z.enum(["fixed", "percent"]),
     valueRupees: z.number().min(0).max(10_000_000).default(0),
     percentValue: z.number().min(0).max(100).nullable().default(null),
-    maxUses: z.number().int().min(1).max(1000).default(1),
+    maxUses: z.number().int().min(1).max(1_000_000).default(1),
     targetBusinessId: z.string().regex(BUSINESS_ID_RE).nullable().default(null),
     expiresAt: z.string().nullable().default(null),
   }).parse(d))

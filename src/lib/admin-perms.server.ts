@@ -64,3 +64,14 @@ export async function hasPlatformPermOrMaster(
   }
   return false;
 }
+
+/**
+ * Returns true when the authenticated caller holds the root Master Admin role (`has_role('admin')`).
+ * Always invokes `.rpc()` directly on the Supabase client receiver to preserve auth context.
+ */
+export async function isMasterAdmin(context: { supabase: unknown; userId?: string }): Promise<boolean> {
+  if (!context.userId) return false;
+  const client = context.supabase as AnyRpcClient;
+  const res = await client.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  return res.data === true;
+}

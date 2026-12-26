@@ -43,7 +43,7 @@ export const masterQrActionServer = createServerFn({ method: "POST" })
     z
       .object({
         source: z.enum(["bulk", "smart", "review", "bulk_batch", "smart_batch"]),
-        ids: z.array(uuid).min(1).max(500),
+        ids: z.array(uuid).min(1).max(5000),
         action: z.enum(["unlink", "reassign", "restore", "delete"]),
         reason: z.string().max(300).default(""),
         businessId: z.string().max(40).optional(),
@@ -58,26 +58,31 @@ export const masterQrActionServer = createServerFn({ method: "POST" })
       throw new Error("Only the Master Admin can permanently delete QR records.");
     }
 
-    // Non-delete actions delegate straight to the database RPC with caller's auth session.
+    // Non-delete actions delegate straight to the database RPC with caller's auth session (chunked to avoid oversized payloads).
     if (data.action !== "delete") {
-      const args: Record<string, unknown> = {
-        _source: data.source,
-        _ids: data.ids,
-        _action: data.action,
-        _reason: data.reason.trim(),
-        ...(data.action === "reassign" && data.businessId ? { _business_id: data.businessId } : {}),
-      };
-      const { data: rpcData, error } = await (context as AdminCtx).supabase.rpc("master_qr_action", args);
-      if (error) throw new Error(error.message);
-      const o = (rpcData && typeof rpcData === "object" ? rpcData : {}) as Record<string, unknown>;
-      const list = Array.isArray(o["results"]) ? (o["results"] as Record<string, unknown>[]) : [];
-      const results: MasterResult[] = list.map((r) => ({
-        id: String(r["id"] ?? ""),
-        label: r["label"] == null ? null : String(r["label"]),
-        outcome: r["outcome"] === "processed" || r["outcome"] === "skipped" ? r["outcome"] : "failed",
-        reason: String(r["reason"] ?? ""),
-        ...(r["warning"] ? { warning: String(r["warning"]) } : {}),
-      }));
+      const results: MasterResult[] = [];
+      for (const chunk of chunkIds(data.ids, 200)) {
+        const args: Record<string, unknown> = {
+          _source: data.source,
+          _ids: chunk,
+          _action: data.action,
+          _reason: data.reason.trim(),
+          ...(data.action === "reassign" && data.businessId ? { _business_id: data.businessId } : {}),
+        };
+        const { data: rpcData, error } = await (context as AdminCtx).supabase.rpc("master_qr_action", args);
+        if (error) throw new Error(error.message);
+        const o = (rpcData && typeof rpcData === "object" ? rpcData : {}) as Record<string, unknown>;
+        const list = Array.isArray(o["results"]) ? (o["results"] as Record<string, unknown>[]) : [];
+        for (const r of list) {
+          results.push({
+            id: String(r["id"] ?? ""),
+            label: r["label"] == null ? null : String(r["label"]),
+            outcome: r["outcome"] === "processed" || r["outcome"] === "skipped" ? r["outcome"] : "failed",
+            reason: String(r["reason"] ?? ""),
+            ...(r["warning"] ? { warning: String(r["warning"]) } : {}),
+          });
+        }
+      }
       return {
         processed: results.filter((r) => r.outcome === "processed").length,
         failed: results.filter((r) => r.outcome === "failed").length,
@@ -193,22 +198,27 @@ export const masterQrActionServer = createServerFn({ method: "POST" })
         }
       }
     }
-    const { data: rpcData, error } = await (context as AdminCtx).supabase.rpc("master_qr_action", {
-      _source: data.source,
-      _ids: data.ids,
-      _action: "delete",
-      _reason: cleanReason,
-    });
-    if (error) throw new Error(error.message);
-    const o = (rpcData && typeof rpcData === "object" ? rpcData : {}) as Record<string, unknown>;
-    const list = Array.isArray(o["results"]) ? (o["results"] as Record<string, unknown>[]) : [];
-    const parsedResults: MasterResult[] = list.map((r) => ({
-      id: String(r["id"] ?? ""),
-      label: r["label"] == null ? null : String(r["label"]),
-      outcome: r["outcome"] === "processed" || r["outcome"] === "skipped" ? r["outcome"] : "failed",
-      reason: String(r["reason"] ?? ""),
-      ...(r["warning"] ? { warning: String(r["warning"]) } : {}),
-    }));
+    const parsedResults: MasterResult[] = [];
+    for (const chunk of chunkIds(data.ids, 200)) {
+      const { data: rpcData, error } = await (context as AdminCtx).supabase.rpc("master_qr_action", {
+        _source: data.source,
+        _ids: chunk,
+        _action: "delete",
+        _reason: cleanReason,
+      });
+      if (error) throw new Error(error.message);
+      const o = (rpcData && typeof rpcData === "object" ? rpcData : {}) as Record<string, unknown>;
+      const list = Array.isArray(o["results"]) ? (o["results"] as Record<string, unknown>[]) : [];
+      for (const r of list) {
+        parsedResults.push({
+          id: String(r["id"] ?? ""),
+          label: r["label"] == null ? null : String(r["label"]),
+          outcome: r["outcome"] === "processed" || r["outcome"] === "skipped" ? r["outcome"] : "failed",
+          reason: String(r["reason"] ?? ""),
+          ...(r["warning"] ? { warning: String(r["warning"]) } : {}),
+        });
+      }
+    }
     return {
       processed: parsedResults.filter((r) => r.outcome === "processed").length,
       failed: parsedResults.filter((r) => r.outcome === "failed").length,

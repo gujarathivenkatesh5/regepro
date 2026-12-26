@@ -35,7 +35,9 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, Stat } from "@/components/manage/shared";
 import { BusinessLocationSearch } from "@/components/shared/BusinessLocationSearch";
+import { AdvancedLogControls } from "@/components/shared/AdvancedLogControls";
 import { MapAttributionInfo } from "@/components/shared/MapAttributionInfo";
+import { downloadCsvFile } from "@/lib/csv-tools";
 import { FOOTFALL_TEMPLATES, hasValidCoords, parseCoord, RADIUS_PRESETS } from "@/lib/footfall-rules";
 import { findLocation } from "@/lib/location.functions";
 import {
@@ -325,6 +327,7 @@ export function FootfallGrowthEngine({
   });
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
   const [selectedCampaignIds, setSelectedCampaignIds] = useState<Set<string>>(() => new Set());
+  const [showAllCustomers, setShowAllCustomers] = useState(false);
   const [sendChannelByCampaign, setSendChannelByCampaign] = useState<
     Record<string, DeliveryChannel>
   >({});
@@ -435,6 +438,20 @@ export function FootfallGrowthEngine({
   const branches = useMemo(() => d?.branches ?? [], [d?.branches]);
   const zones = useMemo(() => d?.zones ?? [], [d?.zones]);
   const customers = useMemo(() => d?.customers ?? [], [d?.customers]);
+  const walletCustomers = useMemo(
+    () => customers.filter((c) => c.hasActiveWallet),
+    [customers],
+  );
+  const selectableCustomers = useMemo(
+    () => (!showAllCustomers && walletCustomers.length > 0 ? walletCustomers : customers),
+    [customers, walletCustomers, showAllCustomers],
+  );
+  const customerLabel = (c: { name: string; phone: string | null; activeWalletCount?: number | undefined }) => {
+    const digits = (c.phone ?? "").replace(/\D/g, "");
+    const tail = digits.length >= 4 ? ` · ••••${digits.slice(-4)}` : "";
+    const w = c.activeWalletCount && c.activeWalletCount > 0 ? ` · ${c.activeWalletCount} wallet${c.activeWalletCount === 1 ? "" : "s"}` : "";
+    return `${c.name}${tail}${w}`;
+  };
   const consents = useMemo(() => d?.consents ?? [], [d?.consents]);
   const campaigns = d?.campaigns ?? [];
   const segments = d?.segments ?? [];
@@ -626,11 +643,25 @@ export function FootfallGrowthEngine({
       }
 
       const reg = activeReg.active ? activeReg : await navigator.serviceWorker.ready;
+      const desiredKey = urlBase64ToUint8Array(vapid.publicKey);
       let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const existingKey = sub.options.applicationServerKey
+          ? new Uint8Array(sub.options.applicationServerKey)
+          : null;
+        const keyMatches =
+          existingKey !== null &&
+          existingKey.length === desiredKey.length &&
+          existingKey.every((b, idx) => b === desiredKey[idx]);
+        if (!keyMatches) {
+          await sub.unsubscribe().catch(() => undefined);
+          sub = null;
+        }
+      }
       if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+          applicationServerKey: desiredKey,
         });
       }
       const json = sub.toJSON();
@@ -1239,11 +1270,15 @@ export function FootfallGrowthEngine({
                               qc.invalidateQueries({ queryKey: ["notifications"] }),
                               qc.invalidateQueries({ queryKey: ["notification-unread"] }),
                             ]);
+                            const noSubPart =
+                              channel === "web_push" && r.skippedNoSubscription > 0
+                                ? `, ${r.skippedNoSubscription} no browser subscription`
+                                : "";
                             const devHint =
                               channel === "web_push" && r.sent === 0 && r.businessDeviceSubs > 0
-                                ? " (Owner test device detected — use Bell icon to test it, or link device to a consented customer.)"
+                                ? " (Owner test device detected — use Bell icon to test it, or link that browser to your consented customer in Consent & Channels.)"
                                 : "";
-                            const summary = `${CHANNEL_LABELS[channel] ?? channel}: ${r.sent} sent, ${r.queued} queued, ${r.skippedNoConsent} no consent, ${r.skippedFreqCap} freq-capped, ${r.notConfigured} unconfigured, ${r.failed} failed${devHint}`;
+                            const summary = `${CHANNEL_LABELS[channel] ?? channel}: ${r.sent} sent, ${r.queued} queued, ${r.skippedNoConsent} no consent${noSubPart}, ${r.skippedFreqCap} freq-capped, ${r.notConfigured} unconfigured, ${r.failed} failed${devHint}`;
                             if (r.sent + r.queued > 0) toast.success(summary);
                             else toast.warning(summary);
                           }),
@@ -1854,9 +1889,9 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setGeoSim({ ...geoSim, customerId: e.target.value })}
               >
                 <option value="">Any / anonymous</option>
-                {customers.map((c) => (
+                {selectableCustomers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {customerLabel(c)}
                   </option>
                 ))}
               </select>
@@ -1977,24 +2012,37 @@ export function FootfallGrowthEngine({
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Recent geofence evaluations
               </h3>
-              {canWrite && (d?.geofenceEvents ?? []).length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!window.confirm("Clear all geofence evaluation logs for this business?")) return;
-                    void run(
-                      () => clearLogsFn({ data: { businessId, logType: "geofence" } }).then(() => undefined),
-                      "Geofence logs cleared",
-                    );
-                  }}
-                >
-                  <Trash2 className="size-3.5" /> Clear log
-                </Button>
-              )}
+              <AdvancedLogControls
+                title="Geofence Evaluation Logs"
+                rowCount={(d?.geofenceEvents ?? []).length}
+                canClear={canWrite}
+                busy={busy}
+                supportsSuppressed
+                onExportCsv={() =>
+                  downloadCsvFile(
+                    `geofence-logs-${businessId}.csv`,
+                    ["Occurred", "Source", "Distance (m)", "Decision"],
+                    (d?.geofenceEvents ?? []).map((ev) => [
+                      ev.occurred_at,
+                      ev.source,
+                      ev.distance_meters,
+                      ev.decision,
+                    ]),
+                  )
+                }
+                onClear={async ({ mode, olderThanDays }) => {
+                  const res = await clearLogsFn({
+                    data: {
+                      businessId,
+                      logType: "geofence",
+                      mode,
+                      ...(olderThanDays !== undefined ? { olderThanDays } : {}),
+                    },
+                  });
+                  toast.success(`Cleared ${res.deleted} geofence evaluation log row(s)`);
+                  await q.refetch();
+                }}
+              />
             </div>
             {(d?.geofenceEvents ?? []).length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
@@ -2230,9 +2278,9 @@ export function FootfallGrowthEngine({
                 onChange={(e) => setVisitForm({ ...visitForm, customerId: e.target.value })}
               >
                 <option value="">Walk-in guest</option>
-                {customers.map((c) => (
+                {selectableCustomers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {customerLabel(c)}
                   </option>
                 ))}
               </select>
@@ -2538,10 +2586,16 @@ export function FootfallGrowthEngine({
                     {d.webPush?.configured ? "Ready" : "Missing keys"}
                   </Badge>
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
                   <span className="font-medium">Active subscriptions</span>
                   <Badge variant="outline" className="tabular-nums">
-                    {d.webPush?.activeSubscriptions ?? 0} device(s)
+                    {d.webPush?.activeSubscriptions ?? 0} device(s) ({d.webPush?.linkedCustomerSubs ?? 0} linked · {d.webPush?.ownerDeviceSubs ?? 0} owner)
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-alt/60 p-3 text-xs sm:col-span-3">
+                  <span className="font-medium">Customers opted in to Promo Web Push</span>
+                  <Badge variant={d.webPush?.consentedPushCustomers ? "default" : "outline"} className="tabular-nums">
+                    {d.webPush?.consentedPushCustomers ?? 0} customer(s)
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between rounded-xl border border-border bg-surface-alt/60 p-3 text-xs">
@@ -2562,9 +2616,9 @@ export function FootfallGrowthEngine({
                         onChange={(e) => setPushTargetCustomerId(e.target.value)}
                       >
                         <option value="">Business device / owner test</option>
-                        {customers.map((c) => (
+                        {selectableCustomers.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.name}
+                            {customerLabel(c)}
                           </option>
                         ))}
                       </select>
@@ -2626,15 +2680,30 @@ export function FootfallGrowthEngine({
           >
             {canWrite && customers.length > 0 && (
               <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
+                {walletCustomers.length > 0 && customers.length > walletCustomers.length && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Showing <strong>{selectableCustomers.length}</strong>{" "}
+                      {showAllCustomers ? `of ${customers.length} CRM contacts` : `active wallet holder(s) of ${customers.length} CRM contacts`}
+                    </span>
+                    <button
+                      type="button"
+                      className="font-medium text-primary hover:underline"
+                      onClick={() => setShowAllCustomers((v) => !v)}
+                    >
+                      {showAllCustomers ? "Show active wallet holders only" : `Show all ${customers.length} contacts`}
+                    </button>
+                  </div>
+                )}
                 <div className="grid gap-2 md:grid-cols-3">
                   <select
                     className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-                    value={conForm.customerId || customers[0]?.id || ""}
+                    value={conForm.customerId || selectableCustomers[0]?.id || ""}
                     onChange={(e) => hydrateConsentForCustomer(e.target.value)}
                   >
-                    {customers.map((c) => (
+                    {selectableCustomers.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {customerLabel(c)}
                       </option>
                     ))}
                   </select>
@@ -2790,26 +2859,42 @@ export function FootfallGrowthEngine({
             )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Recent notification log ({(d.notifications ?? []).length})
+                Recent notification log
               </h3>
-              {canWrite && (d.notifications ?? []).length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                  disabled={busy}
-                  onClick={() => {
-                    if (!window.confirm("Clear all loyalty notification logs for this business?")) return;
-                    void run(
-                      () => clearLogsFn({ data: { businessId, logType: "notifications" } }).then(() => undefined),
-                      "Notification log cleared",
-                    );
-                  }}
-                >
-                  <Trash2 className="size-3.5" /> Clear log
-                </Button>
-              )}
+              <AdvancedLogControls
+                title="Loyalty Notification Logs"
+                rowCount={(d.notifications ?? []).length}
+                canClear={canWrite}
+                busy={busy}
+                supportsSuppressed
+                supportsFailed
+                onExportCsv={() =>
+                  downloadCsvFile(
+                    `loyalty-notifications-${businessId}.csv`,
+                    ["Created", "Channel", "Recipient", "Subject", "Status", "Error"],
+                    (d.notifications ?? []).map((n) => [
+                      n.created_at,
+                      n.channel,
+                      n.recipient,
+                      n.subject,
+                      n.status,
+                      n.provider_error ?? "",
+                    ]),
+                  )
+                }
+                onClear={async ({ mode, olderThanDays }) => {
+                  const res = await clearLogsFn({
+                    data: {
+                      businessId,
+                      logType: "notifications",
+                      mode,
+                      ...(olderThanDays !== undefined ? { olderThanDays } : {}),
+                    },
+                  });
+                  toast.success(`Cleared ${res.deleted} notification log row(s)`);
+                  await q.refetch();
+                }}
+              />
             </div>
             {(d.notifications ?? []).length === 0 ? (
               <p className="mt-2 rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">

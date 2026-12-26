@@ -142,6 +142,8 @@ export interface FootfallCustomerRow {
   name: string;
   phone: string | null;
   email: string | null;
+  hasActiveWallet?: boolean;
+  activeWalletCount?: number;
 }
 
 export interface CustomerConsentRow {
@@ -362,6 +364,12 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       giftsRes,
       autoRes,
       pushSubsRes,
+      wCardsRes,
+      wPacksRes,
+      wVchRes,
+      wAccRes,
+      wSpinRes,
+      wChalRes,
     ] = await Promise.all([
       db
         .from<FootfallBranchRow>("branches")
@@ -451,12 +459,36 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .maybeSingle(),
       db
-        .from<{ id: string }>("push_subscriptions")
-        .select("id")
+        .from<{ id: string; customer_id: string | null }>("push_subscriptions")
+        .select("id, customer_id")
         .eq("business_id", data.businessId)
         .eq("active", true)
         .limit(500),
+      db.from<{ customer_id: string | null }>("loyalty_cards").select("customer_id").eq("business_id", data.businessId).limit(2000),
+      db.from<{ customer_id: string | null; status: string }>("loyalty_visit_packs").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
+      db.from<{ customer_id: string | null; status: string }>("customer_vouchers").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
+      db.from<{ customer_id: string | null; status: string }>("loyalty_accounts").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
+      db.from<{ phone_key: string }>("loyalty_spin_cards").select("phone_key").eq("business_id", data.businessId).limit(2000),
+      db.from<{ phone_key: string }>("loyalty_challenge_cards").select("phone_key").eq("business_id", data.businessId).limit(2000),
     ]);
+
+    const walletCountByCust = new Map<string, number>();
+    const bumpCust = (cid: string | null) => {
+      if (!cid) return;
+      walletCountByCust.set(cid, (walletCountByCust.get(cid) ?? 0) + 1);
+    };
+    for (const r of wCardsRes.data ?? []) bumpCust(r.customer_id);
+    for (const r of wPacksRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
+    for (const r of wVchRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
+    for (const r of wAccRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
+    const activePhoneKeys = new Set<string>();
+    for (const r of wSpinRes.data ?? []) if (r.phone_key) activePhoneKeys.add(r.phone_key.replace(/\D/g, "").slice(-10));
+    for (const r of wChalRes.data ?? []) if (r.phone_key) activePhoneKeys.add(r.phone_key.replace(/\D/g, "").slice(-10));
+    const customersWithWallet = customers.map((c) => {
+      const pk = (c.phone ?? "").replace(/\D/g, "").slice(-10);
+      const count = (walletCountByCust.get(c.id) ?? 0) + (pk.length >= 8 && activePhoneKeys.has(pk) ? 1 : 0);
+      return { ...c, hasActiveWallet: count > 0, activeWalletCount: count };
+    });
 
     const campaigns = campaignsRes.data ?? [];
     const gifts = giftsRes.data ?? [];
@@ -539,7 +571,11 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
     const smsReady = smsConfigured();
     const whatsappReady = whatsappConfigured();
 
-    const activePushSubscriptions = (pushSubsRes.data ?? []).length;
+    const pushSubs = pushSubsRes.data ?? [];
+    const activePushSubscriptions = pushSubs.length;
+    const linkedCustomerSubs = pushSubs.filter((s) => Boolean(s.customer_id)).length;
+    const ownerDeviceSubs = activePushSubscriptions - linkedCustomerSubs;
+    const consentedPushCustomers = consents.filter((c) => c.promo_push && !c.opted_out_at).length;
     return {
       branches,
       zones: zonesRes.data ?? [],
@@ -550,13 +586,16 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
       geofenceEvents: geoRes.data ?? [],
       notifications: notifRes.data ?? [],
       automationRules: rulesRes.data ?? [],
-      customers,
+      customers: customersWithWallet,
       consents,
       branchStats,
       recommendations,
       webPush: {
         configured: pushReady,
         activeSubscriptions: activePushSubscriptions,
+        linkedCustomerSubs,
+        ownerDeviceSubs,
+        consentedPushCustomers,
       },
       metrics: {
         totalMembers: customers.length,
@@ -1853,15 +1892,33 @@ export const deleteAutomationRule = createServerFn({ method: "POST" })
 export const clearFootfallLogs = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ businessId: bizId, logType: z.enum(["geofence", "notifications"]) }).parse(d),
+    z
+      .object({
+        businessId: bizId,
+        logType: z.enum(["geofence", "notifications"]),
+        mode: z.enum(["all", "older_than", "suppressed_only", "failed_only"]).default("all"),
+        olderThanDays: z.number().int().min(1).max(3650).optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     await requireBusinessManager(context.supabase, data.businessId, "loyalty.manage");
     const db = await dbAdmin();
     const tbl = data.logType === "geofence" ? "geofence_events" : "loyalty_notification_log";
-    const { error } = await db.from(tbl).delete().eq("business_id", data.businessId);
+    const timeCol = data.logType === "geofence" ? "occurred_at" : "created_at";
+    let q = db.from<{ id: string }>(tbl).delete().eq("business_id", data.businessId);
+    if (data.mode === "older_than") {
+      const days = Math.min(3650, Math.max(1, data.olderThanDays ?? 30));
+      const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+      q = q.lt(timeCol, cutoff);
+    } else if (data.mode === "suppressed_only") {
+      q = data.logType === "geofence" ? q.ilike("decision", "suppressed%") : q.eq("status", "suppressed");
+    } else if (data.mode === "failed_only" && data.logType === "notifications") {
+      q = q.eq("status", "failed");
+    }
+    const { error, data: deletedRows } = await q.select("id");
     if (error) throw new Error(error.message);
-    return { ok: true };
+    return { ok: true, deleted: deletedRows?.length ?? 0 };
   });
 
 export const saveCustomerSegment = createServerFn({ method: "POST" })
@@ -2125,6 +2182,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
     let sent = 0;
     let queued = 0;
     let skippedNoConsent = 0;
+    let skippedNoSubscription = 0;
     let skippedFreqCap = 0;
     let notConfigured = 0;
     let failed = 0;
@@ -2256,7 +2314,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         }
         const subs = subsByCust.get(c.id) ?? [];
         if (subs.length === 0) {
-          skippedNoConsent++;
+          skippedNoSubscription++;
           await db.from("loyalty_notification_log").insert({
             business_id: data.businessId,
             customer_id: c.id,
@@ -2267,14 +2325,18 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
             subject,
             body: "",
             status: "suppressed",
-            provider_error: "No active browser push subscription",
+            provider_error: "No active browser push subscription linked to this customer",
           });
           continue;
         }
         let deliveredToAny = false;
         let lastErr: string | null = null;
         for (const sub of subs) {
-          const res = await sendWebPushNotification(sub, { title: subject, body: rendered });
+          const res = await sendWebPushNotification(sub, {
+            title: subject,
+            body: rendered,
+            url: `/manage/${data.businessId}?tab=loyalty`,
+          });
           if (res.gone) {
             await db.from("push_subscriptions").update({ active: false }).eq("id", sub.id);
             lastErr = "Subscription expired (deactivated)";
@@ -2458,11 +2520,12 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
       sent,
       queued,
       skippedNoConsent,
+      skippedNoSubscription,
       skippedFreqCap,
       notConfigured,
       failed,
       businessDeviceSubs,
       sentOrQueued: sent + queued,
-      suppressed: skippedNoConsent + skippedFreqCap + notConfigured + failed,
+      suppressed: skippedNoConsent + skippedNoSubscription + skippedFreqCap + notConfigured + failed,
     };
   });

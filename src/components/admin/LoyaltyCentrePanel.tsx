@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { LogRetentionControl } from "./LogRetentionControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -130,6 +131,18 @@ export function LoyaltyCentrePanel() {
             </table>
           </div>
         ) : null}
+      </div>
+
+      <div className="glass grid gap-2 rounded-2xl p-5">
+        <h3 className="text-sm font-semibold">Loyalty &amp; Wallet Log Retention / Auto-Clear</h3>
+        <div className="grid gap-2">
+          <LogRetentionControl logKey="loyalty_counter_scans" label="Loyalty Counter QR Scan Log" />
+          <LogRetentionControl logKey="loyalty_notification_log" label="Loyalty Notification Log" />
+          <LogRetentionControl logKey="loyalty_share_events" label="Loyalty Share & Join Events" />
+          <LogRetentionControl logKey="wallet_integration_log" label="Wallet Pass Integration Log" />
+          <LogRetentionControl logKey="geofence_events" label="Geofence Evaluation Log" />
+          <LogRetentionControl logKey="loyalty_automation_executions" label="Loyalty Automation Execution Log" />
+        </div>
       </div>
     </div>
   );

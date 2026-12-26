@@ -329,6 +329,7 @@ export function FootfallGrowthEngine({
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
   const [selectedCampaignIds, setSelectedCampaignIds] = useState<Set<string>>(() => new Set());
   const [showAllCustomers, setShowAllCustomers] = useState(false);
+  const [sendActiveWalletsOnly, setSendActiveWalletsOnly] = useState(true);
   const [sendChannelByCampaign, setSendChannelByCampaign] = useState<
     Record<string, DeliveryChannel>
   >({});
@@ -444,9 +445,30 @@ export function FootfallGrowthEngine({
     [customers],
   );
   const selectableCustomers = useMemo(
-    () => (!showAllCustomers && walletCustomers.length > 0 ? walletCustomers : customers),
+    () => (showAllCustomers ? customers : walletCustomers),
     [customers, walletCustomers, showAllCustomers],
   );
+  const walletFilterBar =
+    customers.length > 0 && (customers.length !== walletCustomers.length || walletCustomers.length === 0) ? (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          Showing <strong>{selectableCustomers.length}</strong>{" "}
+          {showAllCustomers
+            ? `of ${customers.length} CRM contacts`
+            : `active wallet holder(s) of ${customers.length} CRM contacts`}
+          {!showAllCustomers && walletCustomers.length === 0
+            ? " (deleted/frozen/expired wallet contacts hidden)"
+            : ""}
+        </span>
+        <button
+          type="button"
+          className="font-medium text-primary hover:underline"
+          onClick={() => setShowAllCustomers((v) => !v)}
+        >
+          {showAllCustomers ? "Active wallet holders only" : `Show all ${customers.length} contacts`}
+        </button>
+      </div>
+    ) : null;
   const customerLabel = (c: { name: string; phone: string | null; activeWalletCount?: number | undefined }) => {
     const digits = (c.phone ?? "").replace(/\D/g, "");
     const tail = digits.length >= 4 ? ` · ••••${digits.slice(-4)}` : "";
@@ -557,11 +579,31 @@ export function FootfallGrowthEngine({
   }, [branches, zoneForm.branchId, geoSim.branchId, hydrateZoneForBranch, hydrateGeoSimForBranch]);
 
   useEffect(() => {
-    if (!customers.length) return;
-    if (!conForm.customerId) {
-      hydrateConsentForCustomer(customers[0]!.id);
+    const allowedIds = new Set(selectableCustomers.map((c) => c.id));
+    if (selectableCustomers.length === 0) {
+      if (conForm.customerId) {
+        setConForm((prev) => ({ ...prev, customerId: "" }));
+      }
+    } else if (!conForm.customerId || !allowedIds.has(conForm.customerId)) {
+      hydrateConsentForCustomer(selectableCustomers[0]!.id);
     }
-  }, [customers, conForm.customerId, hydrateConsentForCustomer]);
+    if (geoSim.customerId && !allowedIds.has(geoSim.customerId)) {
+      setGeoSim((prev) => ({ ...prev, customerId: "" }));
+    }
+    if (visitForm.customerId && !allowedIds.has(visitForm.customerId)) {
+      setVisitForm((prev) => ({ ...prev, customerId: "" }));
+    }
+    if (pushTargetCustomerId && !allowedIds.has(pushTargetCustomerId)) {
+      setPushTargetCustomerId("");
+    }
+  }, [
+    selectableCustomers,
+    conForm.customerId,
+    geoSim.customerId,
+    visitForm.customerId,
+    pushTargetCustomerId,
+    hydrateConsentForCustomer,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
@@ -1176,23 +1218,33 @@ export function FootfallGrowthEngine({
                   </Button>
                 )}
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2.5 text-xs"
-                disabled={pushBusy}
-                onClick={() =>
-                  void triggerTestWebPush({
-                    title: campForm.offerTitle || campForm.name || "Campaign test",
-                    body: campForm.messageBody || "Test alert to your header bell and Web Push device.",
-                    offer: campForm.offerTitle || campForm.name,
-                    branchId: campForm.branchId || null,
-                  })
-                }
-              >
-                <Bell className="size-3.5" /> Test bell &amp; push
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={sendActiveWalletsOnly}
+                    onChange={(e) => setSendActiveWalletsOnly(e.target.checked)}
+                  />
+                  Active wallet holders only
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={pushBusy}
+                  onClick={() =>
+                    void triggerTestWebPush({
+                      title: campForm.offerTitle || campForm.name || "Campaign test",
+                      body: campForm.messageBody || "Test alert to your header bell and Web Push device.",
+                      offer: campForm.offerTitle || campForm.name,
+                      branchId: campForm.branchId || null,
+                    })
+                  }
+                >
+                  <Bell className="size-3.5" /> Test bell &amp; push
+                </Button>
+              </div>
             </div>
           )}
           <div className="grid gap-2.5">
@@ -1265,7 +1317,12 @@ export function FootfallGrowthEngine({
                           ((c.channels?.[0] as DeliveryChannel | undefined) || "in_app");
                         void run(() =>
                           sendCampFn({
-                            data: { businessId, campaignId: c.id, channel },
+                            data: {
+                              businessId,
+                              campaignId: c.id,
+                              channel,
+                              activeWalletsOnly: sendActiveWalletsOnly,
+                            },
                           }).then(async (r) => {
                             await Promise.all([
                               qc.invalidateQueries({ queryKey: ["notifications"] }),
@@ -1873,6 +1930,7 @@ export function FootfallGrowthEngine({
 
           {branches.length > 0 && (
             <div className="mb-4 grid gap-2 rounded-xl border border-border bg-card p-4 md:grid-cols-5">
+              {walletFilterBar && <div className="md:col-span-5">{walletFilterBar}</div>}
               <select
                 className="h-9 rounded-md border border-border bg-background px-2 text-xs"
                 value={geoSim.branchId || branches[0]?.id || ""}
@@ -2273,6 +2331,7 @@ export function FootfallGrowthEngine({
         >
           {canWrite && (
             <div className="mb-4 grid gap-2 rounded-xl border border-border bg-surface-alt/70 p-4 md:grid-cols-7">
+              {walletFilterBar && <div className="md:col-span-7">{walletFilterBar}</div>}
               <select
                 className="h-9 rounded-md border border-border bg-background px-2 text-xs"
                 value={visitForm.customerId}
@@ -2607,7 +2666,9 @@ export function FootfallGrowthEngine({
                 </div>
               </div>
               {canWrite && (
-                <div className="flex flex-wrap items-end gap-2">
+                <div className="grid gap-2">
+                  {walletFilterBar}
+                  <div className="flex flex-wrap items-end gap-2">
                   {customers.length > 0 && (
                     <div className="grid min-w-[200px] gap-1">
                       <Label className="text-xs">Link device to customer (optional)</Label>
@@ -2652,6 +2713,7 @@ export function FootfallGrowthEngine({
                       <BellOff className="size-3.5" /> Disable here
                     </Button>
                   )}
+                  </div>
                 </div>
               )}
               {!pushTargetCustomerId && (
@@ -2692,32 +2754,23 @@ export function FootfallGrowthEngine({
           >
             {canWrite && customers.length > 0 && (
               <div className="grid gap-3 rounded-xl border border-border bg-surface-alt/70 p-4">
-                {walletCustomers.length > 0 && customers.length > walletCustomers.length && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span>
-                      Showing <strong>{selectableCustomers.length}</strong>{" "}
-                      {showAllCustomers ? `of ${customers.length} CRM contacts` : `active wallet holder(s) of ${customers.length} CRM contacts`}
-                    </span>
-                    <button
-                      type="button"
-                      className="font-medium text-primary hover:underline"
-                      onClick={() => setShowAllCustomers((v) => !v)}
-                    >
-                      {showAllCustomers ? "Show active wallet holders only" : `Show all ${customers.length} contacts`}
-                    </button>
-                  </div>
-                )}
+                {walletFilterBar}
                 <div className="grid gap-2 md:grid-cols-3">
                   <select
                     className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                     value={conForm.customerId || selectableCustomers[0]?.id || ""}
+                    disabled={selectableCustomers.length === 0}
                     onChange={(e) => hydrateConsentForCustomer(e.target.value)}
                   >
-                    {selectableCustomers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {customerLabel(c)}
-                      </option>
-                    ))}
+                    {selectableCustomers.length === 0 ? (
+                      <option value="">No active wallet holders</option>
+                    ) : (
+                      selectableCustomers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {customerLabel(c)}
+                        </option>
+                      ))
+                    )}
                   </select>
                   <Input
                     type="date"

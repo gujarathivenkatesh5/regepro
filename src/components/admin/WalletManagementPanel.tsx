@@ -150,6 +150,11 @@ export function WalletManagementPanel({
       qc.invalidateQueries({ queryKey: ["visit-packs"] }),
       qc.invalidateQueries({ queryKey: ["customer-vouchers"] }),
       qc.invalidateQueries({ queryKey: ["loyalty-accounts"] }),
+      qc.invalidateQueries({ queryKey: ["footfall-engine"] }),
+      qc.invalidateQueries({ queryKey: ["spin-cards"] }),
+      qc.invalidateQueries({ queryKey: ["challenge-cards"] }),
+      qc.invalidateQueries({ queryKey: ["loyalty-gifts"] }),
+      qc.invalidateQueries({ queryKey: ["wallet-cards"] }),
     ]);
   };
 

@@ -8,6 +8,12 @@ import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asUntypedDb, type JsonValue } from "./untyped-db";
 import { readAllPages } from "./complete-read";
+import {
+  computeActiveWalletCounts,
+  type WalletCardRef,
+  type WalletPhoneRef,
+  type WalletStatusRef,
+} from "./active-wallet-holders";
 
 export interface FootfallBranchRow {
   id: string;
@@ -464,30 +470,69 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         .eq("business_id", data.businessId)
         .eq("active", true)
         .limit(500),
-      db.from<{ customer_id: string | null }>("loyalty_cards").select("customer_id").eq("business_id", data.businessId).limit(2000),
-      db.from<{ customer_id: string | null; status: string }>("loyalty_visit_packs").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
-      db.from<{ customer_id: string | null; status: string }>("customer_vouchers").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
-      db.from<{ customer_id: string | null; status: string }>("loyalty_accounts").select("customer_id, status").eq("business_id", data.businessId).limit(2000),
-      db.from<{ phone_key: string }>("loyalty_spin_cards").select("phone_key").eq("business_id", data.businessId).limit(2000),
-      db.from<{ phone_key: string }>("loyalty_challenge_cards").select("phone_key").eq("business_id", data.businessId).limit(2000),
+      readAllPages<WalletCardRef>((from, to) =>
+        db
+          .from<WalletCardRef>("loyalty_cards")
+          .select("customer_id, frozen_at")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<WalletStatusRef>((from, to) =>
+        db
+          .from<WalletStatusRef>("loyalty_visit_packs")
+          .select("customer_id, status, frozen_at, expires_at")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<WalletStatusRef>((from, to) =>
+        db
+          .from<WalletStatusRef>("customer_vouchers")
+          .select("customer_id, status, frozen_at, expires_at")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<WalletStatusRef>((from, to) =>
+        db
+          .from<WalletStatusRef>("loyalty_accounts")
+          .select("customer_id, status, frozen_at, expires_at")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<WalletPhoneRef>((from, to) =>
+        db
+          .from<WalletPhoneRef>("loyalty_spin_cards")
+          .select("phone_key, frozen")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
+      readAllPages<WalletPhoneRef>((from, to) =>
+        db
+          .from<WalletPhoneRef>("loyalty_challenge_cards")
+          .select("phone_key, frozen")
+          .eq("business_id", data.businessId)
+          .order("id")
+          .range(from, to),
+      ),
     ]);
 
-    const walletCountByCust = new Map<string, number>();
-    const bumpCust = (cid: string | null) => {
-      if (!cid) return;
-      walletCountByCust.set(cid, (walletCountByCust.get(cid) ?? 0) + 1);
-    };
-    for (const r of wCardsRes.data ?? []) bumpCust(r.customer_id);
-    for (const r of wPacksRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
-    for (const r of wVchRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
-    for (const r of wAccRes.data ?? []) if (r.status === "active") bumpCust(r.customer_id);
-    const activePhoneKeys = new Set<string>();
-    for (const r of wSpinRes.data ?? []) if (r.phone_key) activePhoneKeys.add(r.phone_key.replace(/\D/g, "").slice(-10));
-    for (const r of wChalRes.data ?? []) if (r.phone_key) activePhoneKeys.add(r.phone_key.replace(/\D/g, "").slice(-10));
-    const customersWithWallet = customers.map((c) => {
-      const pk = (c.phone ?? "").replace(/\D/g, "").slice(-10);
-      const count = (walletCountByCust.get(c.id) ?? 0) + (pk.length >= 8 && activePhoneKeys.has(pk) ? 1 : 0);
-      return { ...c, hasActiveWallet: count > 0, activeWalletCount: count };
+    const {
+      customersWithWallet,
+      activeWalletCustomerIds,
+      activeWalletHolderCount,
+      orphanedContactCount,
+    } = computeActiveWalletCounts({
+      customers,
+      cards: wCardsRes,
+      packs: wPacksRes,
+      vouchers: wVchRes,
+      accounts: wAccRes,
+      spinCards: wSpinRes,
+      challengeCards: wChalRes,
     });
 
     const campaigns = campaignsRes.data ?? [];
@@ -575,7 +620,9 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
     const activePushSubscriptions = pushSubs.length;
     const linkedCustomerSubs = pushSubs.filter((s) => Boolean(s.customer_id)).length;
     const ownerDeviceSubs = activePushSubscriptions - linkedCustomerSubs;
-    const consentedPushCustomers = consents.filter((c) => c.promo_push && !c.opted_out_at).length;
+    const consentedPushCustomers = consents.filter(
+      (c) => c.promo_push && !c.opted_out_at && activeWalletCustomerIds.has(c.customer_id),
+    ).length;
     return {
       branches,
       zones: zonesRes.data ?? [],
@@ -598,7 +645,10 @@ export const getFootfallWorkspace = createServerFn({ method: "POST" })
         consentedPushCustomers,
       },
       metrics: {
-        totalMembers: customers.length,
+        totalMembers: activeWalletHolderCount,
+        activeWalletHolders: activeWalletHolderCount,
+        orphanedContacts: orphanedContactCount,
+        totalCrmContacts: customers.length,
         verifiedVisits: visits.length,
         attributedVisits,
         visitsLast7d,
@@ -2019,6 +2069,7 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
         businessId: bizId,
         campaignId: uuid,
         channel: z.enum(["in_app", "email", "web_push", "sms", "whatsapp"]),
+        activeWalletsOnly: z.boolean().optional(),
       })
       .parse(d),
   )
@@ -2065,6 +2116,38 @@ export const sendCampaignNotification = createServerFn({ method: "POST" })
 
     // Optional segment filtering using matchesSegment
     let targetCustomers = allCustomers;
+    if (data.activeWalletsOnly) {
+      const [wCards, wPacks, wVch, wAcc, wSpin, wChal] = await Promise.all([
+        readAllPages<WalletCardRef>((from, to) =>
+          db.from<WalletCardRef>("loyalty_cards").select("customer_id, frozen_at").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+        readAllPages<WalletStatusRef>((from, to) =>
+          db.from<WalletStatusRef>("loyalty_visit_packs").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+        readAllPages<WalletStatusRef>((from, to) =>
+          db.from<WalletStatusRef>("customer_vouchers").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+        readAllPages<WalletStatusRef>((from, to) =>
+          db.from<WalletStatusRef>("loyalty_accounts").select("customer_id, status, frozen_at, expires_at").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+        readAllPages<WalletPhoneRef>((from, to) =>
+          db.from<WalletPhoneRef>("loyalty_spin_cards").select("phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+        readAllPages<WalletPhoneRef>((from, to) =>
+          db.from<WalletPhoneRef>("loyalty_challenge_cards").select("phone_key, frozen").eq("business_id", data.businessId).order("id").range(from, to),
+        ),
+      ]);
+      const { activeWalletCustomerIds } = computeActiveWalletCounts({
+        customers: allCustomers,
+        cards: wCards,
+        packs: wPacks,
+        vouchers: wVch,
+        accounts: wAcc,
+        spinCards: wSpin,
+        challengeCards: wChal,
+      });
+      targetCustomers = allCustomers.filter((c) => activeWalletCustomerIds.has(c.id));
+    }
     if (camp.segment_id) {
       const [segRes, allVisits] = await Promise.all([
         db

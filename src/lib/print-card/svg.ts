@@ -39,6 +39,31 @@ export function qrMatrix(url: string) {
 /** The contactless "tap" symbol in a 24 × 24 box (stroked). */
 export const NFC_ICON_PATH = "M6 9.5a3.5 3.5 0 0 1 0 5M9.5 7a7 7 0 0 1 0 10M13 4.5a10.5 10.5 0 0 1 0 15M16.5 2a14 14 0 0 1 0 20";
 
+/** Neural brain emblem in a 24 × 24 box: sculpted left hemisphere + right neural circuit traces with ring nodes. */
+export const AI_BRAIN_PATH =
+  // Left hemisphere outer contour (rounded top, temporal curve, lower lobe)
+  "M12 4.2a3 3 0 0 0-5.4-.4 3.4 3.4 0 0 0-2.6 4.1 3.7 3.7 0 0 0-.4 5.7 3.4 3.4 0 0 0 2.5 5.4 3 3 0 0 0 5.9.8V4.2Z" +
+  // Left internal brain folds (sulci)
+  "M9.2 8.2c-1.3.2-2.2 1.1-2.2 2.2M6.2 13.8c1.1-.4 2.1-.2 2.9.6M9.4 17.6c-.8.4-1.7.4-2.5 0" +
+  // Right neural circuit traces ending cleanly at open ring node edges
+  "M12 6.8h3.4l2.1-1.9" +
+  "M12 10.6h6.4" +
+  "M12 14.3h3.4l2.1 1.7" +
+  "M12 17.9h2.2l1.2 1.8" +
+  // Vertical neural bus connecting top & lower traces
+  "M15.4 6.8v7.5";
+export const AI_BRAIN_NODES: [number, number, number][] = [
+  [18.8, 3.8, 1.45],
+  [20.0, 10.6, 1.45],
+  [18.8, 17.1, 1.45],
+  [16.3, 21.0, 1.45],
+];
+export const AI_BRAIN_DOTS: [number, number, number][] = [
+  [15.4, 6.8, 0.95],
+  [15.4, 14.3, 0.95],
+  [12.0, 10.6, 0.95],
+];
+
 export type TextLayout = { lines: string[]; sizePt: number; lineMm: number };
 
 /** Text width including letter spacing (em × font size between letters). */
@@ -145,6 +170,13 @@ function renderElementBody(el: CardElement, ctx: ElCtx): string {
     case "nfc": {
       const s = el.w / 24;
       return `<g transform="translate(${el.x} ${el.y}) scale(${s})"><path d="${NFC_ICON_PATH}" fill="none" stroke="${esc(el.color || "#000")}" stroke-width="2" stroke-linecap="round"/></g>`;
+    }
+    case "ai_brain": {
+      const s = el.w / 24;
+      const col = esc(el.color || "#000");
+      const rings = AI_BRAIN_NODES.map(([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col}" stroke-width="1.35"/>`).join("");
+      const dots = AI_BRAIN_DOTS.map(([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`).join("");
+      return `<g transform="translate(${el.x} ${el.y}) scale(${s})"><path d="${AI_BRAIN_PATH}" fill="none" stroke="${col}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>${rings}${dots}</g>`;
     }
     case "nfc_zone": {
       if (!ctx.guides) return "";

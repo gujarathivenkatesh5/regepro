@@ -59,7 +59,7 @@ export function CardCanvas(p: Props) {
     const dy = (e.clientY - d.sy) * d.scale;
     if (Math.abs(dx) + Math.abs(dy) < 0.05) return;
     d.moved = true;
-    const square = d.el.type === "qr" || d.el.type === "nfc" || d.el.type === "nfc_zone";
+    const square = d.el.type === "qr" || d.el.type === "nfc" || d.el.type === "ai_brain" || d.el.type === "nfc_zone";
     const next =
       d.mode === "move"
         ? snapMove({ ...d.el, x: d.el.x + dx, y: d.el.y + dy }, p.w, p.h, !!p.snap)

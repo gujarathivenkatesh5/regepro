@@ -215,6 +215,26 @@ describe("official template copies", () => {
   });
 });
 
+describe("AI neural brain badge on templates", () => {
+  it("adds an ai_brain icon and unbracketed AI label to every non-blank template (landscape & portrait)", async () => {
+    const { TEMPLATE_KEYS, buildTemplate } = await import("@/lib/print-card/templates");
+    for (const key of TEMPLATE_KEYS) {
+      const land = buildTemplate(key, 85.6, 53.98, { doubleSided: true });
+      const port = buildTemplate(key, 53.98, 85.6, { doubleSided: true });
+      if (key === "blank") {
+        expect(land.front.elements.some((e) => e.type === "ai_brain")).toBe(false);
+        continue;
+      }
+      for (const d of [land, port]) {
+        for (const side of [d.front, d.back]) {
+          expect(side.elements.some((e) => e.type === "ai_brain")).toBe(true);
+          expect(side.elements.find((e) => e.name === "AI label")?.text).toBe("AI");
+        }
+      }
+    }
+  });
+});
+
 describe("review poster text colours", () => {
   it("uses the owner's colour per text and otherwise the defaults (CTA follows the main colour)", async () => {
     const { posterTextColor } = await import("@/lib/poster");

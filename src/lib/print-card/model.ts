@@ -71,7 +71,7 @@ export const FONTS: { key: FontKey; label: string; css: string }[] = [
   { key: "mono", label: "Mono (Courier)", css: "'Courier New', Courier, monospace" },
 ];
 
-export type ElementType = "text" | "qr" | "nfc" | "image" | "shape" | "nfc_zone" | "platform";
+export type ElementType = "text" | "qr" | "nfc" | "ai_brain" | "image" | "shape" | "nfc_zone" | "platform";
 
 export type CardElement = {
   id: string;
@@ -512,7 +512,7 @@ export function keepInside(el: CardElement, cardW: number, cardH: number, safeMm
   const maxH = cardH - safeMm * 2;
   let w = clamp(el.w, minW, maxW);
   let h = clamp(el.h, el.type === "shape" && el.shape === "line" ? 0 : 2, maxH);
-  if (el.type === "qr" || el.type === "nfc" || el.type === "nfc_zone") {
+  if (el.type === "qr" || el.type === "nfc" || el.type === "ai_brain" || el.type === "nfc_zone") {
     const s = Math.min(w, h, maxW, maxH);
     w = s;
     h = s;
@@ -534,7 +534,7 @@ export function rescaleDesign(design: CardDesign, from: { w: number; h: number }
   const side = (sd: CardSide): CardSide => ({
     ...sd,
     elements: sd.elements.map((el) => {
-      const square = el.type === "qr" || el.type === "nfc" || el.type === "nfc_zone";
+      const square = el.type === "qr" || el.type === "nfc" || el.type === "ai_brain" || el.type === "nfc_zone";
       const w = square ? el.w * s : el.w * sx;
       const h = square ? el.h * s : el.h * sy;
       const cx = (el.x + el.w / 2) * sx;

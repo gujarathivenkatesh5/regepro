@@ -3,7 +3,7 @@
 import { LineCapStyle, PDFDocument, StandardFonts, cmyk, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, setGraphicsState, type PDFFont, type PDFPage, type Color } from "pdf-lib";
 import jsQR from "jsqr";
 import { type CardData, type CardDesign, type CardElement, type CardSide, FONTS, MM_PER_PT, PRINT_DPI, PT_PER_MM, hexToCmyk, hexToRgb, mmToPx, normaliseUrl } from "./model";
-import { type Measure, type ResolvedImage, type Urls, NFC_ICON_PATH, cropMarkLines, elementTransform, elementUrl, imageSrc, layoutText, pageBox, qrMatrix, renderElementSvg, renderSideSvg, resolvedText, shadowOffset, textBaselines } from "./svg";
+import { type Measure, type ResolvedImage, type Urls, AI_BRAIN_DOTS, AI_BRAIN_NODES, AI_BRAIN_PATH, NFC_ICON_PATH, cropMarkLines, elementTransform, elementUrl, imageSrc, layoutText, pageBox, qrMatrix, renderElementSvg, renderSideSvg, resolvedText, shadowOffset, textBaselines } from "./svg";
 import { assetUrl, isAssetSrc } from "./assets";
 import { rasterDpi } from "./units";
 
@@ -397,6 +397,16 @@ async function drawPdfElement(
       page.drawSvgPath(m.path, { x: X(el.x), y: Y(el.y), scale: P(unit), color: colour(el.qrColor || "#000000") });
     } else if (el.type === "nfc") {
       page.drawSvgPath(NFC_ICON_PATH, { x: X(el.x), y: Y(el.y), scale: P(el.w / 24), borderColor: colour(el.color || "#000000"), borderWidth: 2, borderLineCap: LineCapStyle.Round });
+    } else if (el.type === "ai_brain") {
+      const col = colour(el.color || "#000000");
+      const scale = P(el.w / 24);
+      page.drawSvgPath(AI_BRAIN_PATH, { x: X(el.x), y: Y(el.y), scale, borderColor: col, borderWidth: Math.max(0.45, scale * 1.45), borderLineCap: LineCapStyle.Round });
+      for (const [cx, cy, r] of AI_BRAIN_NODES) {
+        page.drawCircle({ x: X(el.x + (cx / 24) * el.w), y: Y(el.y + (cy / 24) * el.h), size: P((r / 24) * el.w), borderColor: col, borderWidth: Math.max(0.4, scale * 1.35) });
+      }
+      for (const [cx, cy, r] of AI_BRAIN_DOTS) {
+        page.drawCircle({ x: X(el.x + (cx / 24) * el.w), y: Y(el.y + (cy / 24) * el.h), size: P((r / 24) * el.w), color: col });
+      }
     } else if (el.type === "image") {
       const src = imageSrc(el, card.data);
       const img = images[src];

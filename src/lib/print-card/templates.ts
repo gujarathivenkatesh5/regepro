@@ -54,6 +54,23 @@ function text(name: string, t: string, x: number, y: number, w: number, h: numbe
   return { ...el, role: el.role ?? textRole(el), defaultColor: el.color ?? s.text };
 }
 
+/** Compact pill emblem combining the neural brain icon and bold "AI" label in the template's accent colour. */
+function aiPill(x: number, y: number, w: number, h: number, s: Style): CardElement[] {
+  const iconSize = h * 0.78;
+  const iconX = x + h * 0.28;
+  const iconY = y + (h - iconSize) / 2;
+  const textX = iconX + iconSize + h * 0.02;
+  const textW = x + w - textX - h * 0.26;
+  const fontSize = h * 1.32;
+  const sizeMm = fontSize * (25.4 / 72);
+  const textY = y + h / 2 - sizeMm * 0.44;
+  return [
+    { id: newId(), type: "shape", name: "AI badge", shape: "rect", x, y, w, h, fill: "", stroke: s.accent, strokeWidth: 0.32, radius: h / 2 },
+    { id: newId(), type: "ai_brain", name: "AI neural brain", x: iconX, y: iconY, w: iconSize, h: iconSize, color: s.accent },
+    text("AI label", "AI", textX, textY, Math.max(2, textW), Math.max(2, sizeMm * 1.15), fontSize, s, { color: s.accent, bold: true, align: "center", role: "other" }),
+  ];
+}
+
 function decor(s: Style, w: number, h: number, bleed: number): CardElement[] {
   const shape = (name: string, x: number, y: number, ew: number, eh: number, fill: string, extra: Partial<CardElement> = {}): CardElement => ({
     id: newId(), type: "shape", name, shape: "rect", x, y, w: ew, h: eh, fill, bleed: true, locked: false, ...extra,
@@ -65,7 +82,7 @@ function decor(s: Style, w: number, h: number, bleed: number): CardElement[] {
       return [
         shape("Top executive band", -bleed, -bleed, w + bleed * 2, 3.2 + bleed, s.text),
         shape("Gold accent rule", -bleed, 3.2, w + bleed * 2, 0.85, "#C9A24B"),
-        { id: newId(), type: "shape", name: "Corporate border", shape: "rect", x: 1.8, y: 5.5, w: w - 3.6, h: h - 9.2, fill: "", stroke: "#cbd5e1", strokeWidth: 0.28, radius: 1.2, bleed: true },
+        { id: newId(), type: "shape", name: "Corporate border", shape: "rect", x: 1.8, y: 4.9, w: w - 3.6, h: h - 8.2, fill: "", stroke: "#cbd5e1", strokeWidth: 0.28, radius: 1.2, bleed: true },
         shape("Bottom executive band", -bleed, h - 2.2, w + bleed * 2, 2.2 + bleed, s.text),
       ];
     case "stripe":
@@ -122,6 +139,7 @@ function buildTemplateAt(key: TemplateKey, w: number, h: number, opts: { doubleS
     const colW = qx - inner - 3;
     front.push(
       { id: newId(), type: "image", name: "Logo", src: "{{logo}}", x: inner, y: inner, w: Math.min(16, colW), h: 10 },
+      ...aiPill(Math.max(inner + 17, qx - 3 - 12.8), inner + 2.6, 12.8, 6, s),
       text("Business name", "{{business_name}}", inner, inner + 11, colW, 8, 10, s, { bold: true }),
       ...(s.staff
         ? [text("Staff name", "{{staff_name}}", inner, inner + 19, colW, 6, 8, s, { color: s.accent, bold: true }), text("Department", "{{department}}", inner, inner + 25, colW, 5, 6, s, { color: s.muted })]
@@ -132,6 +150,7 @@ function buildTemplateAt(key: TemplateKey, w: number, h: number, opts: { doubleS
     );
     const zone = Math.min(25, h - inner * 2 - 6);
     back.push(
+      ...aiPill(inner + (zone - 12.8) / 2, inner + 2.6, 12.8, 6, s),
       { id: newId(), type: "nfc_zone", name: "NFC chip location", x: inner, y: (h - zone) / 2, w: zone, h: zone },
       { id: newId(), type: "nfc", name: "NFC tap icon", x: inner + zone / 2 - 5, y: (h - 10) / 2, w: 10, h: 10, color: s.accent },
       text("Tap text", "TAP YOUR PHONE HERE", inner + zone + 4, inner + 2, w - zone - inner * 2 - 4, 6, 7.5, s, { bold: true, color: s.accent }),
@@ -144,6 +163,7 @@ function buildTemplateAt(key: TemplateKey, w: number, h: number, opts: { doubleS
     const qr = Math.min(colW * 0.78, h * 0.42);
     front.push(
       { id: newId(), type: "image", name: "Logo", src: "{{logo}}", x: (w - 14) / 2, y: inner, w: 14, h: 10 },
+      ...aiPill(w - inner - 11.8, inner + 2.2, 11.8, 5.4, s),
       text("Business name", "{{business_name}}", inner, inner + 11, colW, 7, 9, s, { bold: true, align: "center" }),
       ...(s.staff ? [text("Staff name", "{{staff_name}}", inner, inner + 18, colW, 5, 7.5, s, { align: "center", color: s.accent, bold: true })] : []),
       { id: newId(), type: "qr", name: "QR code", qrSource: "primary", x: (w - qr) / 2, y: inner + 25, w: qr, h: qr, qrColor: s.qr, qrBg: s.qrBg },
@@ -156,6 +176,7 @@ function buildTemplateAt(key: TemplateKey, w: number, h: number, opts: { doubleS
       { id: newId(), type: "nfc", name: "NFC tap icon", x: (w - 10) / 2, y: inner + 4 + zone / 2 - 5, w: 10, h: 10, color: s.accent },
       text("Tap text", "TAP YOUR PHONE HERE", inner, inner + zone + 7, colW, 6, 7.5, s, { bold: true, align: "center", color: s.accent }),
       text("Contact details", "{{website}}\n{{phone}}\n{{email}}", inner, inner + zone + 15, colW, 14, 6.5, s, { align: "center", color: s.muted, lineHeight: 1.35 }),
+      ...aiPill((w - 12.8) / 2, inner + zone + 31.3, 12.8, 6, s),
       text("Brand tagline", "{{business_name}}", inner, h - inner - 13, colW, 5, 7, s, { align: "center", bold: true }),
     );
   }

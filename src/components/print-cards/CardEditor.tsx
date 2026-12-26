@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowLeft, ArrowUp,
-  CheckCircle2, Copy, Download, Eye, EyeOff, Image as ImageIcon, Loader2, Lock, Nfc, Palette, QrCode,
+  BrainCircuit, CheckCircle2, Copy, Download, Eye, EyeOff, Image as ImageIcon, Loader2, Lock, Nfc, Palette, QrCode,
   Redo2, RefreshCw, RotateCw, Save, ScanLine, Shapes, Sparkles, Trash2, Type, Undo2, Unlock, Wand2, RectangleHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -198,15 +198,16 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
     const k = Math.max(1, Math.max(s.w, s.h) / 95);
     const chip = type === "nfc_zone" ? 1 : k; // the NFC chip location is a physical chip size
     const w0 = (type === "text" ? 30 : 16) * (type === "nfc_zone" ? 1 : k);
-    const h0 = (type === "text" ? 6 : type === "qr" || type === "nfc" || type === "nfc_zone" ? 16 : 10) * chip;
+    const h0 = (type === "text" ? 6 : type === "qr" || type === "nfc" || type === "ai_brain" || type === "nfc_zone" ? 16 : 10) * chip;
     const scaled: Partial<CardElement> = {};
     for (const [key, v] of Object.entries(extra)) (scaled as Record<string, unknown>)[key] = typeof v === "number" && ["w", "h", "size", "radius"].includes(key) ? v * k : v;
     const base: CardElement = {
-      id: newId(), type, name: type === "text" ? "Text" : type === "qr" ? "Second QR" : type === "nfc" ? "NFC tap icon" : type === "nfc_zone" ? "NFC chip location" : type === "image" ? "Image" : "Shape",
+      id: newId(), type, name: type === "text" ? "Text" : type === "qr" ? "Second QR" : type === "nfc" ? "NFC tap icon" : type === "ai_brain" ? "AI neural brain" : type === "nfc_zone" ? "NFC chip location" : type === "image" ? "Image" : "Shape",
       x: s.w / 2 - w0 / 2, y: s.h / 2 - h0 / 2, w: w0, h: h0,
       ...(type === "text" ? { text: "Your text", size: 8 * k, font: "sans" as const, color: "#111827", defaultColor: "#111827", role: "other" as const, align: "left" as const } : {}),
       ...(type === "qr" ? { qrSource: "secondary" as const, qrColor: "#000000", qrBg: "#ffffff" } : {}),
       ...(type === "nfc" ? { color: "#111827", w: 8 * k, h: 8 * k } : {}),
+      ...(type === "ai_brain" ? { color: "#1C2AC8", w: 8 * k, h: 8 * k } : {}),
       ...(type === "shape" ? { shape: "rect" as const, fill: "#e5e7eb" } : {}),
       ...scaled,
     };
@@ -509,6 +510,7 @@ export function CardEditor({ business, sources, templates, initial, onClose, off
                 <Button size="sm" variant="glass" onClick={() => addElement("image", { src: "{{logo}}", name: "Logo" })} disabled={!business.logo_url}><ImageIcon /> Logo</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("shape")}><Shapes /> Shape</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("nfc")}><Nfc /> NFC icon</Button>
+                <Button size="sm" variant="glass" onClick={() => addElement("ai_brain")}><BrainCircuit /> AI brain</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("nfc_zone")}>Chip location</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("qr", { qrSource: "primary", name: "QR code" })}><QrCode /> QR</Button>
                 <Button size="sm" variant="glass" onClick={() => addElement("qr")}><QrCode /> Second QR</Button>
@@ -692,8 +694,8 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload,
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Num label="X mm" value={el.x} onChange={(v) => set({ x: v })} />
         <Num label="Y mm" value={el.y} onChange={(v) => set({ y: v })} />
-        <Num label="W mm" value={el.w} onChange={(v) => set(el.type === "qr" || el.type === "nfc" || el.type === "nfc_zone" ? { w: v, h: v } : { w: v })} />
-        <Num label="H mm" value={el.h} onChange={(v) => set(el.type === "qr" || el.type === "nfc" || el.type === "nfc_zone" ? { w: v, h: v } : { h: v })} />
+        <Num label="W mm" value={el.w} onChange={(v) => set(el.type === "qr" || el.type === "nfc" || el.type === "ai_brain" || el.type === "nfc_zone" ? { w: v, h: v } : { w: v })} />
+        <Num label="H mm" value={el.h} onChange={(v) => set(el.type === "qr" || el.type === "nfc" || el.type === "ai_brain" || el.type === "nfc_zone" ? { w: v, h: v } : { h: v })} />
       </div>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Align on the design">
         {alignButtons.map((b) => <Button key={b.key} size="icon" variant="ghost" className="size-8" aria-label={b.label} title={b.label} disabled={el.locked} onClick={() => onAlign(b.key)}>{b.icon}</Button>)}
@@ -738,7 +740,7 @@ function ElementEditor({ el, onChange, onDelete, onDuplicate, onAlign, onUpload,
           <p className="col-span-2 text-xs text-muted-foreground">The QR always keeps its 4-module quiet zone and stays square.</p>
         </div>
       )}
-      {el.type === "nfc" && <div className="grid gap-1"><Label className="text-xs">Icon colour</Label><Input type="color" className="h-9 p-1" value={el.color ?? "#000000"} onChange={(e) => set({ color: e.target.value })} /></div>}
+      {(el.type === "nfc" || el.type === "ai_brain") && <div className="grid gap-1"><Label className="text-xs">Icon colour</Label><Input type="color" className="h-9 p-1" value={el.color ?? "#000000"} onChange={(e) => set({ color: e.target.value })} /></div>}
       {el.type === "image" && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="glass" disabled={!hasLogo} onClick={() => set({ src: "{{logo}}" })}>Use business logo</Button>

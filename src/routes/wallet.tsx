@@ -19,6 +19,7 @@ import {
   Stamp,
   Ticket,
   Trash2,
+  UserRound,
   Wallet,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -50,7 +51,18 @@ import { getCustomerVoucher, getVisitPack } from "@/lib/loyalty-public.functions
 import { getLoyaltyAccount } from "@/lib/loyalty-accounts.functions";
 import { remainingVisits } from "@/lib/visit-packs";
 import { CARD_EVENT_LABEL as KIND_LABEL } from "@/lib/wallet-admin";
-import { walletSignInWithMobile, walletSignUpWithMobile } from "@/lib/wallet-auth.functions";
+import {
+  walletGetProfile,
+  walletSignInWithMobile,
+  walletSignUpWithMobile,
+  walletUpdateProfile,
+} from "@/lib/wallet-auth.functions";
+import {
+  buildWalletMetadata,
+  isValidOptionalDob,
+  isValidOptionalEmail,
+  todayIsoDate,
+} from "@/lib/wallet-profile";
 import {
   extractPassCodeAndKind,
   filterWalletCards,
@@ -96,6 +108,8 @@ type WalletCard = {
   frozen?: boolean;
   history: { kind: string; amount: number; note: string; at: string }[];
 };
+
+const PENDING_WALLET_PROFILE_KEY = "rgp-pending-wallet-profile";
 
 const PASS_KIND_LABEL: Record<SavedPassEntry["kind"], string> = {
   pack: "Visit pack",
@@ -144,6 +158,7 @@ function WalletAuthPanel({
 }) {
   const signInMobile = useServerFn(walletSignInWithMobile);
   const signUpMobile = useServerFn(walletSignUpWithMobile);
+  const updateProfileFn = useServerFn(walletUpdateProfile);
   const [recentAccounts, setRecentAccounts] = useState<RecentWalletAccount[]>(() =>
     readRecentWalletAccounts(),
   );
@@ -151,11 +166,13 @@ function WalletAuthPanel({
     initialAccount?.type ?? (startWithCode ? "email" : "mobile"),
   );
   const [mobileMode, setMobileMode] = useState<"signin" | "signup">("signin");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup">("signin");
   const [countryIso, setCountryIso] = useState(initialAccount?.countryIso ?? "IN");
   const [mobile, setMobile] = useState(
     initialAccount?.type === "mobile" ? initialAccount.identifier : "",
   );
   const [name, setName] = useState("");
+  const [dob, setDob] = useState("");
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState(
     initialAccount?.type === "email" ? initialAccount.identifier : "",
@@ -166,6 +183,7 @@ function WalletAuthPanel({
   const [otp, setOtp] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const selectedDial = ALL_COUNTRY_OPTIONS.find((c) => c.iso === countryIso)?.dialCode ?? "91";
+  const maxDob = todayIsoDate();
 
   useEffect(() => {
     if (!initialAccount) return;
@@ -209,14 +227,60 @@ function WalletAuthPanel({
   }
 
   async function sendEmailOtp() {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    const cleanEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       toast.error("Please enter a valid email address");
       return;
     }
+    if (emailMode === "signup") {
+      if (mobile.trim()) {
+        const normalized = normalizeMobileWithDialCode(mobile, selectedDial);
+        if (!isValidWalletMobile(normalized)) {
+          toast.error("Please enter a valid mobile number or leave it blank");
+          return;
+        }
+      }
+      if (!isValidOptionalDob(dob, maxDob)) {
+        toast.error("Please enter a valid date of birth (not in the future) or leave it blank");
+        return;
+      }
+    }
+    const mobileNormalized =
+      emailMode === "signup" && mobile.trim()
+        ? normalizeMobileWithDialCode(mobile, selectedDial)
+        : "";
+    const meta =
+      emailMode === "signup"
+        ? buildWalletMetadata({
+            name,
+            mobileWithPlus: mobileNormalized ? `+${mobileNormalized}` : "",
+            dob,
+          })
+        : {};
+    if (emailMode === "signup" && (name.trim() || mobile.trim() || dob.trim())) {
+      try {
+        window.sessionStorage.setItem(
+          PENDING_WALLET_PROFILE_KEY,
+          JSON.stringify({
+            email: cleanEmail.toLowerCase(),
+            name: name.trim(),
+            mobile: mobile.trim(),
+            dialCode: selectedDial,
+            dob: dob.trim(),
+          }),
+        );
+      } catch {
+        /* sessionStorage unavailable */
+      }
+    }
     setBusy(true);
     const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: back(), shouldCreateUser: true },
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: back(),
+        shouldCreateUser: true,
+        ...(Object.keys(meta).length > 0 ? { data: meta } : {}),
+      },
     });
     setBusy(false);
     if (error) {
@@ -260,6 +324,22 @@ function WalletAuthPanel({
       toast.error("That code is invalid or expired. Check your latest email or resend it.");
       return;
     }
+    if (emailMode === "signup" && (name.trim() || mobile.trim() || dob.trim())) {
+      await updateProfileFn({
+        data: {
+          name: name.trim(),
+          email: email.trim(),
+          mobile: mobile.trim(),
+          dialCode: selectedDial,
+          dob: dob.trim(),
+        },
+      }).catch(() => undefined);
+      try {
+        window.sessionStorage.removeItem(PENDING_WALLET_PROFILE_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
     setRecentAccounts(rememberWalletAccount({ type: "email", identifier: email.trim() }));
     toast.success("Switched wallet");
     onSignedIn?.();
@@ -272,9 +352,19 @@ function WalletAuthPanel({
       toast.error("Please enter a valid mobile number");
       return;
     }
-    if (mobileMode === "signup" && !passwordStrongEnough(password)) {
-      toast.error("Use at least 8 characters with a letter and a number");
-      return;
+    if (mobileMode === "signup") {
+      if (!passwordStrongEnough(password)) {
+        toast.error("Use at least 8 characters with a letter and a number");
+        return;
+      }
+      if (!isValidOptionalEmail(email)) {
+        toast.error("Please enter a valid email address or leave it blank");
+        return;
+      }
+      if (!isValidOptionalDob(dob, maxDob)) {
+        toast.error("Please enter a valid date of birth (not in the future) or leave it blank");
+        return;
+      }
     }
     if (!password) {
       toast.error("Enter your password");
@@ -284,7 +374,16 @@ function WalletAuthPanel({
     try {
       const tokens =
         mobileMode === "signup"
-          ? await signUpMobile({ data: { mobile, dialCode: selectedDial, password, name: name.trim() } })
+          ? await signUpMobile({
+              data: {
+                mobile,
+                dialCode: selectedDial,
+                password,
+                name: name.trim(),
+                email: email.trim(),
+                dob: dob.trim(),
+              },
+            })
           : await signInMobile({ data: { mobile, dialCode: selectedDial, password } });
       const { error } = await supabase.auth.setSession(tokens);
       if (error) throw error;
@@ -399,16 +498,45 @@ function WalletAuthPanel({
             </Button>
           </div>
           {mobileMode === "signup" && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="w-name">Your name (optional)</Label>
-              <Input
-                id="w-name"
-                autoComplete="name"
-                maxLength={120}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="w-name">Your name (optional)</Label>
+                <Input
+                  id="w-name"
+                  autoComplete="name"
+                  maxLength={120}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-2.5">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="w-signup-email">Email (optional)</Label>
+                  <Input
+                    id="w-signup-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    maxLength={255}
+                    className="h-9 py-0 leading-normal"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="w-signup-dob">Date of birth (optional)</Label>
+                  <Input
+                    id="w-signup-dob"
+                    type="date"
+                    max={maxDob}
+                    autoComplete="bday"
+                    className="h-9 py-0 leading-normal"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                  />
+                </div>
+              </div>
+            </>
           )}
           <div className="grid gap-1.5">
             <Label htmlFor="w-mobile">Mobile number</Label>
@@ -551,6 +679,38 @@ function WalletAuthPanel({
         </form>
       ) : (
         <form onSubmit={submitEmail} className="grid gap-3.5 rounded-xl border border-border bg-card p-4 text-left sm:p-5">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-alt p-1">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 whitespace-nowrap"
+              variant={emailMode === "signin" ? "secondary" : "ghost"}
+              onClick={() => setEmailMode("signin")}
+            >
+              Sign in
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 whitespace-nowrap"
+              variant={emailMode === "signup" ? "secondary" : "ghost"}
+              onClick={() => setEmailMode("signup")}
+            >
+              Create wallet
+            </Button>
+          </div>
+          {emailMode === "signup" && (
+            <div className="grid gap-1.5">
+              <Label htmlFor="w-email-name">Your name (optional)</Label>
+              <Input
+                id="w-email-name"
+                autoComplete="name"
+                maxLength={120}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+          )}
           <div className="grid gap-1.5">
             <Label htmlFor="w-email">Email</Label>
             <Input
@@ -562,6 +722,55 @@ function WalletAuthPanel({
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
+          {emailMode === "signup" && (
+            <>
+              <div className="grid gap-1.5">
+                <Label htmlFor="w-email-mobile">Mobile number (optional)</Label>
+                <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+                  <div className="relative">
+                    <select
+                      aria-label="Country dial code"
+                      className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-7 text-base leading-normal text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 md:text-sm"
+                      value={countryIso}
+                      onChange={(e) => setCountryIso(e.target.value)}
+                    >
+                      {ALL_COUNTRY_OPTIONS.map((c) => (
+                        <option key={c.iso} value={c.iso}>
+                          {c.iso} (+{c.dialCode})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden
+                    />
+                  </div>
+                  <Input
+                    id="w-email-mobile"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    className="h-9 py-0 leading-normal"
+                    placeholder={countryIso === "IN" ? "98765 43210" : "Phone number"}
+                    value={mobile}
+                    onChange={(e) => setMobile(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="w-email-dob">Date of birth (optional — for birthday treats)</Label>
+                <Input
+                  id="w-email-dob"
+                  type="date"
+                  max={maxDob}
+                  autoComplete="bday"
+                  className="h-9 py-0 leading-normal"
+                  value={dob}
+                  onChange={(e) => setDob(e.target.value)}
+                />
+              </div>
+            </>
+          )}
           <Button type="submit" className="h-10" disabled={busy}>
             {busy && <Loader2 className="animate-spin" />} Email me a sign-in link &amp; code
           </Button>
@@ -615,6 +824,8 @@ function WalletHome({
   const fetchPack = useServerFn(getVisitPack);
   const fetchVoucher = useServerFn(getCustomerVoucher);
   const fetchLoyaltyAcct = useServerFn(getLoyaltyAccount);
+  const getProfileFn = useServerFn(walletGetProfile);
+  const updateProfileFn = useServerFn(walletUpdateProfile);
 
   const { data: access } = usePlatformAccess(userId);
   const { data: portfolio = [] } = usePortfolio();
@@ -663,7 +874,106 @@ function WalletHome({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileCountryIso, setProfileCountryIso] = useState("IN");
+  const [profileForm, setProfileForm] = useState({ name: "", email: "", mobile: "", dob: "", isMobileOnlyEmail: false });
   const tried = useRef<string | null>(null);
+  const profileDial = ALL_COUNTRY_OPTIONS.find((c) => c.iso === profileCountryIso)?.dialCode ?? "91";
+
+  const profileQuery = useQuery({
+    queryKey: ["wallet-profile", userId],
+    enabled: !!userId && profileOpen,
+    queryFn: () => getProfileFn(),
+  });
+
+  useEffect(() => {
+    if (!profileQuery.data) return;
+    setProfileForm({
+      name: profileQuery.data.name,
+      email: profileQuery.data.email,
+      mobile: profileQuery.data.mobile,
+      dob: profileQuery.data.dob,
+      isMobileOnlyEmail: profileQuery.data.isMobileOnlyEmail,
+    });
+  }, [profileQuery.data]);
+
+  // Flush optional profile entered on Email "Create wallet" after magic-link return.
+  useEffect(() => {
+    if (!userId || !email) return;
+    let raw: string | null = null;
+    try {
+      raw = window.sessionStorage.getItem(PENDING_WALLET_PROFILE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
+      const pending = JSON.parse(raw) as {
+        email?: string;
+        name?: string;
+        mobile?: string;
+        dialCode?: string;
+        dob?: string;
+      };
+      if (pending.email && pending.email.toLowerCase() === email.trim().toLowerCase()) {
+        window.sessionStorage.removeItem(PENDING_WALLET_PROFILE_KEY);
+        void updateProfileFn({
+          data: {
+            name: pending.name ?? "",
+            email: pending.email,
+            mobile: pending.mobile ?? "",
+            dialCode: pending.dialCode ?? "91",
+            dob: pending.dob ?? "",
+          },
+        }).catch(() => undefined);
+      }
+    } catch {
+      try {
+        window.sessionStorage.removeItem(PENDING_WALLET_PROFILE_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [userId, email, updateProfileFn]);
+
+  async function saveWalletProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!isValidOptionalEmail(profileForm.email)) {
+      toast.error("Please enter a valid email address or leave it blank.");
+      return;
+    }
+    if (!isValidOptionalDob(profileForm.dob)) {
+      toast.error("Please enter a valid date of birth (not in the future) or leave it blank.");
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      const res = await updateProfileFn({
+        data: {
+          name: profileForm.name,
+          email: profileForm.email,
+          mobile: profileForm.mobile,
+          dialCode: profileDial,
+          dob: profileForm.dob,
+        },
+      });
+      setProfileForm({
+        name: res.name,
+        email: res.email,
+        mobile: res.mobile,
+        dob: res.dob,
+        isMobileOnlyEmail: res.isMobileOnlyEmail,
+      });
+      await qc.invalidateQueries({ queryKey: ["wallet-profile", userId] });
+      toast.success("Wallet profile saved");
+      setProfileOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save profile.");
+    } finally {
+      setProfileBusy(false);
+    }
+  }
 
   async function link(raw: string, quiet = false): Promise<boolean> {
     const c = cardCodeFrom(raw);
@@ -827,6 +1137,9 @@ function WalletHome({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setProfileOpen(true)}>
+            <UserRound className="size-4 text-primary" /> My profile
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setSwitchOpen(true)}>
             <ArrowLeftRight className="size-4 text-primary" /> Switch wallet account
           </Button>
@@ -1075,6 +1388,100 @@ function WalletHome({
           The code is printed under the QR on your card, pack, or voucher page.
         </p>
       </form>
+
+      {/* Wallet Profile (Email, Cell, Optional DOB) Dialog */}
+      <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
+        <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
+          <DialogHeader className="text-left">
+            <DialogTitle className="font-display text-lg font-normal">
+              Wallet profile
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              Add or update your optional email, mobile number, and date of birth (used for birthday treats on linked cards).
+            </DialogDescription>
+          </DialogHeader>
+          {profileQuery.isLoading ? (
+            <div className="grid place-items-center py-8">
+              <Loader2 className="size-5 animate-spin text-primary" />
+            </div>
+          ) : (
+            <form onSubmit={(e) => void saveWalletProfile(e)} className="grid gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="wp-name">Your name (optional)</Label>
+                <Input
+                  id="wp-name"
+                  maxLength={120}
+                  value={profileForm.name}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="wp-email">
+                  {profileForm.isMobileOnlyEmail ? "Email address (optional)" : "Login email"}
+                </Label>
+                <Input
+                  id="wp-email"
+                  type="email"
+                  maxLength={255}
+                  disabled={!profileForm.isMobileOnlyEmail}
+                  placeholder="you@example.com"
+                  value={profileForm.email}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="wp-mobile">Mobile number (optional)</Label>
+                <div className="grid grid-cols-[minmax(0,7.25rem)_minmax(0,1fr)] items-center gap-2">
+                  <div className="relative">
+                    <select
+                      aria-label="Country dial code"
+                      className="h-9 w-full appearance-none rounded-lg border border-input bg-card py-0 pl-2.5 pr-7 text-base leading-normal text-foreground md:text-sm"
+                      value={profileCountryIso}
+                      onChange={(e) => setProfileCountryIso(e.target.value)}
+                    >
+                      {ALL_COUNTRY_OPTIONS.map((c) => (
+                        <option key={c.iso} value={c.iso}>
+                          {c.iso} (+{c.dialCode})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden
+                    />
+                  </div>
+                  <Input
+                    id="wp-mobile"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder={profileCountryIso === "IN" ? "98765 43210" : "Phone number"}
+                    value={profileForm.mobile}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, mobile: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="wp-dob">Date of birth (optional)</Label>
+                <Input
+                  id="wp-dob"
+                  type="date"
+                  max={todayIsoDate()}
+                  value={profileForm.dob}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, dob: e.target.value }))}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button type="button" variant="outline" onClick={() => setProfileOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={profileBusy}>
+                  {profileBusy && <Loader2 className="animate-spin" />} Save profile
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Multi-Wallet Account Switcher Modal */}
       <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>

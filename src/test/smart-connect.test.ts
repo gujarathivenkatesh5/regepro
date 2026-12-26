@@ -4,7 +4,9 @@ import {
   canLockChip,
   canWriteChip,
   chipDisplayStatus,
+  decodeNdefRecords,
   destinationFor,
+  detectMobileNfcSupport,
   liveState,
   normaliseSmartCode,
   scanSummary,
@@ -54,7 +56,9 @@ describe("smart codes", () => {
   it("an active code follows its latest destination", () => {
     const t = { destination_kind: "review", business_id: "123456", landing_slug: null, staff_code: null, custom_url: null };
     expect(destinationFor("AB3K9QW2", t)).toBe("/r/123456?src=sc-ab3k9qw2");
-    expect(destinationFor("AB3K9QW2", { ...t, destination_kind: "landing", landing_slug: "offer" })).toBe("/p/123456/offer");
+    expect(destinationFor("AB3K9QW2", { ...t, destination_kind: "landing", landing_slug: "offer" })).toBe("/p/123456/offer?src=sc-ab3k9qw2");
+    expect(destinationFor("AB3K9QW2", { ...t, destination_kind: "card" })).toBe("/card/123456?src=sc-ab3k9qw2");
+    expect(destinationFor("AB3K9QW2", { ...t, destination_kind: "appreciation", staff_code: "STF1" })).toBe("/appreciate/STF1?src=sc-ab3k9qw2");
     expect(destinationFor("AB3K9QW2", { ...t, destination_kind: "custom", custom_url: "javascript:alert(1)" })).toBeNull();
   });
 
@@ -93,6 +97,17 @@ describe("NFC chips", () => {
 
   it("counts NFC link visits separately from QR scans and never as taps", () => {
     expect(scanSummary([{ via: "qr", resolved: true }, { via: "nfc", resolved: true }, { via: "nfc", resolved: false }])).toEqual({ qrVisits: 1, nfcVisits: 1, unresolved: 1 });
+  });
+
+  it("classifies mobile Web NFC support and decodes NDEF records cleanly", () => {
+    expect(detectMobileNfcSupport({ hasNdefReader: true, isSecureContext: true, userAgent: "Android Chrome" }).supported).toBe(true);
+    expect(detectMobileNfcSupport({ hasNdefReader: false, isSecureContext: false, userAgent: "Android Chrome" }).reason).toBe("insecure_context");
+    expect(detectMobileNfcSupport({ hasNdefReader: false, isSecureContext: true, userAgent: "Mozilla/5.0 (iPhone)" }).reason).toBe("ios_restricted");
+    expect(detectMobileNfcSupport({ hasNdefReader: false, isSecureContext: true, userAgent: "Macintosh" }).reason).toBe("unsupported_browser");
+    const dv = new DataView(new TextEncoder().encode("https://reviewgeniepro.in/s/AB3K9QW2").buffer);
+    expect(decodeNdefRecords([{ recordType: "url", data: dv }])).toEqual([
+      { type: "url", value: "https://reviewgeniepro.in/s/AB3K9QW2" },
+    ]);
   });
 });
 

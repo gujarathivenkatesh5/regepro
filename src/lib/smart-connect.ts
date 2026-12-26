@@ -262,6 +262,64 @@ export function urlFromNdefRecords(records: { recordType: string; data?: DataVie
   return null;
 }
 
+/** Decode all NDEF records (URL / text / mime) for the Mobile NFC tag inspector. */
+export function decodeNdefRecords(records: { recordType: string; data?: DataView | null }[]): Array<{ type: string; value: string }> {
+  const decoder = new TextDecoder();
+  return records.map((r) => {
+    if (!r.data) return { type: r.recordType, value: "" };
+    try {
+      return { type: r.recordType, value: decoder.decode(r.data) };
+    } catch {
+      return { type: r.recordType, value: "" };
+    }
+  });
+}
+
+export type MobileNfcSupport = {
+  supported: boolean;
+  reason: "ready" | "insecure_context" | "ios_restricted" | "unsupported_browser";
+  headline: string;
+  guidance: string;
+};
+
+/** Classifies Web NFC availability honestly so Android Chrome, iOS Safari, and Desktop users get exact guidance. */
+export function detectMobileNfcSupport(env: {
+  hasNdefReader: boolean;
+  isSecureContext: boolean;
+  userAgent: string;
+}): MobileNfcSupport {
+  if (env.hasNdefReader && env.isSecureContext) {
+    return {
+      supported: true,
+      reason: "ready",
+      headline: "Mobile NFC ready",
+      guidance: "Tap Write, Read, Batch Write, or Lock to program NFC cards and tags directly with this device.",
+    };
+  }
+  if (!env.isSecureContext) {
+    return {
+      supported: false,
+      reason: "insecure_context",
+      headline: "HTTPS required for Web NFC",
+      guidance: "Open this dashboard on https://reviewgeniepro.in in Chrome on an Android phone with NFC turned on.",
+    };
+  }
+  if (/iPhone|iPad|iPod/i.test(env.userAgent)) {
+    return {
+      supported: false,
+      reason: "ios_restricted",
+      headline: "iOS browsers block direct NFC writing",
+      guidance: "Use Chrome on an Android phone for direct writing, or copy/export the links below into the NFC Tools iOS app and record the result here.",
+    };
+  }
+  return {
+    supported: false,
+    reason: "unsupported_browser",
+    headline: "Use Android Chrome or an external writer",
+    guidance: "Web NFC works in Chrome on Android phones. On desktop or other browsers, copy links or export CSV for a USB/mobile NFC writer and log results here.",
+  };
+}
+
 // ---------- Stock & analytics ----------
 export function isLowStock(p: { stock_on_hand: number; low_stock_at: number }): boolean {
   return p.stock_on_hand <= p.low_stock_at;

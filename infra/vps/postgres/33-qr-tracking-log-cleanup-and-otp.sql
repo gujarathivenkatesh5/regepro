@@ -100,6 +100,7 @@ CREATE INDEX IF NOT EXISTS offer_share_events_created_idx ON public.offer_share_
 ALTER TABLE public.offer_share_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.offer_share_events FROM PUBLIC, anon;
 GRANT SELECT ON public.offer_share_events TO authenticated;
+GRANT ALL ON public.offer_share_events TO service_role;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'offer_share_events' AND policyname = 'offer_share_events_admin_read') THEN
     CREATE POLICY offer_share_events_admin_read ON public.offer_share_events
@@ -178,6 +179,7 @@ CREATE INDEX IF NOT EXISTS loyalty_share_events_created_idx ON public.loyalty_sh
 ALTER TABLE public.loyalty_share_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.loyalty_share_events FROM PUBLIC, anon;
 GRANT SELECT ON public.loyalty_share_events TO authenticated;
+GRANT ALL ON public.loyalty_share_events TO service_role;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'loyalty_share_events' AND policyname = 'loyalty_share_events_manage_read') THEN
     CREATE POLICY loyalty_share_events_manage_read ON public.loyalty_share_events
@@ -257,6 +259,7 @@ CREATE INDEX IF NOT EXISTS referral_link_clicks_created_idx ON public.referral_l
 ALTER TABLE public.referral_link_clicks ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.referral_link_clicks FROM PUBLIC, anon;
 GRANT SELECT ON public.referral_link_clicks TO authenticated;
+GRANT ALL ON public.referral_link_clicks TO service_role;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'referral_link_clicks' AND policyname = 'referral_link_clicks_admin_read') THEN
     CREATE POLICY referral_link_clicks_admin_read ON public.referral_link_clicks
@@ -416,6 +419,7 @@ CREATE TABLE IF NOT EXISTS public.log_retention_settings (
 ALTER TABLE public.log_retention_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.log_retention_settings FROM PUBLIC, anon;
 GRANT SELECT ON public.log_retention_settings TO authenticated;
+GRANT ALL ON public.log_retention_settings TO service_role;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'log_retention_settings' AND policyname = 'log_retention_settings_admin_read') THEN
     CREATE POLICY log_retention_settings_admin_read ON public.log_retention_settings
@@ -439,6 +443,7 @@ CREATE INDEX IF NOT EXISTS log_cleanup_runs_created_idx ON public.log_cleanup_ru
 ALTER TABLE public.log_cleanup_runs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.log_cleanup_runs FROM PUBLIC, anon;
 GRANT SELECT ON public.log_cleanup_runs TO authenticated;
+GRANT ALL ON public.log_cleanup_runs TO service_role;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'log_cleanup_runs' AND policyname = 'log_cleanup_runs_admin_read') THEN
     CREATE POLICY log_cleanup_runs_admin_read ON public.log_cleanup_runs
@@ -716,6 +721,7 @@ CREATE INDEX IF NOT EXISTS auth_otp_challenges_ident_idx ON public.auth_otp_chal
 CREATE INDEX IF NOT EXISTS auth_otp_challenges_ip_idx ON public.auth_otp_challenges (ip_hash, created_at DESC);
 ALTER TABLE public.auth_otp_challenges ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.auth_otp_challenges FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.auth_otp_challenges TO service_role;
 
 CREATE OR REPLACE FUNCTION public.issue_auth_otp(
   _identifier_hash text,

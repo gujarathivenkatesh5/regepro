@@ -21,3 +21,31 @@ export const smartConnectReferences = createServerFn({ method: "POST" })
     ]);
     return { businesses: [], branches, staff, landings, offers };
   });
+
+/** Delete an NFC chip record (and its encoding logs) for Master Admin or Smart Connect managers. */
+export const deleteNfcChip = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ chipId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    if (!(await hasPlatformPermOrMaster(context, "smart_connect.manage"))) {
+      throw new Error("Smart Connect access denied");
+    }
+    const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    const { data: existing, error: findErr } = await db
+      .from("nfc_chips")
+      .select("id, label, chip_uid, status, business_id")
+      .eq("id", data.chipId)
+      .maybeSingle();
+    if (findErr) throw new Error(findErr.message);
+    if (!existing) throw new Error("NFC chip not found.");
+    await db.from("nfc_encoding_logs").delete().eq("chip_id", data.chipId);
+    const { error: delErr } = await db.from("nfc_chips").delete().eq("id", data.chipId);
+    if (delErr) throw new Error(delErr.message);
+    await db.from("audit_logs").insert({
+      actor_id: context.userId,
+      business_id: existing.business_id,
+      action: "nfc_chip.deleted",
+      details: { chip: existing.id, label: existing.label, status: existing.status, chip_uid: existing.chip_uid },
+    });
+    return { ok: true };
+  });

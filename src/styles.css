@@ -399,7 +399,17 @@
   }
 
   html, body {
+    max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  div.overflow-x-auto:has(> table),
+  div.overflow-auto:has(> table) {
+    max-width: 100%;
+    min-width: 0;
+    overscroll-behavior-x: contain;
+    contain: layout paint;
   }
 
   body {

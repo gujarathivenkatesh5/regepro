@@ -574,18 +574,35 @@ export function FootfallGrowthEngine({
       }
 
       let registrations = await navigator.serviceWorker.getRegistrations();
-      if (registrations.length === 0) {
-        await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-        registrations = await navigator.serviceWorker.getRegistrations();
+      let activeReg = registrations.find((r) => r.active || r.installing || r.waiting) ?? null;
+      if (!activeReg) {
+        activeReg = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+      } else {
+        await activeReg.update().catch(() => undefined);
       }
-      if (registrations.length === 0) {
-        const msg = "Could not register the push service worker on this origin.";
-        setPushMessage(msg);
-        toast.warning(msg);
-        return;
+      if (!activeReg.active) {
+        const pending = activeReg.installing ?? activeReg.waiting;
+        if (pending) {
+          await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(() => reject(new Error("Service worker activation timed out.")), 10000);
+            const onState = () => {
+              if (pending.state === "activated") {
+                window.clearTimeout(timer);
+                pending.removeEventListener("statechange", onState);
+                resolve();
+              } else if (pending.state === "redundant") {
+                window.clearTimeout(timer);
+                pending.removeEventListener("statechange", onState);
+                reject(new Error("Service worker failed to install (became redundant)."));
+              }
+            };
+            pending.addEventListener("statechange", onState);
+            onState();
+          });
+        }
       }
 
-      const reg = await navigator.serviceWorker.ready;
+      const reg = activeReg.active ? activeReg : await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
         sub = await reg.pushManager.subscribe({
@@ -2231,6 +2248,53 @@ export function FootfallGrowthEngine({
                     value={conForm.anniversary}
                     onChange={(e) => setConForm({ ...conForm, anniversary: e.target.value })}
                   />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Customer consent channels (explicit opt-in)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        setConForm((prev) => ({
+                          ...prev,
+                          promoEmail: true,
+                          promoSms: true,
+                          promoWhatsapp: true,
+                          promoPush: true,
+                          locationPermission: true,
+                          proximityMarketing: true,
+                          festivalMessages: true,
+                        }))
+                      }
+                    >
+                      Agree all
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() =>
+                        setConForm((prev) => ({
+                          ...prev,
+                          promoEmail: false,
+                          promoSms: false,
+                          promoWhatsapp: false,
+                          promoPush: false,
+                          locationPermission: false,
+                          proximityMarketing: false,
+                          festivalMessages: false,
+                        }))
+                      }
+                    >
+                      Clear all
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-4 text-xs">
                   <label className="flex items-center gap-1.5">
